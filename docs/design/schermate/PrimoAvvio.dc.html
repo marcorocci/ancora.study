@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ancora · primo avvio</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1F3A5F}a:hover{color:#152a45}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #FAF8F3; color: #1E2228; font-family: Inter, system-ui, sans-serif; box-sizing: border-box; padding: 16px 24px 32px 24px; display: flex; flex-direction: column">
+
+<div style="display: flex; align-items: center; justify-content: space-between; min-height: 44px">
+<span style="font-size: 13px; color: #5B6470">Passo {{step}} di 3</span>
+<a href="Libreria.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 8px; font-size: 14px; font-weight: 600; text-decoration: none">Salta</a>
+</div>
+<div style="display: flex; gap: 6px; margin-top: 4px">
+<span style="height: 4px; flex-grow: 1; border-radius: 2px; background: {{d1}}"></span>
+<span style="height: 4px; flex-grow: 1; border-radius: 2px; background: {{d2}}"></span>
+<span style="height: 4px; flex-grow: 1; border-radius: 2px; background: {{d3}}"></span>
+</div>
+
+<div style="flex-grow: 1; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{s1}}" hint-placeholder-val="{{ true }}">
+<div aria-hidden="true" style="position: relative; width: 220px; height: 220px">
+<span style="position: absolute; left: 20px; top: 30px; width: 110px; height: 160px; border-radius: 8px; background: #E7DCC8; transform: rotate(-8deg)"></span>
+<span style="position: absolute; left: 90px; top: 20px; width: 110px; height: 160px; border-radius: 8px; background: #121417; transform: rotate(7deg); display: flex; align-items: center; justify-content: center"><svg width="34" height="34" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M8 5v14l11-7z"/></svg></span>
+<span style="position: absolute; left: 55px; top: 45px; width: 110px; height: 160px; border-radius: 8px; background: #1F3A5F; color: #F2B544; display: flex; align-items: flex-end; padding: 12px; box-sizing: border-box; font-family: Literata, Georgia, serif; font-size: 14px">Il tuo libro</span>
+</div>
+</sc-if>
+<sc-if value="{{s2}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="width: 280px; padding: 22px; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 16px; font-family: Literata, Georgia, serif; font-size: 18px; line-height: 1.6">Una frase sottolineata e <span style="background: rgba(242,181,68,0.45); border-radius: 2px">ripassata al momento giusto</span> resta con te molto più a lungo di una letta una volta sola.</div>
+</sc-if>
+<sc-if value="{{s3}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="width: 260px; padding: 22px; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 16px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 6px 20px rgba(18,20,23,0.08)">
+<span style="font-size: 12px; color: #5B6470">Carta · da ripassare stasera</span>
+<span style="font-family: Literata, Georgia, serif; font-size: 18px; font-weight: 600; line-height: 1.4">Che cosa fa durare più a lungo una frase letta?</span>
+<span style="padding-top: 12px; border-top: 1px dashed #CFC8BB; font-size: 15px; font-weight: 600; color: #1F3A5F">Ripassarla al momento giusto.</span>
+</div>
+</sc-if>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px">
+<h1 style="margin: 0; font-size: 26px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em">{{title}}</h1>
+<p style="margin: 0; font-size: 16px; line-height: 1.5; color: #5B6470">{{text}}</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-if value="{{notLast}}" hint-placeholder-val="{{ true }}">
+<button onClick="{{next}}" style="min-height: 52px; background: #1F3A5F; color: #FFFFFF; border: 0; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer">{{primary}}</button>
+</sc-if>
+<sc-if value="{{last}}" hint-placeholder-val="{{ false }}">
+<a href="Libreria.dc.html" style="min-height: 52px; display: flex; align-items: center; justify-content: center; background: #F2B544; color: #1E2228; border-radius: 12px; text-decoration: none; font-size: 16px; font-weight: 600">Inizia a studiare</a>
+</sc-if>
+<sc-if value="{{s1}}" hint-placeholder-val="{{ true }}">
+<a href="Aggiungi.dc.html" style="min-height: 52px; display: flex; align-items: center; justify-content: center; background: #FFFFFF; color: #1E2228; border: 1px solid #CFC8BB; border-radius: 12px; text-decoration: none; font-size: 15px; font-weight: 600">Incolla un link YouTube</a>
+</sc-if>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"passo":{"editor":"enum","options":["1","2","3"],"default":"1"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: null };
+  }
+  renderVals() {
+    const step = this.state.step ?? Number(this.props.passo ?? '1');
+    const steps = {
+      1: { title: 'Carica il tuo primo libro o video', text: 'PDF, EPUB, documenti Word, video e audio. Oppure incolla il link di un video YouTube.', primary: 'Scegli un file' },
+      2: { title: 'Sottolinea una frase', text: 'Tieni premuto sul testo e trascina. Poi scegli un colore, aggiungi una nota o chiedi all’AI di spiegartela.', primary: 'Ho capito' },
+      3: { title: 'Crea la tua prima carta', text: 'Da una sottolineatura tocca Flashcard. Ogni giorno Ancora ti propone le carte da ripassare, al momento giusto per ricordarle.', primary: '' }
+    };
+    const s = steps[step];
+    const on = '#1F3A5F', off = '#E4DED3';
+    return {
+      step: step,
+      title: s.title, text: s.text, primary: s.primary,
+      s1: step === 1, s2: step === 2, s3: step === 3,
+      last: step === 3, notLast: step !== 3,
+      d1: on, d2: step >= 2 ? on : off, d3: step >= 3 ? on : off,
+      next: () => this.setState({ step: Math.min(3, step + 1) })
+    };
+  }
+}
+</script>
+</body>
+</html>

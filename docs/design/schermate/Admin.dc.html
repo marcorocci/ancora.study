@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ancora · amministrazione</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1F3A5F}a:hover{color:#152a45}
+button{font-family:inherit}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #EFEAE0;font-size:14px;vertical-align:top}
+th{font-size:12px;font-weight:600;color:#5B6470;text-transform:uppercase;letter-spacing:0.06em}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; background: #FAF8F3; color: #1E2228; font-family: Inter, system-ui, sans-serif; display: flex; flex-wrap: wrap; box-sizing: border-box">
+
+<nav aria-label="Amministrazione" style="flex: 1 1 220px; max-width: 260px; background: #1F3A5F; color: #FFFFFF; padding: 24px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 20px 8px">
+<span style="font-family: Literata, Georgia, serif; font-size: 22px; font-weight: 600">ancora</span>
+<span style="font-size: 11px; font-weight: 600; padding: 2px 8px; background: #F2B544; color: #1E2228; border-radius: 999px">admin</span>
+</div>
+<a href="#" aria-current="page" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; background: rgba(255,255,255,0.14); color: #FFFFFF; border-radius: 10px; text-decoration: none; font-size: 14px; font-weight: 600">Panoramica</a>
+<a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #DCE4EF; border-radius: 10px; text-decoration: none; font-size: 14px">Utenti</a>
+<a href="#" style="min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: #DCE4EF; border-radius: 10px; text-decoration: none; font-size: 14px"><span style="flex-grow: 1">Segnalazioni</span><span style="font-size: 12px; font-weight: 600; padding: 1px 8px; background: #F2B544; color: #1E2228; border-radius: 999px">3</span></a>
+<a href="#" style="min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: #DCE4EF; border-radius: 10px; text-decoration: none; font-size: 14px"><span style="flex-grow: 1">Lavori falliti</span><span style="font-size: 12px; font-weight: 600; padding: 1px 8px; background: rgba(255,255,255,0.2); border-radius: 999px">2</span></a>
+<a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #DCE4EF; border-radius: 10px; text-decoration: none; font-size: 14px">Richieste di rimozione</a>
+<a href="Libreria.dc.html" style="margin-top: 24px; min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #DCE4EF; border-radius: 10px; text-decoration: none; font-size: 13px">← Torna all'app</a>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<h1 style="margin: 0; flex-grow: 1; font-size: 26px; font-weight: 700">Panoramica della beta</h1>
+<span style="font-size: 13px; padding: 6px 12px; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 999px">Beta chiusa · 38 utenti · dati aggregati</span>
+</header>
+
+<section aria-label="Metriche della beta" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px">
+<div style="padding: 16px; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 12px; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #5B6470">Utenti che tornano dopo 7 giorni</span><span style="font-size: 30px; font-weight: 700">46%</span><span style="font-size: 12px; color: #2F6B3A; font-weight: 600">In linea · obiettivo almeno 40%</span></div>
+<div style="padding: 16px; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 12px; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #5B6470">Carte al giorno per utente attivo</span><span style="font-size: 30px; font-weight: 700">13</span><span style="font-size: 12px; color: #2F6B3A; font-weight: 600">In linea · obiettivo almeno 10</span></div>
+<div style="padding: 16px; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 12px; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #5B6470">Contenuti con almeno una sottolineatura</span><span style="font-size: 30px; font-weight: 700">58%</span><span style="font-size: 12px; color: #2F6B3A; font-weight: 600">In linea · obiettivo almeno 50%</span></div>
+<div style="padding: 16px; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 12px; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #5B6470">Primo avvio completato</span><span style="font-size: 30px; font-weight: 700">74%</span><span style="font-size: 12px; color: #2F6B3A; font-weight: 600">In linea · obiettivo almeno 70%</span></div>
+<div style="padding: 16px; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 12px; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #5B6470">File che falliscono l'elaborazione</span><span style="font-size: 30px; font-weight: 700">1,4%</span><span style="font-size: 12px; color: #2F6B3A; font-weight: 600">In linea · obiettivo meno del 2%</span></div>
+<div style="padding: 16px; background: #FFFFFF; border: 1px solid #E4C9C2; border-radius: 12px; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #5B6470">Segnalazioni bloccanti aperte</span><span style="font-size: 30px; font-weight: 700">1</span><span style="font-size: 12px; color: #8A2A18; font-weight: 600">Da sistemare · obiettivo nessuna</span></div>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+
+<section aria-labelledby="t-lavori" style="flex: 3 1 480px; min-width: 0; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 12px; padding: 16px 16px 6px 16px; display: flex; flex-direction: column; gap: 8px">
+<h2 id="t-lavori" style="margin: 0; font-size: 16px; font-weight: 600">Lavori falliti</h2>
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 520px">
+<thead><tr><th>Tipo</th><th>File</th><th>Errore</th><th>Quando</th><th><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Azione</span></th></tr></thead>
+<tbody>
+<tr><td>Conversione</td><td>tesi_capitolo2.docx</td><td>Pandoc oltre il timeout di 5 minuti</td><td style="color: #5B6470; white-space: nowrap">2 ore fa</td><td><button style="min-height: 36px; padding: 0 12px; background: #1F3A5F; color: #FFFFFF; border: 0; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer">Riprova</button></td></tr>
+<tr><td>Trascrizione</td><td>seminario_fisica.m4a</td><td>Chiave OpenAI dell'utente non valida (401)</td><td style="color: #5B6470; white-space: nowrap">ieri</td><td><button style="min-height: 36px; padding: 0 12px; background: #1F3A5F; color: #FFFFFF; border: 0; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer">Riprova</button></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section aria-labelledby="t-segnalazioni" style="flex: 2 1 320px; min-width: 0; background: #FFFFFF; border: 1px solid #E4DED3; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<h2 id="t-segnalazioni" style="margin: 0; font-size: 16px; font-weight: 600">Segnalazioni recenti</h2>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid #EFEAE0">
+<span style="font-size: 14px; line-height: 1.4">Nei PDF su iPhone la selezione salta alla riga successiva</span>
+<span style="display: flex; gap: 8px; font-size: 12px"><span style="color: #8A2A18; font-weight: 600">Bloccante</span><span style="color: #5B6470">· nuova · iOS · oggi</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid #EFEAE0">
+<span style="font-size: 14px; line-height: 1.4">Il promemoria di ripasso è arrivato due volte</span>
+<span style="font-size: 12px; color: #5B6470">In corso · Android · ieri</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0">
+<span style="font-size: 14px; line-height: 1.4">Vorrei poter rinominare i colori delle sottolineature</span>
+<span style="font-size: 12px; color: #5B6470">Chiusa · suggerimento · 3 giorni fa</span>
+</div>
+</section>
+
+</div>
+<p style="margin: 0; font-size: 12px; color: #5B6470">Valori di esempio. Il pannello mostra solo dati aggregati e mai il contenuto degli utenti; ogni azione finisce nel registro di audit.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
