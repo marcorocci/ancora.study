@@ -1,0 +1,39 @@
+# Secrets & environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+.classpath
+.project
+.settings/
+
+# Backend (Maven / Java)
+backend/target/
+backend/.mvn/timing.properties
+*.log
+
+# Frontend (Node / Vite / Playwright / Vitest)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.vite/
+*.tsbuildinfo
+.pnpm-store/
+
+# Local Docker volumes / scratch data
+infra/data/
+infra/.garage-dev/

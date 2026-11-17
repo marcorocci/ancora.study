@@ -1,0 +1,102 @@
+{
+  "app": {
+    "name": "ancora",
+    "tagline": "Leggi, sottolinea, ricorda."
+  },
+  "nav": {
+    "ariaLabel": "Navigazione principale",
+    "library": "Libreria",
+    "study": "Studio",
+    "search": "Cerca",
+    "profile": "Profilo",
+    "tagsHeading": "Tag",
+    "noTagsYet": "Nessun tag creato"
+  },
+  "states": {
+    "loading": "Caricamento in corso…",
+    "errorTitle": "Qualcosa non ha funzionato",
+    "errorDefault": "Non siamo riusciti a caricare i dati. Controlla la connessione e riprova.",
+    "retry": "Riprova",
+    "offlineBanner": "Sei senza rete. Puoi consultare le schermate aperte; le modifiche verranno sincronizzate appena torni online."
+  },
+  "library": {
+    "title": "Libreria",
+    "searchLabel": "Cerca per titolo o autore",
+    "searchPlaceholder": "Cerca per titolo o autore",
+    "addContent": "Aggiungi",
+    "addAriaLabel": "Aggiungi un libro, un documento o un video",
+    "sortAndFilterAriaLabel": "Ordina e filtra",
+    "filters": {
+      "all": "Tutto",
+      "books": "Libri",
+      "documents": "Documenti",
+      "media": "Video e audio"
+    },
+    "emptyTitle": "La tua libreria è vuota",
+    "emptyDescription": "Carica il tuo primo PDF, EPUB, documento o video per iniziare a leggere, sottolineare e creare flashcard.",
+    "emptyAction": "Aggiungi il primo contenuto",
+    "addSheet": {
+      "title": "Aggiungi alla libreria",
+      "close": "Chiudi",
+      "uploadTitle": "Carica un file",
+      "uploadFormats": "PDF, EPUB, MOBI, DOCX, TXT · video e audio MP4, MP3 · sottotitoli .srt e .vtt",
+      "linkTitle": "Incolla un link",
+      "linkSubtitle": "Un video YouTube o il link diretto a un file",
+      "comingSoonNote": "Il caricamento di libri, documenti e video si attiverà con l'account e la pipeline dei documenti.",
+      "quotaDocs": "Documenti: 0 di 2 GB · max 200 MB per file",
+      "quotaMedia": "Video: 0 di 5 GB · max 2 ore e 2 GB per file"
+    }
+  },
+  "study": {
+    "title": "Studio",
+    "todayLabel": "Oggi",
+    "emptyHeroTitle": "Nessuna carta in scadenza",
+    "emptyHeroDescription": "Sottolinea un passaggio mentre leggi o guardi una lezione per trasformarlo nella tua prima flashcard.",
+    "goToLibrary": "Vai alla libreria",
+    "last30DaysTitle": "Ultimi 30 giorni",
+    "last30DaysZero": "0 carte ripassate",
+    "chartAriaLabel": "Carte ripassate al giorno negli ultimi 30 giorni",
+    "thirtyDaysAgo": "30 giorni fa",
+    "today": "Oggi",
+    "reminderLink": "Configura un promemoria giornaliero",
+    "edit": "Modifica"
+  },
+  "search": {
+    "title": "Cerca",
+    "inputLabel": "Cerca in libri, note e trascrizioni",
+    "inputPlaceholder": "Cerca in libri, sottolineature, note e trascrizioni…",
+    "clearAriaLabel": "Cancella la ricerca",
+    "emptyTitle": "Cerca in tutto ciò che studi",
+    "emptyDescription": "Trova subito un titolo, una frase sottolineata, una tua nota o un passaggio di una trascrizione.",
+    "noResultsTitle": "Nessun risultato",
+    "noResultsDescription": "La tua libreria non contiene ancora elementi per «{query}»."
+  },
+  "profile": {
+    "title": "Profilo",
+    "guestName": "Il tuo studio",
+    "guestSubtitle": "Configura lingua e aspetto dell'app",
+    "freePlanBadge": "Piano Free",
+    "storageAriaLabel": "Spazio usato",
+    "storageDocs": "Documenti",
+    "storageDocsValue": "0 di 2 GB",
+    "storageMedia": "Video",
+    "storageMediaValue": "0 di 5 GB",
+    "readingAndLanguageGroup": "Lettura, lingua e tema",
+    "uiLanguageLabel": "Lingua dell'interfaccia",
+    "languageIt": "Italiano",
+    "languageEn": "English",
+    "themeLabel": "Tema",
+    "themeSystem": "Sistema",
+    "themeLight": "Chiaro",
+    "themeDark": "Scuro",
+    "aiConnectionsGroup": "AI e collegamenti",
+    "openRouter": "OpenRouter",
+    "openAi": "OpenAI",
+    "openAiHint": "per le trascrizioni",
+    "youtubeChannel": "Canale YouTube",
+    "notConfigured": "Non configurato",
+    "remindersGroup": "Promemoria di ripasso",
+    "pushReminderLabel": "Notifica giornaliera",
+    "emailReminderLabel": "Anche via email"
+  }
+}

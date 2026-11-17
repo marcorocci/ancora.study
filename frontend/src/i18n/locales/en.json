@@ -1,0 +1,102 @@
+{
+  "app": {
+    "name": "ancora",
+    "tagline": "Read, highlight, remember."
+  },
+  "nav": {
+    "ariaLabel": "Main navigation",
+    "library": "Library",
+    "study": "Study",
+    "search": "Search",
+    "profile": "Profile",
+    "tagsHeading": "Tags",
+    "noTagsYet": "No tags created yet"
+  },
+  "states": {
+    "loading": "Loading…",
+    "errorTitle": "Something went wrong",
+    "errorDefault": "We could not load your data. Check your connection and try again.",
+    "retry": "Try again",
+    "offlineBanner": "You are offline. Open screens remain available; changes will sync as soon as you reconnect."
+  },
+  "library": {
+    "title": "Library",
+    "searchLabel": "Search by title or author",
+    "searchPlaceholder": "Search by title or author",
+    "addContent": "Add",
+    "addAriaLabel": "Add a book, document, or video",
+    "sortAndFilterAriaLabel": "Sort and filter",
+    "filters": {
+      "all": "All",
+      "books": "Books",
+      "documents": "Documents",
+      "media": "Video & audio"
+    },
+    "emptyTitle": "Your library is empty",
+    "emptyDescription": "Upload your first PDF, EPUB, document, or video to start reading, highlighting, and creating flashcards.",
+    "emptyAction": "Add your first item",
+    "addSheet": {
+      "title": "Add to library",
+      "close": "Close",
+      "uploadTitle": "Upload a file",
+      "uploadFormats": "PDF, EPUB, MOBI, DOCX, TXT · MP4, MP3 video & audio · .srt and .vtt subtitles",
+      "linkTitle": "Paste a link",
+      "linkSubtitle": "A YouTube video or a direct file link",
+      "comingSoonNote": "Uploading books, documents, and videos becomes active with accounts and the document pipeline.",
+      "quotaDocs": "Documents: 0 of 2 GB · max 200 MB per file",
+      "quotaMedia": "Video: 0 of 5 GB · max 2 hours and 2 GB per file"
+    }
+  },
+  "study": {
+    "title": "Study",
+    "todayLabel": "Today",
+    "emptyHeroTitle": "No cards due right now",
+    "emptyHeroDescription": "Highlight a passage while reading or watching a lecture to turn it into your first flashcard.",
+    "goToLibrary": "Go to library",
+    "last30DaysTitle": "Last 30 days",
+    "last30DaysZero": "0 cards reviewed",
+    "chartAriaLabel": "Cards reviewed per day in the last 30 days",
+    "thirtyDaysAgo": "30 days ago",
+    "today": "Today",
+    "reminderLink": "Set up a daily reminder",
+    "edit": "Edit"
+  },
+  "search": {
+    "title": "Search",
+    "inputLabel": "Search books, notes, and transcripts",
+    "inputPlaceholder": "Search books, highlights, notes, and transcripts…",
+    "clearAriaLabel": "Clear search",
+    "emptyTitle": "Search across everything you study",
+    "emptyDescription": "Quickly find a title, a highlighted quote, a personal note, or a transcript passage.",
+    "noResultsTitle": "No results",
+    "noResultsDescription": "Your library has no matches yet for “{query}”."
+  },
+  "profile": {
+    "title": "Profile",
+    "guestName": "Your study space",
+    "guestSubtitle": "Configure app language and appearance",
+    "freePlanBadge": "Free Plan",
+    "storageAriaLabel": "Storage used",
+    "storageDocs": "Documents",
+    "storageDocsValue": "0 of 2 GB",
+    "storageMedia": "Video",
+    "storageMediaValue": "0 of 5 GB",
+    "readingAndLanguageGroup": "Reading, language & theme",
+    "uiLanguageLabel": "Interface language",
+    "languageIt": "Italiano",
+    "languageEn": "English",
+    "themeLabel": "Theme",
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "aiConnectionsGroup": "AI & integrations",
+    "openRouter": "OpenRouter",
+    "openAi": "OpenAI",
+    "openAiHint": "for transcripts",
+    "youtubeChannel": "YouTube channel",
+    "notConfigured": "Not configured",
+    "remindersGroup": "Review reminders",
+    "pushReminderLabel": "Daily notification",
+    "emailReminderLabel": "Also by email"
+  }
+}

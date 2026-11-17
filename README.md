@@ -1,0 +1,110 @@
+# Ancora (`ancora.study`)
+
+App web e mobile per studiare sui propri libri, documenti e video: leggi, sottolinei, chiedi all'AI e ripassi con ripetizione dilazionata (FSRS).
+
+- **Specifica e piano d'azione:** [docs/SPEC.md](docs/SPEC.md)
+- **Riferimento visivo e token:** [docs/design/README.md](docs/design/README.md) · [docs/design/tokens.md](docs/design/tokens.md)
+- **Manuale di installazione VPS:** [docs/MANUALE-VPS.md](docs/MANUALE-VPS.md)
+- **Checklist test manuali:** [docs/TEST-MANUALI.md](docs/TEST-MANUALI.md)
+
+---
+
+## Struttura del repository
+
+```text
+ancora.study/
+├── backend/    # Java 21 + Spring Boot 3.4 (profili api e worker), Flyway, OpenAPI
+├── frontend/   # React 19 + Vite + TypeScript strict + Tailwind (da tokens.json)
+├── infra/      # docker-compose (prod + dev), virtual host Apache, Garage, script
+└── docs/       # Specifica, manuale VPS, checklist manuali, ADR, design approvato
+```
+
+---
+
+## Prerequisiti sul computer locale (Windows / Linux / macOS)
+
+- **JDK 21 LTS** (su questo PC: `C:\Program Files\Java\jdk-21.0.12.1`)
+- **Apache Maven 3.9+**
+- **Node.js 22+** e **pnpm 10+**
+- **Docker Desktop** (con motore Linux WSL 2 attivo)
+
+---
+
+## Avvio in sviluppo locale
+
+Per risparmiare RAM e spazio disco sul PC, i container in locale avviano solo i servizi di supporto (**PostgreSQL 17 + pgvector**, **Garage S3**, **Mailpit** per intercettare le email in locale e **WireMock** per simulare le API esterne), mentre **backend** e **frontend** girano direttamente sulla macchina con ricaricamento automatico.
+
+### 1. Avvia i servizi di supporto
+
+```powershell
+docker compose -f infra/docker-compose.dev.yml up -d
+```
+
+Servizi disponibili in locale:
+- **PostgreSQL 17 + pgvector:** `localhost:5432` (db `ancora`, utente `ancora`, password `ancora_dev_password`)
+- **Garage S3 API:** `http://localhost:3900`
+- **Mailpit (interfaccia web email simulate):** `http://localhost:8025` (SMTP su `localhost:1025`)
+- **WireMock (API esterne simulate):** `http://localhost:8089/__mock/status`
+
+### 2. Avvia il backend con ricaricamento automatico
+
+In un terminale PowerShell:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12.1'
+mvn -f backend/pom.xml spring-boot:run "-Dspring-boot.run.profiles=api,dev"
+```
+
+- API attiva su `http://localhost:8080/api/v1/system/status`
+- Health check su `http://localhost:8080/actuator/health`
+- Documentazione OpenAPI / Swagger UI su `http://localhost:8080/swagger-ui.html`
+
+### 3. Avvia il frontend con Hot Module Replacement
+
+In un secondo terminale PowerShell:
+
+```powershell
+pnpm --dir frontend install
+pnpm --dir frontend run dev
+```
+
+Apri `http://localhost:5173` (le chiamate `/api` e `/actuator` vengono inoltrate automaticamente a `localhost:8080`).
+
+---
+
+## Esecuzione dei test e controlli di qualità
+
+### Backend (JUnit 5 + Testcontainers Postgres 17/pgvector + JaCoCo >= 80%)
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12.1'
+mvn -f backend/pom.xml -B verify
+```
+
+### Frontend (TypeScript strict, Vitest >= 70%, parità traduzioni IT/EN, bundle <= 200 KB, Playwright + axe WCAG 2.1 AA)
+
+```powershell
+pnpm --dir frontend run typecheck
+pnpm --dir frontend run test:coverage
+pnpm --dir frontend run build
+pnpm --dir frontend run check:bundle
+pnpm --dir frontend run test:e2e
+```
+
+---
+
+## Spegnimento e pulizia dello spazio su disco
+
+Quando hai finito di lavorare in locale, puoi fermare i container e liberare spazio temporaneo:
+
+```powershell
+# Ferma i servizi di sviluppo mantenendo i dati locali
+docker compose -f infra/docker-compose.dev.yml stop
+
+# Rimuove container fermi, reti inutilizzate e immagini penzolanti (sicuro)
+docker system prune -f
+
+# Pulisce artefatti di compilazione pesanti rigenerabili in qualsiasi momento
+mvn -f backend/pom.xml clean
+pnpm store prune
+```

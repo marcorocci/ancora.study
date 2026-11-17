@@ -1,0 +1,4 @@
+# Profilo API: espone le rotte HTTP su SERVER_PORT (default 8080)
+spring:
+  main:
+    web-application-type: servlet

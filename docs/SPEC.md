@@ -527,10 +527,10 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 0 — Fondamenta
 
-- [ ] Monorepo `backend/`, `frontend/`, `infra/`, `docs/`; CI su GitHub Actions (build, test, controllo dimensione del bundle)
-- [ ] docker-compose: Postgres 17 con pgvector, Garage, backend, frontend statico; Apache esistente come reverse proxy con HTTPS
-- [ ] Spring Boot con Flyway (migrazione iniziale), Actuator, springdoc OpenAPI, log in JSON; GlitchTip per gli errori e Umami per le statistiche
-- [ ] React + Vite + TypeScript, router, i18n (IT/EN), componenti base pensati per il touch, temi chiaro e scuro; Tailwind configurato da docs/design/tokens.json, Radix UI, Lucide, caratteri Inter e Literata serviti in locale; schermate vuote con la navigazione definitiva
+- [x] Monorepo `backend/`, `frontend/`, `infra/`, `docs/`; CI su GitHub Actions (build, test, controllo dimensione del bundle)
+- [x] docker-compose: Postgres 17 con pgvector, Garage, backend, frontend statico; Apache esistente come reverse proxy con HTTPS
+- [x] Spring Boot con Flyway (migrazione iniziale), Actuator, springdoc OpenAPI, log in JSON; GlitchTip per gli errori e Umami per le statistiche
+- [x] React + Vite + TypeScript, router, i18n (IT/EN), componenti base pensati per il touch, temi chiaro e scuro; Tailwind configurato da docs/design/tokens.json, Radix UI, Lucide, caratteri Inter e Literata serviti in locale; schermate vuote con la navigazione definitiva
 
 **Fatto quando:** su una VPS pulita `docker compose up` espone l'app in HTTPS con health check verde e la CI è verde. Requisiti: NF-01, NF-32, NF-33, NF-41–NF-44.
 
