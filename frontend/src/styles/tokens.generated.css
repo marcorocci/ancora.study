@@ -1,0 +1,60 @@
+/* Generato automaticamente da docs/design/tokens.json — non modificare a mano */
+:root {
+  --color-ink: #1F3A5F;
+  --color-ink-solid: #1F3A5F;
+  --color-ink-hover: #152A45;
+  --color-ink-tint: #E8EDF4;
+  --color-on-ink: #FFFFFF;
+  --color-on-ink-muted: #C9D5E6;
+  --color-amber: #F2B544;
+  --color-amber-tint: #FBEFD4;
+  --color-amber-text: #6B4A08;
+  --color-paper: #FAF8F3;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F4F1EA;
+  --color-border: #E4DED3;
+  --color-border-strong: #CFC8BB;
+  --color-divider: #EFEAE0;
+  --color-text: #1E2228;
+  --color-text-muted: #5B6470;
+  --color-text-on-amber: #1E2228;
+  --color-success: #2F6B3A;
+  --color-danger: #8A2A18;
+  --color-danger-border: #E4C9C2;
+  --color-selection: rgba(31,58,95,0.16);
+  --color-overlay: rgba(18,20,23,0.45);
+  --color-highlight-yellow-bg: rgba(242,181,68,0.40);
+  --color-highlight-green-bg: rgba(124,196,127,0.35);
+  --color-highlight-blue-bg: rgba(127,178,229,0.35);
+  --color-highlight-pink-bg: rgba(238,155,187,0.35);
+}
+
+.dark {
+  --color-ink: #8FB3E0;
+  --color-ink-solid: #1F3A5F;
+  --color-ink-hover: #152A45;
+  --color-ink-tint: #2C3137;
+  --color-on-ink: #FFFFFF;
+  --color-on-ink-muted: #C9D5E6;
+  --color-amber: #F2B544;
+  --color-amber-tint: #FBEFD4;
+  --color-amber-text: #6B4A08;
+  --color-paper: #121417;
+  --color-surface: #181B1F;
+  --color-surface-muted: #181B1F;
+  --color-border: #2C3137;
+  --color-border-strong: #2C3137;
+  --color-divider: #2C3137;
+  --color-text: #E7E3DA;
+  --color-text-muted: #A3ACB7;
+  --color-text-on-amber: #1E2228;
+  --color-success: #2F6B3A;
+  --color-danger: #EE9BBB;
+  --color-danger-border: #2C3137;
+  --color-selection: rgba(127,178,229,0.34);
+  --color-overlay: rgba(18,20,23,0.45);
+  --color-highlight-yellow-bg: rgba(242,181,68,0.32);
+  --color-highlight-green-bg: rgba(124,196,127,0.28);
+  --color-highlight-blue-bg: rgba(127,178,229,0.30);
+  --color-highlight-pink-bg: rgba(238,155,187,0.28);
+}
