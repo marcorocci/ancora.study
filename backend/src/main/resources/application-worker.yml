@@ -1,0 +1,9 @@
+# Profilo Worker: elabora i lavori in background dalla coda Postgres; espone solo Actuator su porta interna 8081
+server:
+  port: ${WORKER_PORT:8081}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

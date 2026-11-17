@@ -1,0 +1,53 @@
+package study.ancora.common.logging;
+
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Utility di offuscamento per garantire che chiavi API, token OAuth e testi
+ * degli utenti non finiscano mai nei log o nei report di errore (NF-04, NF-12, NF-14).
+ */
+public final class LogSanitizer {
+
+    private static final String REDACTED = "[REDACTED]";
+
+    private static final Pattern BEARER_OR_KEY_PATTERN = Pattern.compile(
+            "(?i)(bearer\\s+[A-Za-z0-9._\\-~+/]+=*|sk-[A-Za-z0-9_\\-]{12,}|ya29\\.[A-Za-z0-9._\\-]+)");
+
+    private static final Set<String> SENSITIVE_FIELD_NAMES = Set.of(
+            "authorization",
+            "cookie",
+            "set-cookie",
+            "password",
+            "apikey",
+            "api_key",
+            "key",
+            "token",
+            "refresh_token",
+            "quote",
+            "selection",
+            "text",
+            "body",
+            "prompt",
+            "transcript"
+    );
+
+    private LogSanitizer() {
+    }
+
+    public static String sanitizeText(String input) {
+        if (input == null || input.isEmpty()) {
+            return input;
+        }
+        return BEARER_OR_KEY_PATTERN.matcher(input).replaceAll(REDACTED);
+    }
+
+    public static boolean isSensitiveFieldName(String fieldName) {
+        if (fieldName == null) {
+            return false;
+        }
+        String normalized = fieldName.trim().toLowerCase(Locale.ROOT);
+        return SENSITIVE_FIELD_NAMES.contains(normalized);
+    }
+}

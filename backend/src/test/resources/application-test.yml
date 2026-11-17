@@ -1,0 +1,10 @@
+logging:
+  structured:
+    format:
+      console: ecs
+
+ancora:
+  app:
+    environment: test
+  storage:
+    health-enabled: false

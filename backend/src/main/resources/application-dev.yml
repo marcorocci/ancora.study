@@ -1,0 +1,12 @@
+# Profilo di sviluppo locale (Marco PC + docker-compose.dev.yml)
+springdoc:
+  swagger-ui:
+    enabled: true
+
+ancora:
+  app:
+    environment: development
+    public-url: http://localhost:5173
+    files-url: http://localhost:3900
+  storage:
+    health-enabled: false
