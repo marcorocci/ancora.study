@@ -1,0 +1,47 @@
+# Ambiente di sviluppo locale (Marco PC): avvia solo i servizi di supporto leggeri.
+# Backend e frontend girano sul PC con ricaricamento automatico (vedi README.md).
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: ancora
+      POSTGRES_USER: ancora
+      POSTGRES_PASSWORD: ancora_dev_password
+    volumes:
+      - ancora_dev_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ancora -d ancora"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  garage:
+    image: dxflrs/garage:v1.0.1
+    ports:
+      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:3903:3903"
+    volumes:
+      - ./garage/garage.dev.toml:/etc/garage.toml:ro
+      - ancora_dev_garage_meta:/var/lib/garage/meta
+      - ancora_dev_garage_data:/var/lib/garage/data
+
+  mailpit:
+    image: axllent/mailpit:v1.22
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+  wiremock:
+    image: wiremock/wiremock:3.9.2-alpine
+    ports:
+      - "127.0.0.1:8089:8080"
+    volumes:
+      - ./wiremock:/home/wiremock:ro
+
+volumes:
+  ancora_dev_pg:
+  ancora_dev_garage_meta:
+  ancora_dev_garage_data:

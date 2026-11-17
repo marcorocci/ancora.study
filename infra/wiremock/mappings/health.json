@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/__mock/status"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "status": "ok",
+      "service": "ancora-wiremock-dev"
+    }
+  }
+}

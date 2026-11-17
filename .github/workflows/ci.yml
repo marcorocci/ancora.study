@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - "fase-*"
+  pull_request:
+    branches:
+      - master
+  schedule:
+    # Suite completa notturna (Chromium + WebKit + Firefox) — 02:30 UTC
+    - cron: "30 2 * * *"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Java 21, Testcontainers, JaCoCo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Build, test (JUnit 5 + Testcontainers Postgres 17/pgvector) & JaCoCo >= 80%
+        working-directory: backend
+        run: mvn -B verify
+
+  frontend:
+    name: Frontend (TypeScript, Vitest, Bundle <= 200 KB, Playwright + axe)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: "true"
+      PLAYWRIGHT_FULL_MATRIX: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (TypeScript strict)
+        working-directory: frontend
+        run: pnpm run typecheck
+
+      - name: Unit tests & translation key parity & coverage >= 70% (NF-32)
+        working-directory: frontend
+        run: pnpm run test:coverage
+
+      - name: Production build & initial JS bundle check <= 200 KB gzip (NF-20)
+        working-directory: frontend
+        run: |
+          pnpm run build
+          pnpm run check:bundle
+
+      - name: Install Playwright browsers
+        working-directory: frontend
+        run: |
+          if [ "$PLAYWRIGHT_FULL_MATRIX" = "true" ]; then
+            pnpm exec playwright install --with-deps chromium firefox webkit
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+
+      - name: E2E & WCAG 2.1 AA accessibility tests on 390px and 1280px (NF-30, NF-31, NF-33)
+        working-directory: frontend
+        run: pnpm run test:e2e
+
+  infra:
+    name: Infra (Docker Compose validation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.dev.yml
+        run: docker compose -f infra/docker-compose.dev.yml config -q
+
+      - name: Generate test .env and validate production docker-compose.yml (NF-42)
+        run: |
+          bash -n infra/scripts/generate-env.sh
+          bash -n infra/scripts/init-db.sh
+          bash -n infra/scripts/init-garage.sh
+          bash -n infra/scripts/check-health.sh
+          ./infra/scripts/generate-env.sh
+          docker compose --env-file infra/.env -f infra/docker-compose.yml config -q

@@ -1,0 +1,342 @@
+# Manuale di installazione sulla VPS (`MANUALE-VPS.md`)
+
+Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
+
+> **Stato del manuale (Fase 0):** sono completi e operativi i capitoli **1, 2, 3 (GlitchTip e Umami), 4, 5, 6 e 7 (verifiche base)**. I capitoli relativi a Mailgun/Google (Fase 1), YouTube/video (Fase 7) e backup/aggiornamenti/monitoraggio/problemi frequenti (Fase 8) verranno completati nelle rispettive fasi come previsto da `docs/SPEC.md`.
+
+---
+
+## 1. Prerequisiti
+
+### 1.1 Verifica versioni software e spazio disco
+
+Collegati in SSH alla VPS e controlla le versioni installate (minimi richiesti: **Docker Engine >= 24.0**, **Docker Compose v2 >= 2.24**, **Apache >= 2.4.52**, almeno **30 GB** liberi iniziali):
+
+```bash
+docker --version
+docker compose version
+apache2 -v
+df -h /
+free -h
+```
+
+**Risultato atteso:** Docker e `docker compose` rispondono con le rispettive versioni; `/` mostra lo spazio disponibile; `apache2 -v` conferma Apache 2.4.x.
+
+### 1.2 Creazione dell'utente dedicato non-root e della cartella `/opt/ancora`
+
+Non eseguire mai l'applicazione come `root`. Crea l'utente di servizio `ancora` (aggiungendolo al gruppo `docker`) e la cartella `/opt/ancora`:
+
+```bash
+sudo id -u ancora >/dev/null 2>&1 || sudo useradd --system --create-home --home-dir /home/ancora --shell /bin/bash ancora
+sudo usermod -aG docker ancora
+sudo mkdir -p /opt/ancora
+sudo chown -R ancora:ancora /opt/ancora
+```
+
+**Verifica:**
+
+```bash
+id ancora
+ls -ld /opt/ancora
+```
+
+**Risultato atteso:** `ancora` appartiene al gruppo `docker` e `/opt/ancora` ha proprietario `ancora:ancora`.
+
+### 1.3 Verifica porte locali non occupate
+
+Ancora espone le sue porte **esclusivamente su `127.0.0.1`** (mai su `0.0.0.0`) per non interferire con Apache (`80`/`443`), Webmin (`10000`) o Calibre. Verifica che le porte locali scelte siano libere:
+
+| Porta locale (`127.0.0.1`) | Servizio Ancora | Variabile `.env` se vuoi cambiarla |
+| --- | --- | --- |
+| `8080` | Backend API Spring Boot | `API_PORT` |
+| `3000` | Frontend statico Nginx | `FRONTEND_PORT` |
+| `3900` | Garage S3 API (`files.ancora.study`) | `GARAGE_S3_PORT` |
+| `3903` | Garage Admin (solo locale) | `GARAGE_ADMIN_PORT` |
+| `8000` | GlitchTip (`errors.ancora.study`) | `GLITCHTIP_PORT` |
+| `3001` | Umami (`/stats/` o sottodominio) | `UMAMI_PORT` |
+
+```bash
+sudo ss -tulpn | grep -E ':(8080|3000|3900|3903|8000|3001)\b' || echo "Tutte le porte sono libere"
+```
+
+Se una porta fosse già usata da Calibre o da un altro tuo servizio (ad esempio `8080`), ti basterà cambiare il valore corrispondente in `/opt/ancora/infra/.env` e nella riga `ProxyPass` del file Apache (Capitolo 5).
+
+---
+
+## 2. DNS
+
+Nel pannello DNS del registrar di **`ancora.study`**, imposta i seguenti record puntando all'indirizzo IPv4 (e IPv6, se usato) della VPS:
+
+| Nome / Host | Tipo | Valore | TTL | Scopo |
+| --- | --- | --- | --- | --- |
+| `@` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | App principale (`ancora.study`) |
+| `www` | `CNAME` | `ancora.study.` | 3600 | Redirect verso `ancora.study` |
+| `files` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Storage S3 URL firmati (`files.ancora.study`) |
+| `staging` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Ambiente di prova (`staging.ancora.study`) |
+| `errors` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Cruscotto privato GlitchTip (`errors.ancora.study`) |
+
+*(I record SPF, DKIM e DMARC per Mailgun UE verranno aggiunti nella Fase 1.)*
+
+**Verifica propagazione DNS:**
+
+```bash
+dig +short A ancora.study
+dig +short A files.ancora.study
+dig +short A errors.ancora.study
+```
+
+**Risultato atteso:** tutti e tre restituiscono `<IP_PUBBLICO_VPS>`. Attendi che rispondano prima di richiedere i certificati Let's Encrypt al Capitolo 5.
+
+---
+
+## 3. Servizi esterni e self-hosted di monitoraggio
+
+### 3.1 GlitchTip self-hosted (`NF-43`)
+
+GlitchTip gira direttamente dentro `infra/docker-compose.yml` (servizi `glitchtip-web`, `glitchtip-worker` e `redis`, appoggiandosi al database `glitchtip` nello stesso PostgreSQL 17). La registrazione pubblica è disattivata (`ENABLE_USER_REGISTRATION=false`).
+
+Dopo il primo avvio (Capitolo 6), creerai il tuo utente amministratore e un progetto **Backend** e uno **Frontend** per ottenere le due stringhe `DSN` da inserire in `.env`:
+
+```bash
+cd /opt/ancora
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml \
+  exec glitchtip-web ./manage.py createsuperuser
+```
+
+### 3.2 Umami self-hosted senza cookie (`NF-44`)
+
+Umami gira in `infra/docker-compose.yml` (servizio `umami` sul database `umami`) e viene servito sotto `https://ancora.study/stats/` così non usa cookie né domini terzi (nessun banner cookie necessario).
+
+Dopo il primo avvio (Capitolo 6):
+1. Accedi all'interfaccia di amministrazione Umami (tramite tunnel SSH `ssh -L 3001:127.0.0.1:3001 utente@vps` aprendo `http://localhost:3001`, login iniziale `admin` / `umami`) e **cambia subito la password**.
+2. Aggiungi il sito `ancora.study`, copia il `Website ID` e imposta in `infra/.env`:
+   - `UMAMI_SCRIPT_URL=/stats/script.js`
+   - `UMAMI_WEBSITE_ID=<uuid-generato-da-umami>`
+
+### 3.3 Mailgun UE e Google Cloud OAuth *(Fase 1 e Fase 7)*
+
+*(Sezione completata nella Fase 1 per Mailgun UE / Google Login e nella Fase 7 per YouTube Data API.)*
+
+---
+
+## 4. Scaricamento del codice e file `.env`
+
+### 4.1 Clona il repository in `/opt/ancora`
+
+```bash
+sudo -u ancora git clone https://github.com/marcorocci/ancora.study.git /opt/ancora
+cd /opt/ancora
+```
+
+### 4.2 Creazione e messa in sicurezza di `infra/.env`
+
+Puoi generare automaticamente tutti i segreti crittografici casuali usando lo script idempotente incluso (`infra/scripts/generate-env.sh`):
+
+```bash
+cd /opt/ancora
+sudo -u ancora chmod +x infra/scripts/*.sh
+sudo -u ancora ./infra/scripts/generate-env.sh
+```
+
+> **Cosa fa `generate-env.sh`:** copia `infra/.env.example` in `infra/.env` (se non esiste già), imposta permessi `600` (leggibile solo dall'utente `ancora`), sostituisce solo i segnaposto `CHANGE_ME_...` con valori casuali generati da `openssl rand` senza mai sovrascrivere segreti già configurati, e genera `infra/garage/garage.toml` a partire da `garage.toml.template`.
+
+#### Procedura manuale equivalente (anche senza script)
+
+Se preferisci fare tutto a mano senza eseguire `generate-env.sh`:
+
+```bash
+cd /opt/ancora/infra
+sudo -u ancora cp .env.example .env
+sudo -u ancora chmod 600 .env
+```
+
+Genera ciascun segreto con i seguenti comandi e incollalo nella relativa riga di `/opt/ancora/infra/.env`:
+
+| Variabile in `infra/.env` | Descrizione | Comando per generarla |
+| --- | --- | --- |
+| `DB_PASSWORD` | Password dell'utente PostgreSQL `ancora` | `openssl rand -hex 24` |
+| `MASTER_ENCRYPTION_KEY` | Chiave master AES-256-GCM (32 byte in Base64) per cifrare chiavi BYOK e token OAuth (`NF-04`, `NF-14`) | `openssl rand -base64 32` |
+| `GARAGE_RPC_SECRET` | Segreto RPC interno di Garage (32 byte esadecimali) | `openssl rand -hex 32` |
+| `GARAGE_ADMIN_TOKEN` | Token API admin locale di Garage | `openssl rand -hex 32` |
+| `GLITCHTIP_SECRET_KEY` | Chiave segreta Django di GlitchTip | `openssl rand -hex 32` |
+| `UMAMI_APP_SECRET` | Segreto applicativo di Umami | `openssl rand -hex 32` |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Credenziali S3 dell'app verso Garage | Generate al Capitolo 6.2 da `garage key create` |
+
+Se procedi a mano, crea anche `/opt/ancora/infra/garage/garage.toml` sostituendo `__GARAGE_RPC_SECRET__` e `__GARAGE_ADMIN_TOKEN__` coi due valori appena messi in `.env` e imposta `chmod 600 /opt/ancora/infra/garage/garage.toml`.
+
+**Verifica permessi del file `.env`:**
+
+```bash
+stat -c "%a %U:%G %n" /opt/ancora/infra/.env
+```
+
+**Risultato atteso:** `600 ancora:ancora /opt/ancora/infra/.env`.
+
+---
+
+## 5. Configurazione di Apache (Reverse Proxy + HTTPS + HSTS)
+
+Questa configurazione **non tocca `apache2.conf` né gli altri file in `/etc/apache2/sites-enabled/`** (Webmin, Calibre o altri siti restano intatti).
+
+### 5.1 Abilita i moduli Apache necessari
+
+```bash
+sudo a2enmod proxy proxy_http headers ssl rewrite deflate brotli
+sudo apache2ctl configtest
+```
+
+**Risultato atteso:** `Syntax OK`.
+
+### 5.2 Emissione iniziale dei certificati Let's Encrypt (`certbot`)
+
+Crea prima due virtual host HTTP minimi temporanei oppure usa `certbot --apache` per ottenere i certificati di `ancora.study` e `files.ancora.study`:
+
+```bash
+sudo certbot certonly --apache -d ancora.study -d www.ancora.study
+sudo certbot certonly --apache -d files.ancora.study
+```
+
+**Verifica:**
+
+```bash
+sudo ls -l /etc/letsencrypt/live/ancora.study/fullchain.pem
+sudo ls -l /etc/letsencrypt/live/files.ancora.study/fullchain.pem
+```
+
+### 5.3 Attivazione dei VirtualHost di Ancora
+
+Copia i file pronti da `/opt/ancora/infra/apache/` in `/etc/apache2/sites-available/`:
+
+```bash
+sudo cp /opt/ancora/infra/apache/ancora.study.conf /etc/apache2/sites-available/ancora.study.conf
+sudo cp /opt/ancora/infra/apache/files.ancora.study.conf /etc/apache2/sites-available/files.ancora.study.conf
+
+sudo a2ensite ancora.study.conf files.ancora.study.conf
+sudo apache2ctl configtest
+sudo systemctl reload apache2
+```
+
+> **Punti chiave già configurati nei due file:**
+> - **Redirect 301 da HTTP a HTTPS** + header `Strict-Transport-Security: max-age=31536000; includeSubDomains` (`NF-01`).
+> - **Streaming SSE senza buffering** su `/api/v1/ai/actions` (`flushpackets=on`, `no-gzip`).
+> - **Supporto Range Request (`206 Partial Content`) e firme S3 integre** su `files.ancora.study` (`AllowEncodedSlashes NoDecode`, `nocanon`, `LimitRequestBody 2147483648` fino a 2 GB).
+
+**Risultato atteso:** `Syntax OK` e `reload` completato senza errori (`sudo systemctl status apache2` attivo).
+
+---
+
+## 6. Primo avvio
+
+### 6.1 Avvio del database e di Garage
+
+Avvia inizialmente PostgreSQL 17 e Garage:
+
+```bash
+cd /opt/ancora
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d postgres garage
+```
+
+Verifica i database (`ancora`, `umami`, `glitchtip`) e l'estensione `pgvector` con lo script idempotente `init-db.sh`:
+
+```bash
+sudo -u ancora ./infra/scripts/init-db.sh
+```
+
+*(Senza script: `sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec postgres psql -U ancora -d ancora -c '\dx'` deve elencare `pgcrypto` e `vector` dopo la migrazione Flyway.)*
+
+### 6.2 Inizializzazione di Garage (layout, bucket `ancora-files`, chiavi S3)
+
+Esegui lo script idempotente `init-garage.sh`, che assegna il ruolo al nodo Garage, crea il bucket `ancora-files`, genera la chiave S3 e aggiorna `S3_ACCESS_KEY` e `S3_SECRET_KEY` in `infra/.env`:
+
+```bash
+cd /opt/ancora
+sudo -u ancora ./infra/scripts/init-garage.sh
+```
+
+#### Procedura manuale equivalente (senza script)
+
+1. Leggi il Node ID:
+   ```bash
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec garage /garage status
+   ```
+2. Assegna layout, crea bucket e chiave:
+   ```bash
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec garage /garage layout assign -z eu1 -c 500G <NODE_ID>
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec garage /garage layout apply --version 1
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec garage /garage bucket create ancora-files
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec garage /garage key create ancora-app-key
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec garage /garage bucket allow --read --write --owner ancora-files --key ancora-app-key
+   ```
+3. Copia `Key ID` e `Secret key` mostrati a schermo dentro `S3_ACCESS_KEY` e `S3_SECRET_KEY` in `/opt/ancora/infra/.env`.
+
+### 6.3 Avvio completo di tutti i servizi (`NF-42`)
+
+```bash
+cd /opt/ancora
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --build
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec glitchtip-web ./manage.py migrate
+```
+
+All'avvio di `backend-api`, **Flyway** applica automaticamente la migrazione iniziale (`V1__initial_foundation.sql`, incluse le estensioni `pgcrypto` e `vector`).
+
+---
+
+## 7. Verifiche
+
+Esegui lo script di controllo `infra/scripts/check-health.sh`:
+
+```bash
+cd /opt/ancora
+PUBLIC_DOMAIN=ancora.study ./infra/scripts/check-health.sh
+```
+
+Oppure verifica manualmente ciascun punto:
+
+```bash
+# 1. Stato dei container (tutti Up / healthy)
+sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/infra/docker-compose.yml ps
+
+# 2. Health check locale del backend (atteso: {"status":"UP"})
+curl -fsS http://127.0.0.1:8080/actuator/health && echo
+
+# 3. Redirect HTTP -> HTTPS (atteso: HTTP/1.1 301 Moved Permanently verso https://ancora.study/)
+curl -I http://ancora.study/
+
+# 4. HTTPS + HSTS + Health pubblico tramite Apache (atteso: HTTP/2 200 + strict-transport-security)
+curl -fsSI https://ancora.study/actuator/health
+
+# 5. Stato API v1 pubblico
+curl -fsS https://ancora.study/api/v1/system/status && echo
+```
+
+*(Le verifiche di invio email, login Google, caricamento PDF/video e trascrizione verranno aggiunte nelle Fasi 1, 2 e 7.)*
+
+---
+
+## 8. Sicurezza *(completamento in Fase 8)*
+
+Regola immediata già attiva in Fase 0: nel file `infra/docker-compose.yml` **nessun container pubblica porte su `0.0.0.0`** (solo `127.0.0.1`). Verifica dall'esterno o con `sudo ss -tulpn | grep -v 127.0.0.1` che restino esposte solo `22`, `80`, `443` (e le eventuali porte preesistenti della tua VPS).
+
+---
+
+## 9. Backup e ripristino *(Fase 8 — `NF-40`)*
+
+*(Verrà completato nella Fase 8 con `restic` locale 14 giorni + esterno UE 30 giorni e test di ripristino passo per passo.)*
+
+---
+
+## 10. Aggiornamenti e rollback *(Fase 8)*
+
+*(Verrà completato nella Fase 8 con tag di versione immagini, migrazioni e procedura di rollback.)*
+
+---
+
+## 11. Monitoraggio *(Fase 8)*
+
+*(Verrà completato nella Fase 8 con allarmi disco, rotazione log e coda lavori ffmpeg.)*
+
+---
+
+## 12. Problemi frequenti *(Fase 8)*
+
+*(Verrà completato nella Fase 8.)*

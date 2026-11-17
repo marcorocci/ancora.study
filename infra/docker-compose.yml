@@ -1,0 +1,221 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ancora}
+      POSTGRES_USER: ${DB_USER:-ancora}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Imposta DB_PASSWORD nel file .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-databases.sql:/docker-entrypoint-initdb.d/10-init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    cpus: 1.5
+    mem_limit: 2g
+    logging: *default-logging
+    networks:
+      - internal
+
+  garage:
+    image: dxflrs/garage:v1.0.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GARAGE_S3_PORT:-3900}:3900"
+      - "127.0.0.1:${GARAGE_ADMIN_PORT:-3903}:3903"
+    volumes:
+      - ./garage/garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    cpus: 0.75
+    mem_limit: 512m
+    logging: *default-logging
+    networks:
+      - internal
+
+  backend-api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    image: ancora-backend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      garage:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: api
+      APP_ENV: ${APP_ENV:-production}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://ancora.study}
+      APP_FILES_URL: ${APP_FILES_URL:-https://files.ancora.study}
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-ancora}
+      DB_USER: ${DB_USER:-ancora}
+      DB_PASSWORD: ${DB_PASSWORD:?Imposta DB_PASSWORD nel file .env}
+      S3_ENDPOINT: http://garage:3900
+      S3_PUBLIC_ENDPOINT: ${APP_FILES_URL:-https://files.ancora.study}
+      S3_REGION: ${S3_REGION:-garage}
+      S3_BUCKET: ${S3_BUCKET:-ancora-files}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Imposta S3_ACCESS_KEY nel file .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?Imposta S3_SECRET_KEY nel file .env}
+      S3_HEALTH_ENABLED: ${S3_HEALTH_ENABLED:-true}
+      GLITCHTIP_DSN: ${GLITCHTIP_BACKEND_DSN:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    cpus: 1.5
+    mem_limit: 1536m
+    logging: *default-logging
+    networks:
+      - internal
+
+  backend-worker:
+    image: ancora-backend:${APP_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend-api:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: worker
+      APP_ENV: ${APP_ENV:-production}
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-ancora}
+      DB_USER: ${DB_USER:-ancora}
+      DB_PASSWORD: ${DB_PASSWORD:?Imposta DB_PASSWORD nel file .env}
+      S3_ENDPOINT: http://garage:3900
+      S3_PUBLIC_ENDPOINT: ${APP_FILES_URL:-https://files.ancora.study}
+      S3_REGION: ${S3_REGION:-garage}
+      S3_BUCKET: ${S3_BUCKET:-ancora-files}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Imposta S3_ACCESS_KEY nel file .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?Imposta S3_SECRET_KEY nel file .env}
+      S3_HEALTH_ENABLED: "false"
+      GLITCHTIP_DSN: ${GLITCHTIP_BACKEND_DSN:-}
+    cpus: 2.0
+    mem_limit: 2g
+    logging: *default-logging
+    networks:
+      - internal
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_APP_ENV: ${APP_ENV:-production}
+        VITE_GLITCHTIP_DSN: ${GLITCHTIP_FRONTEND_DSN:-}
+        VITE_UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-}
+        VITE_UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+    image: ancora-frontend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      backend-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    cpus: 0.5
+    mem_limit: 256m
+    logging: *default-logging
+    networks:
+      - internal
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    cpus: 0.25
+    mem_limit: 192m
+    logging: *default-logging
+    networks:
+      - internal
+
+  glitchtip-web:
+    image: glitchtip/glitchtip:v4.1
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${GLITCHTIP_PORT:-8000}:8080"
+    environment:
+      DATABASE_URL: postgres://${DB_USER:-ancora}:${DB_PASSWORD}@postgres:5432/glitchtip
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?Imposta GLITCHTIP_SECRET_KEY nel file .env}
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-https://errors.ancora.study}
+      DEFAULT_FROM_EMAIL: ${MAIL_FROM:-noreply@ancora.study}
+      ENABLE_USER_REGISTRATION: "false"
+      PORT: "8080"
+    cpus: 0.75
+    mem_limit: 768m
+    logging: *default-logging
+    networks:
+      - internal
+
+  glitchtip-worker:
+    image: glitchtip/glitchtip:v4.1
+    command: ./bin/run-celery-with-beat.sh
+    restart: unless-stopped
+    depends_on:
+      glitchtip-web:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://${DB_USER:-ancora}:${DB_PASSWORD}@postgres:5432/glitchtip
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?Imposta GLITCHTIP_SECRET_KEY nel file .env}
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-https://errors.ancora.study}
+      DEFAULT_FROM_EMAIL: ${MAIL_FROM:-noreply@ancora.study}
+      ENABLE_USER_REGISTRATION: "false"
+    cpus: 0.5
+    mem_limit: 768m
+    logging: *default-logging
+    networks:
+      - internal
+
+  umami:
+    image: ghcr.io/umami-software/umami:postgresql-latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${UMAMI_PORT:-3001}:3000"
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-ancora}:${DB_PASSWORD}@postgres:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET:?Imposta UMAMI_APP_SECRET nel file .env}
+      DISABLE_TELEMETRY: "1"
+    cpus: 0.5
+    mem_limit: 512m
+    logging: *default-logging
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  garage_meta:
+  garage_data:
