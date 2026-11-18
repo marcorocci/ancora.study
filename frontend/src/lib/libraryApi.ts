@@ -1,0 +1,158 @@
+import { apiFetch } from './api';
+
+export interface TagSummary {
+  id: string;
+  name: string;
+}
+
+export interface TagItem {
+  id: string;
+  name: string;
+  documentCount: number;
+}
+
+export interface DocumentItem {
+  id: string;
+  title: string;
+  author: string | null;
+  language: string | null;
+  originalFormat: string;
+  renderKind: 'pdf' | 'ebook' | 'media' | string;
+  category: 'book' | 'document' | 'media' | string;
+  hasCover: boolean;
+  sizeBytes: number;
+  pageCount: number | null;
+  progress: number;
+  status: 'uploaded' | 'processing' | 'ready' | 'failed' | string;
+  error: string | null;
+  tags: TagSummary[];
+  lastOpenedAt: string | null;
+  createdAt: string;
+}
+
+export interface DocumentPage {
+  items: DocumentItem[];
+  nextCursor: string | null;
+  totalCount: number;
+}
+
+export type LibrarySort = 'last_read' | 'created_at' | 'title';
+export type LibraryCategoryFilter = 'all' | 'book' | 'document' | 'media';
+
+export interface ListDocumentsParams {
+  q?: string;
+  tagIds?: string[];
+  format?: string;
+  category?: LibraryCategoryFilter;
+  sort?: LibrarySort;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface PatchDocumentPayload {
+  title?: string;
+  author?: string;
+  language?: string;
+}
+
+export const LIBRARY_QUERY_KEY = ['documents'] as const;
+export const TAGS_QUERY_KEY = ['tags'] as const;
+
+export async function fetchDocuments(params: ListDocumentsParams = {}): Promise<DocumentPage> {
+  const search = new URLSearchParams();
+  if (params.q && params.q.trim()) {
+    search.set('q', params.q.trim());
+  }
+  if (params.tagIds && params.tagIds.length > 0) {
+    for (const tagId of params.tagIds) {
+      search.append('tag', tagId);
+    }
+  }
+  if (params.format && params.format !== 'all') {
+    search.set('format', params.format);
+  }
+  if (params.category && params.category !== 'all') {
+    search.set('category', params.category);
+  }
+  if (params.sort) {
+    search.set('sort', params.sort);
+  }
+  if (params.cursor) {
+    search.set('cursor', params.cursor);
+  }
+  if (params.limit) {
+    search.set('limit', String(params.limit));
+  }
+  const qs = search.toString();
+  const res = await apiFetch<Partial<DocumentPage> | undefined>(
+    `/api/v1/documents${qs ? `?${qs}` : ''}`
+  );
+  return {
+    items: Array.isArray(res?.items) ? res.items : [],
+    nextCursor: res?.nextCursor ?? null,
+    totalCount: typeof res?.totalCount === 'number' ? res.totalCount : 0,
+  };
+}
+
+export async function fetchDocument(id: string): Promise<DocumentItem> {
+  return apiFetch<DocumentItem>(`/api/v1/documents/${encodeURIComponent(id)}`);
+}
+
+export async function patchDocument(
+  id: string,
+  payload: PatchDocumentPayload
+): Promise<DocumentItem> {
+  return apiFetch<DocumentItem>(`/api/v1/documents/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    json: payload,
+  });
+}
+
+export async function assignDocumentTags(id: string, tagIds: string[]): Promise<DocumentItem> {
+  return apiFetch<DocumentItem>(`/api/v1/documents/${encodeURIComponent(id)}/tags`, {
+    method: 'PUT',
+    json: { tagIds },
+  });
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  await apiFetch<void>(`/api/v1/documents/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchTags(): Promise<TagItem[]> {
+  const res = await apiFetch<TagItem[] | undefined>('/api/v1/tags');
+  return Array.isArray(res) ? res : [];
+}
+
+export async function createTag(name: string): Promise<TagItem> {
+  return apiFetch<TagItem>('/api/v1/tags', {
+    method: 'POST',
+    json: { name },
+  });
+}
+
+export async function renameTag(id: string, name: string): Promise<TagItem> {
+  return apiFetch<TagItem>(`/api/v1/tags/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    json: { name },
+  });
+}
+
+export async function deleteTag(id: string): Promise<void> {
+  await apiFetch<void>(`/api/v1/tags/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function formatBytesGb(bytes: number): string {
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb === 0) {
+    return '0';
+  }
+  if (gb < 0.01) {
+    return '< 0.01';
+  }
+  return gb.toFixed(2).replace(/\.?0+$/, '');
+}

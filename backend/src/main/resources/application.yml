@@ -118,6 +118,15 @@ ancora:
     register-window: ${RATELIMIT_REGISTER_WINDOW:10m}
     forgot-capacity: ${RATELIMIT_FORGOT_CAPACITY:5}
     forgot-window: ${RATELIMIT_FORGOT_WINDOW:10m}
+    upload-capacity: ${RATELIMIT_UPLOAD_CAPACITY:30}
+    upload-window: ${RATELIMIT_UPLOAD_WINDOW:1m}
+  library:
+    max-document-bytes: ${MAX_DOCUMENT_BYTES:209715200}
+    multipart-chunk-bytes: ${MULTIPART_CHUNK_BYTES:5242880}
+    signed-url-ttl: ${SIGNED_URL_TTL:5m}
+    upload-url-ttl: ${UPLOAD_URL_TTL:15m}
+    process-timeout: ${WORKER_PROCESS_TIMEOUT:5m}
+    worker-poll-delay-ms: ${WORKER_POLL_DELAY_MS:2000}
   mail:
     provider: ${MAIL_PROVIDER:mailgun}
     from: ${MAIL_FROM:noreply@ancora.study}

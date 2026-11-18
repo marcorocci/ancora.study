@@ -41,6 +41,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 case "/api/v1/auth/login" -> rateLimitService.checkLogin(clientIp);
                 case "/api/v1/auth/register" -> rateLimitService.checkRegister(clientIp);
                 case "/api/v1/auth/password/forgot" -> rateLimitService.checkForgotPassword(clientIp);
+                case "/api/v1/uploads" -> rateLimitService.checkUpload(clientIp);
                 default -> new RateLimitService.RateLimitDecision(true, 0L);
             };
 

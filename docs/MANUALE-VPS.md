@@ -319,7 +319,7 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec glitchtip-web ./manage.py migrate
 ```
 
-All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`, `V2__accounts_and_sessions.sql`).
+All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`, `V2__accounts_and_sessions.sql`, `V3__library_documents_tags_and_jobs.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`) e `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
 
 ### 6.4 Creazione / promozione del primo utente amministratore
 
@@ -371,8 +371,15 @@ Inoltre verifica dal tuo telefono su `https://ancora.study`:
 1. Registrazione con email → ricezione entro pochi secondi dell'email firmata DKIM da `noreply@ancora.study` (Mailgun UE) → clic sul link → scomparsa del banner di verifica.
 2. Recupero password da `/forgot-password` → ricezione link valido 1 ora → cambio password riuscito.
 3. Pulsante **Continua con Google** → redirect a Google → ritorno su `/library` (o `/register/complete-google` per un nuovo indirizzo Google).
+4. **Caricamento e pipeline documenti (`F-10`–`F-15`, `NF-05`, `NF-08`):**
+   - Premi **+ Aggiungi** → **Carica un file** e seleziona un PDF e un DOCX/EPUB: la barra di avanzamento invia i blocchi direttamente a `https://files.ancora.study` tramite URL firmati S3; entro pochi secondi `backend-worker` porta il documento a stato `ready` con miniatura WebP visibile in Libreria.
+   - Verifica che provando ad aprire direttamente un oggetto su `https://files.ancora.study/ancora-files/...` **senza** i parametri di firma compaia `403 Forbidden` (`NF-05`).
+   - Controlla i log del worker in caso di verifica:
+     ```bash
+     sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/infra/docker-compose.yml logs --tail=50 backend-worker
+     ```
 
-*(Le verifiche di caricamento PDF/video e trascrizione verranno aggiunte nelle Fasi 2 e 7.)*
+*(Le verifiche di caricamento video/audio e trascrizione verranno aggiunte nella Fase 7.)*
 
 ---
 

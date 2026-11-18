@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
 
 /**
- * Rate limiter basato su Bucket4j per login, registrazione e recupero password (NF-07).
+ * Rate limiter basato su Bucket4j per login, registrazione, recupero password e caricamento (NF-07).
  */
 @Service
 public class RateLimitService {
@@ -33,6 +33,10 @@ public class RateLimitService {
 
     public RateLimitDecision checkForgotPassword(String clientKey) {
         return consume("forgot:" + clientKey, properties.forgotCapacity(), properties.forgotWindow());
+    }
+
+    public RateLimitDecision checkUpload(String clientKey) {
+        return consume("upload:" + clientKey, properties.uploadCapacity(), properties.uploadWindow());
     }
 
     public void resetAll() {

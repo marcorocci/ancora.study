@@ -54,6 +54,22 @@ test.describe('Fase 0 — Fondamenta E2E & Accessibilità', () => {
       });
     });
 
+    await page.route('**/api/v1/tags', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([]),
+      });
+    });
+
+    await page.route('**/api/v1/documents**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], nextCursor: null, totalCount: 0 }),
+      });
+    });
+
     await page.goto('/library');
     await expect(page.getByRole('heading', { level: 1, name: 'Libreria' })).toBeVisible();
 

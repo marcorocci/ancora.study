@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+  <description>
+    <title-info>
+      <genre>science</genre>
+      <author>
+        <first-name>Galileo</first-name>
+        <last-name>Galilei</last-name>
+      </author>
+      <book-title>Osservazioni sul Moto dei Corpi</book-title>
+      <lang>it</lang>
+    </title-info>
+  </description>
+  <body>
+    <section>
+      <title><p>Capitolo Primo</p></title>
+      <p>La filosofia naturale è scritta in questo grandissimo libro che continuamente ci sta aperto innanzi agli occhi.</p>
+      <p>L'esperienza sensata e la dimostrazione necessaria guidano l'indagine scientifica.</p>
+    </section>
+  </body>
+</FictionBook>

@@ -1,30 +1,295 @@
-import { BookOpen, Info, Link2, MailWarning, Plus, Search, SlidersHorizontal, Upload } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  Info,
+  LayoutGrid,
+  Link2,
+  List,
+  Loader2,
+  MailWarning,
+  Pencil,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Tag,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { type ChangeEvent, type DragEvent, type FormEvent, useId, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
-import { EmptyState } from '../components/ui/ScreenStates';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
+import { ApiError } from '../lib/api';
+import {
+  createTag,
+  type DocumentItem,
+  deleteTag,
+  fetchDocuments,
+  fetchTags,
+  formatBytesGb,
+  LIBRARY_QUERY_KEY,
+  type LibraryCategoryFilter,
+  type LibrarySort,
+  renameTag,
+  TAGS_QUERY_KEY,
+} from '../lib/libraryApi';
+import { type UploadProgressInfo, uploadFileMultipart } from '../lib/multipartUpload';
 
-type LibraryFilter = 'all' | 'books' | 'documents' | 'media';
+type ViewMode = 'grid' | 'list';
+
+const SUPPORTED_FORMATS = [
+  'pdf',
+  'epub',
+  'mobi',
+  'azw3',
+  'fb2',
+  'cbz',
+  'docx',
+  'odt',
+  'rtf',
+  'txt',
+  'md',
+  'html',
+] as const;
+
+const FILE_ACCEPT =
+  '.pdf,.epub,.mobi,.azw3,.fb2,.cbz,.docx,.odt,.rtf,.txt,.md,.markdown,.html,.htm';
 
 export function LibraryPage() {
   const { t } = useI18n();
-  const { user } = useAuth();
-  const searchInputId = useId();
-  const [activeFilter, setActiveFilter] = useState<LibraryFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const { user, refreshUser } = useAuth();
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const filters: Array<{ id: LibraryFilter; label: string }> = [
+  const desktopSearchId = useId();
+  const mobileSearchId = useId();
+  const sortSelectId = useId();
+  const formatSelectId = useId();
+  const mobileSortId = useId();
+  const mobileFormatId = useId();
+  const newTagInputId = useId();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [category, setCategory] = useState<LibraryCategoryFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedFormat, setSelectedFormat] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<LibrarySort>('last_read');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    if (typeof window !== 'undefined') {
+      return window.localStorage.getItem('ancora.library.view') === 'list' ? 'list' : 'grid';
+    }
+    return 'grid';
+  });
+
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [tagsSheetOpen, setTagsSheetOpen] = useState(false);
+
+  // Stato upload multipart (F-10)
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [retryableFile, setRetryableFile] = useState<File | null>(null);
+
+  // Stato gestione tag (F-14)
+  const [newTagName, setNewTagName] = useState('');
+  const [editingTagId, setEditingTagId] = useState<string | null>(null);
+  const [editingTagValue, setEditingTagValue] = useState('');
+  const [tagError, setTagError] = useState<string | null>(null);
+
+  const selectedTagIds = searchParams.getAll('tag');
+  const isEmailVerified = user?.emailVerified ?? false;
+
+  const tagsQuery = useQuery({
+    queryKey: TAGS_QUERY_KEY,
+    queryFn: fetchTags,
+  });
+
+  const docsQuery = useInfiniteQuery({
+    queryKey: [
+      ...LIBRARY_QUERY_KEY,
+      {
+        q: searchQuery.trim(),
+        tagIds: selectedTagIds,
+        format: selectedFormat,
+        category,
+        sort: sortBy,
+      },
+    ],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      fetchDocuments({
+        q: searchQuery,
+        tagIds: selectedTagIds,
+        format: selectedFormat,
+        category,
+        sort: sortBy,
+        cursor: pageParam,
+        limit: 30,
+      }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    refetchInterval: (query) => {
+      const items = query.state.data?.pages.flatMap((p) => p.items) ?? [];
+      const hasPending = items.some(
+        (d) => d.status === 'uploaded' || d.status === 'processing'
+      );
+      return hasPending ? 2000 : false;
+    },
+  });
+
+  const createTagMut = useMutation({
+    mutationFn: (name: string) => createTag(name),
+    onSuccess: () => {
+      setNewTagName('');
+      setTagError(null);
+      void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
+    },
+    onError: (err) => {
+      setTagError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    },
+  });
+
+  const renameTagMut = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => renameTag(id, name),
+    onSuccess: () => {
+      setEditingTagId(null);
+      setEditingTagValue('');
+      setTagError(null);
+      void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+    },
+    onError: (err) => {
+      setTagError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    },
+  });
+
+  const deleteTagMut = useMutation({
+    mutationFn: (id: string) => deleteTag(id),
+    onSuccess: (_res, deletedId) => {
+      setTagError(null);
+      if (selectedTagIds.includes(deletedId)) {
+        const next = new URLSearchParams(searchParams);
+        next.delete('tag');
+        for (const tid of selectedTagIds.filter((x) => x !== deletedId)) {
+          next.append('tag', tid);
+        }
+        setSearchParams(next);
+      }
+      void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+    },
+  });
+
+  const handleChangeView = (nextView: ViewMode) => {
+    setViewMode(nextView);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('ancora.library.view', nextView);
+    }
+  };
+
+  const toggleTagFilter = (tagId: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('tag');
+    const exists = selectedTagIds.includes(tagId);
+    const updated = exists
+      ? selectedTagIds.filter((id) => id !== tagId)
+      : [...selectedTagIds, tagId];
+    for (const id of updated) {
+      next.append('tag', id);
+    }
+    setSearchParams(next);
+  };
+
+  const resetAllFilters = () => {
+    setCategory('all');
+    setSearchQuery('');
+    setSelectedFormat('all');
+    if (selectedTagIds.length > 0) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tag');
+      setSearchParams(next);
+    }
+  };
+
+  const startFileUpload = async (file: File) => {
+    if (!isEmailVerified || uploading) {
+      return;
+    }
+    setUploading(true);
+    setUploadError(null);
+    setRetryableFile(file);
+    setUploadProgress({ percent: 0, uploadedParts: 0, totalParts: 1, resumed: false });
+
+    try {
+      await uploadFileMultipart(file, {
+        onProgress: (info) => setUploadProgress(info),
+      });
+      setRetryableFile(null);
+      setUploadProgress(null);
+      setAddSheetOpen(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        refreshUser(),
+      ]);
+    } catch (err) {
+      setUploadError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      void startFileUpload(file);
+    }
+  };
+
+  const handleDropFile = (e: DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void startFileUpload(file);
+    }
+  };
+
+  const handleCreateTagSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!newTagName.trim()) {
+      return;
+    }
+    createTagMut.mutate(newTagName.trim());
+  };
+
+  const categories: Array<{ id: LibraryCategoryFilter; label: string }> = [
     { id: 'all', label: t('library.filters.all') },
-    { id: 'books', label: t('library.filters.books') },
-    { id: 'documents', label: t('library.filters.documents') },
+    { id: 'book', label: t('library.filters.books') },
+    { id: 'document', label: t('library.filters.documents') },
     { id: 'media', label: t('library.filters.media') },
   ];
 
-  const isEmailVerified = user?.emailVerified ?? false;
+  const allItems = docsQuery.data?.pages.flatMap((p) => p.items) ?? [];
+  const totalCount = docsQuery.data?.pages[0]?.totalCount ?? 0;
+  const hasActiveFilters =
+    category !== 'all' ||
+    searchQuery.trim().length > 0 ||
+    selectedFormat !== 'all' ||
+    selectedTagIds.length > 0;
+
+  const docsUsedGb = formatBytesGb(user?.storageUsedBytes ?? 0);
+  const docsQuotaGb = formatBytesGb(user?.storageQuotaBytes ?? 2 * 1024 * 1024 * 1024);
+  const mediaUsedGb = formatBytesGb(user?.videoUsedBytes ?? 0);
+  const mediaQuotaGb = formatBytesGb(user?.videoQuotaBytes ?? 5 * 1024 * 1024 * 1024);
 
   return (
     <main className="px-5 pt-5 pb-6 sidebar:px-10 sidebar:py-8 flex flex-col gap-5 max-w-[1200px]">
@@ -33,13 +298,13 @@ export function LibraryPage() {
           {t('library.title')}
         </h1>
 
-        <div className="hidden sidebar:flex items-center gap-2 min-h-touch w-[320px] max-w-full px-3 bg-surface border border-border-strong rounded-lg">
+        <div className="hidden sidebar:flex items-center gap-2 min-h-touch w-[300px] max-w-full px-3 bg-surface border border-border-strong rounded-lg">
           <Search size={18} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
-          <label htmlFor={searchInputId} className="sr-only">
+          <label htmlFor={desktopSearchId} className="sr-only">
             {t('library.searchLabel')}
           </label>
           <input
-            id={searchInputId}
+            id={desktopSearchId}
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -48,10 +313,36 @@ export function LibraryPage() {
           />
         </div>
 
+        <div className="flex items-center rounded-lg border border-border bg-surface p-0.5">
+          <button
+            type="button"
+            aria-label={t('library.viewGridAriaLabel')}
+            aria-pressed={viewMode === 'grid'}
+            onClick={() => handleChangeView('grid')}
+            className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+              viewMode === 'grid' ? 'bg-ink-solid text-on-ink' : 'text-text-muted hover:text-text'
+            }`}
+          >
+            <LayoutGrid size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label={t('library.viewListAriaLabel')}
+            aria-pressed={viewMode === 'list'}
+            onClick={() => handleChangeView('list')}
+            className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+              viewMode === 'list' ? 'bg-ink-solid text-on-ink' : 'text-text-muted hover:text-text'
+            }`}
+          >
+            <List size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </div>
+
         <Button
           variant="ghost"
           iconOnly
           className="sidebar:hidden"
+          onClick={() => setFilterSheetOpen(true)}
           aria-label={t('library.sortAndFilterAriaLabel')}
         >
           <SlidersHorizontal size={20} strokeWidth={2} aria-hidden="true" />
@@ -59,7 +350,10 @@ export function LibraryPage() {
 
         <Button
           variant="primary"
-          onClick={() => setAddSheetOpen(true)}
+          onClick={() => {
+            setUploadError(null);
+            setAddSheetOpen(true);
+          }}
           aria-label={t('library.addAriaLabel')}
           className="px-3 sidebar:px-4"
         >
@@ -68,30 +362,164 @@ export function LibraryPage() {
         </Button>
       </header>
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {filters.map((filter) => (
-          <Chip
-            key={filter.id}
-            active={activeFilter === filter.id}
-            onClick={() => setActiveFilter(filter.id)}
-          >
-            {filter.label}
-          </Chip>
-        ))}
+      {/* Barra ricerca compatta su mobile */}
+      <div className="flex sidebar:hidden items-center gap-2 min-h-touch px-3 bg-surface border border-border-strong rounded-lg">
+        <Search size={18} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
+        <label htmlFor={mobileSearchId} className="sr-only">
+          {t('library.searchLabel')}
+        </label>
+        <input
+          id={mobileSearchId}
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={t('library.searchPlaceholder')}
+          className="flex-grow min-w-0 min-h-touch border-0 bg-transparent text-base text-text outline-none placeholder:text-text-muted"
+        />
       </div>
 
-      <EmptyState
-        icon={<BookOpen size={22} strokeWidth={2} aria-hidden="true" />}
-        title={t('library.emptyTitle')}
-        description={t('library.emptyDescription')}
-        action={
-          <Button variant="primary" onClick={() => setAddSheetOpen(true)}>
-            <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
-            <span>{t('library.emptyAction')}</span>
-          </Button>
-        }
-      />
+      {/* Riga filtri categoria, tag e ordinamento */}
+      <div className="flex flex-wrap items-center gap-2">
+        {categories.map((cat) => (
+          <Chip
+            key={cat.id}
+            active={category === cat.id && selectedTagIds.length === 0}
+            onClick={() => {
+              setCategory(cat.id);
+              if (cat.id === 'all' && selectedTagIds.length > 0) {
+                const next = new URLSearchParams(searchParams);
+                next.delete('tag');
+                setSearchParams(next);
+              }
+            }}
+          >
+            {cat.label}
+          </Chip>
+        ))}
 
+        {(tagsQuery.data ?? []).map((tag) => (
+          <Chip
+            key={tag.id}
+            active={selectedTagIds.includes(tag.id)}
+            onClick={() => toggleTagFilter(tag.id)}
+          >
+            # {tag.name}
+          </Chip>
+        ))}
+
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setTagError(null);
+            setTagsSheetOpen(true);
+          }}
+          className="rounded-pill px-3.5 text-base-sm"
+        >
+          <Tag size={15} strokeWidth={2} aria-hidden="true" />
+          <span>{t('library.manageTagsButton')}</span>
+        </Button>
+
+        <span className="hidden sidebar:block flex-grow" />
+
+        <div className="hidden sidebar:flex items-center gap-2">
+          <label htmlFor={formatSelectId} className="sr-only">
+            {t('library.formatFilter.label')}
+          </label>
+          <select
+            id={formatSelectId}
+            value={selectedFormat}
+            onChange={(e) => setSelectedFormat(e.target.value)}
+            className="min-h-touch px-3 rounded-lg bg-surface border border-border text-base-sm text-text cursor-pointer"
+          >
+            <option value="all">{t('library.formatFilter.all')}</option>
+            {SUPPORTED_FORMATS.map((fmt) => (
+              <option key={fmt} value={fmt}>
+                {fmt.toUpperCase()}
+              </option>
+            ))}
+          </select>
+
+          <label htmlFor={sortSelectId} className="sr-only">
+            {t('library.sort.label')}
+          </label>
+          <select
+            id={sortSelectId}
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as LibrarySort)}
+            className="min-h-touch px-3 rounded-lg bg-surface border border-border text-base-sm text-text cursor-pointer"
+          >
+            <option value="last_read">{t('library.sort.lastRead')}</option>
+            <option value="created_at">{t('library.sort.createdAt')}</option>
+            <option value="title">{t('library.sort.title')}</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Contenuto libreria */}
+      {docsQuery.isLoading ? (
+        <LoadingState />
+      ) : docsQuery.isError ? (
+        <ErrorState onRetry={() => void docsQuery.refetch()} />
+      ) : allItems.length === 0 ? (
+        hasActiveFilters ? (
+          <EmptyState
+            icon={<Search size={22} strokeWidth={2} aria-hidden="true" />}
+            title={t('library.noMatchesTitle')}
+            description={t('library.noMatchesDescription')}
+            action={
+              <Button variant="secondary" onClick={resetAllFilters}>
+                {t('library.resetFilters')}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={<BookOpen size={22} strokeWidth={2} aria-hidden="true" />}
+            title={t('library.emptyTitle')}
+            description={t('library.emptyDescription')}
+            action={
+              <Button variant="primary" onClick={() => setAddSheetOpen(true)}>
+                <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+                <span>{t('library.emptyAction')}</span>
+              </Button>
+            }
+          />
+        )
+      ) : (
+        <section aria-label={t('library.title')} className="flex flex-col gap-4">
+          <h2 className="m-0 text-base-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
+            {t('library.allItemsHeading', { count: totalCount })}
+          </h2>
+
+          {viewMode === 'grid' ? (
+            <div className="grid grid-cols-3 sidebar:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-3 gap-y-5 sidebar:gap-x-5 sidebar:gap-y-6">
+              {allItems.map((doc) => (
+                <GridDocumentCard key={doc.id} doc={doc} />
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {allItems.map((doc) => (
+                <ListDocumentRow key={doc.id} doc={doc} />
+              ))}
+            </div>
+          )}
+
+          {docsQuery.hasNextPage && (
+            <div className="flex justify-center pt-2">
+              <Button
+                variant="secondary"
+                onClick={() => void docsQuery.fetchNextPage()}
+                disabled={docsQuery.isFetchingNextPage}
+              >
+                {docsQuery.isFetchingNextPage ? t('states.loading') : t('library.loadMore')}
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Foglio Aggiungi contenuto (Aggiungi.dc.html + F-10) */}
       <BottomSheet
         open={addSheetOpen}
         onOpenChange={setAddSheetOpen}
@@ -108,24 +536,90 @@ export function LibraryPage() {
           </div>
         )}
 
-        <div
-          aria-disabled={!isEmailVerified}
-          className={`flex items-center gap-3.5 p-4 bg-surface border border-dashed border-ink rounded-lg ${
-            !isEmailVerified ? 'opacity-60' : ''
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={FILE_ACCEPT}
+          onChange={handleFileInputChange}
+          disabled={!isEmailVerified || uploading}
+          data-testid="library-file-input"
+          className="sr-only"
+        />
+
+        <button
+          type="button"
+          disabled={!isEmailVerified || uploading}
+          onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={handleDropFile}
+          className={`min-h-touch w-full flex items-center gap-3.5 p-4 bg-surface border border-dashed border-ink rounded-lg text-left transition-colors ${
+            !isEmailVerified || uploading
+              ? 'opacity-60 cursor-not-allowed'
+              : 'cursor-pointer hover:bg-surface-muted'
           }`}
         >
           <span className="w-touch h-touch shrink-0 rounded-lg bg-ink-tint text-ink flex items-center justify-center">
-            <Upload size={22} strokeWidth={2} aria-hidden="true" />
+            {uploading ? (
+              <Loader2 size={22} strokeWidth={2} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Upload size={22} strokeWidth={2} aria-hidden="true" />
+            )}
           </span>
-          <div className="flex flex-col gap-1">
+          <span className="flex flex-col gap-1 min-w-0">
             <span className="text-lg font-semibold text-text">
               {t('library.addSheet.uploadTitle')}
             </span>
             <span className="text-base-sm text-text-muted">
               {t('library.addSheet.uploadFormats')}
             </span>
+          </span>
+        </button>
+
+        {uploadProgress && (
+          <div className="flex flex-col gap-1.5 p-3 rounded-lg bg-surface border border-border">
+            <div className="flex items-center justify-between text-base-sm font-medium text-text">
+              <span>
+                {t('library.addSheet.uploadingStatus', { percent: uploadProgress.percent })}
+              </span>
+              <span>{uploadProgress.percent}%</span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={uploadProgress.percent}
+              className="h-2 rounded-pill bg-surface-muted overflow-hidden"
+            >
+              <div
+                className="h-full bg-ink-solid transition-all"
+                style={{ width: `${uploadProgress.percent}%` }}
+              />
+            </div>
+            {uploadProgress.resumed && (
+              <span className="text-sm text-text-muted">{t('library.addSheet.resumedNote')}</span>
+            )}
           </div>
-        </div>
+        )}
+
+        {uploadError && (
+          <div
+            role="alert"
+            className="flex flex-col gap-2 p-3 rounded-lg bg-danger/10 border border-danger text-danger text-base-sm"
+          >
+            <span>{uploadError}</span>
+            {retryableFile && (
+              <div>
+                <Button
+                  variant="secondary"
+                  onClick={() => void startFileUpload(retryableFile)}
+                  disabled={uploading}
+                >
+                  {t('library.addSheet.retryUpload')}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div
           aria-disabled={!isEmailVerified}
@@ -147,10 +641,276 @@ export function LibraryPage() {
         </div>
 
         <div className="flex flex-col gap-1 text-sm text-text-muted">
-          <span>{t('library.addSheet.quotaDocs')}</span>
-          <span>{t('library.addSheet.quotaMedia')}</span>
+          <span>
+            {t('library.addSheet.quotaDocsDynamic', { used: docsUsedGb, quota: docsQuotaGb })}
+          </span>
+          <span>
+            {t('library.addSheet.quotaMediaDynamic', { used: mediaUsedGb, quota: mediaQuotaGb })}
+          </span>
+        </div>
+      </BottomSheet>
+
+      {/* Foglio Ordina e filtra (mobile) */}
+      <BottomSheet
+        open={filterSheetOpen}
+        onOpenChange={setFilterSheetOpen}
+        title={t('library.sortAndFilterAriaLabel')}
+        closeLabel={t('library.addSheet.close')}
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={mobileSortId} className="text-base-sm font-semibold text-text">
+              {t('library.sort.label')}
+            </label>
+            <select
+              id={mobileSortId}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as LibrarySort)}
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
+            >
+              <option value="last_read">{t('library.sort.lastRead')}</option>
+              <option value="created_at">{t('library.sort.createdAt')}</option>
+              <option value="title">{t('library.sort.title')}</option>
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={mobileFormatId} className="text-base-sm font-semibold text-text">
+              {t('library.formatFilter.label')}
+            </label>
+            <select
+              id={mobileFormatId}
+              value={selectedFormat}
+              onChange={(e) => setSelectedFormat(e.target.value)}
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
+            >
+              <option value="all">{t('library.formatFilter.all')}</option>
+              {SUPPORTED_FORMATS.map((fmt) => (
+                <option key={fmt} value={fmt}>
+                  {fmt.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Foglio Gestione Tag (F-14) */}
+      <BottomSheet
+        open={tagsSheetOpen}
+        onOpenChange={setTagsSheetOpen}
+        title={t('library.tagsSheet.title')}
+        closeLabel={t('library.addSheet.close')}
+      >
+        <form onSubmit={handleCreateTagSubmit} className="flex items-center gap-2">
+          <label htmlFor={newTagInputId} className="sr-only">
+            {t('library.tagsSheet.newPlaceholder')}
+          </label>
+          <input
+            id={newTagInputId}
+            type="text"
+            maxLength={80}
+            value={newTagName}
+            onChange={(e) => setNewTagName(e.target.value)}
+            placeholder={t('library.tagsSheet.newPlaceholder')}
+            className="flex-grow min-w-0 min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
+          />
+          <Button type="submit" variant="primary" disabled={createTagMut.isPending}>
+            {t('library.tagsSheet.create')}
+          </Button>
+        </form>
+
+        {tagError && (
+          <p role="alert" className="m-0 text-base-sm text-danger">
+            {tagError}
+          </p>
+        )}
+
+        <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto">
+          {(tagsQuery.data ?? []).length === 0 ? (
+            <p className="m-0 text-base-sm text-text-muted py-2">{t('library.tagsSheet.empty')}</p>
+          ) : (
+            (tagsQuery.data ?? []).map((tag) => (
+              <div
+                key={tag.id}
+                className="flex items-center gap-2 p-2 rounded-lg bg-surface border border-border"
+              >
+                {editingTagId === tag.id ? (
+                  <>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={editingTagValue}
+                      onChange={(e) => setEditingTagValue(e.target.value)}
+                      aria-label={t('library.tagsSheet.renameAria', { name: tag.name })}
+                      className="flex-grow min-w-0 min-h-touch px-2.5 rounded-md bg-paper border border-border-strong text-base text-text"
+                    />
+                    <Button
+                      variant="primary"
+                      iconOnly
+                      aria-label={t('library.tagsSheet.save')}
+                      onClick={() =>
+                        renameTagMut.mutate({ id: tag.id, name: editingTagValue.trim() })
+                      }
+                    >
+                      <Check size={18} strokeWidth={2} aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      iconOnly
+                      aria-label={t('library.tagsSheet.cancel')}
+                      onClick={() => setEditingTagId(null)}
+                    >
+                      <X size={18} strokeWidth={2} aria-hidden="true" />
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex-grow min-w-0 truncate text-base font-medium text-text px-2">
+                      # {tag.name}{' '}
+                      <span className="text-sm text-text-muted">({tag.documentCount})</span>
+                    </span>
+                    <Button
+                      variant="ghost"
+                      iconOnly
+                      aria-label={t('library.tagsSheet.renameAria', { name: tag.name })}
+                      onClick={() => {
+                        setEditingTagId(tag.id);
+                        setEditingTagValue(tag.name);
+                      }}
+                    >
+                      <Pencil size={17} strokeWidth={2} aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      iconOnly
+                      aria-label={t('library.tagsSheet.deleteAria', { name: tag.name })}
+                      onClick={() => deleteTagMut.mutate(tag.id)}
+                    >
+                      <Trash2 size={17} strokeWidth={2} className="text-danger" aria-hidden="true" />
+                    </Button>
+                  </>
+                )}
+              </div>
+            ))
+          )}
         </div>
       </BottomSheet>
     </main>
+  );
+}
+
+function GridDocumentCard({ doc }: { doc: DocumentItem }) {
+  const { t } = useI18n();
+  const isProcessing = doc.status === 'uploaded' || doc.status === 'processing';
+  const isFailed = doc.status === 'failed';
+
+  const subtitle = isProcessing
+    ? `${doc.originalFormat.toUpperCase()} · ${t('library.processingBadge')}`
+    : isFailed
+      ? `${doc.originalFormat.toUpperCase()} · ${t('library.failedBadge')}`
+      : [doc.author ?? doc.originalFormat.toUpperCase(), doc.language?.toUpperCase()]
+          .filter(Boolean)
+          .join(' · ');
+
+  return (
+    <Link
+      to={`/documents/${encodeURIComponent(doc.id)}`}
+      className="min-h-touch flex flex-col gap-1.5 no-underline text-text group"
+    >
+      <div className="aspect-[2/3] w-full rounded-md overflow-hidden relative bg-surface border border-border">
+        {isProcessing ? (
+          <div className="w-full h-full bg-surface-muted border border-dashed border-border-strong flex flex-col items-center justify-center gap-2 p-2 text-center">
+            <Loader2 size={22} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
+            <span className="text-xs text-text-muted">{t('library.processingBadge')}</span>
+          </div>
+        ) : isFailed ? (
+          <div className="w-full h-full bg-danger/10 flex flex-col items-center justify-center gap-2 p-2.5 text-center">
+            <AlertTriangle size={22} strokeWidth={2} className="text-danger" aria-hidden="true" />
+            <span className="text-xs font-medium text-danger line-clamp-3">
+              {doc.error ?? t('library.failedBadge')}
+            </span>
+          </div>
+        ) : doc.hasCover ? (
+          <img
+            src={`/api/v1/documents/${encodeURIComponent(doc.id)}/cover`}
+            alt=""
+            loading="lazy"
+            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="w-full h-full bg-ink-solid text-on-ink p-2.5 flex flex-col justify-between"
+          >
+            <span className="self-start text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/15">
+              {doc.originalFormat.toUpperCase()}
+            </span>
+            <span className="font-serif text-sm leading-snug line-clamp-3">{doc.title}</span>
+          </div>
+        )}
+      </div>
+      <span className="text-base-sm font-semibold leading-snug line-clamp-2 group-hover:text-ink">
+        {doc.title}
+      </span>
+      <span className="text-sm text-text-muted truncate">{subtitle}</span>
+    </Link>
+  );
+}
+
+function ListDocumentRow({ doc }: { doc: DocumentItem }) {
+  const { t } = useI18n();
+  const isProcessing = doc.status === 'uploaded' || doc.status === 'processing';
+  const isFailed = doc.status === 'failed';
+
+  return (
+    <Link
+      to={`/documents/${encodeURIComponent(doc.id)}`}
+      className="min-h-touch flex items-center gap-3.5 p-3 rounded-lg bg-surface border border-border no-underline text-text hover:border-border-strong transition-colors"
+    >
+      <div className="w-12 h-16 shrink-0 rounded overflow-hidden bg-surface-muted border border-border flex items-center justify-center">
+        {isProcessing ? (
+          <Loader2 size={18} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
+        ) : isFailed ? (
+          <AlertTriangle size={18} strokeWidth={2} className="text-danger" aria-hidden="true" />
+        ) : doc.hasCover ? (
+          <img
+            src={`/api/v1/documents/${encodeURIComponent(doc.id)}/cover`}
+            alt=""
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <span className="text-[10px] font-bold text-ink">
+            {doc.originalFormat.toUpperCase()}
+          </span>
+        )}
+      </div>
+
+      <div className="flex-grow min-w-0 flex flex-col gap-0.5">
+        <span className="text-base font-semibold truncate">{doc.title}</span>
+        <span className="text-sm text-text-muted truncate">
+          {isFailed
+            ? (doc.error ?? t('library.failedBadge'))
+            : isProcessing
+              ? t('library.processingBadge')
+              : [doc.author, doc.originalFormat.toUpperCase(), doc.language?.toUpperCase()]
+                  .filter(Boolean)
+                  .join(' · ')}
+        </span>
+        {doc.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1 mt-1">
+            {doc.tags.map((tag) => (
+              <span
+                key={tag.id}
+                className="px-2 py-0.5 rounded-pill bg-ink-tint text-ink text-xs font-medium"
+              >
+                # {tag.name}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </Link>
   );
 }

@@ -545,10 +545,10 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 2 — Libreria e pipeline dei documenti
 
-- [ ] Caricamento a blocchi verso Garage con URL firmati e ripresa
-- [ ] Coda dei lavori in Postgres e worker: validazione, conversione, linearizzazione, metadati, copertina (vedi Pipeline)
-- [ ] Schermata Libreria: griglia e lista, ricerca, filtri, tag
-- [ ] Eliminazione di un libro con tutto ciò che lo riguarda
+- [x] Caricamento a blocchi verso Garage con URL firmati e ripresa
+- [x] Coda dei lavori in Postgres e worker: validazione, conversione, linearizzazione, metadati, copertina (vedi Pipeline)
+- [x] Schermata Libreria: griglia e lista, ricerca, filtri, tag
+- [x] Eliminazione di un libro con tutto ciò che lo riguarda
 
 **Fatto quando:** un file per ciascun formato supportato arriva a stato "ready" con copertina, e i file con DRM o malformati vengono rifiutati con un messaggio chiaro. Requisiti: F-10–F-15, NF-05, NF-08, NF-34.
 
