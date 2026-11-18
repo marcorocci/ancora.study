@@ -26,9 +26,14 @@ public final class LogSanitizer {
             "token",
             "refresh_token",
             "quote",
+            "note",
+            "prefix",
+            "exact",
+            "suffix",
             "selection",
             "text",
             "body",
+            "query",
             "prompt",
             "transcript"
     );

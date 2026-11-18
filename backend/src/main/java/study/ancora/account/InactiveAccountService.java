@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import study.ancora.annotations.AnnotationService;
 import study.ancora.mail.EmailService;
 
 /**
@@ -25,6 +26,7 @@ public class InactiveAccountService {
     private final UserRepository userRepository;
     private final EmailTokenRepository emailTokenRepository;
     private final AccountService accountService;
+    private final AnnotationService annotationService;
     private final EmailService emailService;
     private final AuthProperties authProperties;
     private final JdbcTemplate jdbcTemplate;
@@ -34,6 +36,7 @@ public class InactiveAccountService {
             UserRepository userRepository,
             EmailTokenRepository emailTokenRepository,
             AccountService accountService,
+            AnnotationService annotationService,
             EmailService emailService,
             AuthProperties authProperties,
             JdbcTemplate jdbcTemplate,
@@ -42,6 +45,7 @@ public class InactiveAccountService {
         this.userRepository = userRepository;
         this.emailTokenRepository = emailTokenRepository;
         this.accountService = accountService;
+        this.annotationService = annotationService;
         this.emailService = emailService;
         this.authProperties = authProperties;
         this.jdbcTemplate = jdbcTemplate;
@@ -54,6 +58,7 @@ public class InactiveAccountService {
         Instant now = Instant.now(clock);
 
         int deletedTokens = emailTokenRepository.deleteExpiredBefore(now);
+        int purgedSoftDeletedAnnotations = annotationService.purgeSoftDeletedBefore(now.minus(Duration.ofDays(30)));
 
         Instant warnCutoff = now.minus(Duration.ofDays(authProperties.inactivityWarnDays()));
         List<UserEntity> toWarn = userRepository.findFreeAccountsToWarn(warnCutoff);
@@ -81,8 +86,13 @@ public class InactiveAccountService {
             purgedCount++;
         }
 
-        log.info("Completed daily account maintenance: expiredTokensDeleted={}, warnedUsers={}, purgedUsers={}",
-                deletedTokens, warnedCount, purgedCount);
+        log.info(
+                "Completed daily account maintenance: expiredTokensDeleted={}, softDeletedAnnotationsPurged={}, warnedUsers={}, purgedUsers={}",
+                deletedTokens,
+                purgedSoftDeletedAnnotations,
+                warnedCount,
+                purgedCount
+        );
         return new MaintenanceSummary(deletedTokens, warnedCount, purgedCount);
     }
 

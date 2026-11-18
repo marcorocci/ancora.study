@@ -24,6 +24,7 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import study.ancora.annotations.AnnotationService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.storage.StorageProperties;
 
@@ -47,6 +48,7 @@ public class AccountService {
     private final SessionManager sessionManager;
     private final S3Client s3Client;
     private final StorageProperties storageProperties;
+    private final AnnotationService annotationService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -57,6 +59,7 @@ public class AccountService {
             SessionManager sessionManager,
             S3Client s3Client,
             StorageProperties storageProperties,
+            AnnotationService annotationService,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -66,6 +69,7 @@ public class AccountService {
         this.sessionManager = sessionManager;
         this.s3Client = s3Client;
         this.storageProperties = storageProperties;
+        this.annotationService = annotationService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -204,6 +208,9 @@ public class AccountService {
                     *(I file Markdown per ciascun libro e video compaiono in questa cartella man mano che aggiungi sottolineature e note.)*
                     """.formatted(user.getEmail(), exportedAt);
             writeZipEntry(zos, "notes/README.md", notesMarkdown.getBytes(StandardCharsets.UTF_8));
+            for (Map.Entry<String, String> mdFile : annotationService.exportAllUserMarkdownFiles(userId).entrySet()) {
+                writeZipEntry(zos, "notes/" + mdFile.getKey(), mdFile.getValue().getBytes(StandardCharsets.UTF_8));
+            }
 
             String flashcardsCsv = "document_title,type,front,back,due,state\n";
             writeZipEntry(zos, "flashcards.csv", flashcardsCsv.getBytes(StandardCharsets.UTF_8));
