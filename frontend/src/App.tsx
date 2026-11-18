@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AuthProvider, RedirectIfAuthenticated, RequireAuth } from './auth/AuthProvider';
 import { AppShell } from './components/layout/AppShell';
+import { LoadingState } from './components/ui/ScreenStates';
 import { I18nProvider } from './i18n/I18nProvider';
 import { CompleteGooglePage } from './pages/CompleteGooglePage';
 import { DocumentDetailPage } from './pages/DocumentDetailPage';
@@ -16,6 +18,9 @@ import { SearchPage } from './pages/SearchPage';
 import { StudyPage } from './pages/StudyPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { ThemeProvider } from './theme/ThemeProvider';
+
+// NF-20: Il lettore (PDF.js e motore ebook) viene scaricato solo quando si apre un contenuto
+const LazyReaderPage = lazy(() => import('./pages/ReaderPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -45,6 +50,16 @@ export function AppRoutes() {
 
       {/* Rotte autenticate */}
       <Route element={<RequireAuth />}>
+        {/* Il lettore occupa tutto lo schermo (SPEC.md sez. 7) */}
+        <Route
+          path="/read/:id"
+          element={
+            <Suspense fallback={<LoadingState />}>
+              <LazyReaderPage />
+            </Suspense>
+          }
+        />
+
         <Route element={<AppShell />}>
           <Route index element={<Navigate to="/library" replace />} />
           <Route path="/library" element={<LibraryPage />} />

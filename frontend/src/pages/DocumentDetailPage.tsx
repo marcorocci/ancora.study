@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronLeft, Download, ExternalLink, Loader2, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronLeft, Download, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
@@ -285,18 +285,20 @@ export function DocumentDetailPage() {
         </div>
       </section>
 
-      {/* Barra azioni lettura / download (NF-05) */}
+      {/* Barra azioni lettura / download (Dettaglio.dc.html, F-20..F-23, NF-05) */}
       <div className="flex flex-wrap gap-2.5">
         {isReady && (
-          <a
-            href={`/api/v1/documents/${encodeURIComponent(doc.id)}/content`}
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            to={`/read/${encodeURIComponent(doc.id)}`}
             className="flex-grow min-h-touch px-5 rounded-lg bg-ink-solid text-on-ink no-underline text-base font-semibold inline-flex items-center justify-center gap-2 hover:bg-ink-hover transition-colors"
           >
-            <ExternalLink size={18} strokeWidth={2} aria-hidden="true" />
-            <span>{t('documentDetail.openOrDownload')}</span>
-          </a>
+            <BookOpen size={18} strokeWidth={2} aria-hidden="true" />
+            <span>
+              {doc.progress > 0
+                ? t('documentDetail.resumeReading')
+                : t('documentDetail.readNow')}
+            </span>
+          </Link>
         )}
         <a
           href={`/api/v1/documents/${encodeURIComponent(doc.id)}/content?original=true`}

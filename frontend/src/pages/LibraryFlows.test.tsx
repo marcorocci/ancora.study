@@ -230,7 +230,9 @@ describe('Fase 2 — Caricamento Multipart, Libreria, Tag e Scheda Dettaglio', (
     const user = userEvent.setup();
     renderAppAt('/library');
 
-    expect(await screen.findByRole('link', { name: /I promessi sposi/ })).toBeInTheDocument();
+    expect(
+      (await screen.findAllByRole('link', { name: /I promessi sposi/ })).length
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Questo ebook contiene DRM/)).toBeInTheDocument();
 
     // Passa alla vista a elenco (F-13)

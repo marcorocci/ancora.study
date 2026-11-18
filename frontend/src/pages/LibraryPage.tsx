@@ -486,7 +486,64 @@ export function LibraryPage() {
           />
         )
       ) : (
-        <section aria-label={t('library.title')} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-6">
+          {/* Card "Continua a leggere" (Libreria.dc.html / LibreriaDesktop.dc.html, F-22, F-23) */}
+          {(() => {
+            const recentDoc = !hasActiveFilters
+              ? allItems.find((d) => d.status === 'ready' && d.progress > 0)
+              : undefined;
+            if (!recentDoc) {
+              return null;
+            }
+            const pct = Math.min(100, Math.max(1, Math.round(recentDoc.progress * 100)));
+            return (
+              <Link
+                to={`/read/${encodeURIComponent(recentDoc.id)}`}
+                data-testid="continue-reading-card"
+                className="min-h-touch flex items-center gap-3.5 p-3.5 rounded-lg bg-surface border border-border no-underline text-text hover:border-border-strong transition-colors"
+              >
+                <div
+                  aria-hidden="true"
+                  className="w-14 h-20 shrink-0 rounded overflow-hidden bg-ink-solid text-on-ink flex items-end p-1.5"
+                >
+                  {recentDoc.hasCover ? (
+                    <img
+                      src={`/api/v1/documents/${encodeURIComponent(recentDoc.id)}/cover`}
+                      alt=""
+                      className="w-full h-full object-cover -m-1.5 max-w-none"
+                      style={{ width: '56px', height: '80px' }}
+                    />
+                  ) : (
+                    <span className="font-serif text-[10px] leading-tight line-clamp-3">
+                      {recentDoc.title}
+                    </span>
+                  )}
+                </div>
+
+                <span className="flex-grow min-w-0 flex flex-col gap-1">
+                  <span className="text-xs font-semibold uppercase tracking-[0.06em] text-text-muted">
+                    {t('library.continueSectionTitle')}
+                  </span>
+                  <span className="text-base font-semibold truncate">{recentDoc.title}</span>
+                  <span className="text-sm text-text-muted">
+                    {[recentDoc.author, `${pct}%`].filter(Boolean).join(' · ')}
+                  </span>
+                  <span className="h-1 rounded-pill bg-border overflow-hidden block mt-0.5">
+                    <span
+                      className="block h-1 bg-[#F2B544]"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </span>
+                </span>
+
+                <span className="min-h-touch px-3.5 rounded-lg bg-[#F2B544] text-[#1E2228] text-base-sm font-semibold inline-flex items-center shrink-0">
+                  {t('library.resumeButton')}
+                </span>
+              </Link>
+            );
+          })()}
+
+          <section aria-label={t('library.title')} className="flex flex-col gap-4">
           <h2 className="m-0 text-base-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
             {t('library.allItemsHeading', { count: totalCount })}
           </h2>
@@ -516,7 +573,8 @@ export function LibraryPage() {
               </Button>
             </div>
           )}
-        </section>
+          </section>
+        </div>
       )}
 
       {/* Foglio Aggiungi contenuto (Aggiungi.dc.html + F-10) */}
@@ -805,11 +863,16 @@ function GridDocumentCard({ doc }: { doc: DocumentItem }) {
   const isProcessing = doc.status === 'uploaded' || doc.status === 'processing';
   const isFailed = doc.status === 'failed';
 
+  const pct = Math.round(doc.progress * 100);
   const subtitle = isProcessing
     ? `${doc.originalFormat.toUpperCase()} · ${t('library.processingBadge')}`
     : isFailed
       ? `${doc.originalFormat.toUpperCase()} · ${t('library.failedBadge')}`
-      : [doc.author ?? doc.originalFormat.toUpperCase(), doc.language?.toUpperCase()]
+      : [
+          doc.author ?? doc.originalFormat.toUpperCase(),
+          pct > 0 ? `${pct}%` : null,
+          doc.language?.toUpperCase(),
+        ]
           .filter(Boolean)
           .join(' · ');
 
@@ -854,6 +917,11 @@ function GridDocumentCard({ doc }: { doc: DocumentItem }) {
         {doc.title}
       </span>
       <span className="text-sm text-text-muted truncate">{subtitle}</span>
+      {pct > 0 && !isProcessing && !isFailed && (
+        <span className="h-1 rounded-pill bg-border overflow-hidden block">
+          <span className="block h-1 bg-[#F2B544]" style={{ width: `${pct}%` }} />
+        </span>
+      )}
     </Link>
   );
 }
