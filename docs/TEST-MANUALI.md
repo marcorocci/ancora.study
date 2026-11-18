@@ -61,3 +61,23 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 - [ ] Eseguendo più di 10 tentativi di login errati consecutivi in un minuto compare l'errore `429 Troppe richieste` (`NF-07`).
 - [ ] Da **Profilo** → **Esporta i miei dati (ZIP)** viene scaricato il file `ancora-export.zip` contenente `account.json`, `notes/README.md` e `flashcards.csv` (`F-05`).
 - [ ] Da **Profilo** → **Elimina l'account** → **Sì, elimina l'account**, l'account sparisce dal database e provando a riaccedere con le vecchie credenziali il login viene rifiutato (`F-04`).
+
+---
+
+## Fase 2 — Libreria e pipeline dei documenti
+
+**Obiettivo ("Fatto quando"):** un file per ciascun formato supportato arriva a stato `"ready"` con copertina, e i file con DRM o malformati vengono rifiutati con un messaggio chiaro. Requisiti: `F-10`–`F-15`, `NF-05`, `NF-08`, `NF-34`.
+
+### A. Caricamento multipart, formati e rifiuto file ostili (`F-10`, `F-11`, `F-12`, `NF-08`, `NF-23`)
+- [ ] Con un account con email verificata, premendo **+ Aggiungi** → **Carica un file**:
+  - [ ] caricando un **PDF**, un **EPUB**, un **DOCX** (con tabelle) e un file **TXT/MD/HTML** (puoi usare i campioni pronti in `testdata/documents/`), ciascuno mostra l'avanzamento, passa da *In elaborazione* a pronto e mostra la miniatura di copertina WebP (`<= 400 px`);
+  - [ ] su un file di grandi dimensioni (es. PDF da 30–100 MB), disattivando per qualche secondo la rete durante il caricamento compare l'errore con il pulsante **Riprendi caricamento**, che riparte dai blocchi non ancora trasferiti senza ricaricare da zero (`F-10`);
+  - [ ] provando a caricare `testdata/hostile/malformed.pdf` o `testdata/hostile/fake-extension.pdf` (o un ebook protetto da DRM), il lavoro passa a stato di errore con un messaggio chiaro in italiano senza bloccare il worker (`F-11`, `NF-08`), e dalla scheda dettaglio **Scarica originale** resta funzionante.
+
+### B. Vista Griglia/Lista, Ricerca full-text IT/EN, Tag e Scheda Libro (`F-12`–`F-15`, `NF-05`, `NF-34`)
+- [ ] In **Libreria**, alternando i due pulsanti **Vista a griglia** e **Vista a elenco**, la preferenza viene ricordata anche ricaricando la pagina (`F-13`).
+- [ ] Caricato `testdata/documents/saggio-italiano.txt` (che contiene *"studio"* e *"studiato"*), cercando `studiare` nella barra di ricerca il documento viene trovato grazie allo stemming italiano (`NF-34`).
+- [ ] Premendo **Gestisci tag**, creando due tag (es. `Esame` e `Priorità`), rinominandone uno e assegnandoli dalla scheda dettaglio libro (`+ Tag`), il filtro per uno o entrambi i tag mostra solo i contenuti corrispondenti, e su desktop i tag compaiono anche nella barra laterale sinistra (`F-13`, `F-14`).
+- [ ] Aprendo un libro (`/documents/:id`) → **Modifica scheda**, aggiornando titolo, autore e lingua le modifiche compaiono subito (`F-12`, `NF-34`).
+- [ ] Premendo **Apri file pronto**, il browser viene reindirizzato a un URL firmato su Garage valido 5 minuti (`X-Amz-Expires=300`); rimuovendo la firma dall'URL Garage risponde `403 Forbidden` (`NF-05`).
+- [ ] Premendo **Elimina** → **Sì, elimina definitivamente**, il libro scompare dalla libreria e in **Profilo** lo spazio documenti occupato diminuisce (`F-15`).
