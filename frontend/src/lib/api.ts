@@ -1,0 +1,124 @@
+export interface ProblemDetailPayload {
+  type?: string;
+  title?: string;
+  status?: number;
+  detail?: string;
+  code?: string;
+  errors?: Record<string, string>;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly title: string;
+  readonly fieldErrors: Record<string, string>;
+
+  constructor(status: number, payload: ProblemDetailPayload) {
+    super(payload.detail ?? payload.title ?? `HTTP ${status}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = payload.code ?? 'error';
+    this.title = payload.title ?? 'Errore';
+    this.fieldErrors = payload.errors ?? {};
+  }
+}
+
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const prefix = `${encodeURIComponent(name)}=`;
+  const parts = document.cookie.split(';');
+  for (const rawPart of parts) {
+    const part = rawPart.trim();
+    if (part.startsWith(prefix)) {
+      return decodeURIComponent(part.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+async function ensureCsrfToken(): Promise<string | null> {
+  const existing = readCookie('XSRF-TOKEN');
+  if (existing) {
+    return existing;
+  }
+  await fetch('/api/v1/auth/csrf', {
+    method: 'GET',
+    credentials: 'include',
+  });
+  return readCookie('XSRF-TOKEN');
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { json?: unknown } = {}
+): Promise<T> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const headers = new Headers(options.headers);
+
+  if (options.json !== undefined) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  if (MUTATING_METHODS.has(method)) {
+    const csrfToken = await ensureCsrfToken();
+    if (csrfToken) {
+      headers.set('X-XSRF-TOKEN', csrfToken);
+    }
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    method,
+    headers,
+    credentials: 'include',
+    body: options.json !== undefined ? JSON.stringify(options.json) : options.body,
+  });
+
+  if (!response.ok) {
+    let payload: ProblemDetailPayload = {};
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('json')) {
+      try {
+        payload = (await response.json()) as ProblemDetailPayload;
+      } catch {
+        payload = {};
+      }
+    }
+    throw new ApiError(response.status, payload);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (contentType.includes('application/json')) {
+    return (await response.json()) as T;
+  }
+  return undefined as T;
+}
+
+export async function apiDownloadBlob(path: string, method = 'POST'): Promise<Blob> {
+  const headers = new Headers();
+  if (MUTATING_METHODS.has(method.toUpperCase())) {
+    const csrfToken = await ensureCsrfToken();
+    if (csrfToken) {
+      headers.set('X-XSRF-TOKEN', csrfToken);
+    }
+  }
+
+  const response = await fetch(path, {
+    method,
+    headers,
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw new ApiError(response.status, { title: 'Export failed' });
+  }
+  return response.blob();
+}

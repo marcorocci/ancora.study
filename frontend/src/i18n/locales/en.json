@@ -17,7 +17,96 @@
     "errorTitle": "Something went wrong",
     "errorDefault": "We could not load your data. Check your connection and try again.",
     "retry": "Try again",
-    "offlineBanner": "You are offline. Open screens remain available; changes will sync as soon as you reconnect."
+    "offlineBanner": "You are offline. Open screens remain available; changes will sync as soon as you reconnect.",
+    "verifyEmailBanner": "Confirm your email address to start uploading books, documents, and videos.",
+    "resendEmail": "Resend email",
+    "resendEmailSent": "Email sent!"
+  },
+  "auth": {
+    "emailLabel": "Email",
+    "emailPlaceholder": "name@example.com",
+    "passwordLabel": "Password",
+    "passwordPlaceholder": "At least 10 characters",
+    "newPasswordLabel": "New password",
+    "orDivider": "or",
+    "continueWithGoogle": "Continue with Google",
+    "ageConsent": "I confirm that I am at least 14 years old",
+    "termsConsent": "I accept the terms of use and have read the privacy policy",
+    "privacyLink": "Privacy policy",
+    "termsLink": "Terms of use",
+    "submitting": "Please wait…",
+    "oauthCancelled": "Google sign-in was cancelled.",
+    "register": {
+      "title": "Create your account",
+      "submit": "Create account",
+      "alreadyHaveAccount": "Already have an account?",
+      "signInLink": "Sign in"
+    },
+    "login": {
+      "title": "Sign in to your account",
+      "forgotLink": "Forgot password?",
+      "submit": "Sign in",
+      "noAccountYet": "Don't have an account yet?",
+      "createAccountLink": "Create account"
+    },
+    "forgot": {
+      "title": "Reset your password",
+      "description": "Enter your email: if an account exists, we will send you a reset link valid for 1 hour.",
+      "submit": "Send reset link",
+      "sentTitle": "Check your inbox",
+      "sentDescription": "If an account exists for {email}, you will receive a link shortly to set a new password.",
+      "backToLogin": "Back to sign in"
+    },
+    "reset": {
+      "title": "Choose a new password",
+      "submit": "Save new password",
+      "missingToken": "Reset link is missing or incomplete.",
+      "successTitle": "Password updated",
+      "successDescription": "You can now sign in with your new password.",
+      "goToLogin": "Go to sign in"
+    },
+    "verify": {
+      "title": "Email verification",
+      "verifying": "Verifying your email address…",
+      "successTitle": "Email confirmed!",
+      "successDescription": "Your account is ready: you can now upload books, documents, and videos.",
+      "errorTitle": "Invalid or expired link",
+      "goToApp": "Go to library"
+    },
+    "completeGoogle": {
+      "title": "Complete your account",
+      "description": "You are creating a new Ancora account with {email}. Please confirm the two required statements to continue.",
+      "expired": "Your Google sign-up session expired. Please try signing in again.",
+      "submit": "Complete and start"
+    }
+  },
+  "legal": {
+    "backToApp": "Back",
+    "lastUpdated": "Last updated: November 17, 2026",
+    "privacy": {
+      "title": "Privacy Policy (GDPR)",
+      "intro": "Ancora is designed to keep your study materials private: every user sees only their own files, highlights, notes, and flashcards.",
+      "dataHostedTitle": "1. Where data is hosted & service providers",
+      "dataHostedBody": "Our database and file storage are hosted on servers in the European Union. Transactional emails (verification, password reset, requested reminders) are sent via Mailgun EU region (api.eu.mailgun.net). When you sign in with Google or connect your YouTube channel, we store your Google identifier and AES-256-GCM encrypted tokens. With BYOK (bring your own key), selected passages are sent to OpenAI, Anthropic, or OpenRouter only when you explicitly trigger an AI action, under that provider's privacy terms.",
+      "cookiesTitle": "2. Cookies & analytics",
+      "cookiesBody": "We only use strictly necessary technical cookies for session persistence and CSRF protection, alongside cookie-free self-hosted analytics (Umami). No advertising or tracking cookies are used.",
+      "retentionTitle": "3. Data retention & inactive accounts",
+      "retentionBody": "Your data stays active as long as your account exists. Deleting your account immediately removes database rows and storage files (and encrypted backup copies expire within 30 days). Free accounts without a sign-in for 12 months receive an email notice; after 13 months of inactivity uploaded files are removed, while signing in once immediately resets the counter.",
+      "rightsTitle": "4. Your rights (export & deletion)",
+      "rightsBody": "From your Profile screen you can export a ZIP archive containing all your notes, Markdown highlights, and CSV flashcards at any time, or permanently delete your account. For privacy inquiries write to privacy@ancora.study."
+    },
+    "terms": {
+      "title": "Terms of Use",
+      "intro": "By using Ancora you agree to these essential rules designed to keep the service safe, sustainable, and respectful of copyright.",
+      "ageTitle": "1. Minimum age (14 years)",
+      "ageBody": "You must be at least 14 years old to create an account on Ancora.",
+      "contentTitle": "2. Uploaded content & personal use",
+      "contentBody": "You may only upload books, documents, audio, and videos that you own or have the legal right to use for personal study, without DRM. Ancora is an individual study tool: sharing protected files with third parties or uploading unlawful content is prohibited.",
+      "byokTitle": "3. Personal API keys (BYOK) & storage quotas",
+      "byokBody": "When you configure personal API keys (OpenRouter, OpenAI, Anthropic), you remain responsible for usage billed by that provider; keys are stored encrypted and can be deleted anytime. Free plan quotas are 2 GB for documents (max 200 MB/file) and 5 GB for video (max 2 hours and 2 GB/file).",
+      "takedownTitle": "4. Copyright notices & takedown",
+      "takedownBody": "Rights holders may send takedown notices to abuse@ancora.study specifying the work and reason: every request is formally logged and reviewed within 7 days."
+    }
   },
   "library": {
     "title": "Library",
@@ -38,11 +127,12 @@
     "addSheet": {
       "title": "Add to library",
       "close": "Close",
+      "unverifiedWarning": "Please confirm your email address first (check your inbox) before uploading files to your library.",
       "uploadTitle": "Upload a file",
       "uploadFormats": "PDF, EPUB, MOBI, DOCX, TXT · MP4, MP3 video & audio · .srt and .vtt subtitles",
       "linkTitle": "Paste a link",
       "linkSubtitle": "A YouTube video or a direct file link",
-      "comingSoonNote": "Uploading books, documents, and videos becomes active with accounts and the document pipeline.",
+      "comingSoonNote": "Multipart uploads to Garage storage become active in Phase 2.",
       "quotaDocs": "Documents: 0 of 2 GB · max 200 MB per file",
       "quotaMedia": "Video: 0 of 5 GB · max 2 hours and 2 GB per file"
     }
@@ -76,11 +166,12 @@
     "guestName": "Your study space",
     "guestSubtitle": "Configure app language and appearance",
     "freePlanBadge": "Free Plan",
+    "proPlanBadge": "Pro Plan",
     "storageAriaLabel": "Storage used",
     "storageDocs": "Documents",
-    "storageDocsValue": "0 of 2 GB",
+    "storageDocsValue": "{used} of {quota} GB",
     "storageMedia": "Video",
-    "storageMediaValue": "0 of 5 GB",
+    "storageMediaValue": "{used} of {quota} GB",
     "readingAndLanguageGroup": "Reading, language & theme",
     "uiLanguageLabel": "Interface language",
     "languageIt": "Italiano",
@@ -90,6 +181,8 @@
     "themeLight": "Light",
     "themeDark": "Dark",
     "aiConnectionsGroup": "AI & integrations",
+    "googleAccount": "Google account",
+    "connected": "Connected",
     "openRouter": "OpenRouter",
     "openAi": "OpenAI",
     "openAiHint": "for transcripts",
@@ -97,6 +190,17 @@
     "notConfigured": "Not configured",
     "remindersGroup": "Review reminders",
     "pushReminderLabel": "Daily notification",
-    "emailReminderLabel": "Also by email"
+    "emailReminderLabel": "Also by email",
+    "accountGroup": "Account & privacy",
+    "exportData": "Export my data (ZIP)",
+    "exportingData": "Preparing archive…",
+    "signOut": "Sign out",
+    "deleteAccount": "Delete account",
+    "deleteDialog": {
+      "title": "Permanently delete your account?",
+      "description": "All your data, books, videos, highlights, notes, and flashcards will be deleted immediately and cannot be recovered.",
+      "cancel": "Cancel",
+      "confirm": "Yes, delete account"
+    }
   }
 }

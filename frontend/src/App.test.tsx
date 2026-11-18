@@ -2,22 +2,42 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App';
+import { AuthProvider, type MeProfile } from './auth/AuthProvider';
 import { ErrorState, LoadingState } from './components/ui/ScreenStates';
 import { I18nProvider } from './i18n/I18nProvider';
 import { initTelemetry } from './lib/telemetry';
 import { ThemeProvider } from './theme/ThemeProvider';
 
-function renderAt(route = '/library') {
+const MOCK_USER: MeProfile = {
+  id: '00000000-0000-0000-0000-000000000001',
+  email: 'marco@esempio.it',
+  displayName: 'Marco',
+  emailVerified: true,
+  locale: 'it',
+  role: 'user',
+  plan: 'free',
+  storageUsedBytes: 0,
+  storageQuotaBytes: 2 * 1024 * 1024 * 1024,
+  videoUsedBytes: 0,
+  videoQuotaBytes: 5 * 1024 * 1024 * 1024,
+  onboardingCompleted: false,
+  googleLinked: false,
+  createdAt: '2026-11-18T00:00:00Z',
+};
+
+function renderAuthenticatedAt(route = '/library', user: MeProfile | null = MOCK_USER) {
   const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
       <ThemeProvider initialPreference="light">
         <I18nProvider initialLocale="it">
-          <MemoryRouter initialEntries={[route]}>
-            <AppRoutes />
-          </MemoryRouter>
+          <AuthProvider initialUser={user}>
+            <MemoryRouter initialEntries={[route]}>
+              <AppRoutes />
+            </MemoryRouter>
+          </AuthProvider>
         </I18nProvider>
       </ThemeProvider>
     </QueryClientProvider>
@@ -25,9 +45,23 @@ function renderAt(route = '/library') {
 }
 
 describe('Fase 0 — Navigazione principale, stati schermata e telemetria', () => {
+  beforeEach(() => {
+    document.cookie = 'XSRF-TOKEN=test-csrf-token';
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ reminderPush: false, reminderEmail: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('NF_30_NF_32_navigatesAcrossLibraryStudySearchAndProfileAndOpensAddSheet', async () => {
     const user = userEvent.setup();
-    renderAt('/library');
+    renderAuthenticatedAt('/library');
 
     expect(screen.getByRole('heading', { level: 1, name: 'Libreria' })).toBeInTheDocument();
     expect(screen.getByText('La tua libreria è vuota')).toBeInTheDocument();
@@ -49,17 +83,17 @@ describe('Fase 0 — Navigazione principale, stati schermata e telemetria', () =
     expect(searchInput).toHaveValue('');
 
     await user.click(screen.getByRole('link', { name: 'Profilo' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Il tuo studio' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Marco' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'English' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Your study space' })).toBeInTheDocument();
+    expect(screen.getByText('Free Plan')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Dark' }));
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
   it('NF_25_showsAndHidesOfflineBannerWhenNetworkChanges', () => {
-    renderAt('/library');
+    renderAuthenticatedAt('/library');
     expect(screen.queryByText(/Sei senza rete/)).not.toBeInTheDocument();
 
     act(() => {

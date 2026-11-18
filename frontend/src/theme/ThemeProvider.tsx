@@ -28,7 +28,7 @@ function getSystemTheme(): ResolvedTheme {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return 'light';
   }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return window.matchMedia('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
 }
 
 interface ThemeContextValue {
@@ -56,6 +56,9 @@ export function ThemeProvider({
       return;
     }
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    if (!mediaQuery) {
+      return;
+    }
     const handler = (event: MediaQueryListEvent) => {
       setSystemTheme(event.matches ? 'dark' : 'light');
     };

@@ -17,7 +17,96 @@
     "errorTitle": "Qualcosa non ha funzionato",
     "errorDefault": "Non siamo riusciti a caricare i dati. Controlla la connessione e riprova.",
     "retry": "Riprova",
-    "offlineBanner": "Sei senza rete. Puoi consultare le schermate aperte; le modifiche verranno sincronizzate appena torni online."
+    "offlineBanner": "Sei senza rete. Puoi consultare le schermate aperte; le modifiche verranno sincronizzate appena torni online.",
+    "verifyEmailBanner": "Conferma la tua email per iniziare a caricare libri, documenti e video.",
+    "resendEmail": "Invia di nuovo",
+    "resendEmailSent": "Email inviata!"
+  },
+  "auth": {
+    "emailLabel": "Email",
+    "emailPlaceholder": "nome@esempio.it",
+    "passwordLabel": "Password",
+    "passwordPlaceholder": "Almeno 10 caratteri",
+    "newPasswordLabel": "Nuova password",
+    "orDivider": "oppure",
+    "continueWithGoogle": "Continua con Google",
+    "ageConsent": "Dichiaro di avere almeno 14 anni",
+    "termsConsent": "Accetto i termini d'uso e ho letto l'informativa privacy",
+    "privacyLink": "Informativa privacy",
+    "termsLink": "Termini d'uso",
+    "submitting": "Attendere…",
+    "oauthCancelled": "Accesso con Google annullato.",
+    "register": {
+      "title": "Crea il tuo account",
+      "submit": "Crea account",
+      "alreadyHaveAccount": "Hai già un account?",
+      "signInLink": "Accedi"
+    },
+    "login": {
+      "title": "Accedi al tuo account",
+      "forgotLink": "Password dimenticata?",
+      "submit": "Accedi",
+      "noAccountYet": "Non hai ancora un account?",
+      "createAccountLink": "Crea account"
+    },
+    "forgot": {
+      "title": "Recupera la password",
+      "description": "Inserisci la tua email: se è associata a un account ti invieremo un link valido per 1 ora.",
+      "submit": "Invia link di recupero",
+      "sentTitle": "Controlla la tua casella email",
+      "sentDescription": "Se esiste un account per {email}, riceverai a breve il link per scegliere una nuova password.",
+      "backToLogin": "Torna all'accesso"
+    },
+    "reset": {
+      "title": "Scegli una nuova password",
+      "submit": "Salva nuova password",
+      "missingToken": "Link di reimpostazione mancante o incompleto.",
+      "successTitle": "Password aggiornata",
+      "successDescription": "Ora puoi accedere con la tua nuova password.",
+      "goToLogin": "Vai all'accesso"
+    },
+    "verify": {
+      "title": "Verifica dell'email",
+      "verifying": "Stiamo verificando il tuo indirizzo email…",
+      "successTitle": "Email confermata!",
+      "successDescription": "Il tuo account è pronto: ora puoi caricare libri, documenti e video.",
+      "errorTitle": "Link non valido o scaduto",
+      "goToApp": "Vai alla libreria"
+    },
+    "completeGoogle": {
+      "title": "Completa la creazione dell'account",
+      "description": "Stai creando un nuovo account Ancora con {email}. Conferma le due dichiarazioni obbligatorie per continuare.",
+      "expired": "La sessione di registrazione con Google è scaduta. Ripeti l'accesso.",
+      "submit": "Completa e inizia"
+    }
+  },
+  "legal": {
+    "backToApp": "Indietro",
+    "lastUpdated": "Ultimo aggiornamento: 17 novembre 2026",
+    "privacy": {
+      "title": "Informativa sulla privacy (GDPR)",
+      "intro": "Ancora è progettata per tenere privati i tuoi materiali di studio: ogni utente vede esclusivamente i propri file, sottolineature, note e flashcard.",
+      "dataHostedTitle": "1. Dove sono ospitati i dati e quali fornitori usiamo",
+      "dataHostedBody": "Il database e lo storage dei file risiedono su server nell'Unione Europea. Le email di servizio (verifica, recupero password, promemoria richiesti) vengono inviate tramite Mailgun nella regione UE (api.eu.mailgun.net). Se scegli l'accesso con Google o colleghi il tuo canale YouTube, trattiamo l'identificativo Google e i token cifrati AES-256-GCM. Con la modalità BYOK (chiave propria), i passaggi selezionati vengono inviati a OpenAI, Anthropic o OpenRouter solo quando premi esplicitamente un'azione AI, secondo le condizioni del rispettivo fornitore.",
+      "cookiesTitle": "2. Cookie e statistiche",
+      "cookiesBody": "Usiamo esclusivamente cookie tecnici strettamente necessari per mantenere la sessione e proteggere dai tentativi CSRF, e statistiche aggregate self-hosted senza cookie (Umami). Non usiamo cookie pubblicitari né profilazione.",
+      "retentionTitle": "3. Conservazione e account inattivi",
+      "retentionBody": "I dati restano attivi finché mantieni l'account. Quando elimini l'account, righe del database e file nello storage vengono cancellati subito (e spariscono dai backup cifrati entro 30 giorni). Per gli account gratuiti (Free) senza accessi per 12 mesi inviamo un avviso via email; dopo 13 mesi senza accessi i file caricati vengono rimossi, mentre un qualsiasi accesso azzera subito il conteggio.",
+      "rightsTitle": "4. I tuoi diritti (esportazione e cancellazione)",
+      "rightsBody": "Dalla schermata Profilo puoi esportare in qualsiasi momento un archivio ZIP con tutte le tue note, sottolineature in Markdown e flashcard in CSV, oppure eliminare autonomamente l'intero account. Per richieste privacy o segnalazioni puoi scrivere a privacy@ancora.study."
+    },
+    "terms": {
+      "title": "Termini d'uso",
+      "intro": "Usando Ancora accetti queste regole essenziali pensate per mantenere il servizio sicuro, sostenibile e rispettoso del diritto d'autore.",
+      "ageTitle": "1. Età minima (14 anni)",
+      "ageBody": "Per creare un account devi avere almeno 14 anni (soglia del consenso digitale in Italia ai sensi del GDPR e D.Lgs. 196/2003).",
+      "contentTitle": "2. Contenuti caricati e uso personale",
+      "contentBody": "Puoi caricare esclusivamente libri, documenti, audio e video di cui detieni i diritti o che hai diritto di usare per studio personale, senza DRM. Ancora è uno strumento di studio individuale: è vietato condividere file protetti con terzi o usare il servizio per distribuire materiale illecito.",
+      "byokTitle": "3. Chiavi API personali (BYOK) e quote",
+      "byokBody": "Se inserisci chiavi API personali (OpenRouter, OpenAI, Anthropic), resti responsabile dei consumi presso il rispettivo provider; le chiavi sono custodite cifrate e puoi rimuoverle in ogni momento. Nel piano Free lo spazio massimo è di 2 GB per i documenti (max 200 MB/file) e 5 GB per i video (max 2 ore e 2 GB/file).",
+      "takedownTitle": "4. Segnalazioni e rimozione contenuti",
+      "takedownBody": "Eventuali segnalazioni di violazione dei diritti possono essere inviate a abuse@ancora.study indicando l'opera e la motivazione: prendiamo in carico ogni richiesta con tracciamento formale entro 7 giorni."
+    }
   },
   "library": {
     "title": "Libreria",
@@ -38,11 +127,12 @@
     "addSheet": {
       "title": "Aggiungi alla libreria",
       "close": "Chiudi",
+      "unverifiedWarning": "Devi prima confermare il tuo indirizzo email (controlla la posta ricevuta) per poter caricare file nella libreria.",
       "uploadTitle": "Carica un file",
       "uploadFormats": "PDF, EPUB, MOBI, DOCX, TXT · video e audio MP4, MP3 · sottotitoli .srt e .vtt",
       "linkTitle": "Incolla un link",
       "linkSubtitle": "Un video YouTube o il link diretto a un file",
-      "comingSoonNote": "Il caricamento di libri, documenti e video si attiverà con l'account e la pipeline dei documenti.",
+      "comingSoonNote": "La pipeline di caricamento multipart verso Garage si attiverà nella Fase 2.",
       "quotaDocs": "Documenti: 0 di 2 GB · max 200 MB per file",
       "quotaMedia": "Video: 0 di 5 GB · max 2 ore e 2 GB per file"
     }
@@ -76,11 +166,12 @@
     "guestName": "Il tuo studio",
     "guestSubtitle": "Configura lingua e aspetto dell'app",
     "freePlanBadge": "Piano Free",
+    "proPlanBadge": "Piano Pro",
     "storageAriaLabel": "Spazio usato",
     "storageDocs": "Documenti",
-    "storageDocsValue": "0 di 2 GB",
+    "storageDocsValue": "{used} di {quota} GB",
     "storageMedia": "Video",
-    "storageMediaValue": "0 di 5 GB",
+    "storageMediaValue": "{used} di {quota} GB",
     "readingAndLanguageGroup": "Lettura, lingua e tema",
     "uiLanguageLabel": "Lingua dell'interfaccia",
     "languageIt": "Italiano",
@@ -90,6 +181,8 @@
     "themeLight": "Chiaro",
     "themeDark": "Scuro",
     "aiConnectionsGroup": "AI e collegamenti",
+    "googleAccount": "Account Google",
+    "connected": "Collegato",
     "openRouter": "OpenRouter",
     "openAi": "OpenAI",
     "openAiHint": "per le trascrizioni",
@@ -97,6 +190,17 @@
     "notConfigured": "Non configurato",
     "remindersGroup": "Promemoria di ripasso",
     "pushReminderLabel": "Notifica giornaliera",
-    "emailReminderLabel": "Anche via email"
+    "emailReminderLabel": "Anche via email",
+    "accountGroup": "Account e privacy",
+    "exportData": "Esporta i miei dati (ZIP)",
+    "exportingData": "Preparazione archivio…",
+    "signOut": "Esci dall'account",
+    "deleteAccount": "Elimina l'account",
+    "deleteDialog": {
+      "title": "Eliminare definitivamente l'account?",
+      "description": "Tutti i tuoi dati, libri, video, sottolineature, note e flashcard verranno cancellati subito e non potranno essere recuperati.",
+      "cancel": "Annulla",
+      "confirm": "Sì, elimina l'account"
+    }
   }
 }
