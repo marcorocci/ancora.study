@@ -554,10 +554,10 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 3 — Lettori
 
-- [ ] Lettore PDF con PDF.js e range request
-- [ ] Lettore ebook con foliate-js e zip.js con HttpRangeReader
-- [ ] Preferenze di lettura, navigazione touch, posizione e progresso sincronizzati
-- [ ] Caricamento separato del codice dei lettori (code splitting)
+- [x] Lettore PDF con PDF.js e range request
+- [x] Lettore ebook con foliate-js e zip.js con HttpRangeReader
+- [x] Preferenze di lettura, navigazione touch, posizione e progresso sincronizzati
+- [x] Caricamento separato del codice dei lettori (code splitting)
 
 **Fatto quando:** su "Slow 3G" un PDF da 200 MB mostra la prima pagina entro 8 s, e un libro aperto sul telefono riparte dallo stesso punto sul PC. Requisiti: F-20–F-24, NF-20–NF-23, NF-26.
 
