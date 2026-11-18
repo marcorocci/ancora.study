@@ -2,6 +2,7 @@ package study.ancora.system;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -10,6 +11,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GoogleOAuthProperties;
 
 @RestController
 @Profile("!worker")
@@ -18,17 +20,26 @@ import org.springframework.web.bind.annotation.RestController;
 public class SystemController {
 
     private final AppProperties appProperties;
+    private final GoogleOAuthProperties googleProperties;
     private final Environment environment;
+    private final Clock clock;
 
-    public SystemController(AppProperties appProperties, Environment environment) {
+    public SystemController(
+            AppProperties appProperties,
+            GoogleOAuthProperties googleProperties,
+            Environment environment,
+            Clock clock
+    ) {
         this.appProperties = appProperties;
+        this.googleProperties = googleProperties;
         this.environment = environment;
+        this.clock = clock;
     }
 
     @GetMapping("/status")
     @Operation(
             summary = "Stato e metadati pubblici dell'istanza",
-            description = "Restituisce versione, profili attivi e lingue supportate (NF-32, NF-41)."
+            description = "Restituisce versione, profili attivi, supporto Google OAuth e lingue (NF-32, NF-41)."
     )
     public SystemStatusResponse status() {
         String[] activeProfiles = environment.getActiveProfiles();
@@ -42,7 +53,8 @@ public class SystemController {
                 appProperties.environment(),
                 profiles,
                 appProperties.supportedLocales(),
-                Instant.now()
+                googleProperties.isConfigured(),
+                Instant.now(clock)
         );
     }
 }

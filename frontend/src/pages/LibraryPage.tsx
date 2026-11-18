@@ -1,5 +1,6 @@
-import { BookOpen, Info, Link2, Plus, Search, SlidersHorizontal, Upload } from 'lucide-react';
+import { BookOpen, Info, Link2, MailWarning, Plus, Search, SlidersHorizontal, Upload } from 'lucide-react';
 import { useId, useState } from 'react';
+import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
@@ -10,6 +11,7 @@ type LibraryFilter = 'all' | 'books' | 'documents' | 'media';
 
 export function LibraryPage() {
   const { t } = useI18n();
+  const { user } = useAuth();
   const searchInputId = useId();
   const [activeFilter, setActiveFilter] = useState<LibraryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -21,6 +23,8 @@ export function LibraryPage() {
     { id: 'documents', label: t('library.filters.documents') },
     { id: 'media', label: t('library.filters.media') },
   ];
+
+  const isEmailVerified = user?.emailVerified ?? false;
 
   return (
     <main className="px-5 pt-5 pb-6 sidebar:px-10 sidebar:py-8 flex flex-col gap-5 max-w-[1200px]">
@@ -94,7 +98,22 @@ export function LibraryPage() {
         title={t('library.addSheet.title')}
         closeLabel={t('library.addSheet.close')}
       >
-        <div className="flex items-center gap-3.5 p-4 bg-surface border border-dashed border-ink rounded-lg">
+        {!isEmailVerified && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 p-3 bg-amber-tint text-amber-text rounded-lg text-base-sm font-medium"
+          >
+            <MailWarning size={18} strokeWidth={2} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{t('library.addSheet.unverifiedWarning')}</span>
+          </div>
+        )}
+
+        <div
+          aria-disabled={!isEmailVerified}
+          className={`flex items-center gap-3.5 p-4 bg-surface border border-dashed border-ink rounded-lg ${
+            !isEmailVerified ? 'opacity-60' : ''
+          }`}
+        >
           <span className="w-touch h-touch shrink-0 rounded-lg bg-ink-tint text-ink flex items-center justify-center">
             <Upload size={22} strokeWidth={2} aria-hidden="true" />
           </span>
@@ -108,7 +127,12 @@ export function LibraryPage() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg">
+        <div
+          aria-disabled={!isEmailVerified}
+          className={`flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg ${
+            !isEmailVerified ? 'opacity-60' : ''
+          }`}
+        >
           <div className="flex items-center gap-2 text-lg font-semibold text-text">
             <Link2 size={20} strokeWidth={2} className="text-ink" aria-hidden="true" />
             <span>{t('library.addSheet.linkTitle')}</span>

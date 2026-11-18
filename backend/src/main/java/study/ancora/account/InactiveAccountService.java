@@ -1,0 +1,83 @@
+package study.ancora.account;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import study.ancora.mail.EmailService;
+
+/**
+ * Lavoro giornaliero per:
+ * - pulizia dei token di verifica e reset scaduti
+ * - gestione degli account Free inattivi: avviso dopo 12 mesi, cancellazione dei file dopo 13 mesi (F-08)
+ */
+@Service
+public class InactiveAccountService {
+
+    private static final Logger log = LoggerFactory.getLogger(InactiveAccountService.class);
+
+    private final UserRepository userRepository;
+    private final EmailTokenRepository emailTokenRepository;
+    private final AccountService accountService;
+    private final EmailService emailService;
+    private final AuthProperties authProperties;
+    private final Clock clock;
+
+    public InactiveAccountService(
+            UserRepository userRepository,
+            EmailTokenRepository emailTokenRepository,
+            AccountService accountService,
+            EmailService emailService,
+            AuthProperties authProperties,
+            Clock clock
+    ) {
+        this.userRepository = userRepository;
+        this.emailTokenRepository = emailTokenRepository;
+        this.accountService = accountService;
+        this.emailService = emailService;
+        this.authProperties = authProperties;
+        this.clock = clock;
+    }
+
+    @Scheduled(cron = "${ancora.auth.inactivity-cron:0 15 3 * * *}")
+    @Transactional
+    public MaintenanceSummary runDailyMaintenance() {
+        Instant now = Instant.now(clock);
+
+        int deletedTokens = emailTokenRepository.deleteExpiredBefore(now);
+
+        Instant warnCutoff = now.minus(Duration.ofDays(authProperties.inactivityWarnDays()));
+        List<UserEntity> toWarn = userRepository.findFreeAccountsToWarn(warnCutoff);
+        int warnedCount = 0;
+        for (UserEntity user : toWarn) {
+            emailService.sendInactivityWarningEmail(user.getEmail(), user.getLocale());
+            user.setInactivityWarnedAt(now);
+            userRepository.save(user);
+            warnedCount++;
+        }
+
+        Instant purgeCutoff = now.minus(Duration.ofDays(authProperties.inactivityPurgeDays()));
+        List<UserEntity> toPurge = userRepository.findFreeAccountsToPurgeFiles(purgeCutoff);
+        int purgedCount = 0;
+        for (UserEntity user : toPurge) {
+            accountService.purgeUserStoragePrefix(user.getId());
+            user.setStorageUsedBytes(0L);
+            user.setVideoUsedBytes(0L);
+            user.setInactivityFilesPurgedAt(now);
+            userRepository.save(user);
+            purgedCount++;
+        }
+
+        log.info("Completed daily account maintenance: expiredTokensDeleted={}, warnedUsers={}, purgedUsers={}",
+                deletedTokens, warnedCount, purgedCount);
+        return new MaintenanceSummary(deletedTokens, warnedCount, purgedCount);
+    }
+
+    public record MaintenanceSummary(int expiredTokensDeleted, int warnedUsers, int purgedUsers) {
+    }
+}

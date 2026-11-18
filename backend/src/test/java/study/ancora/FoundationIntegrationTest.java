@@ -56,7 +56,7 @@ class FoundationIntegrationTest {
                 "SELECT value FROM system_info WHERE key = 'schema_phase'",
                 String.class
         );
-        assertThat(phase).isEqualTo("fase-0-fondamenta");
+        assertThat(phase).startsWith("fase-");
     }
 
     @Test

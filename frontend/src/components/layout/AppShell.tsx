@@ -1,15 +1,20 @@
-import { BookOpen, Layers, Search, User } from 'lucide-react';
+import { BookOpen, Layers, MailWarning, Search, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
+import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/I18nProvider';
+import { apiFetch } from '../../lib/api';
+import { Button } from '../ui/Button';
 import { Logo } from '../ui/Logo';
 import { OfflineBanner } from '../ui/ScreenStates';
 
 export function AppShell() {
   const { t } = useI18n();
+  const { user } = useAuth();
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
+  const [resendSent, setResendSent] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -21,6 +26,15 @@ export function AppShell() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  const handleResendVerification = async () => {
+    try {
+      await apiFetch<void>('/api/v1/auth/verify/resend', { method: 'POST' });
+      setResendSent(true);
+    } catch {
+      setResendSent(false);
+    }
+  };
 
   const navItems = [
     { to: '/library', label: t('nav.library'), Icon: BookOpen },
@@ -66,6 +80,25 @@ export function AppShell() {
 
       <div className="flex-grow min-w-0 flex flex-col pb-tabbar sidebar:pb-0">
         {isOffline && <OfflineBanner />}
+        {user && !user.emailVerified && (
+          <div
+            role="status"
+            className="bg-amber-tint text-amber-text px-5 py-2.5 text-base-sm flex flex-wrap items-center justify-between gap-2 border-b border-border"
+          >
+            <div className="flex items-center gap-2">
+              <MailWarning size={18} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+              <span>{t('states.verifyEmailBanner')}</span>
+            </div>
+            <Button
+              variant="secondary"
+              onClick={() => void handleResendVerification()}
+              disabled={resendSent}
+              className="text-base-sm py-1"
+            >
+              {resendSent ? t('states.resendEmailSent') : t('states.resendEmail')}
+            </Button>
+          </div>
+        )}
         <div className="flex-grow min-w-0">
           <Outlet />
         </div>

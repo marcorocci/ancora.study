@@ -1,4 +1,10 @@
-# Profilo di sviluppo locale (Marco PC + docker-compose.dev.yml)
+# Profilo di sviluppo locale (Marco PC + docker-compose.dev.yml con Mailpit)
+server:
+  servlet:
+    session:
+      cookie:
+        secure: false
+
 springdoc:
   swagger-ui:
     enabled: true
@@ -6,7 +12,14 @@ springdoc:
 ancora:
   app:
     environment: development
-    public-url: http://localhost:5173
-    files-url: http://localhost:3900
+    public-url: http://127.0.0.1:5173
+    files-url: http://127.0.0.1:3900
+  security:
+    master-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+    cookie-secure: false
+  mail:
+    provider: smtp
+  google:
+    redirect-uri: http://127.0.0.1:5173/api/v1/auth/google/callback
   storage:
     health-enabled: false

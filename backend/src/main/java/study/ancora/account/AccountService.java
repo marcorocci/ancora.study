@@ -1,0 +1,318 @@
+package study.ancora.account;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import study.ancora.common.error.ApiProblemException;
+import study.ancora.storage.StorageProperties;
+
+/**
+ * Gestione profilo utente, impostazioni, esportazione archivio ZIP (F-05)
+ * ed eliminazione completa dell'account su DB e storage S3 (F-04).
+ */
+@Service
+public class AccountService {
+
+    private static final Logger log = LoggerFactory.getLogger(AccountService.class);
+    private static final long FREE_DOCS_QUOTA_BYTES = 2L * 1024 * 1024 * 1024;
+    private static final long PRO_DOCS_QUOTA_BYTES = 20L * 1024 * 1024 * 1024;
+    private static final long FREE_VIDEO_QUOTA_BYTES = 5L * 1024 * 1024 * 1024;
+    private static final long PRO_VIDEO_QUOTA_BYTES = 30L * 1024 * 1024 * 1024;
+    private static final Duration ACTIVITY_REFRESH_INTERVAL = Duration.ofHours(1);
+
+    private final UserRepository userRepository;
+    private final UserSettingsRepository settingsRepository;
+    private final OAuthAccountRepository oauthRepository;
+    private final SessionManager sessionManager;
+    private final S3Client s3Client;
+    private final StorageProperties storageProperties;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
+
+    public AccountService(
+            UserRepository userRepository,
+            UserSettingsRepository settingsRepository,
+            OAuthAccountRepository oauthRepository,
+            SessionManager sessionManager,
+            S3Client s3Client,
+            StorageProperties storageProperties,
+            ObjectMapper objectMapper,
+            Clock clock
+    ) {
+        this.userRepository = userRepository;
+        this.settingsRepository = settingsRepository;
+        this.oauthRepository = oauthRepository;
+        this.sessionManager = sessionManager;
+        this.s3Client = s3Client;
+        this.storageProperties = storageProperties;
+        this.objectMapper = objectMapper;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public AccountDtos.MeResponse getMe(UUID userId) {
+        UserEntity user = requireActiveUser(userId);
+        Instant now = Instant.now(clock);
+
+        if (user.getLastActiveAt() == null
+                || Duration.between(user.getLastActiveAt(), now).compareTo(ACTIVITY_REFRESH_INTERVAL) >= 0
+                || user.getInactivityWarnedAt() != null) {
+            user.setLastActiveAt(now);
+            user.setInactivityWarnedAt(null);
+            user.setInactivityFilesPurgedAt(null);
+            userRepository.save(user);
+        }
+
+        boolean isPro = "pro".equalsIgnoreCase(user.getPlan());
+        boolean googleLinked = oauthRepository.existsByUserIdAndProvider(userId, "google");
+
+        return new AccountDtos.MeResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getDisplayName(),
+                user.getEmailVerifiedAt() != null,
+                user.getLocale(),
+                user.getRole(),
+                user.getPlan(),
+                user.getStorageUsedBytes(),
+                isPro ? PRO_DOCS_QUOTA_BYTES : FREE_DOCS_QUOTA_BYTES,
+                user.getVideoUsedBytes(),
+                isPro ? PRO_VIDEO_QUOTA_BYTES : FREE_VIDEO_QUOTA_BYTES,
+                user.getOnboardingDoneAt() != null,
+                googleLinked,
+                user.getCreatedAt()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public AccountDtos.UserSettingsResponse getSettings(UUID userId) {
+        UserEntity user = requireActiveUser(userId);
+        UserSettingsEntity settings = settingsRepository.findById(userId)
+                .orElseGet(() -> {
+                    UserSettingsEntity defaults = new UserSettingsEntity();
+                    defaults.setUserId(userId);
+                    return defaults;
+                });
+        return toSettingsResponse(user, settings);
+    }
+
+    @Transactional
+    public AccountDtos.UserSettingsResponse updateSettings(
+            UUID userId,
+            AccountDtos.UpdateSettingsRequest request
+    ) {
+        UserEntity user = requireActiveUser(userId);
+        Instant now = Instant.now(clock);
+
+        if (request.locale() != null && !request.locale().isBlank()) {
+            user.setLocale(AuthService.normalizeLocale(request.locale()));
+            userRepository.save(user);
+        }
+
+        UserSettingsEntity settings = settingsRepository.findById(userId).orElseGet(() -> {
+            UserSettingsEntity created = new UserSettingsEntity();
+            created.setUserId(userId);
+            created.setUpdatedAt(now);
+            return created;
+        });
+
+        if (request.readerPrefs() != null) {
+            settings.setReaderPrefs(request.readerPrefs());
+        }
+        if (request.defaultProvider() != null) {
+            settings.setDefaultProvider(request.defaultProvider().isBlank() ? null : request.defaultProvider().trim());
+        }
+        if (request.defaultModel() != null) {
+            settings.setDefaultModel(request.defaultModel().isBlank() ? null : request.defaultModel().trim());
+        }
+        if (request.desiredRetention() != null) {
+            settings.setDesiredRetention(request.desiredRetention());
+        }
+        if (request.aiResponseLanguage() != null && !request.aiResponseLanguage().isBlank()) {
+            settings.setAiResponseLanguage(request.aiResponseLanguage().trim());
+        }
+        if (request.translateTo() != null && !request.translateTo().isBlank()) {
+            settings.setTranslateTo(request.translateTo().trim());
+        }
+        if (request.timezone() != null && !request.timezone().isBlank()) {
+            settings.setTimezone(request.timezone().trim());
+        }
+        if (request.reminderTime() != null) {
+            settings.setReminderTime(request.reminderTime());
+        }
+        if (request.reminderPush() != null) {
+            settings.setReminderPush(request.reminderPush());
+        }
+        if (request.reminderEmail() != null) {
+            settings.setReminderEmail(request.reminderEmail());
+        }
+        settings.setUpdatedAt(now);
+        settingsRepository.save(settings);
+
+        return toSettingsResponse(user, settings);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportUserDataZip(UUID userId) {
+        UserEntity user = requireActiveUser(userId);
+        AccountDtos.UserSettingsResponse settings = getSettings(userId);
+        Instant exportedAt = Instant.now(clock);
+
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
+             ZipOutputStream zos = new ZipOutputStream(baos, StandardCharsets.UTF_8)) {
+
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            metadata.put("userId", user.getId());
+            metadata.put("email", user.getEmail());
+            metadata.put("displayName", user.getDisplayName());
+            metadata.put("locale", user.getLocale());
+            metadata.put("plan", user.getPlan());
+            metadata.put("createdAt", user.getCreatedAt());
+            metadata.put("exportedAt", exportedAt);
+            metadata.put("settings", settings);
+
+            writeZipEntry(zos, "account.json",
+                    objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(metadata));
+
+            String notesMarkdown = """
+                    # Esportazione note e sottolineature — Ancora
+
+                    Account: %s
+                    Data esportazione: %s
+
+                    *(I file Markdown per ciascun libro e video compaiono in questa cartella man mano che aggiungi sottolineature e note.)*
+                    """.formatted(user.getEmail(), exportedAt);
+            writeZipEntry(zos, "notes/README.md", notesMarkdown.getBytes(StandardCharsets.UTF_8));
+
+            String flashcardsCsv = "document_title,type,front,back,due,state\n";
+            writeZipEntry(zos, "flashcards.csv", flashcardsCsv.getBytes(StandardCharsets.UTF_8));
+
+            zos.finish();
+            return baos.toByteArray();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Errore durante la generazione dell'archivio di esportazione", ex);
+        }
+    }
+
+    @Transactional
+    public void deleteAccount(UUID userId) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiProblemException(
+                        HttpStatus.UNAUTHORIZED,
+                        "unauthorized",
+                        "Autenticazione richiesta",
+                        "Account non trovato."
+                ));
+
+        purgeUserStoragePrefix(user.getId());
+        sessionManager.deleteAllUserSessions(user.getId());
+        userRepository.delete(user);
+        log.info("Deleted user account and associated data userId={}", userId);
+    }
+
+    public void requireVerifiedEmail(UUID userId) {
+        UserEntity user = requireActiveUser(userId);
+        if (user.getEmailVerifiedAt() == null) {
+            throw new ApiProblemException(
+                    HttpStatus.FORBIDDEN,
+                    "email-not-verified",
+                    "Email non verificata",
+                    "Conferma il tuo indirizzo email prima di caricare file nella libreria."
+            );
+        }
+    }
+
+    public void purgeUserStoragePrefix(UUID userId) {
+        String prefix = "users/" + userId + "/";
+        try {
+            String continuationToken = null;
+            do {
+                ListObjectsV2Response listResponse = s3Client.listObjectsV2(ListObjectsV2Request.builder()
+                        .bucket(storageProperties.bucket())
+                        .prefix(prefix)
+                        .continuationToken(continuationToken)
+                        .build());
+
+                if (listResponse.hasContents() && !listResponse.contents().isEmpty()) {
+                    List<ObjectIdentifier> identifiers = listResponse.contents().stream()
+                            .map(obj -> ObjectIdentifier.builder().key(obj.key()).build())
+                            .toList();
+                    s3Client.deleteObjects(DeleteObjectsRequest.builder()
+                            .bucket(storageProperties.bucket())
+                            .delete(Delete.builder().objects(identifiers).quiet(true).build())
+                            .build());
+                }
+                continuationToken = listResponse.isTruncated() ? listResponse.nextContinuationToken() : null;
+            } while (continuationToken != null);
+        } catch (Exception ex) {
+            log.warn("S3 prefix cleanup skipped or unreachable for userId={}: {}",
+                    userId, ex.getClass().getSimpleName());
+        }
+    }
+
+    private UserEntity requireActiveUser(UUID userId) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiProblemException(
+                        HttpStatus.UNAUTHORIZED,
+                        "unauthorized",
+                        "Autenticazione richiesta",
+                        "Sessione non valida o utente eliminato."
+                ));
+        if (!"active".equalsIgnoreCase(user.getStatus())) {
+            throw new ApiProblemException(
+                    HttpStatus.FORBIDDEN,
+                    "account-suspended",
+                    "Account sospeso",
+                    "Questo account è stato sospeso."
+            );
+        }
+        return user;
+    }
+
+    private static AccountDtos.UserSettingsResponse toSettingsResponse(
+            UserEntity user,
+            UserSettingsEntity s
+    ) {
+        return new AccountDtos.UserSettingsResponse(
+                user.getLocale(),
+                s.getReaderPrefs(),
+                s.getDefaultProvider(),
+                s.getDefaultModel(),
+                s.getDesiredRetention(),
+                s.getAiResponseLanguage(),
+                s.getTranslateTo(),
+                s.getTimezone(),
+                s.getReminderTime(),
+                s.isReminderPush(),
+                s.isReminderEmail()
+        );
+    }
+
+    private static void writeZipEntry(ZipOutputStream zos, String name, byte[] content) throws IOException {
+        ZipEntry entry = new ZipEntry(name);
+        zos.putNextEntry(entry);
+        zos.write(content);
+        zos.closeEntry();
+    }
+}

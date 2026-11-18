@@ -2,7 +2,7 @@
 
 Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
 
-> **Stato del manuale (Fase 0):** sono completi e operativi i capitoli **1, 2, 3 (GlitchTip e Umami), 4, 5, 6 e 7 (verifiche base)**. I capitoli relativi a Mailgun/Google (Fase 1), YouTube/video (Fase 7) e backup/aggiornamenti/monitoraggio/problemi frequenti (Fase 8) verranno completati nelle rispettive fasi come previsto da `docs/SPEC.md`.
+> **Stato del manuale (Fase 1):** sono completi e operativi i capitoli **1, 2 (inclusi SPF, DKIM e DMARC Mailgun), 3 (GlitchTip, Umami, Mailgun UE e Google Cloud OAuth), 4, 5, 6 (inclusa promozione primo admin) e 7 (verifiche salute, email e Google OAuth)**. I capitoli relativi a YouTube/video (Fase 7) e backup/aggiornamenti/monitoraggio/problemi frequenti (Fase 8) verranno completati nelle rispettive fasi come previsto da `docs/SPEC.md`.
 
 ---
 
@@ -75,17 +75,28 @@ Nel pannello DNS del registrar di **`ancora.study`**, imposta i seguenti record 
 | `staging` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Ambiente di prova (`staging.ancora.study`) |
 | `errors` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Cruscotto privato GlitchTip (`errors.ancora.study`) |
 
-*(I record SPF, DKIM e DMARC per Mailgun UE verranno aggiunti nella Fase 1.)*
+### 2.1 Record DNS per Mailgun UE (`SPF`, `DKIM`, `DMARC`)
 
-**Verifica propagazione DNS:**
+Dopo aver aggiunto il dominio `ancora.study` in **Mailgun Regione UE** (Capitolo 3.3), inserisci nel pannello DNS del dominio i record forniti da Mailgun per garantire che le email di verifica e reset non finiscano nello spam:
+
+| Nome / Host | Tipo | Valore | Scopo |
+| --- | --- | --- | --- |
+| `@` | `TXT` | `v=spf1 include:mailgun.org ~all` *(se hai già un record SPF, aggiungi `include:mailgun.org` prima di `~all`)* | **SPF** — autorizza Mailgun a spedire per `@ancora.study` |
+| `<selettore>._domainkey` *(es. `pic._domainkey`)* | `TXT` | `k=rsa; p=MIIBIjANBgkq...` *(copiato testualmente da Mailgun)* | **DKIM** — firma crittografica a 2048 bit |
+| `_dmarc` | `TXT` | `v=DMARC1; p=quarantine; rua=mailto:dmarc@ancora.study; adkim=s; aspf=s` | **DMARC** — protezione anti-spoofing |
+| `email` *(facoltativo)* | `CNAME` | `eu.mailgun.org.` | Tracciamento rimbalzi tecnici se richiesto da Mailgun UE |
+
+**Verifica propagazione DNS e record email:**
 
 ```bash
 dig +short A ancora.study
 dig +short A files.ancora.study
 dig +short A errors.ancora.study
+dig +short TXT ancora.study
+dig +short TXT _dmarc.ancora.study
 ```
 
-**Risultato atteso:** tutti e tre restituiscono `<IP_PUBBLICO_VPS>`. Attendi che rispondano prima di richiedere i certificati Let's Encrypt al Capitolo 5.
+**Risultato atteso:** i record `A` restituiscono `<IP_PUBBLICO_VPS>`; `TXT ancora.study` mostra `v=spf1 include:mailgun.org ~all`; `_dmarc.ancora.study` mostra `v=DMARC1...`. Nel pannello Mailgun clicca **Verify DNS Settings** finché compaiono le spunte verdi.
 
 ---
 
@@ -113,9 +124,40 @@ Dopo il primo avvio (Capitolo 6):
    - `UMAMI_SCRIPT_URL=/stats/script.js`
    - `UMAMI_WEBSITE_ID=<uuid-generato-da-umami>`
 
-### 3.3 Mailgun UE e Google Cloud OAuth *(Fase 1 e Fase 7)*
+### 3.3 Mailgun Regione UE (`F-01`, `F-03`, `F-08`)
 
-*(Sezione completata nella Fase 1 per Mailgun UE / Google Login e nella Fase 7 per YouTube Data API.)*
+1. Accedi a [Mailgun](https://app.mailgun.com/) → **Send** → **Sending** → **Domains** → **Add New Domain**.
+2. Inserisci `ancora.study` e seleziona obbligatoriamente **Domain region: EU** *(attenzione: la regione del dominio non si può cambiare dopo la creazione; l'endpoint corrispondente è `https://api.eu.mailgun.net`)*. Scegli chiave DKIM a **2048 bit**.
+3. Configura i record DNS mostrati al Capitolo 2.1 e premi **Verify DNS Settings**.
+4. Vai in **Domain Settings** → **Sending API keys** → **Add sending key**, copia la chiave generata e imposta in `/opt/ancora/infra/.env`:
+   ```env
+   MAIL_FROM=noreply@ancora.study
+   MAILGUN_API_BASE_URL=https://api.eu.mailgun.net
+   MAILGUN_DOMAIN=ancora.study
+   MAILGUN_API_KEY=<chiave-sending-mailgun-eu>
+   ```
+
+### 3.4 Google Cloud — Accesso con Google (`F-06`, consenso incrementale)
+
+1. Apri [Google Cloud Console](https://console.cloud.google.com/) e crea un progetto dedicato (es. `Ancora Study`).
+2. Vai in **APIs & Services** → **OAuth consent screen**:
+   - **User Type:** *External*.
+   - **App name:** `Ancora` · **User support email:** la tua email.
+   - **App domain:**
+     - Application home page: `https://ancora.study`
+     - Application privacy policy link: `https://ancora.study/privacy`
+     - Application terms of service link: `https://ancora.study/terms`
+   - **Authorized domains:** `ancora.study`.
+   - **Scopes:** aggiungi **solo** gli scope standard non sensibili `openid`, `.../auth/userinfo.email` e `.../auth/userinfo.profile` *(il permesso per YouTube Data API verrà aggiunto nella Fase 7 come consenso incrementale solo quando l'utente collega il canale)*.
+3. Vai in **APIs & Services** → **Credentials** → **Create Credentials** → **OAuth client ID**:
+   - **Application type:** *Web application* (`Ancora Web`).
+   - **Authorized JavaScript origins:** `https://ancora.study` (e `https://staging.ancora.study` se usi staging).
+   - **Authorized redirect URIs:** `https://ancora.study/api/v1/auth/google/callback` (e `https://staging.ancora.study/api/v1/auth/google/callback` per staging).
+4. Copia `Client ID` e `Client Secret` in `/opt/ancora/infra/.env`:
+   ```env
+   GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=<secret>
+   ```
 
 ---
 
@@ -277,7 +319,19 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec glitchtip-web ./manage.py migrate
 ```
 
-All'avvio di `backend-api`, **Flyway** applica automaticamente la migrazione iniziale (`V1__initial_foundation.sql`, incluse le estensioni `pgcrypto` e `vector`).
+All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`, `V2__accounts_and_sessions.sql`).
+
+### 6.4 Creazione / promozione del primo utente amministratore
+
+1. Apri `https://ancora.study/register`, registra il tuo account personale e conferma l'email cliccando sul link ricevuto.
+2. Promuovi il tuo account al ruolo `admin` direttamente in PostgreSQL:
+   ```bash
+   cd /opt/ancora
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml \
+     exec postgres psql -U ancora -d ancora \
+     -c "UPDATE users SET role = 'admin' WHERE LOWER(email) = LOWER('tua-email@esempio.it');"
+   ```
+3. Verifica con `SELECT email, role, email_verified_at FROM users;` che la colonna `role` mostri `admin`.
 
 ---
 
@@ -305,11 +359,20 @@ curl -I http://ancora.study/
 # 4. HTTPS + HSTS + Health pubblico tramite Apache (atteso: HTTP/2 200 + strict-transport-security)
 curl -fsSI https://ancora.study/actuator/health
 
-# 5. Stato API v1 pubblico
+# 5. Stato API v1 pubblico (googleOAuthEnabled: true se GOOGLE_CLIENT_ID è configurato)
 curl -fsS https://ancora.study/api/v1/system/status && echo
+
+# 6. Pagine legali pubbliche raggiungibili prima della registrazione (NF-10)
+curl -fsSI https://ancora.study/privacy | head -n 1
+curl -fsSI https://ancora.study/terms | head -n 1
 ```
 
-*(Le verifiche di invio email, login Google, caricamento PDF/video e trascrizione verranno aggiunte nelle Fasi 1, 2 e 7.)*
+Inoltre verifica dal tuo telefono su `https://ancora.study`:
+1. Registrazione con email → ricezione entro pochi secondi dell'email firmata DKIM da `noreply@ancora.study` (Mailgun UE) → clic sul link → scomparsa del banner di verifica.
+2. Recupero password da `/forgot-password` → ricezione link valido 1 ora → cambio password riuscito.
+3. Pulsante **Continua con Google** → redirect a Google → ritorno su `/library` (o `/register/complete-google` per un nuovo indirizzo Google).
+
+*(Le verifiche di caricamento PDF/video e trascrizione verranno aggiunte nelle Fasi 2 e 7.)*
 
 ---
 

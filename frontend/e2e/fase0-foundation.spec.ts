@@ -1,6 +1,23 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
+const AUTH_USER = {
+  id: '00000000-0000-0000-0000-000000000001',
+  email: 'marco@esempio.it',
+  displayName: 'Marco',
+  emailVerified: true,
+  locale: 'it',
+  role: 'user',
+  plan: 'free',
+  storageUsedBytes: 0,
+  storageQuotaBytes: 2 * 1024 * 1024 * 1024,
+  videoUsedBytes: 0,
+  videoQuotaBytes: 5 * 1024 * 1024 * 1024,
+  onboardingCompleted: false,
+  googleLinked: false,
+  createdAt: '2026-11-18T00:00:00Z',
+};
+
 test.describe('Fase 0 — Fondamenta E2E & Accessibilità', () => {
   test('NF_30_NF_31_NF_32_NF_33_navigationTouchTargetsThemesLocalesAndWcagAA', async ({ page }) => {
     const consoleErrors: string[] = [];
@@ -13,10 +30,33 @@ test.describe('Fase 0 — Fondamenta E2E & Accessibilità', () => {
       consoleErrors.push(err.message);
     });
 
+    await page.route('**/api/v1/auth/csrf', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ headerName: 'X-XSRF-TOKEN' }),
+      });
+    });
+
+    await page.route('**/api/v1/me', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(AUTH_USER),
+      });
+    });
+
+    await page.route('**/api/v1/settings', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ reminderPush: false, reminderEmail: false }),
+      });
+    });
+
     await page.goto('/library');
     await expect(page.getByRole('heading', { level: 1, name: 'Libreria' })).toBeVisible();
 
-    // NF-30: tutte le aree interattive visibili devono misurare almeno 44x44 px
     const checkTouchTargets = async () => {
       const interactive = page.locator('a:visible, button:visible, input:visible');
       const count = await interactive.count();
@@ -27,7 +67,7 @@ test.describe('Fase 0 — Fondamenta E2E & Accessibilità', () => {
         const box = await el.boundingBox();
         expect(box).not.toBeNull();
         if (box) {
-          expect(box.height, ` Altezza < 44px per elemento #${i}`).toBeGreaterThanOrEqual(43.5);
+          expect(box.height, `Altezza < 44px per elemento #${i}`).toBeGreaterThanOrEqual(43.5);
           expect(box.width, `Larghezza < 44px per elemento #${i}`).toBeGreaterThanOrEqual(43.5);
         }
       }
@@ -40,25 +80,21 @@ test.describe('Fase 0 — Fondamenta E2E & Accessibilità', () => {
       expect(results.violations).toEqual([]);
     };
 
-    // Libreria (tema chiaro)
     await checkTouchTargets();
     await checkAccessibility();
 
-    // Studio
     await page.getByRole('link', { name: 'Studio' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Studio' })).toBeVisible();
     await checkTouchTargets();
     await checkAccessibility();
 
-    // Cerca
     await page.getByRole('link', { name: 'Cerca' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Cerca' })).toBeVisible();
     await checkTouchTargets();
     await checkAccessibility();
 
-    // Profilo — cambio tema scuro (NF-33) e lingua inglese (NF-32)
     await page.getByRole('link', { name: 'Profilo' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Il tuo studio' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Marco' })).toBeVisible();
     await checkTouchTargets();
     await checkAccessibility();
 
@@ -67,10 +103,9 @@ test.describe('Fase 0 — Fondamenta E2E & Accessibilità', () => {
     await checkAccessibility();
 
     await page.getByRole('button', { name: 'English' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Your study space' })).toBeVisible();
+    await expect(page.getByText('Free Plan')).toBeVisible();
     await checkAccessibility();
 
-    // Verifica tema scuro + inglese anche su Library
     await page.getByRole('link', { name: 'Library' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
     await checkAccessibility();

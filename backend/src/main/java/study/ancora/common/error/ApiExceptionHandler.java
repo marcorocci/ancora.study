@@ -23,6 +23,16 @@ public class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
+    @ExceptionHandler(ApiProblemException.class)
+    public ProblemDetail handleApiProblem(ApiProblemException ex, HttpServletRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        problem.setTitle(ex.getTitle());
+        problem.setType(URI.create("https://ancora.study/problems/" + ex.getCode()));
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("code", ex.getCode());
+        return problem;
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidation(MethodArgumentNotValidException ex, HttpServletRequest request) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
@@ -32,6 +42,7 @@ public class ApiExceptionHandler {
         problem.setTitle("Richiesta non valida");
         problem.setType(URI.create("https://ancora.study/problems/validation-error"));
         problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("code", "validation-error");
 
         Map<String, String> errors = new LinkedHashMap<>();
         for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
@@ -50,6 +61,7 @@ public class ApiExceptionHandler {
         problem.setTitle("Risorsa non trovata");
         problem.setType(URI.create("https://ancora.study/problems/not-found"));
         problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("code", "not-found");
         return problem;
     }
 
@@ -67,6 +79,7 @@ public class ApiExceptionHandler {
         problem.setTitle("Errore interno");
         problem.setType(URI.create("https://ancora.study/problems/internal-error"));
         problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("code", "internal-error");
         return problem;
     }
 }

@@ -1,0 +1,75 @@
+package study.ancora.common.ratelimit;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.net.URI;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+/**
+ * Filtro HTTP per applicare i limiti di frequenza sugli endpoint sensibili di autenticazione (NF-07).
+ */
+@Component
+public class AuthRateLimitFilter extends OncePerRequestFilter {
+
+    private final RateLimitService rateLimitService;
+    private final ObjectMapper objectMapper;
+
+    public AuthRateLimitFilter(RateLimitService rateLimitService, ObjectMapper objectMapper) {
+        this.rateLimitService = rateLimitService;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    protected void doFilterInternal(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain
+    ) throws ServletException, IOException {
+        if (HttpMethod.POST.matches(request.getMethod())) {
+            String uri = request.getRequestURI();
+            String clientIp = extractClientIp(request);
+            RateLimitService.RateLimitDecision decision = switch (uri) {
+                case "/api/v1/auth/login" -> rateLimitService.checkLogin(clientIp);
+                case "/api/v1/auth/register" -> rateLimitService.checkRegister(clientIp);
+                case "/api/v1/auth/password/forgot" -> rateLimitService.checkForgotPassword(clientIp);
+                default -> new RateLimitService.RateLimitDecision(true, 0L);
+            };
+
+            if (!decision.allowed()) {
+                ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Troppi tentativi ravvicinati. Attendi qualche istante prima di riprovare."
+                );
+                problem.setTitle("Troppe richieste");
+                problem.setType(URI.create("https://ancora.study/problems/rate-limit-exceeded"));
+                problem.setInstance(URI.create(uri));
+                problem.setProperty("code", "rate-limit-exceeded");
+
+                response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+                response.setHeader("Retry-After", String.valueOf(decision.retryAfterSeconds()));
+                response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+                objectMapper.writeValue(response.getOutputStream(), problem);
+                return;
+            }
+        }
+        filterChain.doFilter(request, response);
+    }
+
+    private static String extractClientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            int commaIdx = forwarded.indexOf(',');
+            return (commaIdx > 0 ? forwarded.substring(0, commaIdx) : forwarded).trim();
+        }
+        return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
+    }
+}

@@ -3,8 +3,21 @@ logging:
     format:
       console: ecs
 
+server:
+  servlet:
+    session:
+      cookie:
+        secure: false
+
 ancora:
   app:
     environment: test
+    public-url: http://localhost:5173
+  security:
+    master-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+    cookie-secure: false
+  mail:
+    provider: mailgun
+    mailgun-api-key: test-mailgun-key
   storage:
     health-enabled: false

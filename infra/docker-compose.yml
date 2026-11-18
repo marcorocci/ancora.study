@@ -70,6 +70,15 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Imposta S3_ACCESS_KEY nel file .env}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?Imposta S3_SECRET_KEY nel file .env}
       S3_HEALTH_ENABLED: ${S3_HEALTH_ENABLED:-true}
+      MASTER_ENCRYPTION_KEY: ${MASTER_ENCRYPTION_KEY:?Imposta MASTER_ENCRYPTION_KEY nel file .env}
+      MAIL_PROVIDER: ${MAIL_PROVIDER:-mailgun}
+      MAIL_FROM: ${MAIL_FROM:-noreply@ancora.study}
+      MAILGUN_API_BASE_URL: ${MAILGUN_API_BASE_URL:-https://api.eu.mailgun.net}
+      MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-ancora.study}
+      MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${APP_PUBLIC_URL:-https://ancora.study}/api/v1/auth/google/callback
       GLITCHTIP_DSN: ${GLITCHTIP_BACKEND_DSN:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
@@ -105,6 +114,12 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Imposta S3_ACCESS_KEY nel file .env}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?Imposta S3_SECRET_KEY nel file .env}
       S3_HEALTH_ENABLED: "false"
+      MASTER_ENCRYPTION_KEY: ${MASTER_ENCRYPTION_KEY:?Imposta MASTER_ENCRYPTION_KEY nel file .env}
+      MAIL_PROVIDER: ${MAIL_PROVIDER:-mailgun}
+      MAIL_FROM: ${MAIL_FROM:-noreply@ancora.study}
+      MAILGUN_API_BASE_URL: ${MAILGUN_API_BASE_URL:-https://api.eu.mailgun.net}
+      MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-ancora.study}
+      MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
       GLITCHTIP_DSN: ${GLITCHTIP_BACKEND_DSN:-}
     cpus: 2.0
     mem_limit: 2g
