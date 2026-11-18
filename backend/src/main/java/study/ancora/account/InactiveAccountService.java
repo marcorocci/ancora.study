@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ public class InactiveAccountService {
     private final AccountService accountService;
     private final EmailService emailService;
     private final AuthProperties authProperties;
+    private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
 
     public InactiveAccountService(
@@ -34,6 +36,7 @@ public class InactiveAccountService {
             AccountService accountService,
             EmailService emailService,
             AuthProperties authProperties,
+            JdbcTemplate jdbcTemplate,
             Clock clock
     ) {
         this.userRepository = userRepository;
@@ -41,6 +44,7 @@ public class InactiveAccountService {
         this.accountService = accountService;
         this.emailService = emailService;
         this.authProperties = authProperties;
+        this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
     }
 
@@ -66,6 +70,10 @@ public class InactiveAccountService {
         int purgedCount = 0;
         for (UserEntity user : toPurge) {
             accountService.purgeUserStoragePrefix(user.getId());
+            jdbcTemplate.update(
+                    "UPDATE documents SET original_key = NULL, render_key = NULL, cover_key = NULL, size_bytes = 0 WHERE user_id = ?",
+                    user.getId()
+            );
             user.setStorageUsedBytes(0L);
             user.setVideoUsedBytes(0L);
             user.setInactivityFilesPurgedAt(now);

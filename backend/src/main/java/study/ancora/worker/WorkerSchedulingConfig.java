@@ -5,7 +5,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 @Configuration
-@Profile("worker")
+@Profile({"worker", "dev"})
 @EnableScheduling
 public class WorkerSchedulingConfig {
 }

@@ -182,7 +182,9 @@ class AccountLifecycleIntegrationTest {
         assertThat(stored.getAgeConfirmedAt()).isNotNull();
 
         // F-01: senza email verificata non si può caricare nessun file
-        mockMvc.perform(anna.withSessionAndCsrf(MockMvcRequestBuilders.post("/api/v1/uploads")))
+        mockMvc.perform(anna.withSessionAndCsrf(MockMvcRequestBuilders.post("/api/v1/uploads"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"filename\":\"appunti.txt\",\"sizeBytes\":128}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("email-not-verified"));
 
@@ -194,14 +196,16 @@ class AccountLifecycleIntegrationTest {
                         .content("{\"token\":\"" + verifyToken + "\"}"))
                 .andExpect(status().isNoContent());
 
-        // Ora emailVerified è true e la guardia F-01 lascia passare verso lo step successivo
+        // Ora emailVerified è true e la guardia F-01 lascia passare (con estensione non valida risponde 400 unsupported-format invece di 403 email-not-verified)
         mockMvc.perform(anna.withSession(MockMvcRequestBuilders.get("/api/v1/me")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.emailVerified").value(true));
 
-        mockMvc.perform(anna.withSessionAndCsrf(MockMvcRequestBuilders.post("/api/v1/uploads")))
-                .andExpect(status().isNotImplemented())
-                .andExpect(jsonPath("$.code").value("uploads-available-in-phase-2"));
+        mockMvc.perform(anna.withSessionAndCsrf(MockMvcRequestBuilders.post("/api/v1/uploads"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"filename\":\"eseguibile.exe\",\"sizeBytes\":128}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("unsupported-format"));
 
         // F-02: Logout invalida la sessione
         mockMvc.perform(anna.withSessionAndCsrf(MockMvcRequestBuilders.post("/api/v1/auth/logout")))
