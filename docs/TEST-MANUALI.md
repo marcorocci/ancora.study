@@ -116,3 +116,32 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 - [ ] Apri **Libreria** sul **PC**:
   - [ ] in alto compare la card **Continua a leggere** con la percentuale aggiornata e la barra ambra (`#F2B544`, `F-23`), e anche la scheda del libro nella griglia mostra l'avanzamento;
   - [ ] cliccando **Riprendi**, il lettore sul PC si apre **esattamente allo stesso capitolo/pagina** (`F-22`) e già con il tema **Seppia** e le preferenze scelte sul telefono (`F-21`).
+
+---
+
+## Fase 4 — Sottolineature, note e sincronizzazione
+
+**Obiettivo ("Fatto quando"):** una sottolineatura fatta offline su iPhone compare sul PC dopo il ritorno della rete, e resta al suo posto dopo un cambio di carattere e di zoom. Requisiti: `F-30`–`F-35`, `NF-12`, `NF-24`, `NF-25`, `NF-30`–`NF-34`.
+
+### A. Selezione mouse/touch, 4 colori, note e stabilità delle ancore (`F-30`, `F-31`)
+- [ ] Aprendo un **EPUB** e un **PDF** su desktop (mouse) e su telefono (**maniglie di selezione su iPhone Safari e Android Chrome**):
+  - [ ] selezionando una frase compare in basso il menu flottante blu inchiostro (`#1F3A5F`) con i **4 colori** (*Giallo*, *Verde*, *Blu*, *Rosa*) e i pulsanti **Nota**, **Flashcard**, **Chiedi** (`F-30`, tutti `>= 44 × 44 px`);
+  - [ ] toccando un colore il passaggio resta evidenziato nel testo; premendo **Nota** si allega un appunto e accanto alla sottolineatura compare il pallino indicatore;
+  - [ ] sull'**EPUB**, cambiando da `Aa` il carattere (`Literata` → `Georgia`) e ingrandendo la dimensione (`19 px` → `23 px`), la sottolineatura resta esattamente sulle stesse parole (`F-31`, ancora CFI);
+  - [ ] sul **PDF**, aumentando lo zoom (`100%` → `130%` / `145%`), la sottolineatura scala e resta esattamente allineata alle parole selezionate (`F-31`, `TextQuoteSelector`).
+
+### B. Pannello Sottolineature, Note libere, Esportazione Markdown e Cerca globale (`F-32`–`F-35`)
+- [ ] Nel lettore, premendo l'icona dell'evidenziatore (**Sottolineature e note**):
+  - [ ] filtrando per colore (*Giallo*, *Verde*, *Blu*, *Rosa*, *Tutte*) compaiono solo le sottolineature corrispondenti, e toccandone una il lettore salta subito al passaggio (`F-32`);
+  - [ ] nella scheda **Note libere** si può aggiungere ed eliminare una nota non ancorata al testo (`F-33`), visibile anche nella scheda dettaglio del libro (`/documents/:id`).
+- [ ] Premendo **Esporta** nella scheda dettaglio del libro (o **Esporta Markdown** nel pannello del lettore) viene scaricato il file `.md` con titolo, autore, colore, posizione, citazione e note (`F-34`), e anche **Esporta i miei dati (ZIP)** in **Profilo** include `notes/<titolo>.md` (`F-05`).
+- [ ] Aprendo **Cerca** (`/search`) e digitando una parola presente in una sottolineatura o in una nota:
+  - [ ] i risultati compaiono raggruppati per **Sottolineature**, **Contenuti** e **Note** con la parola cercata evidenziata;
+  - [ ] toccando una sottolineatura si apre direttamente il libro **al punto esatto** evidenziato (`F-35`).
+
+### C. Coda di scrittura offline e sincronizzazione Telefono → PC (`NF-24`, `NF-25`)
+- [ ] Con un libro già aperto sul **telefono** (iPhone o Android), attiva la **Modalità Aereo / Offline**:
+  - [ ] seleziona un passaggio, sottolinealo e aggiungi una nota ancorata e una nota libera: entrambe compaiono subito nell'interfaccia grazie al salvataggio locale in IndexedDB (`NF-25`).
+- [ ] Riattiva il Wi-Fi / dati mobili sul telefono:
+  - [ ] la coda offline viene inviata automaticamente a `/api/v1/sync` senza dover ricaricare la pagina;
+  - [ ] aprendo lo stesso libro o la schermata **Cerca** sul **PC**, la sottolineatura e la nota fatte offline sul telefono sono presenti nel punto esatto.
