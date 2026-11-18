@@ -19,7 +19,7 @@ import study.ancora.common.security.CurrentUser;
 @RestController
 @Profile("!worker")
 @RequestMapping("/api/v1/documents")
-@Tag(name = "Documents", description = "Libreria personale, metadati, tag e accesso firmato ai file (F-12..F-15, NF-05)")
+@Tag(name = "Documents", description = "Libreria personale, metadati, tag, posizione lettura e URL firmati (F-12..F-23, NF-05)")
 public class DocumentController {
 
     private static final MediaType IMAGE_WEBP = MediaType.parseMediaType("image/webp");
@@ -31,7 +31,7 @@ public class DocumentController {
     }
 
     @GetMapping
-    @Operation(summary = "Elenco paginato a cursore della libreria con ricerca full-text e filtri (F-13, NF-24, NF-34)")
+    @Operation(summary = "Elenco paginato a cursore della libreria con ricerca full-text e filtri (F-13, F-23, NF-24, NF-34)")
     public LibraryDtos.DocumentPageResponse listLibrary(
             @RequestParam(name = "q", required = false) String q,
             @RequestParam(name = "tag", required = false) List<UUID> tagIds,
@@ -54,7 +54,7 @@ public class DocumentController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Scheda dettaglio di un documento o libro (F-12)")
+    @Operation(summary = "Scheda dettaglio di un documento o libro con progresso (F-12, F-23)")
     public LibraryDtos.DocumentResponse fetchDocument(@PathVariable UUID id) {
         return libraryService.getDocument(CurrentUser.requireUserId(), id);
     }
@@ -77,6 +77,21 @@ public class DocumentController {
         return libraryService.assignDocumentTags(CurrentUser.requireUserId(), id, body);
     }
 
+    @GetMapping("/{id}/position")
+    @Operation(summary = "Legge l'ultima posizione di lettura e la percentuale di avanzamento (F-22, F-23)")
+    public LibraryDtos.ReadingPositionResponse readPosition(@PathVariable UUID id) {
+        return libraryService.getReadingPosition(CurrentUser.requireUserId(), id);
+    }
+
+    @PutMapping("/{id}/position")
+    @Operation(summary = "Salva posizione di lettura e progresso con politica last-write-wins (F-22, F-23)")
+    public LibraryDtos.ReadingPositionResponse updatePosition(
+            @PathVariable UUID id,
+            @Valid @RequestBody LibraryDtos.SavePositionRequest body
+    ) {
+        return libraryService.saveReadingPosition(CurrentUser.requireUserId(), id, body);
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Elimina un documento, i file sullo storage e libera la quota (F-15)")
@@ -85,7 +100,7 @@ public class DocumentController {
     }
 
     @GetMapping("/{id}/content")
-    @Operation(summary = "Reindirizza a un URL firmato S3 valido 5 minuti per scaricare o leggere il file (NF-05)")
+    @Operation(summary = "Reindirizza 302 a un URL firmato S3 valido 5 minuti per range request (F-20, F-21, NF-05)")
     public ResponseEntity<Void> redirectToSignedContent(
             @PathVariable UUID id,
             @RequestParam(name = "original", defaultValue = "false") boolean original
@@ -95,6 +110,22 @@ public class DocumentController {
                 .header(HttpHeaders.LOCATION, URI.create(signedUrl).toString())
                 .cacheControl(CacheControl.noStore())
                 .build();
+    }
+
+    @GetMapping("/{id}/content-url")
+    @Operation(summary = "Restituisce in JSON l'URL firmato S3 valido 5 minuti per i lettori con range request (F-20, F-21, NF-05, NF-21, NF-22)")
+    public ResponseEntity<LibraryDtos.SignedContentUrlResponse> fetchSignedContentUrl(
+            @PathVariable UUID id,
+            @RequestParam(name = "original", defaultValue = "false") boolean original
+    ) {
+        LibraryDtos.SignedContentUrlResponse payload = libraryService.buildSignedContentUrlResponse(
+                CurrentUser.requireUserId(),
+                id,
+                original
+        );
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(payload);
     }
 
     @GetMapping("/{id}/cover")

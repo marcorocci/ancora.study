@@ -81,3 +81,38 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 - [ ] Aprendo un libro (`/documents/:id`) → **Modifica scheda**, aggiornando titolo, autore e lingua le modifiche compaiono subito (`F-12`, `NF-34`).
 - [ ] Premendo **Apri file pronto**, il browser viene reindirizzato a un URL firmato su Garage valido 5 minuti (`X-Amz-Expires=300`); rimuovendo la firma dall'URL Garage risponde `403 Forbidden` (`NF-05`).
 - [ ] Premendo **Elimina** → **Sì, elimina definitivamente**, il libro scompare dalla libreria e in **Profilo** lo spazio documenti occupato diminuisce (`F-15`).
+
+---
+
+## Fase 3 — Lettori
+
+**Obiettivo ("Fatto quando"):** su *"Slow 3G"* un PDF da 200 MB mostra la prima pagina entro 8 s, e un libro aperto sul telefono riparte dallo stesso punto sul PC. Requisiti: `F-20`–`F-24`, `NF-06`, `NF-20`–`NF-23`, `NF-26`, `NF-30`–`NF-33`.
+
+### A. Code Splitting, Lettore PDF e prova "Slow 3G" (`F-20`, `NF-20`, `NF-21`, `NF-26`)
+- [ ] Aprendo **Libreria** (`/library`) con la scheda **Rete / Network** aperta, verifica che il bundle JS iniziale sia `< 200 KB` gzip e che **né** `PdfReaderView` **né** `EbookReaderView` vengano scaricati finché non si apre un libro (`NF-20`).
+- [ ] Caricato un PDF grande (es. 50–200 MB, linearizzato automaticamente dal worker con `qpdf --linearize`), imposta il profilo **Slow 3G** negli Strumenti Sviluppatore e premi **Leggi ora**:
+  - [ ] la **prima pagina appare entro 8 secondi** (`NF-26`);
+  - [ ] nella scheda **Rete / Network** partono solo richieste parziali `206 Partial Content` (`Range: bytes=0-65535`, ecc.) senza scaricare l'intero file (`NF-21`).
+- [ ] Nel lettore PDF verifica:
+  - [ ] navigazione avanti/indietro, salto diretto al numero di pagina in basso e **Indice** (`TOC`, se il PDF ha segnalibri);
+  - [ ] **Cerca nel documento** (lente in alto): cercando una parola presente nelle pagine successive compare l'estratto e toccandolo il lettore salta alla pagina corrispondente (`F-20`);
+  - [ ] controlli di **Zoom** (`-`, `100%`, `+`) e commutazione tra vista **Impaginato** (pagina singola) e **Scorrimento** continuo da `Aa` (`F-20`).
+
+### B. Lettore Ebook, Sicurezza, Preferenze Tipografiche e Touch a una mano (`F-21`, `F-24`, `NF-06`, `NF-22`)
+- [ ] Aprendo un **EPUB** (o un DOCX/TXT convertito in EPUB dalla pipeline):
+  - [ ] nella scheda **Rete / Network** il lettore (`zip.js` + `HttpRangeReader`) invia richieste `206 Partial Content` scaricando solo la directory centrale, il manifesto OPF e il capitolo corrente (`NF-22`);
+  - [ ] ispezionando il DOM, il capitolo è isolato dentro `<iframe sandbox="allow-same-origin">` (senza `allow-scripts`) e con `Content-Security-Policy` restrittiva (`NF-06`).
+- [ ] Premendo **Aa** (*Impostazioni del testo*) verifica in tempo reale:
+  - [ ] cambio **Tema** (**Chiaro** `#FAF8F3`, **Seppia** `#F4ECD8`, **Scuro** `#121417`);
+  - [ ] cambio **Impaginazione** (**Impaginato** a colonne vs **Scorrimento** continuo);
+  - [ ] cambio **Carattere** (`Literata`, `Inter`, `Georgia`, `Sistema`), **Dimensione** (`15–28 px`), **Interlinea** (`1.45 / 1.65 / 1.85`) e **Margini** (`Stretti / Medi / Ampi`, `F-21`).
+- [ ] Su **telefono (`390 px`, iPhone Safari / Android Chrome)** in modalità impaginata verifica la lettura a una mano (`F-24`, `NF-30`):
+  - [ ] toccando il **bordo destro** (o facendo swipe verso sinistra) si gira alla pagina/capitolo successivo;
+  - [ ] toccando il **bordo sinistro** (o facendo swipe verso destra) si torna alla pagina precedente;
+  - [ ] toccando il **centro** dello schermo le barre superiore e inferiore scompaiono per la lettura immersiva e ricompaiono con un secondo tocco.
+
+### C. Sincronizzazione Posizione e Progresso Telefono ↔ PC (`F-21`–`F-23`)
+- [ ] Sul **telefono**, apri un libro, avanza fino a un capitolo o pagina intermedia e imposta da `Aa` il tema **Seppia** e un carattere diverso.
+- [ ] Apri **Libreria** sul **PC**:
+  - [ ] in alto compare la card **Continua a leggere** con la percentuale aggiornata e la barra ambra (`#F2B544`, `F-23`), e anche la scheda del libro nella griglia mostra l'avanzamento;
+  - [ ] cliccando **Riprendi**, il lettore sul PC si apre **esattamente allo stesso capitolo/pagina** (`F-22`) e già con il tema **Seppia** e le preferenze scelte sul telefono (`F-21`).

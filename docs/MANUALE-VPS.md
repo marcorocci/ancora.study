@@ -2,7 +2,7 @@
 
 Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
 
-> **Stato del manuale (Fase 1):** sono completi e operativi i capitoli **1, 2 (inclusi SPF, DKIM e DMARC Mailgun), 3 (GlitchTip, Umami, Mailgun UE e Google Cloud OAuth), 4, 5, 6 (inclusa promozione primo admin) e 7 (verifiche salute, email e Google OAuth)**. I capitoli relativi a YouTube/video (Fase 7) e backup/aggiornamenti/monitoraggio/problemi frequenti (Fase 8) verranno completati nelle rispettive fasi come previsto da `docs/SPEC.md`.
+> **Stato del manuale (Fase 3):** sono completi e operativi i capitoli **1, 2 (inclusi SPF, DKIM e DMARC Mailgun), 3 (GlitchTip, Umami, Mailgun UE e Google Cloud OAuth), 4, 5 (inclusi CORS Range Request per `files.ancora.study` e compressione Brotli/Gzip anche per i Web Worker `.mjs`), 6 (inclusa pipeline documenti `qpdf`/`pandoc` e migrazioni `V1`–`V4`) e 7 (verifiche salute, email, Google OAuth, pipeline libreria e lettori PDF/Ebook con HTTP `206` Range)**. I capitoli relativi a YouTube/video (Fase 7) e backup/aggiornamenti/monitoraggio/problemi frequenti (Fase 8) verranno completati nelle rispettive fasi come previsto da `docs/SPEC.md`.
 
 ---
 
@@ -319,7 +319,7 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec glitchtip-web ./manage.py migrate
 ```
 
-All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`, `V2__accounts_and_sessions.sql`, `V3__library_documents_tags_and_jobs.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`) e `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
+All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`, `V2__accounts_and_sessions.sql`, `V3__library_documents_tags_and_jobs.sql`, `V4__reading_positions.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`) e `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
 
 ### 6.4 Creazione / promozione del primo utente amministratore
 
@@ -378,6 +378,10 @@ Inoltre verifica dal tuo telefono su `https://ancora.study`:
      ```bash
      sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/infra/docker-compose.yml logs --tail=50 backend-worker
      ```
+5. **Lettori PDF ed Ebook, Range Request `206` e sincronizzazione posizione (`F-20`–`F-24`, `NF-06`, `NF-20`–`NF-22`, `NF-26`):**
+   - Apri un PDF e un EPUB da `https://ancora.study`: nella scheda **Rete / Network** degli Strumenti Sviluppatore verifica che le chiamate verso `https://files.ancora.study/ancora-files/...` usino l'header `Range: bytes=...` e ricevano `206 Partial Content` scaricando solo i blocchi da 64 KB o il singolo capitolo corrente.
+   - Verifica che su un EPUB l'elemento `<iframe data-testid="ebook-sandbox-iframe">` abbia `sandbox="allow-same-origin"` (senza `allow-scripts`, `NF-06`).
+   - Avanza di qualche pagina sul telefono e imposta il tema **Seppia** da `Aa`; apri `https://ancora.study/library` sul PC e verifica che la card **Continua a leggere** riparta dallo stesso punto e con le stesse preferenze (`F-21`–`F-23`).
 
 *(Le verifiche di caricamento video/audio e trascrizione verranno aggiunte nella Fase 7.)*
 

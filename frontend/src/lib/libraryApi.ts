@@ -23,6 +23,7 @@ export interface DocumentItem {
   sizeBytes: number;
   pageCount: number | null;
   progress: number;
+  readingLocator?: Record<string, unknown> | null;
   status: 'uploaded' | 'processing' | 'ready' | 'failed' | string;
   error: string | null;
   tags: TagSummary[];
