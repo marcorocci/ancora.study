@@ -27,6 +27,7 @@
     "@sentry/browser": "^9.9.0",
     "@tanstack/react-query": "^5.69.0",
     "@zip.js/zip.js": "2.7.57",
+    "dexie": "4.0.11",
     "lucide-react": "^0.483.0",
     "pdfjs-dist": "4.10.38",
     "react": "^19.0.0",

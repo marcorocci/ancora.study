@@ -1,13 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, BookOpen, ChevronLeft, Download, Loader2, Pencil, Trash2 } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import {
+  AlertTriangle,
+  BookOpen,
+  ChevronLeft,
+  Download,
+  FileDown,
+  Loader2,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { CheckboxField } from '../components/ui/CheckboxField';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
+import {
+  buildDocumentMarkdownExportUrl,
+  describeHighlightLocation,
+  HIGHLIGHT_SWATCHES,
+  type HighlightItem,
+  type NoteItem,
+} from '../lib/annotationsApi';
 import { ApiError } from '../lib/api';
 import {
   assignDocumentTags,
@@ -24,8 +40,9 @@ type DetailTab = 'highlights' | 'notes' | 'cards';
 
 export function DocumentDetailPage() {
   const { id = '' } = useParams();
+  const [searchParams] = useSearchParams();
   const { t } = useI18n();
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -33,8 +50,14 @@ export function DocumentDetailPage() {
   const authorInputId = useId();
   const langSelectId = useId();
   const quickTagInputId = useId();
+  const freeNoteInputId = useId();
 
-  const [activeTab, setActiveTab] = useState<DetailTab>('highlights');
+  const initialTabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<DetailTab>(
+    initialTabParam === 'notes' || initialTabParam === 'cards'
+      ? initialTabParam
+      : 'highlights'
+  );
   const [editOpen, setEditOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -46,6 +69,40 @@ export function DocumentDetailPage() {
 
   const [draftTagIds, setDraftTagIds] = useState<string[]>([]);
   const [quickNewTag, setQuickNewTag] = useState('');
+
+  const [highlights, setHighlights] = useState<HighlightItem[]>([]);
+  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [newFreeNote, setNewFreeNote] = useState('');
+
+  const reloadAnnotations = useCallback(async () => {
+    if (!id || !user?.id) {
+      return;
+    }
+    const syncMod = await import('../lib/offlineSync');
+    const [loadedHighlights, loadedNotes] = await Promise.all([
+      syncMod.loadHighlightsOfflineFirst(user.id, id),
+      syncMod.loadNotesOfflineFirst(user.id, id),
+    ]);
+    setHighlights(loadedHighlights);
+    setNotes(loadedNotes);
+  }, [id, user?.id]);
+
+  useEffect(() => {
+    void reloadAnnotations();
+    let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
+    void import('../lib/offlineSync').then((mod) => {
+      if (!cancelled) {
+        unsubscribe = mod.subscribeToAnnotationSync(() => {
+          void reloadAnnotations();
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [reloadAnnotations]);
 
   const docQuery = useQuery({
     queryKey: ['document', id],
@@ -140,6 +197,31 @@ export function DocumentDetailPage() {
     quickCreateTagMut.mutate(quickNewTag.trim());
   };
 
+  const handleAddFreeNote = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newFreeNote.trim() || !user?.id || !id) {
+      return;
+    }
+    const text = newFreeNote.trim();
+    setNewFreeNote('');
+    const syncMod = await import('../lib/offlineSync');
+    const created = await syncMod.saveNoteOfflineFirst({
+      userId: user.id,
+      documentId: id,
+      body: text,
+    });
+    setNotes((prev) => [created, ...prev.filter((n) => n.id !== created.id)]);
+  };
+
+  const handleDeleteFreeNote = async (noteId: string) => {
+    if (!user?.id) {
+      return;
+    }
+    const syncMod = await import('../lib/offlineSync');
+    await syncMod.deleteNoteOfflineFirst(user.id, noteId);
+    setNotes((prev) => prev.filter((n) => n.id !== noteId));
+  };
+
   if (docQuery.isLoading) {
     return (
       <main className="px-5 py-6 max-w-[760px]">
@@ -175,8 +257,11 @@ export function DocumentDetailPage() {
   ].filter(Boolean);
 
   const tabs: Array<{ id: DetailTab; label: string }> = [
-    { id: 'highlights', label: t('documentDetail.tabs.highlights', { count: 0 }) },
-    { id: 'notes', label: t('documentDetail.tabs.notes', { count: 0 }) },
+    {
+      id: 'highlights',
+      label: t('documentDetail.tabs.highlights', { count: highlights.length }),
+    },
+    { id: 'notes', label: t('documentDetail.tabs.notes', { count: notes.length }) },
     { id: 'cards', label: t('documentDetail.tabs.cards', { count: 0 }) },
   ];
 
@@ -219,7 +304,12 @@ export function DocumentDetailPage() {
           role="status"
           className="flex items-center gap-3 p-3.5 rounded-lg bg-surface-muted border border-border text-base-sm text-text"
         >
-          <Loader2 size={18} strokeWidth={2} className="text-ink animate-spin shrink-0" aria-hidden="true" />
+          <Loader2
+            size={18}
+            strokeWidth={2}
+            className="text-ink animate-spin shrink-0"
+            aria-hidden="true"
+          />
           <span>{t('documentDetail.processingBanner')}</span>
         </div>
       )}
@@ -229,7 +319,12 @@ export function DocumentDetailPage() {
           role="alert"
           className="flex items-start gap-3 p-4 rounded-lg bg-danger/10 border border-danger text-danger text-base-sm"
         >
-          <AlertTriangle size={20} strokeWidth={2} className="shrink-0 mt-0.5" aria-hidden="true" />
+          <AlertTriangle
+            size={20}
+            strokeWidth={2}
+            className="shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
           <div className="flex flex-col gap-1">
             <strong className="font-semibold">{t('documentDetail.failedBannerTitle')}</strong>
             <span>{doc.error}</span>
@@ -285,7 +380,7 @@ export function DocumentDetailPage() {
         </div>
       </section>
 
-      {/* Barra azioni lettura / download (Dettaglio.dc.html, F-20..F-23, NF-05) */}
+      {/* Barra azioni lettura / Esporta Markdown (F-34) / Scarica originale (Dettaglio.dc.html righe 45-48) */}
       <div className="flex flex-wrap gap-2.5">
         {isReady && (
           <Link
@@ -300,6 +395,17 @@ export function DocumentDetailPage() {
             </span>
           </Link>
         )}
+
+        <a
+          href={buildDocumentMarkdownExportUrl(doc.id)}
+          download
+          data-testid="export-book-markdown"
+          className="min-h-touch px-4 rounded-lg bg-surface text-text border border-border-strong no-underline text-base font-medium inline-flex items-center justify-center gap-2 hover:bg-surface-muted transition-colors"
+        >
+          <FileDown size={18} strokeWidth={2} aria-hidden="true" />
+          <span>{t('documentDetail.exportMarkdown')}</span>
+        </a>
+
         <a
           href={`/api/v1/documents/${encodeURIComponent(doc.id)}/content?original=true`}
           target="_blank"
@@ -311,7 +417,7 @@ export function DocumentDetailPage() {
         </a>
       </div>
 
-      {/* Tab Sottolineature / Note / Carte (Dettaglio.dc.html) */}
+      {/* Tab Sottolineature / Note / Carte (Dettaglio.dc.html righe 50-94) */}
       <div
         role="tablist"
         aria-label={t('documentDetail.tabs.ariaLabel')}
@@ -338,11 +444,105 @@ export function DocumentDetailPage() {
         })}
       </div>
 
-      <div role="tabpanel" className="p-5 rounded-lg bg-surface border border-border text-base-sm text-text-muted">
-        {activeTab === 'highlights' && t('documentDetail.tabs.emptyHighlights')}
-        {activeTab === 'notes' && t('documentDetail.tabs.emptyNotes')}
-        {activeTab === 'cards' && t('documentDetail.tabs.emptyCards')}
-      </div>
+      {activeTab === 'highlights' && (
+        <div role="tabpanel" className="flex flex-col gap-2.5">
+          {highlights.length === 0 ? (
+            <div className="p-5 rounded-lg bg-surface border border-border text-base-sm text-text-muted">
+              {t('documentDetail.tabs.emptyHighlights')}
+            </div>
+          ) : (
+            highlights.map((hl) => {
+              const swatch =
+                HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
+              const locLabel = describeHighlightLocation(hl.locator, (p) =>
+                t('reader.searchPageResult', { page: p })
+              );
+              return (
+                <Link
+                  key={hl.id}
+                  to={`/read/${encodeURIComponent(doc.id)}?highlight=${encodeURIComponent(hl.id)}`}
+                  data-testid={`detail-highlight-${hl.id}`}
+                  className="min-h-touch flex gap-3 p-3.5 rounded-lg bg-surface border border-border no-underline text-text hover:bg-surface-muted transition-colors"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-1 shrink-0 rounded-xs"
+                    style={{ backgroundColor: swatch }}
+                  />
+                  <span className="flex flex-col gap-1.5 min-w-0">
+                    <span className="font-serif text-base-sm leading-snug">
+                      «{hl.quote}»
+                    </span>
+                    {hl.note && (
+                      <span className="text-sm leading-snug text-text p-2 rounded-md bg-surface-muted">
+                        {hl.note}
+                      </span>
+                    )}
+                    <span className="text-xs text-text-muted">{locLabel}</span>
+                  </span>
+                </Link>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {activeTab === 'notes' && (
+        <div role="tabpanel" className="flex flex-col gap-3">
+          <form onSubmit={(e) => void handleAddFreeNote(e)} className="flex flex-col gap-2">
+            <label htmlFor={freeNoteInputId} className="sr-only">
+              {t('annotations.freeNotePlaceholder')}
+            </label>
+            <textarea
+              id={freeNoteInputId}
+              rows={2}
+              value={newFreeNote}
+              onChange={(e) => setNewFreeNote(e.target.value)}
+              placeholder={t('annotations.freeNotePlaceholder')}
+              className="p-3 rounded-lg bg-surface border border-border-strong text-base text-text resize-none"
+            />
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" disabled={!newFreeNote.trim()}>
+                {t('annotations.addFreeNote')}
+              </Button>
+            </div>
+          </form>
+
+          {notes.length === 0 ? (
+            <div className="p-5 rounded-lg bg-surface border border-border text-base-sm text-text-muted">
+              {t('documentDetail.tabs.emptyNotes')}
+            </div>
+          ) : (
+            notes.map((n) => (
+              <div
+                key={n.id}
+                className="p-3.5 rounded-lg bg-surface border border-border flex items-start justify-between gap-3"
+              >
+                <p className="m-0 text-base-sm text-text leading-relaxed whitespace-pre-wrap">
+                  {n.body}
+                </p>
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  aria-label={t('annotations.deleteNoteAria')}
+                  onClick={() => void handleDeleteFreeNote(n.id)}
+                >
+                  <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {activeTab === 'cards' && (
+        <div
+          role="tabpanel"
+          className="p-5 rounded-lg bg-surface border border-border text-base-sm text-text-muted"
+        >
+          {t('documentDetail.tabs.emptyCards')}
+        </div>
+      )}
 
       {/* Foglio Modifica metadati e lingua (F-12, NF-34) */}
       <BottomSheet
@@ -437,7 +637,9 @@ export function DocumentDetailPage() {
 
         <div className="flex flex-col gap-1.5 max-h-[260px] overflow-y-auto">
           {(tagsQuery.data ?? []).length === 0 ? (
-            <p className="m-0 text-base-sm text-text-muted py-2">{t('library.tagsSheet.empty')}</p>
+            <p className="m-0 text-base-sm text-text-muted py-2">
+              {t('library.tagsSheet.empty')}
+            </p>
           ) : (
             (tagsQuery.data ?? []).map((tg) => {
               const checked = draftTagIds.includes(tg.id);

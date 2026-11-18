@@ -46,6 +46,8 @@ public final class LibraryDtos {
             Integer pageCount,
             double progress,
             Map<String, Object> readingLocator,
+            long highlightCount,
+            long noteCount,
             String status,
             String error,
             List<TagSummary> tags,
@@ -53,7 +55,7 @@ public final class LibraryDtos {
             Instant createdAt
     ) {
         public static DocumentResponse fromEntity(DocumentEntity doc, List<TagSummary> tags) {
-            return fromEntity(doc, tags, 0.0, null);
+            return fromEntity(doc, tags, 0.0, null, 0L, 0L);
         }
 
         public static DocumentResponse fromEntity(
@@ -61,6 +63,17 @@ public final class LibraryDtos {
                 List<TagSummary> tags,
                 double progress,
                 Map<String, Object> readingLocator
+        ) {
+            return fromEntity(doc, tags, progress, readingLocator, 0L, 0L);
+        }
+
+        public static DocumentResponse fromEntity(
+                DocumentEntity doc,
+                List<TagSummary> tags,
+                double progress,
+                Map<String, Object> readingLocator,
+                long highlightCount,
+                long noteCount
         ) {
             String category = SupportedFormat.fromExtension("x." + doc.getOriginalFormat())
                     .map(SupportedFormat::category)
@@ -79,6 +92,8 @@ public final class LibraryDtos {
                     doc.getPageCount(),
                     progress,
                     readingLocator,
+                    highlightCount,
+                    noteCount,
                     doc.getStatus(),
                     doc.getError(),
                     tags,

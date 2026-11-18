@@ -6,6 +6,11 @@ import {
   useRef,
   useState,
 } from 'react';
+import {
+  type EbookHighlightLocator,
+  HIGHLIGHT_SWATCHES,
+  type HighlightItem,
+} from '../../lib/annotationsApi';
 import type {
   EbookReadingLocator,
   ReaderPrefs,
@@ -14,13 +19,16 @@ import type {
 import {
   buildEpubCfi,
   computeElementCfi,
+  computeRangeCfi,
   parseEpubCfi,
   resolveCfiElement,
+  resolveRangeCfi,
 } from './epubCfi';
 import { openRangeEbook, type RangeEbookBook } from './rangeEbookLoader';
 
 export interface EbookReaderHandle {
   goToSection: (sectionIndex: number) => void;
+  jumpToCfi: (cfi: string) => void;
   nextPage: () => void;
   prevPage: () => void;
 }
@@ -32,6 +40,7 @@ interface EbookReaderViewProps {
   documentLanguage: string | null;
   prefs: ReaderPrefs;
   initialLocator: EbookReadingLocator | null;
+  highlights?: HighlightItem[];
   onLocationChange: (
     locator: EbookReadingLocator,
     progress: number,
@@ -39,6 +48,11 @@ interface EbookReaderViewProps {
   ) => void;
   onTocReady: (toc: TocItem[]) => void;
   onToggleChrome: () => void;
+  onSelectionCapture?: (selection: {
+    quote: string;
+    locator: EbookHighlightLocator;
+  }) => void;
+  onHighlightClick?: (highlight: HighlightItem) => void;
   errorLabel: string;
 }
 
@@ -70,9 +84,12 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       documentLanguage,
       prefs,
       initialLocator,
+      highlights = [],
       onLocationChange,
       onTocReady,
       onToggleChrome,
+      onSelectionCapture,
+      onHighlightClick,
       errorLabel,
     },
     ref
@@ -95,6 +112,137 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     const [pagesInSection, setPagesInSection] = useState(1);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
+
+    // Disegna le sottolineature sopra il testo del capitolo senza mai mutare i nodi dentro <main> (F-31)
+    const paintChapterHighlights = useCallback(() => {
+      const doc = iframeRef.current?.contentDocument;
+      if (!doc || !doc.body) {
+        return;
+      }
+      const layer = doc.getElementById('ancora-ebook-hl-layer');
+      if (!layer) {
+        return;
+      }
+      layer.innerHTML = '';
+
+      const bodyRect = doc.body.getBoundingClientRect();
+      const isDark = prefs.theme === 'dark';
+
+      for (const hl of highlights) {
+        if (hl.deletedAt || hl.locator.kind !== 'ebook') {
+          continue;
+        }
+        const resolved = resolveRangeCfi(doc, hl.locator.cfi);
+        if (!resolved || resolved.spineIndex !== sectionIndex) {
+          continue;
+        }
+
+        const clientRects = Array.from(resolved.range.getClientRects()).filter(
+          (r) => r.width > 0.5 && r.height > 0.5
+        );
+        const swatch = HIGHLIGHT_SWATCHES[hl.color] ?? HIGHLIGHT_SWATCHES.yellow;
+        const bgColor = isDark ? swatch.darkBg : swatch.lightBg;
+
+        if (clientRects.length === 0) {
+          // Fallback per ambienti senza layout engine (es. jsdom nei test unitari)
+          const marker = doc.createElement('div');
+          marker.dataset.highlightId = hl.id;
+          marker.dataset.highlightColor = hl.color;
+          marker.style.display = 'none';
+          layer.appendChild(marker);
+          continue;
+        }
+
+        clientRects.forEach((r, idx) => {
+          const box = doc.createElement('div');
+          box.dataset.highlightId = hl.id;
+          box.dataset.highlightColor = hl.color;
+          box.style.position = 'absolute';
+          box.style.left = `${r.left - bodyRect.left}px`;
+          box.style.top = `${r.top - bodyRect.top}px`;
+          box.style.width = `${r.width}px`;
+          box.style.height = `${r.height}px`;
+          box.style.backgroundColor = bgColor;
+          box.style.borderRadius = '2px';
+          box.style.pointerEvents = 'auto';
+          box.style.cursor = 'pointer';
+          box.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            onHighlightClick?.(hl);
+          });
+
+          if (hl.note && idx === clientRects.length - 1) {
+            const dot = doc.createElement('span');
+            dot.dataset.highlightNoteDot = hl.id;
+            dot.style.position = 'absolute';
+            dot.style.right = '-6px';
+            dot.style.top = '-2px';
+            dot.style.width = '7px';
+            dot.style.height = '7px';
+            dot.style.borderRadius = '50%';
+            dot.style.backgroundColor = '#B07A12';
+            box.appendChild(dot);
+          }
+
+          layer.appendChild(box);
+        });
+      }
+    }, [highlights, onHighlightClick, prefs.theme, sectionIndex]);
+
+    const positionToCfiInLoadedDoc = useCallback(
+      (doc: Document, cfi: string) => {
+        const resolved = resolveRangeCfi(doc, cfi);
+        if (resolved && resolved.spineIndex === sectionIndex) {
+          if (prefs.layout === 'scrolled') {
+            const anchorEl =
+              resolved.range.startContainer instanceof Element
+                ? resolved.range.startContainer
+                : resolved.range.startContainer.parentElement;
+            anchorEl?.scrollIntoView({ block: 'center' });
+          } else {
+            const container = viewportRef.current;
+            const mainEl = doc.querySelector('main');
+            if (container && mainEl) {
+              const pad = MARGIN_PX[prefs.margin];
+              const colWidth = Math.max(220, container.clientWidth - pad * 2);
+              const step = colWidth + pad * 2;
+              const rangeRect = resolved.range.getBoundingClientRect();
+              const mainRect = mainEl.getBoundingClientRect();
+              if (rangeRect.width > 0 || rangeRect.height > 0) {
+                const offsetLeft = Math.max(0, rangeRect.left - mainRect.left);
+                const targetCol = Math.floor(offsetLeft / Math.max(1, step));
+                setPageInSection(targetCol);
+                (mainEl as HTMLElement).style.transform = `translateX(-${targetCol * step}px)`;
+              }
+            }
+          }
+          return;
+        }
+
+        const parsed = parseEpubCfi(cfi);
+        if (parsed && parsed.spineIndex === sectionIndex) {
+          const targetEl = resolveCfiElement(doc, parsed);
+          if (targetEl && prefs.layout === 'scrolled') {
+            targetEl.scrollIntoView({ block: 'start' });
+          } else if (targetEl && prefs.layout === 'paginated') {
+            const container = viewportRef.current;
+            const mainEl = doc.querySelector('main');
+            if (container && mainEl) {
+              const pad = MARGIN_PX[prefs.margin];
+              const colWidth = Math.max(220, container.clientWidth - pad * 2);
+              const step = colWidth + pad * 2;
+              const elRect = targetEl.getBoundingClientRect();
+              const mainRect = mainEl.getBoundingClientRect();
+              const offsetLeft = Math.max(0, elRect.left - mainRect.left);
+              const targetCol = Math.floor(offsetLeft / Math.max(1, step));
+              setPageInSection(targetCol);
+              (mainEl as HTMLElement).style.transform = `translateX(-${targetCol * step}px)`;
+            }
+          }
+        }
+      },
+      [prefs.layout, prefs.margin, sectionIndex]
+    );
 
     const applyStylesAndMeasure = useCallback(
       (resetPageToEnd = false) => {
@@ -147,8 +295,10 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           setPagesInSection(1);
           setPageInSection(0);
         }
+
+        paintChapterHighlights();
       },
-      [prefs]
+      [prefs, paintChapterHighlights]
     );
 
     const emitCurrentPosition = useCallback(
@@ -156,7 +306,9 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         const doc = iframeRef.current?.contentDocument;
         let cfi = buildEpubCfi(secIdx, [4, 2, (pageIdx + 1) * 2], 0);
         if (doc) {
-          const paragraphs = Array.from(doc.querySelectorAll('main p, main h1, main h2, main h3, main figure'));
+          const paragraphs = Array.from(
+            doc.querySelectorAll('main p, main h1, main h2, main h3, main figure')
+          );
           if (paragraphs.length > 0) {
             const approxIdx = Math.min(
               paragraphs.length - 1,
@@ -208,7 +360,8 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;');
 
-        // NF-06: CSP restrittiva interna + iframe sandbox senza allow-scripts
+        // NF-06: CSP restrittiva interna + iframe sandbox senza allow-scripts;
+        // #ancora-ebook-hl-layer vive fuori da <main> così gli indici CFI restano immutabili (F-31).
         const htmlContent = `<!DOCTYPE html>
 <html lang="${safeLang}">
 <head>
@@ -220,6 +373,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
   html, body {
     margin: 0;
     padding: 0;
+    position: relative;
     background: var(--ebook-bg, #FAF8F3);
     color: var(--ebook-fg, #1E2228);
     font-family: var(--ebook-font, Georgia, serif);
@@ -227,26 +381,38 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     line-height: var(--ebook-lh, 1.65);
     -webkit-text-size-adjust: 100%;
   }
+  ::selection {
+    background: rgba(31, 58, 95, 0.22);
+  }
   body[data-layout="paginated"] {
     overflow: hidden;
     height: 100vh;
     padding: 16px 0;
   }
   body[data-layout="paginated"] main {
+    position: relative;
+    z-index: 2;
     height: var(--ebook-vh, 600px);
     column-width: var(--ebook-col-w, 600px);
     column-gap: calc(var(--ebook-pad, 28px) * 2);
     column-fill: auto;
     padding: 0 var(--ebook-pad, 28px);
-    transition: transform 160ms ease-out;
   }
   body[data-layout="scrolled"] {
     overflow-y: auto;
     padding: 24px var(--ebook-pad, 28px) 64px var(--ebook-pad, 28px);
   }
   body[data-layout="scrolled"] main {
+    position: relative;
+    z-index: 2;
     max-width: 680px;
     margin: 0 auto;
+  }
+  #ancora-ebook-hl-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
   }
   a { color: var(--ebook-link, #1F3A5F); }
   img, svg { max-width: 100%; height: auto; break-inside: avoid; }
@@ -258,42 +424,32 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
 </head>
 <body data-layout="${prefs.layout}">
   <main>${section.bodyHtml}</main>
+  <div id="ancora-ebook-hl-layer" aria-hidden="true"></div>
 </body>
 </html>`;
 
         doc.open();
         doc.write(htmlContent);
         doc.close();
+        doc.querySelector('main')?.normalize();
 
         applyStylesAndMeasure(jumpToLastPage);
 
-        // Se c'è un CFI iniziale pendente per questo capitolo, posiziona l'elemento corrispondente
         if (pendingCfiRef.current) {
-          const parsed = parseEpubCfi(pendingCfiRef.current);
+          const cfiToJump = pendingCfiRef.current;
           pendingCfiRef.current = null;
-          if (parsed && parsed.spineIndex === section.index) {
-            const targetEl = resolveCfiElement(doc, parsed);
-            if (targetEl && prefs.layout === 'scrolled') {
-              targetEl.scrollIntoView({ block: 'start' });
-            } else if (targetEl && prefs.layout === 'paginated') {
-              const container = viewportRef.current;
-              const mainEl = doc.querySelector('main');
-              if (container && mainEl) {
-                const pad = MARGIN_PX[prefs.margin];
-                const colWidth = Math.max(220, container.clientWidth - pad * 2);
-                const step = colWidth + pad * 2;
-                const elRect = targetEl.getBoundingClientRect();
-                const mainRect = mainEl.getBoundingClientRect();
-                const offsetLeft = Math.max(0, elRect.left - mainRect.left);
-                const targetCol = Math.floor(offsetLeft / Math.max(1, step));
-                setPageInSection(targetCol);
-                (mainEl as HTMLElement).style.transform = `translateX(-${targetCol * step}px)`;
-              }
-            }
-          }
+          positionToCfiInLoadedDoc(doc, cfiToJump);
         }
+        paintChapterHighlights();
       },
-      [applyStylesAndMeasure, documentLanguage, documentTitle, prefs.layout, prefs.margin]
+      [
+        applyStylesAndMeasure,
+        documentLanguage,
+        documentTitle,
+        paintChapterHighlights,
+        positionToCfiInLoadedDoc,
+        prefs.layout,
+      ]
     );
 
     // Apertura libro tramite zip.js + HttpRangeReader (NF-22)
@@ -337,13 +493,20 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [signedUrl, originalFormat]);
 
-    // Riapplica preferenze tipografiche e ricalcola colonne al resize
+    // Riapplica preferenze tipografiche, ricalcola colonne e ridisegna sottolineature
     useEffect(() => {
       if (!ready) {
         return;
       }
       applyStylesAndMeasure(false);
     }, [ready, prefs, applyStylesAndMeasure]);
+
+    useEffect(() => {
+      if (!ready) {
+        return;
+      }
+      paintChapterHighlights();
+    }, [ready, highlights, pageInSection, sectionIndex, paintChapterHighlights]);
 
     useEffect(() => {
       const handleResize = () => applyStylesAndMeasure(false);
@@ -367,6 +530,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           (mainEl as HTMLElement).style.transform = `translateX(-${pageInSection * step}px)`;
         }
       }
+      paintChapterHighlights();
       emitCurrentPosition(sectionIndex, sectionCount, pageInSection, pagesInSection, chapterTitle);
     }, [
       ready,
@@ -378,6 +542,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       prefs.layout,
       prefs.margin,
       emitCurrentPosition,
+      paintChapterHighlights,
     ]);
 
     const nextPage = useCallback(() => {
@@ -416,17 +581,39 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       [renderChapterIntoIframe]
     );
 
+    const jumpToCfi = useCallback(
+      (cfi: string) => {
+        const parsed = parseEpubCfi(cfi);
+        if (!parsed) {
+          return;
+        }
+        if (parsed.spineIndex !== sectionIndex) {
+          pendingCfiRef.current = cfi;
+          setPageInSection(0);
+          void renderChapterIntoIframe(parsed.spineIndex, false);
+          return;
+        }
+        const doc = iframeRef.current?.contentDocument;
+        if (doc) {
+          positionToCfiInLoadedDoc(doc, cfi);
+          paintChapterHighlights();
+        }
+      },
+      [paintChapterHighlights, positionToCfiInLoadedDoc, renderChapterIntoIframe, sectionIndex]
+    );
+
     useImperativeHandle(
       ref,
       () => ({
         goToSection,
+        jumpToCfi,
         nextPage,
         prevPage,
       }),
-      [goToSection, nextPage, prevPage]
+      [goToSection, jumpToCfi, nextPage, prevPage]
     );
 
-    // Gestione tocco ai lati / centro e swipe (F-24) dentro l'iframe e sul contenitore
+    // Gestione selezione testo mouse/touch (F-30) e navigazione ai lati/centro/swipe (F-24)
     useEffect(() => {
       if (!ready) {
         return;
@@ -438,6 +625,47 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
 
       let touchStartX = 0;
       let touchStartY = 0;
+      let selectionDebounce: ReturnType<typeof setTimeout> | null = null;
+
+      const captureActiveSelection = () => {
+        if (!onSelectionCapture) {
+          return;
+        }
+        const sel = doc.getSelection();
+        if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+          return;
+        }
+        const rawText = sel.toString().replace(/\s+/g, ' ').trim();
+        if (!rawText) {
+          return;
+        }
+        const range = sel.getRangeAt(0);
+        const mainEl = doc.querySelector('main');
+        if (mainEl && !mainEl.contains(range.commonAncestorContainer)) {
+          return;
+        }
+        const cfi = computeRangeCfi(doc, range, sectionIndex);
+        onSelectionCapture({
+          quote: rawText,
+          locator: {
+            kind: 'ebook',
+            cfi,
+            section: sectionIndex,
+            chapterTitle,
+          },
+        });
+      };
+
+      const onSelectionChange = () => {
+        if (selectionDebounce) {
+          clearTimeout(selectionDebounce);
+        }
+        selectionDebounce = setTimeout(captureActiveSelection, 160);
+      };
+
+      const onMouseUp = () => {
+        captureActiveSelection();
+      };
 
       const onTouchStart = (e: TouchEvent) => {
         const t = e.changedTouches[0];
@@ -448,6 +676,11 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       };
 
       const onTouchEnd = (e: TouchEvent) => {
+        const sel = doc.getSelection();
+        if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+          captureActiveSelection();
+          return;
+        }
         const t = e.changedTouches[0];
         if (!t) {
           return;
@@ -469,9 +702,30 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           return;
         }
         const target = e.target as HTMLElement | null;
-        if (target?.closest('a')) {
+        if (target?.closest('a') || target?.dataset.highlightId) {
           return;
         }
+        // In modalità impaginata il layer testo <main> ha z-index 2 sopra #ancora-ebook-hl-layer:
+        // controlliamo se il tocco è caduto sopra il rettangolo di una sottolineatura esistente!
+        const hlLayer = doc.getElementById('ancora-ebook-hl-layer');
+        if (hlLayer && onHighlightClick) {
+          for (const box of Array.from(hlLayer.querySelectorAll<HTMLElement>('[data-highlight-id]'))) {
+            const r = box.getBoundingClientRect();
+            if (
+              e.clientX >= r.left &&
+              e.clientX <= r.right &&
+              e.clientY >= r.top &&
+              e.clientY <= r.bottom
+            ) {
+              const found = highlights.find((h) => h.id === box.dataset.highlightId);
+              if (found) {
+                onHighlightClick(found);
+                return;
+              }
+            }
+          }
+        }
+
         const width = Math.max(1, viewportRef.current?.clientWidth ?? window.innerWidth);
         const ratio = e.clientX / width;
         if (ratio <= 0.25) {
@@ -483,16 +737,33 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         }
       };
 
+      doc.addEventListener('selectionchange', onSelectionChange);
+      doc.addEventListener('mouseup', onMouseUp);
       doc.addEventListener('touchstart', onTouchStart, { passive: true });
       doc.addEventListener('touchend', onTouchEnd, { passive: true });
       doc.addEventListener('click', onClick);
 
       return () => {
+        if (selectionDebounce) {
+          clearTimeout(selectionDebounce);
+        }
+        doc.removeEventListener('selectionchange', onSelectionChange);
+        doc.removeEventListener('mouseup', onMouseUp);
         doc.removeEventListener('touchstart', onTouchStart);
         doc.removeEventListener('touchend', onTouchEnd);
         doc.removeEventListener('click', onClick);
       };
-    }, [ready, sectionIndex, nextPage, prevPage, onToggleChrome]);
+    }, [
+      ready,
+      sectionIndex,
+      chapterTitle,
+      highlights,
+      nextPage,
+      prevPage,
+      onToggleChrome,
+      onSelectionCapture,
+      onHighlightClick,
+    ]);
 
     if (loadError) {
       return (

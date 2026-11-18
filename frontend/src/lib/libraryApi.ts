@@ -24,6 +24,8 @@ export interface DocumentItem {
   pageCount: number | null;
   progress: number;
   readingLocator?: Record<string, unknown> | null;
+  highlightCount?: number;
+  noteCount?: number;
   status: 'uploaded' | 'processing' | 'ready' | 'failed' | string;
   error: string | null;
   tags: TagSummary[];

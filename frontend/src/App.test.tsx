@@ -78,7 +78,7 @@ describe('Fase 0 — Navigazione principale, stati schermata e telemetria', () =
     expect(screen.getByRole('heading', { level: 1, name: 'Cerca' })).toBeInTheDocument();
     const searchInput = screen.getByLabelText('Cerca in libri, note e trascrizioni');
     await user.type(searchInput, 'Manzoni');
-    expect(screen.getByText(/«Manzoni»/)).toBeInTheDocument();
+    expect(await screen.findByText(/«Manzoni»/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancella la ricerca' }));
     expect(searchInput).toHaveValue('');
 

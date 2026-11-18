@@ -234,17 +234,19 @@ public class LibraryService {
         boolean hasMore = fetched.size() > effectiveLimit;
         List<RowWithPosition> pageRows = hasMore ? fetched.subList(0, effectiveLimit) : fetched;
 
-        Map<UUID, List<LibraryDtos.TagSummary>> tagsByDoc = loadTagsForDocuments(
-                userId,
-                pageRows.stream().map(r -> r.doc().getId()).toList()
-        );
+        List<UUID> docIds = pageRows.stream().map(r -> r.doc().getId()).toList();
+        Map<UUID, List<LibraryDtos.TagSummary>> tagsByDoc = loadTagsForDocuments(userId, docIds);
+        Map<UUID, Long> highlightsByDoc = loadActiveCountsByDocument(userId, docIds, "highlights");
+        Map<UUID, Long> notesByDoc = loadActiveCountsByDocument(userId, docIds, "notes");
 
         List<LibraryDtos.DocumentResponse> items = pageRows.stream()
                 .map(r -> LibraryDtos.DocumentResponse.fromEntity(
                         r.doc(),
                         tagsByDoc.getOrDefault(r.doc().getId(), List.of()),
                         r.progress(),
-                        r.locator()
+                        r.locator(),
+                        highlightsByDoc.getOrDefault(r.doc().getId(), 0L),
+                        notesByDoc.getOrDefault(r.doc().getId(), 0L)
                 ))
                 .toList();
 
@@ -291,8 +293,21 @@ public class LibraryService {
 
         if (request.language() != null) {
             String normalizedLang = normalizeLanguageCode(request.language());
+            String nextSearchConfig = LanguageAndSearchConfigResolver.toPostgresSearchConfig(normalizedLang);
             doc.setLanguage(normalizedLang);
-            doc.setSearchConfig(LanguageAndSearchConfigResolver.toPostgresSearchConfig(normalizedLang));
+            doc.setSearchConfig(nextSearchConfig);
+            jdbcTemplate.update(
+                    "UPDATE highlights SET search_config = ? WHERE document_id = ? AND user_id = ?",
+                    nextSearchConfig,
+                    documentId,
+                    userId
+            );
+            jdbcTemplate.update(
+                    "UPDATE notes SET search_config = ? WHERE document_id = ? AND user_id = ?",
+                    nextSearchConfig,
+                    documentId,
+                    userId
+            );
         }
 
         doc.setUpdatedAt(Instant.now(clock));
@@ -539,10 +554,45 @@ public class LibraryService {
     }
 
     private LibraryDtos.DocumentResponse buildDocumentResponseWithPosition(UUID userId, DocumentEntity doc) {
-        List<LibraryDtos.TagSummary> tags = loadTagsForDocuments(userId, List.of(doc.getId()))
+        List<UUID> single = List.of(doc.getId());
+        List<LibraryDtos.TagSummary> tags = loadTagsForDocuments(userId, single)
                 .getOrDefault(doc.getId(), List.of());
+        long highlightCount = loadActiveCountsByDocument(userId, single, "highlights")
+                .getOrDefault(doc.getId(), 0L);
+        long noteCount = loadActiveCountsByDocument(userId, single, "notes")
+                .getOrDefault(doc.getId(), 0L);
         LibraryDtos.ReadingPositionResponse pos = queryReadingPosition(userId, doc.getId());
-        return LibraryDtos.DocumentResponse.fromEntity(doc, tags, pos.progress(), pos.locator());
+        return LibraryDtos.DocumentResponse.fromEntity(
+                doc,
+                tags,
+                pos.progress(),
+                pos.locator(),
+                highlightCount,
+                noteCount
+        );
+    }
+
+    private Map<UUID, Long> loadActiveCountsByDocument(UUID userId, List<UUID> documentIds, String table) {
+        if (documentIds.isEmpty()) {
+            return Map.of();
+        }
+        String safeTable = "highlights".equals(table) ? "highlights" : "notes";
+        String placeholders = String.join(",", Collections.nCopies(documentIds.size(), "?"));
+        List<Object> args = new ArrayList<>();
+        args.add(userId);
+        args.addAll(documentIds);
+
+        Map<UUID, Long> counts = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT document_id, COUNT(*) AS cnt FROM " + safeTable
+                        + " WHERE user_id = ? AND deleted_at IS NULL AND document_id IN (" + placeholders
+                        + ") GROUP BY document_id",
+                rs -> {
+                    counts.put(rs.getObject("document_id", UUID.class), rs.getLong("cnt"));
+                },
+                args.toArray()
+        );
+        return counts;
     }
 
     private LibraryDtos.ReadingPositionResponse queryReadingPosition(UUID userId, UUID documentId) {

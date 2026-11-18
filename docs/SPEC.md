@@ -563,10 +563,10 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 4 — Sottolineature, note e sincronizzazione
 
-- [ ] Menu di selezione per mouse e touch; 4 colori; nota
-- [ ] Ancore: CFI per gli ebook, citazione del testo per i PDF
-- [ ] Pannello delle sottolineature, note libere, esportazione in Markdown; ricerca in tutta la libreria
-- [ ] Sincronizzazione incrementale e coda offline in IndexedDB
+- [x] Menu di selezione per mouse e touch; 4 colori; nota
+- [x] Ancore: CFI per gli ebook, citazione del testo per i PDF
+- [x] Pannello delle sottolineature, note libere, esportazione in Markdown; ricerca in tutta la libreria
+- [x] Sincronizzazione incrementale e coda offline in IndexedDB
 
 **Fatto quando:** una sottolineatura fatta offline su iPhone compare sul PC dopo il ritorno della rete, e resta al suo posto dopo un cambio di carattere e di zoom. Requisiti: F-30–F-35, NF-24, NF-25.
 
