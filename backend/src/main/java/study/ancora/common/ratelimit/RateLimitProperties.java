@@ -1,0 +1,18 @@
+package study.ancora.common.ratelimit;
+
+import jakarta.validation.constraints.Positive;
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+@Validated
+@ConfigurationProperties(prefix = "ancora.ratelimit")
+public record RateLimitProperties(
+        @Positive int loginCapacity,
+        Duration loginWindow,
+        @Positive int registerCapacity,
+        Duration registerWindow,
+        @Positive int forgotCapacity,
+        Duration forgotWindow
+) {
+}

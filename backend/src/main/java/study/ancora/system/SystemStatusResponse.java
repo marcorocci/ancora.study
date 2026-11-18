@@ -16,6 +16,8 @@ public record SystemStatusResponse(
         List<String> profiles,
         @Schema(description = "Lingue dell'interfaccia supportate (NF-32)", example = "[\"it\", \"en\"]")
         List<String> supportedLocales,
+        @Schema(description = "Indica se l'accesso con Google è configurato (F-06)")
+        boolean googleOAuthEnabled,
         @Schema(description = "Timestamp UTC del server")
         Instant serverTime
 ) {

@@ -12,11 +12,25 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import study.ancora.common.crypto.SecurityProperties;
+import study.ancora.common.ratelimit.AuthRateLimitFilter;
 
 /**
- * Configurazione di sicurezza di base (NF-01, NF-03, NF-06).
+ * Configurazione di sicurezza Spring Security 6:
+ * - NF-01: HSTS su tutte le risposte
+ * - NF-02: Argon2id per le password
+ * - NF-03: Sessioni HttpOnly/SameSite=Lax su Postgres + protezione CSRF SPA
+ * - NF-06: Content-Security-Policy restrittiva
+ * - NF-07: Rate limit Bucket4j prima dell'autenticazione
  */
 @Configuration
 @EnableWebSecurity
@@ -26,8 +40,38 @@ public class SecurityConfig {
             "default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'";
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
+    public PasswordEncoder passwordEncoder() {
+        return Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+    }
+
+    @Bean
+    public SecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            ObjectMapper objectMapper,
+            SecurityProperties securityProperties,
+            AuthRateLimitFilter authRateLimitFilter,
+            SecurityContextRepository securityContextRepository
+    ) throws Exception {
+        CookieCsrfTokenRepository csrfRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfRepository.setCookieCustomizer(cookie -> cookie
+                .sameSite("Lax")
+                .secure(securityProperties.cookieSecure())
+                .path("/")
+        );
+
         http
+                .securityContext(ctx -> ctx.securityContextRepository(securityContextRepository))
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfRepository)
+                        .csrfTokenRequestHandler(new SpaCsrfSupport.SpaCsrfTokenRequestHandler())
+                )
+                .addFilterBefore(authRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(new SpaCsrfSupport.CsrfCookieFilter(), BasicAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/actuator/health",
@@ -36,8 +80,20 @@ public class SecurityConfig {
                                 "/api/v1/openapi",
                                 "/api/v1/openapi/**",
                                 "/swagger-ui.html",
-                                "/swagger-ui/**"
+                                "/swagger-ui/**",
+                                "/api/v1/auth/csrf",
+                                "/api/v1/auth/register",
+                                "/api/v1/auth/verify",
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/logout",
+                                "/api/v1/auth/password/forgot",
+                                "/api/v1/auth/password/reset",
+                                "/api/v1/auth/google",
+                                "/api/v1/auth/google/callback",
+                                "/api/v1/auth/google/pending",
+                                "/api/v1/auth/google/complete"
                         ).permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .headers(headers -> headers
@@ -58,6 +114,7 @@ public class SecurityConfig {
                                         response,
                                         objectMapper,
                                         HttpStatus.UNAUTHORIZED,
+                                        "unauthorized",
                                         "Autenticazione richiesta",
                                         "Effettua l'accesso per continuare.",
                                         request.getRequestURI()
@@ -67,8 +124,9 @@ public class SecurityConfig {
                                         response,
                                         objectMapper,
                                         HttpStatus.FORBIDDEN,
+                                        "forbidden",
                                         "Accesso negato",
-                                        "Non hai i permessi per accedere a questa risorsa.",
+                                        "Operazione non consentita o token CSRF mancante.",
                                         request.getRequestURI()
                                 ))
                 );
@@ -80,14 +138,16 @@ public class SecurityConfig {
             HttpServletResponse response,
             ObjectMapper objectMapper,
             HttpStatus status,
+            String code,
             String title,
             String detail,
             String instancePath
     ) throws IOException {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setTitle(title);
-        problem.setType(URI.create("https://ancora.study/problems/" + status.value()));
+        problem.setType(URI.create("https://ancora.study/problems/" + code));
         problem.setInstance(URI.create(instancePath));
+        problem.setProperty("code", code);
 
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
