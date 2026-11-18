@@ -3,6 +3,7 @@ import {
   getDocument,
   PDFDataRangeTransport,
   type PDFDocumentProxy,
+  Util,
 } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
@@ -12,15 +13,26 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
+import {
+  HIGHLIGHT_SWATCHES,
+  type HighlightItem,
+  type PdfHighlightLocator,
+} from '../../lib/annotationsApi';
 import type {
   PdfReadingLocator,
   ReaderLayout,
   ReaderTheme,
   TocItem,
 } from '../../lib/readerApi';
+import {
+  buildTextQuoteSelector,
+  type NormalizedRect,
+  resolveTextQuoteSelector,
+} from '../anchors/textQuoteAnchor';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -96,6 +108,7 @@ interface PdfReaderViewProps {
   theme: ReaderTheme;
   zoomScale: number;
   initialPage: number;
+  highlights?: HighlightItem[];
   onLocationChange: (
     locator: PdfReadingLocator,
     progress: number,
@@ -104,6 +117,11 @@ interface PdfReaderViewProps {
   ) => void;
   onTocReady: (toc: TocItem[]) => void;
   onToggleChrome: () => void;
+  onSelectionCapture?: (selection: {
+    quote: string;
+    locator: PdfHighlightLocator;
+  }) => void;
+  onHighlightClick?: (highlight: HighlightItem) => void;
   pageLabelTemplate: (page: number, total: number) => string;
   errorLabel: string;
 }
@@ -114,6 +132,15 @@ const PDF_THEME_BG = {
   dark: '#121417',
 } as const;
 
+interface PositionedTextSpan {
+  text: string;
+  left: number;
+  top: number;
+  fontSize: number;
+  charStart: number;
+  charEnd: number;
+}
+
 export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
   function PdfReaderView(
     {
@@ -123,16 +150,18 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       theme,
       zoomScale,
       initialPage,
+      highlights = [],
       onLocationChange,
       onTocReady,
       onToggleChrome,
+      onSelectionCapture,
+      onHighlightClick,
       pageLabelTemplate,
       errorLabel,
     },
     ref
   ) {
     const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
-    const singleCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const touchStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -181,7 +210,6 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
           const clampedStart = Math.min(Math.max(1, initialPage), Math.max(1, total));
           setCurrentPage(clampedStart);
 
-          // Estrae l'indice (outline) del PDF senza bloccare il rendering della prima pagina
           void (async () => {
             try {
               const outline = await pdfDoc.getOutline();
@@ -235,62 +263,6 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [signedUrl, sizeBytes]);
-
-    // Rendering pagina singola (modalità impaginata)
-    useEffect(() => {
-      if (layout !== 'paginated' || numPages <= 0) {
-        return;
-      }
-      const pdfDoc = pdfDocRef.current;
-      const canvas = singleCanvasRef.current;
-      if (!pdfDoc || !canvas) {
-        return;
-      }
-
-      let cancelled = false;
-      let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
-
-      pdfDoc
-        .getPage(currentPage)
-        .then((page) => {
-          if (cancelled) {
-            return;
-          }
-          const containerW = Math.max(
-            280,
-            (scrollContainerRef.current?.clientWidth ?? window.innerWidth) - 32
-          );
-          const unscaledViewport = page.getViewport({ scale: 1 });
-          const fitScale = Math.min(1.6, containerW / Math.max(1, unscaledViewport.width));
-          const effectiveScale = fitScale * zoomScale;
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const viewport = page.getViewport({ scale: effectiveScale * dpr });
-
-          canvas.width = Math.floor(viewport.width);
-          canvas.height = Math.floor(viewport.height);
-          canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
-          canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
-
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            return;
-          }
-          renderTask = page.render({ canvasContext: ctx, viewport });
-          return renderTask.promise.then(() => {
-            if (!cancelled) {
-              setFirstPageRendered(true);
-            }
-          });
-        })
-        .catch(() => {
-          // Ignora annullamenti durante cambio pagina rapido
-        });
-
-      return () => {
-        cancelled = true;
-        renderTask?.cancel();
-      };
-    }, [layout, numPages, currentPage, zoomScale]);
 
     // Emette posizione pagina e percentuale verso il componente padre (F-22, F-23)
     useEffect(() => {
@@ -379,6 +351,14 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       if (layout !== 'paginated') {
         return;
       }
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target?.dataset.highlightId) {
+        return;
+      }
       const rect = e.currentTarget.getBoundingClientRect();
       const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
       if (ratio <= 0.25) {
@@ -401,6 +381,10 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       if (layout !== 'paginated') {
         return;
       }
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+        return;
+      }
       const t = e.changedTouches[0];
       if (!t) {
         return;
@@ -415,6 +399,18 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         }
       }
     };
+
+    const highlightsByPage = useMemo(() => {
+      const map = new Map<number, HighlightItem[]>();
+      for (const hl of highlights) {
+        if (!hl.deletedAt && hl.locator.kind === 'pdf') {
+          const list = map.get(hl.locator.page) ?? [];
+          list.push(hl);
+          map.set(hl.locator.page, list);
+        }
+      }
+      return map;
+    }, [highlights]);
 
     if (loadError) {
       return (
@@ -440,28 +436,43 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         onClick={handleSurfaceClick}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="w-full h-full flex-grow overflow-auto flex flex-col items-center py-4 px-2 select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+        className="w-full h-full flex-grow overflow-auto flex flex-col items-center py-4 px-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
         style={{ backgroundColor: PDF_THEME_BG[theme] }}
       >
-        {layout === 'paginated' ? (
-          <canvas
-            ref={singleCanvasRef}
-            data-testid="pdf-page-canvas"
-            className={`shadow-card rounded-xs bg-white transition-opacity ${
-              theme === 'dark' ? 'invert hue-rotate-180' : ''
-            }`}
+        {layout === 'paginated' && numPages > 0 ? (
+          <PdfPageSurface
+            key={`paginated-${currentPage}`}
+            pdfDoc={pdfDocRef.current}
+            pageNumber={currentPage}
+            zoomScale={zoomScale}
+            theme={theme}
+            isPrimaryCanvas
+            eagerLoad
+            containerRef={scrollContainerRef}
+            pageHighlights={highlightsByPage.get(currentPage) ?? []}
+            onFirstRendered={() => setFirstPageRendered(true)}
+            onSelectionCapture={onSelectionCapture}
+            onHighlightClick={onHighlightClick}
           />
         ) : (
           <div className="flex flex-col items-center gap-4">
             {visibleScrollPages.map((pageNumber) => (
-              <ScrolledPdfPageCanvas
-                key={pageNumber}
+              <PdfPageSurface
+                key={`scroll-${pageNumber}`}
                 pdfDoc={pdfDocRef.current}
                 pageNumber={pageNumber}
                 zoomScale={zoomScale}
-                darkFilter={theme === 'dark'}
-                onFirstRendered={pageNumber === 1 ? () => setFirstPageRendered(true) : undefined}
+                theme={theme}
+                isPrimaryCanvas={pageNumber === 1}
+                eagerLoad={pageNumber <= 2}
+                containerRef={scrollContainerRef}
+                pageHighlights={highlightsByPage.get(pageNumber) ?? []}
+                onFirstRendered={
+                  pageNumber === 1 ? () => setFirstPageRendered(true) : undefined
+                }
                 onBecomeVisible={() => setCurrentPage(pageNumber)}
+                onSelectionCapture={onSelectionCapture}
+                onHighlightClick={onHighlightClick}
               />
             ))}
           </div>
@@ -471,29 +482,60 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
   }
 );
 
-function ScrolledPdfPageCanvas({
+function PdfPageSurface({
   pdfDoc,
   pageNumber,
   zoomScale,
-  darkFilter,
+  theme,
+  isPrimaryCanvas,
+  eagerLoad,
+  containerRef,
+  pageHighlights,
   onFirstRendered,
   onBecomeVisible,
+  onSelectionCapture,
+  onHighlightClick,
 }: {
   pdfDoc: PDFDocumentProxy | null;
   pageNumber: number;
   zoomScale: number;
-  darkFilter: boolean;
+  theme: ReaderTheme;
+  isPrimaryCanvas: boolean;
+  eagerLoad: boolean;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  pageHighlights: HighlightItem[];
   onFirstRendered?: () => void;
-  onBecomeVisible: () => void;
+  onBecomeVisible?: () => void;
+  onSelectionCapture?: (selection: {
+    quote: string;
+    locator: PdfHighlightLocator;
+  }) => void;
+  onHighlightClick?: (highlight: HighlightItem) => void;
 }) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [inView, setInView] = useState(pageNumber <= 2);
+  const textLayerRef = useRef<HTMLDivElement | null>(null);
+
+  const [inView, setInView] = useState(eagerLoad);
+  const [cssSize, setCssSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  const [textSpans, setTextSpans] = useState<PositionedTextSpan[]>([]);
+  const [fullPageText, setFullPageText] = useState('');
+  const [reconstructedRects, setReconstructedRects] = useState<
+    Record<string, NormalizedRect[]>
+  >({});
+
+  useEffect(() => {
+    if (eagerLoad) {
+      setInView(true);
+    }
+  }, [eagerLoad]);
 
   useEffect(() => {
     const el = wrapperRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      setInView(true);
+    if (!el || typeof IntersectionObserver === 'undefined' || !onBecomeVisible) {
       return;
     }
     const observer = new IntersectionObserver(
@@ -513,51 +555,348 @@ function ScrolledPdfPageCanvas({
     return () => observer.disconnect();
   }, [onBecomeVisible]);
 
+  // Rendering canvas + estrazione testo posizionata per selezione e TextQuoteSelector (F-30, F-31)
   useEffect(() => {
     if (!inView || !pdfDoc || !canvasRef.current) {
       return;
     }
     let cancelled = false;
+    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
     const canvas = canvasRef.current;
 
     pdfDoc
       .getPage(pageNumber)
-      .then((page) => {
+      .then(async (page) => {
         if (cancelled) {
           return;
         }
-        const viewport = page.getViewport({ scale: 1.15 * zoomScale });
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
+        const containerW = Math.max(
+          280,
+          (containerRef.current?.clientWidth ?? window.innerWidth) - 32
+        );
+        const unscaledViewport = page.getViewport({ scale: 1 });
+        const fitScale = Math.min(1.6, containerW / Math.max(1, unscaledViewport.width));
+        const effectiveScale = fitScale * zoomScale;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        const cssViewport = page.getViewport({ scale: effectiveScale });
+        const renderViewport = page.getViewport({ scale: effectiveScale * dpr });
+
+        const cssW = Math.floor(cssViewport.width);
+        const cssH = Math.floor(cssViewport.height);
+        canvas.width = Math.floor(renderViewport.width);
+        canvas.height = Math.floor(renderViewport.height);
+        canvas.style.width = `${cssW}px`;
+        canvas.style.height = `${cssH}px`;
+        setCssSize({ width: cssW, height: cssH });
+
         const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          return;
-        }
-        return page.render({ canvasContext: ctx, viewport }).promise.then(() => {
+        if (ctx) {
+          renderTask = page.render({ canvasContext: ctx, viewport: renderViewport });
+          await renderTask.promise;
           if (!cancelled) {
             onFirstRendered?.();
           }
-        });
+        }
+
+        const textContent = await page.getTextContent();
+        if (cancelled) {
+          return;
+        }
+
+        const spans: PositionedTextSpan[] = [];
+        let cursor = 0;
+        const textChunks: string[] = [];
+
+        for (const item of textContent.items) {
+          if (!('str' in item) || !item.str) {
+            continue;
+          }
+          const tx = Util.transform(cssViewport.transform, item.transform);
+          const fontHeight = Math.max(8, Math.hypot(tx[2] ?? 0, tx[3] ?? 12));
+          const left = tx[4] ?? 0;
+          const top = (tx[5] ?? 0) - fontHeight * 0.85;
+
+          if (textChunks.length > 0) {
+            textChunks.push(' ');
+            cursor += 1;
+          }
+          const start = cursor;
+          const end = start + item.str.length;
+          textChunks.push(item.str);
+          cursor = end;
+
+          spans.push({
+            text: item.str,
+            left,
+            top,
+            fontSize: fontHeight,
+            charStart: start,
+            charEnd: end,
+          });
+        }
+
+        setTextSpans(spans);
+        setFullPageText(textChunks.join(''));
       })
       .catch(() => {});
 
     return () => {
       cancelled = true;
+      renderTask?.cancel();
     };
-  }, [inView, pdfDoc, pageNumber, zoomScale, onFirstRendered]);
+  }, [inView, pdfDoc, pageNumber, zoomScale, containerRef, onFirstRendered]);
+
+  // F-31: ricostruisce le coordinate delle sottolineature dal W3C TextQuoteSelector a ogni zoom/apertura!
+  useEffect(() => {
+    const layer = textLayerRef.current;
+    if (!layer || !fullPageText || cssSize.width <= 0 || cssSize.height <= 0) {
+      return;
+    }
+    const spanEls = Array.from(layer.querySelectorAll<HTMLSpanElement>('[data-char-start]'));
+    if (spanEls.length === 0) {
+      return;
+    }
+
+    const layerRect = layer.getBoundingClientRect();
+    if (layerRect.width <= 0 || layerRect.height <= 0) {
+      return;
+    }
+
+    const nextMap: Record<string, NormalizedRect[]> = {};
+    for (const hl of pageHighlights) {
+      if (hl.locator.kind !== 'pdf') {
+        continue;
+      }
+      const resolved = resolveTextQuoteSelector(fullPageText, hl.locator.quote);
+      if (!resolved) {
+        continue;
+      }
+
+      let startNode: Node | null = null;
+      let startOffset = 0;
+      let endNode: Node | null = null;
+      let endOffset = 0;
+
+      for (const sp of spanEls) {
+        const sStart = Number.parseInt(sp.dataset.charStart ?? '0', 10);
+        const sEnd = Number.parseInt(sp.dataset.charEnd ?? '0', 10);
+        const textNode = sp.firstChild;
+        if (!textNode) {
+          continue;
+        }
+        if (!startNode && resolved.start <= sEnd) {
+          startNode = textNode;
+          startOffset = Math.max(0, Math.min(sp.textContent?.length ?? 0, resolved.start - sStart));
+        }
+        if (resolved.end >= sStart) {
+          endNode = textNode;
+          endOffset = Math.max(0, Math.min(sp.textContent?.length ?? 0, resolved.end - sStart));
+        }
+      }
+
+      if (startNode && endNode) {
+        try {
+          const domRange = document.createRange();
+          domRange.setStart(startNode, startOffset);
+          domRange.setEnd(endNode, endOffset);
+          const rects = Array.from(domRange.getClientRects())
+            .filter((r) => r.width > 0.5 && r.height > 0.5)
+            .map(
+              (r): NormalizedRect => [
+                Number(((r.left - layerRect.left) / layerRect.width).toFixed(5)),
+                Number(((r.top - layerRect.top) / layerRect.height).toFixed(5)),
+                Number((r.width / layerRect.width).toFixed(5)),
+                Number((r.height / layerRect.height).toFixed(5)),
+              ]
+            );
+          if (rects.length > 0) {
+            nextMap[hl.id] = rects;
+          }
+        } catch {
+          // Usa i rects salvati come fallback
+        }
+      }
+    }
+
+    setReconstructedRects(nextMap);
+  }, [fullPageText, pageHighlights, cssSize.width, cssSize.height, textSpans]);
+
+  const capturePdfSelection = useCallback(() => {
+    if (!onSelectionCapture || !textLayerRef.current || !fullPageText) {
+      return;
+    }
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const layer = textLayerRef.current;
+    if (!layer.contains(range.commonAncestorContainer)) {
+      return;
+    }
+
+    const findSpanOffset = (node: Node, offsetInNode: number, isEnd: boolean): number | null => {
+      const el =
+        node instanceof HTMLElement ? node : node.parentElement;
+      const span = el?.closest<HTMLSpanElement>('[data-char-start]');
+      if (!span) {
+        return null;
+      }
+      const base = Number.parseInt(span.dataset.charStart ?? '0', 10);
+      const maxLen = span.textContent?.length ?? 0;
+      const clamped = Math.max(0, Math.min(maxLen, isEnd && node === span ? maxLen : offsetInNode));
+      return base + clamped;
+    };
+
+    const startIdx = findSpanOffset(range.startContainer, range.startOffset, false);
+    const endIdx = findSpanOffset(range.endContainer, range.endOffset, true);
+    const rawText = sel.toString().replace(/\s+/g, ' ').trim();
+    if (!rawText) {
+      return;
+    }
+
+    const layerRect = layer.getBoundingClientRect();
+    const normRects: NormalizedRect[] =
+      layerRect.width > 0 && layerRect.height > 0
+        ? Array.from(range.getClientRects())
+            .filter((r) => r.width > 0.5 && r.height > 0.5)
+            .map((r) => [
+              Number(((r.left - layerRect.left) / layerRect.width).toFixed(5)),
+              Number(((r.top - layerRect.top) / layerRect.height).toFixed(5)),
+              Number((r.width / layerRect.width).toFixed(5)),
+              Number((r.height / layerRect.height).toFixed(5)),
+            ])
+        : [];
+
+    let selector;
+    if (startIdx !== null && endIdx !== null && endIdx >= startIdx) {
+      selector = buildTextQuoteSelector(fullPageText, startIdx, endIdx);
+    } else {
+      const fallbackIdx = fullPageText.indexOf(rawText);
+      selector =
+        fallbackIdx >= 0
+          ? buildTextQuoteSelector(fullPageText, fallbackIdx, fallbackIdx + rawText.length)
+          : { prefix: '', exact: rawText, suffix: '' };
+    }
+
+    onSelectionCapture({
+      quote: selector.exact.trim() || rawText,
+      locator: {
+        kind: 'pdf',
+        page: pageNumber,
+        quote: selector,
+        rects: normRects,
+      },
+    });
+  }, [fullPageText, onSelectionCapture, pageNumber]);
+
+  const isDark = theme === 'dark';
 
   return (
     <div
       ref={wrapperRef}
       data-pdf-page={pageNumber}
-      className="min-h-[420px] flex items-center justify-center"
+      className="relative inline-block shadow-card rounded-xs bg-white"
+      style={
+        cssSize.width > 0
+          ? { width: `${cssSize.width}px`, height: `${cssSize.height}px` }
+          : { minHeight: '420px' }
+      }
     >
       <canvas
         ref={canvasRef}
-        className={`shadow-card rounded-xs bg-white max-w-full ${
-          darkFilter ? 'invert hue-rotate-180' : ''
-        }`}
+        data-testid={isPrimaryCanvas ? 'pdf-page-canvas' : undefined}
+        className={`block rounded-xs ${isDark ? 'invert hue-rotate-180' : ''}`}
       />
+
+      {/* Layer sottolineature PDF ancorate al testo e scalate con lo zoom (F-31) */}
+      {cssSize.width > 0 && (
+        <div
+          data-testid={`pdf-highlight-layer-${pageNumber}`}
+          className="absolute inset-0 pointer-events-none"
+        >
+          {pageHighlights.map((hl) => {
+            if (hl.locator.kind !== 'pdf') {
+              return null;
+            }
+            const activeRects =
+              reconstructedRects[hl.id] ?? hl.locator.rects ?? [];
+            const swatch = HIGHLIGHT_SWATCHES[hl.color] ?? HIGHLIGHT_SWATCHES.yellow;
+            const bgColor = isDark ? swatch.darkBg : swatch.lightBg;
+
+            return activeRects.map((nr, idx) => (
+              <div
+                key={`${hl.id}-${idx}`}
+                data-highlight-id={hl.id}
+                data-highlight-color={hl.color}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onHighlightClick?.(hl);
+                }}
+                style={{
+                  position: 'absolute',
+                  left: `${nr[0] * 100}%`,
+                  top: `${nr[1] * 100}%`,
+                  width: `${nr[2] * 100}%`,
+                  height: `${nr[3] * 100}%`,
+                  backgroundColor: bgColor,
+                  borderRadius: '2px',
+                  pointerEvents: 'auto',
+                  cursor: 'pointer',
+                }}
+              >
+                {hl.note && idx === activeRects.length - 1 && (
+                  <span
+                    data-highlight-note-dot={hl.id}
+                    style={{
+                      position: 'absolute',
+                      right: '-6px',
+                      top: '-2px',
+                      width: '7px',
+                      height: '7px',
+                      borderRadius: '50%',
+                      backgroundColor: '#B07A12',
+                    }}
+                  />
+                )}
+              </div>
+            ));
+          })}
+        </div>
+      )}
+
+      {/* Layer testo selezionabile (mouse + maniglie touch mobile, F-30, F-31) */}
+      {cssSize.width > 0 && (
+        <div
+          ref={textLayerRef}
+          data-testid={`pdf-text-layer-${pageNumber}`}
+          onMouseUp={capturePdfSelection}
+          onTouchEnd={capturePdfSelection}
+          className="absolute inset-0 overflow-hidden select-text"
+        >
+          {textSpans.map((sp) => (
+            <span
+              key={`${sp.charStart}-${sp.charEnd}`}
+              data-char-start={sp.charStart}
+              data-char-end={sp.charEnd}
+              style={{
+                position: 'absolute',
+                left: `${sp.left}px`,
+                top: `${sp.top}px`,
+                fontSize: `${sp.fontSize}px`,
+                lineHeight: 1,
+                fontFamily: 'sans-serif',
+                color: 'transparent',
+                whiteSpace: 'pre',
+                cursor: 'text',
+              }}
+            >
+              {sp.text}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

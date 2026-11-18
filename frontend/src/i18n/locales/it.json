@@ -179,6 +179,7 @@
     "deleteBook": "Elimina",
     "readNow": "Leggi ora",
     "resumeReading": "Riprendi la lettura",
+    "exportMarkdown": "Esporta",
     "openOrDownload": "Apri file pronto",
     "downloadOriginal": "Scarica originale",
     "processingBanner": "Stiamo validando, convertendo e preparando la copertina di questo documento…",
@@ -258,7 +259,48 @@
     "marginLabel": "Margini",
     "marginNarrow": "Stretti",
     "marginMedium": "Medi",
-    "marginWide": "Ampi"
+    "marginWide": "Ampi",
+    "annotationsAria": "Sottolineature e note",
+    "highlightsCount": "{count} sottolineature"
+  },
+  "annotations": {
+    "menuAriaLabel": "Azioni sul testo selezionato",
+    "highlightLabel": "Sottolinea",
+    "colors": {
+      "yellow": "Giallo",
+      "green": "Verde",
+      "blue": "Blu",
+      "pink": "Rosa"
+    },
+    "colorButtonAria": {
+      "yellow": "Sottolinea in giallo",
+      "green": "Sottolinea in verde",
+      "blue": "Sottolinea in blu",
+      "pink": "Sottolinea in rosa"
+    },
+    "noteButton": "Nota",
+    "flashcardButton": "Flashcard",
+    "askAiButton": "Chiedi",
+    "notePlaceholder": "Scrivi una nota su questo passaggio…",
+    "saveNote": "Salva nota",
+    "cancel": "Annulla",
+    "deleteHighlight": "Elimina sottolineatura",
+    "closeSelection": "Chiudi menu selezione",
+    "aiUnavailableHint": "Configura una chiave API in Profilo per chiedere all'AI su questo passaggio.",
+    "flashcardPreviewHint": "La creazione rapida di flashcard FSRS sarà disponibile in Studio.",
+    "notePresentAria": "Nota presente",
+    "panelTitle": "Sottolineature e note",
+    "tabHighlights": "Sottolineature ({count})",
+    "tabNotes": "Note libere ({count})",
+    "filterAll": "Tutte",
+    "emptyHighlights": "Seleziona una frase nel testo per creare la prima sottolineatura.",
+    "emptyColorHighlights": "Nessuna sottolineatura di questo colore.",
+    "jumpToPassage": "Vai al passaggio",
+    "freeNotePlaceholder": "Aggiungi una nota libera su questo libro…",
+    "addFreeNote": "Aggiungi nota",
+    "deleteNoteAria": "Elimina nota",
+    "editNoteAria": "Modifica nota",
+    "exportMarkdown": "Esporta Markdown"
   },
   "study": {
     "title": "Studio",
@@ -282,7 +324,15 @@
     "emptyTitle": "Cerca in tutto ciò che studi",
     "emptyDescription": "Trova subito un titolo, una frase sottolineata, una tua nota o un passaggio di una trascrizione.",
     "noResultsTitle": "Nessun risultato",
-    "noResultsDescription": "La tua libreria non contiene ancora elementi per «{query}»."
+    "noResultsDescription": "La tua libreria non contiene ancora elementi per «{query}».",
+    "resultsCount": "{count} risultati in tutta la libreria",
+    "notePrefix": "Nota",
+    "groups": {
+      "documents": "Contenuti · {count}",
+      "highlights": "Sottolineature · {count}",
+      "notes": "Note · {count}",
+      "transcripts": "Trascrizioni · {count}"
+    }
   },
   "profile": {
     "title": "Profilo",

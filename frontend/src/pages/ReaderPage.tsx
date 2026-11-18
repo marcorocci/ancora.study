@@ -2,10 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
+  FileDown,
+  Highlighter,
   List as ListIcon,
   Minus,
   Plus,
   Search,
+  Trash2,
 } from 'lucide-react';
 import {
   type FormEvent,
@@ -17,12 +20,32 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
+import { Chip } from '../components/ui/Chip';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
+import {
+  buildDocumentMarkdownExportUrl,
+  describeHighlightLocation,
+  HIGHLIGHT_SWATCHES,
+  type HighlightColor,
+  type HighlightItem,
+  type HighlightLocator,
+  type NoteItem,
+} from '../lib/annotationsApi';
 import { type DocumentItem, fetchDocument, LIBRARY_QUERY_KEY } from '../lib/libraryApi';
+import {
+  deleteHighlightOfflineFirst,
+  deleteNoteOfflineFirst,
+  loadHighlightsOfflineFirst,
+  loadNotesOfflineFirst,
+  saveHighlightOfflineFirst,
+  saveNoteOfflineFirst,
+  subscribeToAnnotationSync,
+} from '../lib/offlineSync';
 import {
   DEFAULT_READER_PREFS,
   type EbookReadingLocator,
@@ -42,6 +65,7 @@ import {
 } from '../lib/readerApi';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
 import type { PdfReaderHandle, PdfSearchMatch } from '../readers/pdf/PdfReaderView';
+import { SelectionToolbar } from '../readers/SelectionToolbar';
 
 const LazyPdfReader = lazy(() => import('../readers/pdf/PdfReaderView'));
 const LazyEbookReader = lazy(() => import('../readers/foliate/EbookReaderView'));
@@ -70,18 +94,24 @@ const CHROME_PALETTES = {
   },
 } as const;
 
+type AnnotationSheetTab = 'highlights' | 'notes';
+
 export function ReaderPage() {
   const { id = '' } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useI18n();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   const searchInputId = useId();
   const pageJumpId = useId();
+  const freeNoteId = useId();
 
   const pdfRef = useRef<PdfReaderHandle | null>(null);
   const ebookRef = useRef<EbookReaderHandle | null>(null);
   const pendingSaveRef = useRef<{ locator: ReadingLocator; progress: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledDeepLinkHighlightRef = useRef<string | null>(null);
 
   const [doc, setDoc] = useState<DocumentItem | null>(null);
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -99,6 +129,19 @@ export function ReaderPage() {
   const [tocOpen, setTocOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [annotationsOpen, setAnnotationsOpen] = useState(false);
+  const [annotationTab, setAnnotationTab] = useState<AnnotationSheetTab>('highlights');
+  const [colorFilter, setColorFilter] = useState<HighlightColor | 'all'>('all');
+
+  const [highlights, setHighlights] = useState<HighlightItem[]>([]);
+  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [freeNoteDraft, setFreeNoteDraft] = useState('');
+
+  const [pendingSelection, setPendingSelection] = useState<{
+    quote: string;
+    locator: HighlightLocator;
+  } | null>(null);
+  const [editingHighlight, setEditingHighlight] = useState<HighlightItem | null>(null);
 
   const [pdfSearchQuery, setPdfSearchQuery] = useState('');
   const [pdfMatches, setPdfMatches] = useState<PdfSearchMatch[]>([]);
@@ -107,6 +150,27 @@ export function ReaderPage() {
 
   const [loading, setLoading] = useState(true);
   const [fatalError, setFatalError] = useState(false);
+
+  const userId = user?.id ?? '';
+
+  const refreshAnnotations = useCallback(async () => {
+    if (!id || !userId) {
+      return;
+    }
+    const [hlList, noteList] = await Promise.all([
+      loadHighlightsOfflineFirst(userId, id),
+      loadNotesOfflineFirst(userId, id),
+    ]);
+    setHighlights(hlList);
+    setNotes(noteList);
+  }, [id, userId]);
+
+  useEffect(() => {
+    void refreshAnnotations();
+    return subscribeToAnnotationSync(() => {
+      void refreshAnnotations();
+    });
+  }, [refreshAnnotations]);
 
   const flushPendingPosition = useCallback(
     (docId: string) => {
@@ -181,6 +245,42 @@ export function ReaderPage() {
     };
   }, [id, flushPendingPosition]);
 
+  // Salto automatico al passaggio evidenziato da ?highlight=<id> (F-32, F-35)
+  const jumpToHighlightLocator = useCallback((hl: HighlightItem) => {
+    if (hl.locator.kind === 'pdf') {
+      pdfRef.current?.goToPage(hl.locator.page);
+      setInitialLocator({ kind: 'pdf', page: hl.locator.page });
+    } else if (hl.locator.kind === 'ebook') {
+      ebookRef.current?.jumpToCfi(hl.locator.cfi);
+      setInitialLocator({ kind: 'ebook', cfi: hl.locator.cfi, section: hl.locator.section });
+    }
+  }, []);
+
+  useEffect(() => {
+    const deepHighlightId = searchParams.get('highlight');
+    if (
+      !deepHighlightId ||
+      loading ||
+      handledDeepLinkHighlightRef.current === deepHighlightId ||
+      highlights.length === 0
+    ) {
+      return;
+    }
+    const target = highlights.find((h) => h.id === deepHighlightId);
+    if (!target) {
+      return;
+    }
+    handledDeepLinkHighlightRef.current = deepHighlightId;
+    // Attende un ciclo di rendering del motore lazy prima del salto
+    const timer = setTimeout(() => {
+      jumpToHighlightLocator(target);
+      const next = new URLSearchParams(searchParams);
+      next.delete('highlight');
+      setSearchParams(next, { replace: true });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [highlights, jumpToHighlightLocator, loading, searchParams, setSearchParams]);
+
   // Rinnovo automatico URL firmato ogni 4 minuti prima della scadenza dei 5 minuti (NF-05)
   useEffect(() => {
     if (!id || loading || fatalError) {
@@ -204,6 +304,11 @@ export function ReaderPage() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT')
       ) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        setPendingSelection(null);
+        setEditingHighlight(null);
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
@@ -251,6 +356,115 @@ export function ReaderPage() {
     [t]
   );
 
+  const handleSelectionCapture = useCallback(
+    (sel: { quote: string; locator: HighlightLocator }) => {
+      setEditingHighlight(null);
+      setPendingSelection(sel);
+    },
+    []
+  );
+
+  const handleHighlightClick = useCallback((hl: HighlightItem) => {
+    setPendingSelection(null);
+    setEditingHighlight(hl);
+  }, []);
+
+  const handleSelectHighlightColor = async (color: HighlightColor) => {
+    if (!userId || !id) {
+      return;
+    }
+    if (editingHighlight) {
+      const updated = await saveHighlightOfflineFirst({
+        userId,
+        id: editingHighlight.id,
+        documentId: id,
+        color,
+        locator: editingHighlight.locator,
+        quote: editingHighlight.quote,
+        note: editingHighlight.note,
+        createdAt: editingHighlight.createdAt,
+      });
+      setHighlights((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
+      setEditingHighlight(updated);
+      return;
+    }
+    if (!pendingSelection) {
+      return;
+    }
+    const created = await saveHighlightOfflineFirst({
+      userId,
+      documentId: id,
+      color,
+      locator: pendingSelection.locator,
+      quote: pendingSelection.quote,
+    });
+    setHighlights((prev) => [...prev.filter((h) => h.id !== created.id), created]);
+    setPendingSelection(null);
+    setEditingHighlight(created);
+  };
+
+  const handleSaveHighlightNote = async (
+    noteText: string,
+    fallbackColor: HighlightColor
+  ) => {
+    if (!userId || !id) {
+      return;
+    }
+    if (editingHighlight) {
+      const updated = await saveHighlightOfflineFirst({
+        userId,
+        id: editingHighlight.id,
+        documentId: id,
+        color: editingHighlight.color,
+        locator: editingHighlight.locator,
+        quote: editingHighlight.quote,
+        note: noteText,
+        createdAt: editingHighlight.createdAt,
+      });
+      setHighlights((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
+      setEditingHighlight(null);
+      return;
+    }
+    if (!pendingSelection) {
+      return;
+    }
+    const created = await saveHighlightOfflineFirst({
+      userId,
+      documentId: id,
+      color: fallbackColor,
+      locator: pendingSelection.locator,
+      quote: pendingSelection.quote,
+      note: noteText,
+    });
+    setHighlights((prev) => [...prev.filter((h) => h.id !== created.id), created]);
+    setPendingSelection(null);
+  };
+
+  const handleDeleteActiveHighlight = async () => {
+    if (!userId || !editingHighlight) {
+      return;
+    }
+    const targetId = editingHighlight.id;
+    setEditingHighlight(null);
+    setHighlights((prev) => prev.filter((h) => h.id !== targetId));
+    await deleteHighlightOfflineFirst(userId, targetId);
+  };
+
+  const handleAddFreeNote = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!userId || !id || !freeNoteDraft.trim()) {
+      return;
+    }
+    const text = freeNoteDraft.trim();
+    setFreeNoteDraft('');
+    const created = await saveNoteOfflineFirst({
+      userId,
+      documentId: id,
+      body: text,
+    });
+    setNotes((prev) => [created, ...prev.filter((n) => n.id !== created.id)]);
+  };
+
   const handlePdfSearchSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!pdfRef.current || !pdfSearchQuery.trim()) {
@@ -295,6 +509,10 @@ export function ReaderPage() {
   const palette = CHROME_PALETTES[prefs.theme];
   const percentInt = Math.min(100, Math.max(0, Math.round(progress * 100)));
   const activeLayout: ReaderLayout = isPdf ? prefs.pdfLayout : prefs.layout;
+  const filteredHighlights =
+    colorFilter === 'all'
+      ? highlights
+      : highlights.filter((h) => h.color === colorFilter);
 
   return (
     <div
@@ -306,7 +524,7 @@ export function ReaderPage() {
       {/* Barra superiore del lettore (Main.dc.html / Desktop.dc.html) */}
       {chromeVisible && (
         <header
-          className="min-h-[56px] px-2 sidebar:px-5 py-1 flex items-center gap-1.5 border-b shrink-0"
+          className="min-h-[56px] px-2 sidebar:px-5 py-1 flex items-center gap-1 border-b shrink-0"
           style={{ backgroundColor: palette.bar, borderColor: palette.border }}
         >
           <Link
@@ -391,6 +609,16 @@ export function ReaderPage() {
           >
             Aa
           </button>
+
+          <button
+            type="button"
+            aria-label={t('reader.annotationsAria')}
+            onClick={() => setAnnotationsOpen(true)}
+            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
+            style={{ color: palette.text }}
+          >
+            <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
+          </button>
         </header>
       )}
 
@@ -406,9 +634,12 @@ export function ReaderPage() {
               theme={prefs.theme}
               zoomScale={zoomScale}
               initialPage={initialLocator?.kind === 'pdf' ? initialLocator.page : 1}
+              highlights={highlights}
               onLocationChange={handlePdfLocation}
               onTocReady={setToc}
               onToggleChrome={() => setChromeVisible((v) => !v)}
+              onSelectionCapture={handleSelectionCapture}
+              onHighlightClick={handleHighlightClick}
               pageLabelTemplate={pageLabelTemplate}
               errorLabel={t('reader.loadError')}
             />
@@ -421,16 +652,36 @@ export function ReaderPage() {
               documentLanguage={doc.language}
               prefs={prefs}
               initialLocator={initialLocator?.kind === 'ebook' ? initialLocator : null}
+              highlights={highlights}
               onLocationChange={handleEbookLocation}
               onTocReady={setToc}
               onToggleChrome={() => setChromeVisible((v) => !v)}
+              onSelectionCapture={handleSelectionCapture}
+              onHighlightClick={handleHighlightClick}
               errorLabel={t('reader.loadError')}
             />
           )}
         </Suspense>
+
+        {(pendingSelection || editingHighlight) && (
+          <SelectionToolbar
+            activeColor={editingHighlight?.color ?? null}
+            existingNote={editingHighlight?.note ?? null}
+            isExistingHighlight={Boolean(editingHighlight)}
+            onSelectColor={(c) => void handleSelectHighlightColor(c)}
+            onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
+            onDeleteHighlight={
+              editingHighlight ? () => void handleDeleteActiveHighlight() : undefined
+            }
+            onDismiss={() => {
+              setPendingSelection(null);
+              setEditingHighlight(null);
+            }}
+          />
+        )}
       </main>
 
-      {/* Barra inferiore con avanzamento e controllo pagine (Main.dc.html) */}
+      {/* Barra inferiore con avanzamento, pagine e contatore sottolineature (Main.dc.html) */}
       {chromeVisible && (
         <footer
           className="px-3 sidebar:px-5 py-2 border-t flex flex-col gap-1.5 shrink-0"
@@ -488,7 +739,13 @@ export function ReaderPage() {
               </form>
             ) : (
               <span className="text-xs truncate" style={{ color: palette.quiet }}>
-                {[locationLabel, t('reader.percentOfBook', { percent: percentInt })]
+                {[
+                  locationLabel,
+                  t('reader.percentOfBook', { percent: percentInt }),
+                  highlights.length > 0
+                    ? t('reader.highlightsCount', { count: highlights.length })
+                    : null,
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               </span>
@@ -509,6 +766,194 @@ export function ReaderPage() {
           </div>
         </footer>
       )}
+
+      {/* Foglio Sottolineature e Note libere del libro (F-32, F-33, F-34) */}
+      <BottomSheet
+        open={annotationsOpen}
+        onOpenChange={setAnnotationsOpen}
+        title={t('annotations.panelTitle')}
+        closeLabel={t('reader.close')}
+      >
+        <div className="flex flex-col gap-3 max-h-[72vh] overflow-y-auto pr-1">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-surface-muted rounded-lg">
+            <button
+              type="button"
+              onClick={() => setAnnotationTab('highlights')}
+              className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer ${
+                annotationTab === 'highlights'
+                  ? 'bg-surface text-text font-semibold shadow-raised'
+                  : 'bg-transparent text-text-muted font-medium'
+              }`}
+            >
+              {t('annotations.tabHighlights', { count: highlights.length })}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnnotationTab('notes')}
+              className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer ${
+                annotationTab === 'notes'
+                  ? 'bg-surface text-text font-semibold shadow-raised'
+                  : 'bg-transparent text-text-muted font-medium'
+              }`}
+            >
+              {t('annotations.tabNotes', { count: notes.length })}
+            </button>
+          </div>
+
+          {annotationTab === 'highlights' ? (
+            <>
+              {/* Filtro per colore (F-32) */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Chip
+                  active={colorFilter === 'all'}
+                  onClick={() => setColorFilter('all')}
+                >
+                  {t('annotations.filterAll')}
+                </Chip>
+                {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
+                  <Chip
+                    key={col}
+                    active={colorFilter === col}
+                    onClick={() => setColorFilter(col)}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5 rounded-full inline-block"
+                      style={{ backgroundColor: HIGHLIGHT_SWATCHES[col].solid }}
+                    />
+                    <span>{t(`annotations.colors.${col}`)}</span>
+                  </Chip>
+                ))}
+              </div>
+
+              {filteredHighlights.length === 0 ? (
+                <p className="m-0 text-base-sm text-text-muted py-3">
+                  {highlights.length === 0
+                    ? t('annotations.emptyHighlights')
+                    : t('annotations.emptyColorHighlights')}
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {filteredHighlights.map((hl) => {
+                    const swatch =
+                      HIGHLIGHT_SWATCHES[hl.color]?.solid ??
+                      HIGHLIGHT_SWATCHES.yellow.solid;
+                    const locLabel = describeHighlightLocation(hl.locator, (p) =>
+                      t('reader.searchPageResult', { page: p })
+                    );
+                    return (
+                      <div
+                        key={hl.id}
+                        className="flex items-stretch gap-2 p-2.5 rounded-lg bg-surface border border-border"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            jumpToHighlightLocator(hl);
+                            setAnnotationsOpen(false);
+                          }}
+                          className="min-h-touch flex-grow flex gap-2.5 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-1 shrink-0 rounded-xs"
+                            style={{ backgroundColor: swatch }}
+                          />
+                          <span className="flex flex-col gap-1 min-w-0">
+                            <span className="font-serif text-base-sm leading-snug">
+                              «{hl.quote}»
+                            </span>
+                            {hl.note && (
+                              <span className="text-xs text-text p-1.5 rounded bg-surface-muted">
+                                {hl.note}
+                              </span>
+                            )}
+                            <span className="text-xs text-text-muted">{locLabel}</span>
+                          </span>
+                        </button>
+
+                        <Button
+                          variant="ghost"
+                          iconOnly
+                          aria-label={t('annotations.deleteHighlight')}
+                          onClick={() => {
+                            if (userId) {
+                              setHighlights((prev) => prev.filter((x) => x.id !== hl.id));
+                              void deleteHighlightOfflineFirst(userId, hl.id);
+                            }
+                          }}
+                        >
+                          <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              <form onSubmit={(e) => void handleAddFreeNote(e)} className="flex flex-col gap-2">
+                <label htmlFor={freeNoteId} className="sr-only">
+                  {t('annotations.freeNotePlaceholder')}
+                </label>
+                <textarea
+                  id={freeNoteId}
+                  rows={2}
+                  value={freeNoteDraft}
+                  onChange={(e) => setFreeNoteDraft(e.target.value)}
+                  placeholder={t('annotations.freeNotePlaceholder')}
+                  className="p-2.5 rounded-lg bg-surface border border-border-strong text-base text-text resize-none"
+                />
+                <div className="flex justify-end">
+                  <Button type="submit" variant="primary" disabled={!freeNoteDraft.trim()}>
+                    {t('annotations.addFreeNote')}
+                  </Button>
+                </div>
+              </form>
+
+              {notes.length === 0 ? (
+                <p className="m-0 text-base-sm text-text-muted py-2">
+                  {t('documentDetail.tabs.emptyNotes')}
+                </p>
+              ) : (
+                notes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="p-3 rounded-lg bg-surface border border-border flex items-start justify-between gap-2"
+                  >
+                    <p className="m-0 text-base-sm text-text whitespace-pre-wrap">{n.body}</p>
+                    <Button
+                      variant="ghost"
+                      iconOnly
+                      aria-label={t('annotations.deleteNoteAria')}
+                      onClick={() => {
+                        if (userId) {
+                          setNotes((prev) => prev.filter((x) => x.id !== n.id));
+                          void deleteNoteOfflineFirst(userId, n.id);
+                        }
+                      }}
+                    >
+                      <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-border flex justify-end">
+            <a
+              href={buildDocumentMarkdownExportUrl(doc.id)}
+              download
+              className="min-h-touch px-4 rounded-lg bg-surface text-text border border-border-strong no-underline text-base-sm font-medium inline-flex items-center gap-2 hover:bg-surface-muted"
+            >
+              <FileDown size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('annotations.exportMarkdown')}</span>
+            </a>
+          </div>
+        </div>
+      </BottomSheet>
 
       {/* Foglio Indice dei contenuti (TOC, F-20 / F-21) */}
       <BottomSheet
@@ -553,7 +998,10 @@ export function ReaderPage() {
           title={t('reader.searchSheetTitle')}
           closeLabel={t('reader.close')}
         >
-          <form onSubmit={(e) => void handlePdfSearchSubmit(e)} className="flex items-center gap-2">
+          <form
+            onSubmit={(e) => void handlePdfSearchSubmit(e)}
+            className="flex items-center gap-2"
+          >
             <label htmlFor={searchInputId} className="sr-only">
               {t('reader.searchSheetTitle')}
             </label>
@@ -572,7 +1020,9 @@ export function ReaderPage() {
 
           <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto">
             {pdfSearchRan && pdfMatches.length === 0 ? (
-              <p className="m-0 text-base-sm text-text-muted py-2">{t('reader.searchNoMatches')}</p>
+              <p className="m-0 text-base-sm text-text-muted py-2">
+                {t('reader.searchNoMatches')}
+              </p>
             ) : (
               pdfMatches.map((m) => (
                 <button
@@ -603,9 +1053,10 @@ export function ReaderPage() {
         closeLabel={t('reader.close')}
       >
         <div className="flex flex-col gap-4 max-h-[70vh] overflow-y-auto pr-1">
-          {/* Tema chiaro / seppia / scuro */}
           <div className="flex flex-col gap-1.5">
-            <span className="text-base-sm font-semibold text-text">{t('reader.themeLabel')}</span>
+            <span className="text-base-sm font-semibold text-text">
+              {t('reader.themeLabel')}
+            </span>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
@@ -625,9 +1076,10 @@ export function ReaderPage() {
             </div>
           </div>
 
-          {/* Impaginato vs Scorrimento */}
           <div className="flex flex-col gap-1.5">
-            <span className="text-base-sm font-semibold text-text">{t('reader.layoutLabel')}</span>
+            <span className="text-base-sm font-semibold text-text">
+              {t('reader.layoutLabel')}
+            </span>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
@@ -648,7 +1100,6 @@ export function ReaderPage() {
             </div>
           </div>
 
-          {/* Zoom mobile per PDF oppure tipografia completa per Ebook */}
           {isPdf ? (
             <div className="flex items-center justify-between gap-2">
               <span className="text-base-sm font-semibold text-text">Zoom</span>
@@ -713,7 +1164,9 @@ export function ReaderPage() {
                     variant="secondary"
                     iconOnly
                     aria-label={t('reader.decreaseFontAria')}
-                    onClick={() => updatePrefs({ fontSize: Math.max(15, prefs.fontSize - 1) })}
+                    onClick={() =>
+                      updatePrefs({ fontSize: Math.max(15, prefs.fontSize - 1) })
+                    }
                   >
                     <Minus size={18} strokeWidth={2} aria-hidden="true" />
                   </Button>
@@ -721,7 +1174,9 @@ export function ReaderPage() {
                     variant="secondary"
                     iconOnly
                     aria-label={t('reader.increaseFontAria')}
-                    onClick={() => updatePrefs({ fontSize: Math.min(28, prefs.fontSize + 1) })}
+                    onClick={() =>
+                      updatePrefs({ fontSize: Math.min(28, prefs.fontSize + 1) })
+                    }
                   >
                     <Plus size={18} strokeWidth={2} aria-hidden="true" />
                   </Button>

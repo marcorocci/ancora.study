@@ -1,0 +1,417 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppRoutes } from '../App';
+import { AuthProvider, type MeProfile } from '../auth/AuthProvider';
+import { I18nProvider } from '../i18n/I18nProvider';
+import type { HighlightItem, NoteItem } from '../lib/annotationsApi';
+import {
+  clearAllOfflineCachesForTest,
+  deleteHighlightOfflineFirst,
+  deleteNoteOfflineFirst,
+  getPendingOutboxCount,
+  loadHighlightsOfflineFirst,
+  loadNotesOfflineFirst,
+  saveHighlightOfflineFirst,
+  saveNoteOfflineFirst,
+  startOfflineAutoSync,
+} from '../lib/offlineSync';
+import { ThemeProvider } from '../theme/ThemeProvider';
+import {
+  buildTextQuoteSelector,
+  resolveTextQuoteSelector,
+} from './anchors/textQuoteAnchor';
+import { computeRangeCfi, resolveRangeCfi } from './foliate/epubCfi';
+import { SelectionToolbar } from './SelectionToolbar';
+
+const TEST_USER: MeProfile = {
+  id: '00000000-0000-0000-0000-000000000404',
+  email: 'studio-f4@esempio.it',
+  displayName: 'Studente',
+  emailVerified: true,
+  locale: 'it',
+  role: 'user',
+  plan: 'free',
+  storageUsedBytes: 4096,
+  storageQuotaBytes: 2 * 1024 * 1024 * 1024,
+  videoUsedBytes: 0,
+  videoQuotaBytes: 5 * 1024 * 1024 * 1024,
+  onboardingCompleted: true,
+  googleLinked: false,
+  createdAt: '2026-11-18T00:00:00Z',
+};
+
+describe('Fase 4 — Ancore stabili, Menu Selezione, Coda Offline, Dettaglio e Ricerca Globale', () => {
+  beforeEach(async () => {
+    document.cookie = 'XSRF-TOKEN=f4-csrf';
+    await clearAllOfflineCachesForTest();
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => true,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('F_31_textQuoteAnchorBuildsAndResolvesDisambiguatedAndWhitespaceNormalizedQuotes', () => {
+    const pageText =
+      'Nel primo paragrafo compare figura di fiume vicino a Como. ' +
+      'Nel secondo paragrafo prende corso e figura di fiume tra un promontorio a destra. ' +
+      'Nel terzo paragrafo ancora figura di fiume in pianura.';
+
+    const targetStart = pageText.indexOf('figura di fiume tra') ;
+    const targetEnd = targetStart + 'figura di fiume'.length;
+
+    const selector = buildTextQuoteSelector(pageText, targetStart, targetEnd);
+    expect(selector.exact).toBe('figura di fiume');
+    expect(selector.prefix).toContain('prende corso e ');
+    expect(selector.suffix).toContain(' tra un promontorio');
+
+    // Disambigua l'esatta 2ª occorrenza grazie a prefix e suffix
+    const resolved = resolveTextQuoteSelector(pageText, selector);
+    expect(resolved).toEqual({ start: targetStart, end: targetEnd });
+
+    // Ricostruisce l'ancora anche se a-capo o spazi cambiano dopo rigenerazione o cambio motore
+    const reflowedText = pageText.replace('figura di fiume', 'figura\n   di   fiume');
+    const resolvedReflowed = resolveTextQuoteSelector(reflowedText, selector);
+    expect(resolvedReflowed).not.toBeNull();
+    expect(
+      reflowedText.slice(resolvedReflowed!.start, resolvedReflowed!.end).replace(/\s+/g, ' ')
+    ).toBe('figura di fiume');
+
+    expect(resolveTextQuoteSelector(pageText, { prefix: '', exact: 'inesistente', suffix: '' })).toBeNull();
+  });
+
+  it('F_31_epubRangeCfiComputesAndResolvesExactCharacterIntervalWithoutMutatingDom', () => {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(
+      '<html><head><title>Cap I</title></head><body><main><p>Introduzione</p><p id="target">Quel ramo del <em>lago di Como</em> che volge a mezzogiorno.</p></main></body></html>',
+      'text/html'
+    );
+
+    const pTarget = doc.getElementById('target')!;
+    const firstTextNode = pTarget.firstChild!; // "Quel ramo del "
+    const emTextNode = pTarget.querySelector('em')!.firstChild!; // "lago di Como"
+
+    const range = doc.createRange();
+    range.setStart(firstTextNode, 5); // "ramo del "
+    range.setEnd(emTextNode, 12); // "lago di Como"
+    expect(range.toString()).toBe('ramo del lago di Como');
+
+    const cfi = computeRangeCfi(doc, range, 1);
+    expect(cfi).toBe('epubcfi(/6/4!/4/2/4,/1:5,/2/1:12)');
+
+    const resolved = resolveRangeCfi(doc, cfi);
+    expect(resolved).not.toBeNull();
+    expect(resolved?.spineIndex).toBe(1);
+    expect(resolved?.range.toString()).toBe('ramo del lago di Como');
+
+    // Anche con selectNodeContents su un Element (confini su Element anziché Text)
+    const emEl = pTarget.querySelector('em')!;
+    const elRange = doc.createRange();
+    elRange.selectNodeContents(emEl);
+    const elCfi = computeRangeCfi(doc, elRange, 0);
+    const resolvedElCfi = resolveRangeCfi(doc, elCfi);
+    expect(resolvedElCfi?.range.toString()).toBe('lago di Como');
+  });
+
+  it('NF_24_NF_25_offlineSyncQueuesMutationsWhileOfflineAndFlushesBatchWhenOnline', async () => {
+    const pushedBatches: unknown[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/api/v1/sync') && method === 'POST') {
+        const parsed = JSON.parse(String(init?.body)) as {
+          operations: Array<{ opId: string }>;
+        };
+        pushedBatches.push(parsed.operations);
+        return new Response(
+          JSON.stringify({
+            serverTime: '2026-11-18T11:30:00Z',
+            appliedOpIds: parsed.operations.map((o) => o.opId),
+            highlights: [],
+            notes: [],
+            positions: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/v1/sync')) {
+        return new Response(
+          JSON.stringify({
+            serverTime: '2026-11-18T11:30:01Z',
+            hasMore: false,
+            highlights: [],
+            notes: [],
+            positions: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('[]', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    // 1. Disattiva rete (modalità aereo su telefono)
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => false,
+    });
+    const stopAuto = startOfflineAutoSync(TEST_USER.id);
+
+    const hl = await saveHighlightOfflineFirst({
+      userId: TEST_USER.id,
+      documentId: 'doc-off-1',
+      color: 'yellow',
+      locator: { kind: 'ebook', cfi: 'epubcfi(/6/2!/4/2/2,/1:0,/1:18)' },
+      quote: 'Frase salvata offline',
+      note: 'Appunto in treno',
+    });
+
+    const note = await saveNoteOfflineFirst({
+      userId: TEST_USER.id,
+      documentId: 'doc-off-1',
+      body: 'Nota libera in modalità aereo',
+    });
+
+    expect(await getPendingOutboxCount(TEST_USER.id)).toBe(2);
+    expect(pushedBatches).toHaveLength(0);
+
+    // Lettura offline restituisce subito i dati salvati in locale
+    const offlineHighlights = await loadHighlightsOfflineFirst(TEST_USER.id, 'doc-off-1');
+    const offlineNotes = await loadNotesOfflineFirst(TEST_USER.id, 'doc-off-1');
+    expect(offlineHighlights.map((h) => h.quote)).toContain('Frase salvata offline');
+    expect(offlineNotes.map((n) => n.body)).toContain('Nota libera in modalità aereo');
+
+    // 2. Torna la connessione -> l'evento 'online' svuota automaticamente la coda!
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => true,
+    });
+    window.dispatchEvent(new Event('online'));
+
+    await waitFor(async () => {
+      expect(await getPendingOutboxCount(TEST_USER.id)).toBe(0);
+    });
+    expect(pushedBatches.length).toBeGreaterThanOrEqual(1);
+
+    await deleteHighlightOfflineFirst(TEST_USER.id, hl.id);
+    await deleteNoteOfflineFirst(TEST_USER.id, note.id);
+    stopAuto();
+  });
+
+  it('F_30_selectionToolbarSupportsFourColorsNoteEditorAiHintAndDeletion', async () => {
+    const user = userEvent.setup();
+    const onSelectColor = vi.fn();
+    const onSaveNote = vi.fn();
+    const onDelete = vi.fn();
+    const onDismiss = vi.fn();
+
+    render(
+      <I18nProvider initialLocale="it">
+        <SelectionToolbar
+          activeColor="yellow"
+          existingNote="Nota iniziale"
+          isExistingHighlight
+          onSelectColor={onSelectColor}
+          onSaveNote={onSaveNote}
+          onDeleteHighlight={onDelete}
+          onDismiss={onDismiss}
+        />
+      </I18nProvider>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Sottolinea in verde' }));
+    expect(onSelectColor).toHaveBeenCalledWith('green');
+
+    await user.click(screen.getByRole('button', { name: 'Chiedi' }));
+    expect(await screen.findByText(/Configura una chiave API/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Nota' }));
+    const textarea = screen.getByPlaceholderText('Scrivi una nota su questo passaggio…');
+    await user.clear(textarea);
+    await user.type(textarea, 'Nuova osservazione critica');
+    await user.click(screen.getByRole('button', { name: 'Salva nota' }));
+    expect(onSaveNote).toHaveBeenCalledWith('Nuova osservazione critica', 'yellow');
+
+    await user.click(screen.getByRole('button', { name: 'Elimina sottolineatura' }));
+    expect(onDelete).toHaveBeenCalledOnce();
+  });
+
+  it('F_32_F_33_F_34_F_35_searchAndDocumentDetailDisplayGroupedHitsNotesAndMarkdownExport', async () => {
+    const sampleHighlight: HighlightItem = {
+      id: 'hl-eq-1',
+      documentId: 'doc-eq-1',
+      color: 'yellow',
+      locator: { kind: 'pdf', page: 14, quote: { prefix: '', exact: 'equilibrio dinamico', suffix: '' } },
+      quote: "L'equilibrio dinamico si sposta al variare della temperatura.",
+      note: 'Principio di Le Chatelier',
+      createdAt: '2026-11-18T10:00:00Z',
+      updatedAt: '2026-11-18T10:00:00Z',
+    };
+
+    const sampleNote: NoteItem = {
+      id: 'note-eq-1',
+      documentId: 'doc-eq-1',
+      body: 'Equilibrio chimico da ripassare per lo scritto.',
+      createdAt: '2026-11-18T10:05:00Z',
+      updatedAt: '2026-11-18T10:05:00Z',
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.includes('/api/v1/search')) {
+        return new Response(
+          JSON.stringify({
+            query: 'equilibrio',
+            totalCount: 3,
+            documents: [
+              {
+                id: 'doc-eq-1',
+                title: 'Chimica Generale ed Equilibrio',
+                author: 'Linus Pauling',
+                renderKind: 'pdf',
+                originalFormat: 'pdf',
+                snippet: 'Equilibrio chimico...',
+              },
+            ],
+            highlights: [
+              {
+                id: sampleHighlight.id,
+                documentId: 'doc-eq-1',
+                documentTitle: 'Chimica Generale ed Equilibrio',
+                color: 'yellow',
+                quote: sampleHighlight.quote,
+                note: sampleHighlight.note,
+                locator: sampleHighlight.locator,
+              },
+            ],
+            notes: [
+              {
+                id: sampleNote.id,
+                documentId: 'doc-eq-1',
+                documentTitle: 'Chimica Generale ed Equilibrio',
+                body: sampleNote.body,
+                createdAt: sampleNote.createdAt,
+              },
+            ],
+            transcripts: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.endsWith('/api/v1/documents/doc-eq-1/highlights')) {
+        return new Response(JSON.stringify([sampleHighlight]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/documents/doc-eq-1/notes')) {
+        return new Response(JSON.stringify([sampleNote]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/documents/doc-eq-1')) {
+        return new Response(
+          JSON.stringify({
+            id: 'doc-eq-1',
+            title: 'Chimica Generale ed Equilibrio',
+            author: 'Linus Pauling',
+            language: 'it',
+            originalFormat: 'pdf',
+            renderKind: 'pdf',
+            category: 'document',
+            hasCover: false,
+            sizeBytes: 8192,
+            pageCount: 40,
+            progress: 0.35,
+            highlightCount: 1,
+            noteCount: 1,
+            status: 'ready',
+            error: null,
+            tags: [],
+            lastOpenedAt: '2026-11-18T10:00:00Z',
+            createdAt: '2026-11-18T09:00:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/v1/sync')) {
+        return new Response(
+          JSON.stringify({
+            serverTime: '2026-11-18T10:10:00Z',
+            hasMore: false,
+            highlights: [],
+            notes: [],
+            positions: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/api/v1/tags')) {
+        return new Response('[]', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify(TEST_USER), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider initialPreference="light">
+          <I18nProvider initialLocale="it">
+            <AuthProvider initialUser={TEST_USER}>
+              <MemoryRouter initialEntries={['/search']}>
+                <AppRoutes />
+              </MemoryRouter>
+            </AuthProvider>
+          </I18nProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+
+    // 1. Ricerca globale raggruppata (F-35)
+    await user.type(screen.getByRole('searchbox'), 'equilibrio');
+    expect(await screen.findByText('3 risultati in tutta la libreria')).toBeInTheDocument();
+    expect(screen.getByText('Sottolineature · 1')).toBeInTheDocument();
+    expect(screen.getByText('Contenuti · 1')).toBeInTheDocument();
+    expect(screen.getByText('Note · 1')).toBeInTheDocument();
+
+    const hlLink = screen.getByTestId('search-highlight-hit-hl-eq-1');
+    expect(hlLink).toHaveAttribute('href', '/read/doc-eq-1?highlight=hl-eq-1');
+
+    // 2. Scheda dettaglio libro con Esporta Markdown, Sottolineature 1 e Note 1 (F-32..F-34)
+    await user.click(screen.getByTestId('search-document-hit-doc-eq-1'));
+    expect(await screen.findByTestId('export-book-markdown')).toHaveAttribute(
+      'href',
+      '/api/v1/documents/doc-eq-1/export.md'
+    );
+    expect(await screen.findByRole('tab', { name: 'Sottolineature 1' })).toBeInTheDocument();
+    expect(screen.getByTestId('detail-highlight-hl-eq-1')).toHaveAttribute(
+      'href',
+      '/read/doc-eq-1?highlight=hl-eq-1'
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Note 1' }));
+    expect(await screen.findByText(/Equilibrio chimico da ripassare/)).toBeInTheDocument();
+  });
+});

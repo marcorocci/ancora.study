@@ -1,0 +1,208 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HighlightItem } from '../lib/annotationsApi';
+import { PdfReaderView, type PdfReaderHandle } from './pdf/PdfReaderView';
+
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({
+  default: '/mock-pdf-worker.mjs',
+}));
+
+vi.mock('pdfjs-dist', () => {
+  class MockPDFDataRangeTransport {
+    length: number;
+    private listeners: Array<(begin: number, chunk: Uint8Array) => void> = [];
+    constructor(length: number) {
+      this.length = length;
+    }
+    addRangeListener(fn: (begin: number, chunk: Uint8Array) => void) {
+      this.listeners.push(fn);
+    }
+    onDataRange(begin: number, chunk: Uint8Array) {
+      for (const fn of this.listeners) {
+        fn(begin, chunk);
+      }
+    }
+    requestDataRange(_begin: number, _end: number) {}
+    abort() {}
+  }
+
+  const fakePage = (pageNum: number) => ({
+    getViewport: ({ scale }: { scale: number }) => ({
+      width: 600 * scale,
+      height: 800 * scale,
+      transform: [scale, 0, 0, -scale, 0, 800 * scale],
+    }),
+    render: () => ({
+      cancel: () => {},
+      promise: Promise.resolve(),
+    }),
+    getTextContent: async () => ({
+      items: [
+        {
+          str:
+            pageNum === 1
+              ? 'Principio di indeterminazione quantistica'
+              : 'Capitolo secondo sulla relatività',
+          transform: [12, 0, 0, 12, 48, 700],
+        },
+      ],
+    }),
+  });
+
+  return {
+    GlobalWorkerOptions: { workerSrc: '' },
+    PDFDataRangeTransport: MockPDFDataRangeTransport,
+    Util: {
+      transform: (_m1: number[], m2: number[]) => m2,
+    },
+    getDocument: (opts: { range?: MockPDFDataRangeTransport }) => {
+      if (opts.range) {
+        opts.range.requestDataRange(0, 65536);
+      }
+      const docProxy = {
+        numPages: 2,
+        getOutline: async () => [
+          { title: 'Sezione 1', dest: [{ num: 1 }] },
+          { title: 'Sezione 2', dest: 'named-dest-2' },
+        ],
+        getDestination: async () => [{ num: 2 }],
+        getPageIndex: async (ref: { num: number }) => ref.num - 1,
+        getPage: async (n: number) => fakePage(n),
+        destroy: async () => {},
+      };
+      return {
+        promise: Promise.resolve(docProxy),
+        destroy: async () => {},
+      };
+    },
+  };
+});
+
+describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerca e Ancore)', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as never);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(new Uint8Array(1024), { status: 206 })
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('F_20_F_30_F_31_rendersPdfPagesExtractsTocSearchesTextAndCapturesTextQuoteHighlight', async () => {
+    const ref = createRef<PdfReaderHandle>();
+    const onLocationChange = vi.fn();
+    const onTocReady = vi.fn();
+    const onToggleChrome = vi.fn();
+    const onSelectionCapture = vi.fn();
+    const onHighlightClick = vi.fn();
+
+    const existingHighlight: HighlightItem = {
+      id: 'hl-pdf-1',
+      documentId: 'doc-pdf-1',
+      color: 'yellow',
+      locator: {
+        kind: 'pdf',
+        page: 1,
+        quote: {
+          prefix: 'Principio di ',
+          exact: 'indeterminazione',
+          suffix: ' quantistica',
+        },
+        rects: [[0.1, 0.2, 0.35, 0.04]],
+      },
+      quote: 'indeterminazione',
+      note: 'Nota Heisenberg',
+      createdAt: '2026-11-18T10:00:00Z',
+      updatedAt: '2026-11-18T10:00:00Z',
+    };
+
+    const { rerender } = render(
+      <PdfReaderView
+        ref={ref}
+        signedUrl="https://garage.local/big-200mb.pdf"
+        sizeBytes={200 * 1024 * 1024}
+        layout="paginated"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        highlights={[existingHighlight]}
+        onLocationChange={onLocationChange}
+        onTocReady={onTocReady}
+        onToggleChrome={onToggleChrome}
+        onSelectionCapture={onSelectionCapture}
+        onHighlightClick={onHighlightClick}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    const textLayer = await screen.findByTestId('pdf-text-layer-1');
+    expect(textLayer).toHaveTextContent('Principio di indeterminazione quantistica');
+    await waitFor(() => {
+      expect(onTocReady).toHaveBeenCalled();
+    });
+
+    // Clic sulla sottolineatura esistente apre il menu modifica (F-30)
+    const renderedHl = screen
+      .getByTestId('pdf-highlight-layer-1')
+      .querySelector('[data-highlight-id="hl-pdf-1"]')!;
+    expect(renderedHl).toBeTruthy();
+    fireEvent.click(renderedHl);
+    expect(onHighlightClick).toHaveBeenCalledWith(existingHighlight);
+
+    // Selezione testo e generazione W3C TextQuoteSelector (F-30, F-31)
+    const span = textLayer.querySelector('span')!;
+    const range = document.createRange();
+    range.setStart(span.firstChild!, 13);
+    range.setEnd(span.firstChild!, 29);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    fireEvent.mouseUp(textLayer);
+
+    expect(onSelectionCapture).toHaveBeenCalledOnce();
+    expect(onSelectionCapture.mock.calls[0]?.[0]?.quote).toBe('indeterminazione');
+    expect(onSelectionCapture.mock.calls[0]?.[0]?.locator.quote.prefix).toBe('Principio di ');
+    sel.removeAllRanges();
+
+    // Ricerca nel documento e navigazione avanti/indietro (F-20)
+    const matches = await ref.current!.searchInDocument('relatività');
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.pageNumber).toBe(2);
+
+    act(() => {
+      ref.current!.nextPage();
+    });
+    expect(await screen.findByTestId('pdf-text-layer-2')).toHaveTextContent('relatività');
+    act(() => {
+      ref.current!.prevPage();
+    });
+    expect(await screen.findByTestId('pdf-text-layer-1')).toBeInTheDocument();
+
+    // Commuta anche in vista a scorrimento continuo e tema scuro (F-20, NF-33)
+    rerender(
+      <PdfReaderView
+        ref={ref}
+        signedUrl="https://garage.local/big-200mb.pdf"
+        sizeBytes={200 * 1024 * 1024}
+        layout="scrolled"
+        theme="dark"
+        zoomScale={1.15}
+        initialPage={1}
+        highlights={[existingHighlight]}
+        onLocationChange={onLocationChange}
+        onTocReady={onTocReady}
+        onToggleChrome={onToggleChrome}
+        onSelectionCapture={onSelectionCapture}
+        onHighlightClick={onHighlightClick}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    expect(await screen.findByTestId('pdf-text-layer-1')).toBeInTheDocument();
+  });
+});

@@ -100,6 +100,25 @@ export function AuthProvider({
     void refreshUser();
   }, [initialUser, refreshUser]);
 
+  // NF-25: attiva in background la sincronizzazione automatica IndexedDB al ritorno della rete
+  useEffect(() => {
+    const uid = user?.id ?? null;
+    if (!uid) {
+      return;
+    }
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void import('../lib/offlineSync').then((mod) => {
+      if (!cancelled) {
+        stop = mod.startOfflineAutoSync(uid);
+      }
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [user?.id]);
+
   const register = useCallback(
     async (payload: RegisterPayload) => {
       const profile = await apiFetch<MeProfile>('/api/v1/auth/register', {

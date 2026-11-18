@@ -179,6 +179,7 @@
     "deleteBook": "Delete",
     "readNow": "Read now",
     "resumeReading": "Resume reading",
+    "exportMarkdown": "Export",
     "openOrDownload": "Open ready file",
     "downloadOriginal": "Download original",
     "processingBanner": "Validating, converting, and generating a cover for this document…",
@@ -258,7 +259,48 @@
     "marginLabel": "Margins",
     "marginNarrow": "Narrow",
     "marginMedium": "Medium",
-    "marginWide": "Wide"
+    "marginWide": "Wide",
+    "annotationsAria": "Highlights and notes",
+    "highlightsCount": "{count} highlights"
+  },
+  "annotations": {
+    "menuAriaLabel": "Selected text actions",
+    "highlightLabel": "Highlight",
+    "colors": {
+      "yellow": "Yellow",
+      "green": "Green",
+      "blue": "Blue",
+      "pink": "Pink"
+    },
+    "colorButtonAria": {
+      "yellow": "Highlight in yellow",
+      "green": "Highlight in green",
+      "blue": "Highlight in blue",
+      "pink": "Highlight in pink"
+    },
+    "noteButton": "Note",
+    "flashcardButton": "Flashcard",
+    "askAiButton": "Ask",
+    "notePlaceholder": "Write a note on this passage…",
+    "saveNote": "Save note",
+    "cancel": "Cancel",
+    "deleteHighlight": "Delete highlight",
+    "closeSelection": "Close selection menu",
+    "aiUnavailableHint": "Configure an API key in Profile to ask AI about this passage.",
+    "flashcardPreviewHint": "Quick FSRS flashcard creation will be available in Study.",
+    "notePresentAria": "Note attached",
+    "panelTitle": "Highlights & notes",
+    "tabHighlights": "Highlights ({count})",
+    "tabNotes": "Book notes ({count})",
+    "filterAll": "All",
+    "emptyHighlights": "Select a passage in the text to create your first highlight.",
+    "emptyColorHighlights": "No highlights with this color.",
+    "jumpToPassage": "Go to passage",
+    "freeNotePlaceholder": "Add a standalone note on this book…",
+    "addFreeNote": "Add note",
+    "deleteNoteAria": "Delete note",
+    "editNoteAria": "Edit note",
+    "exportMarkdown": "Export Markdown"
   },
   "study": {
     "title": "Study",
@@ -282,7 +324,15 @@
     "emptyTitle": "Search across everything you study",
     "emptyDescription": "Quickly find a title, a highlighted quote, a personal note, or a transcript passage.",
     "noResultsTitle": "No results",
-    "noResultsDescription": "Your library has no matches yet for “{query}”."
+    "noResultsDescription": "Your library has no matches yet for “{query}”.",
+    "resultsCount": "{count} results across your library",
+    "notePrefix": "Note",
+    "groups": {
+      "documents": "Items · {count}",
+      "highlights": "Highlights · {count}",
+      "notes": "Notes · {count}",
+      "transcripts": "Transcripts · {count}"
+    }
   },
   "profile": {
     "title": "Profile",
