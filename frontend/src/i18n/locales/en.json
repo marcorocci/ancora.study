@@ -110,11 +110,32 @@
   },
   "library": {
     "title": "Library",
-    "searchLabel": "Search by title or author",
-    "searchPlaceholder": "Search by title or author",
+    "searchLabel": "Search inside text, title, or author",
+    "searchPlaceholder": "Search inside text, title, or author",
     "addContent": "Add",
     "addAriaLabel": "Add a book, document, or video",
     "sortAndFilterAriaLabel": "Sort and filter",
+    "viewGridAriaLabel": "Grid view",
+    "viewListAriaLabel": "List view",
+    "manageTagsButton": "Manage tags",
+    "allItemsHeading": "All items · {count}",
+    "loadMore": "Load more",
+    "processingBadge": "Processing",
+    "failedBadge": "File error",
+    "unknownAuthor": "Document",
+    "noMatchesTitle": "No items match your filters",
+    "noMatchesDescription": "Try adjusting your search query, format, or selected tags.",
+    "resetFilters": "Reset filters",
+    "sort": {
+      "label": "Sort by",
+      "lastRead": "Last opened",
+      "createdAt": "Date added",
+      "title": "Title (A–Z)"
+    },
+    "formatFilter": {
+      "label": "Format",
+      "all": "All formats"
+    },
     "filters": {
       "all": "All",
       "books": "Books",
@@ -129,12 +150,69 @@
       "close": "Close",
       "unverifiedWarning": "Please confirm your email address first (check your inbox) before uploading files to your library.",
       "uploadTitle": "Upload a file",
-      "uploadFormats": "PDF, EPUB, MOBI, DOCX, TXT · MP4, MP3 video & audio · .srt and .vtt subtitles",
+      "uploadFormats": "PDF, EPUB, MOBI, AZW3, FB2, CBZ, DOCX, ODT, RTF, TXT, MD, HTML",
+      "uploadingStatus": "Uploading ({percent}%)…",
+      "resumedNote": "Automatically resumed from interrupted chunk.",
+      "retryUpload": "Resume upload",
       "linkTitle": "Paste a link",
       "linkSubtitle": "A YouTube video or a direct file link",
-      "comingSoonNote": "Multipart uploads to Garage storage become active in Phase 2.",
-      "quotaDocs": "Documents: 0 of 2 GB · max 200 MB per file",
-      "quotaMedia": "Video: 0 of 5 GB · max 2 hours and 2 GB per file"
+      "comingSoonNote": "YouTube videos and audio track imports become active in Phase 7.",
+      "quotaDocsDynamic": "Documents: {used} of {quota} GB · max 200 MB per file",
+      "quotaMediaDynamic": "Video: {used} of {quota} GB · max 2 hours and 2 GB per file"
+    },
+    "tagsSheet": {
+      "title": "Your tags",
+      "newPlaceholder": "New tag (e.g. Physics Exam)",
+      "create": "Create",
+      "renameAria": "Rename tag {name}",
+      "deleteAria": "Delete tag {name}",
+      "save": "Save",
+      "cancel": "Cancel",
+      "empty": "You haven't created any personal tags yet."
+    }
+  },
+  "documentDetail": {
+    "backToLibrary": "Back to library",
+    "editMetadata": "Edit details",
+    "deleteBook": "Delete",
+    "openOrDownload": "Open ready file",
+    "downloadOriginal": "Download original",
+    "processingBanner": "Validating, converting, and generating a cover for this document…",
+    "failedBannerTitle": "Processing failed",
+    "addTagButton": "+ Tag",
+    "readPercent": "{percent}% read",
+    "pagesCount": "{count} pages",
+    "languages": {
+      "it": "Italian",
+      "en": "English",
+      "other": "Other language"
+    },
+    "tabs": {
+      "ariaLabel": "Book contents",
+      "highlights": "Highlights {count}",
+      "notes": "Notes {count}",
+      "cards": "Cards {count}",
+      "emptyHighlights": "Your highlights will appear here as you read.",
+      "emptyNotes": "No standalone notes for this item yet.",
+      "emptyCards": "No flashcards created from this document yet."
+    },
+    "editSheet": {
+      "title": "Edit metadata",
+      "titleLabel": "Title",
+      "authorLabel": "Author",
+      "authorPlaceholder": "Author name (optional)",
+      "languageLabel": "Document language (for search)",
+      "save": "Save changes"
+    },
+    "assignTagsSheet": {
+      "title": "Assigned tags",
+      "save": "Apply tags"
+    },
+    "deleteDialog": {
+      "title": "Delete this item?",
+      "description": "The document, storage files, highlights, notes, and flashcards will be permanently deleted and storage quota will be freed.",
+      "cancel": "Cancel",
+      "confirm": "Yes, delete permanently"
     }
   },
   "study": {

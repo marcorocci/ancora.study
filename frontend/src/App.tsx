@@ -4,6 +4,7 @@ import { AuthProvider, RedirectIfAuthenticated, RequireAuth } from './auth/AuthP
 import { AppShell } from './components/layout/AppShell';
 import { I18nProvider } from './i18n/I18nProvider';
 import { CompleteGooglePage } from './pages/CompleteGooglePage';
+import { DocumentDetailPage } from './pages/DocumentDetailPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import { LibraryPage } from './pages/LibraryPage';
@@ -47,6 +48,7 @@ export function AppRoutes() {
         <Route element={<AppShell />}>
           <Route index element={<Navigate to="/library" replace />} />
           <Route path="/library" element={<LibraryPage />} />
+          <Route path="/documents/:id" element={<DocumentDetailPage />} />
           <Route path="/study" element={<StudyPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/profile" element={<ProfilePage />} />

@@ -1,0 +1,493 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, ChevronLeft, Download, ExternalLink, Loader2, Pencil, Trash2 } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { useAuth } from '../auth/AuthProvider';
+import { BottomSheet } from '../components/ui/BottomSheet';
+import { Button } from '../components/ui/Button';
+import { CheckboxField } from '../components/ui/CheckboxField';
+import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
+import { useI18n } from '../i18n/I18nProvider';
+import { ApiError } from '../lib/api';
+import {
+  assignDocumentTags,
+  createTag,
+  deleteDocument,
+  fetchDocument,
+  fetchTags,
+  LIBRARY_QUERY_KEY,
+  patchDocument,
+  TAGS_QUERY_KEY,
+} from '../lib/libraryApi';
+
+type DetailTab = 'highlights' | 'notes' | 'cards';
+
+export function DocumentDetailPage() {
+  const { id = '' } = useParams();
+  const { t } = useI18n();
+  const { refreshUser } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const titleInputId = useId();
+  const authorInputId = useId();
+  const langSelectId = useId();
+  const quickTagInputId = useId();
+
+  const [activeTab, setActiveTab] = useState<DetailTab>('highlights');
+  const [editOpen, setEditOpen] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  const [editTitle, setEditTitle] = useState('');
+  const [editAuthor, setEditAuthor] = useState('');
+  const [editLanguage, setEditLanguage] = useState('it');
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const [draftTagIds, setDraftTagIds] = useState<string[]>([]);
+  const [quickNewTag, setQuickNewTag] = useState('');
+
+  const docQuery = useQuery({
+    queryKey: ['document', id],
+    queryFn: () => fetchDocument(id),
+    enabled: Boolean(id),
+    refetchInterval: (query) => {
+      const st = query.state.data?.status;
+      return st === 'uploaded' || st === 'processing' ? 2000 : false;
+    },
+  });
+
+  const tagsQuery = useQuery({
+    queryKey: TAGS_QUERY_KEY,
+    queryFn: fetchTags,
+  });
+
+  const doc = docQuery.data;
+
+  useEffect(() => {
+    if (doc) {
+      setEditTitle(doc.title);
+      setEditAuthor(doc.author ?? '');
+      const normalized =
+        doc.language === 'it' || doc.language === 'en' ? doc.language : 'other';
+      setEditLanguage(normalized);
+      setDraftTagIds(doc.tags.map((tg) => tg.id));
+    }
+  }, [doc]);
+
+  const patchMut = useMutation({
+    mutationFn: () =>
+      patchDocument(id, {
+        title: editTitle.trim(),
+        author: editAuthor.trim(),
+        language: editLanguage,
+      }),
+    onSuccess: (updated) => {
+      setEditOpen(false);
+      setEditError(null);
+      queryClient.setQueryData(['document', id], updated);
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+    },
+    onError: (err) => {
+      setEditError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    },
+  });
+
+  const saveTagsMut = useMutation({
+    mutationFn: (tagIds: string[]) => assignDocumentTags(id, tagIds),
+    onSuccess: (updated) => {
+      setTagsOpen(false);
+      queryClient.setQueryData(['document', id], updated);
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
+    },
+  });
+
+  const quickCreateTagMut = useMutation({
+    mutationFn: (name: string) => createTag(name),
+    onSuccess: (created) => {
+      setQuickNewTag('');
+      setDraftTagIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
+      void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
+    },
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: () => deleteDocument(id),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
+        refreshUser(),
+      ]);
+      navigate('/library', { replace: true });
+    },
+  });
+
+  const handleEditSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTitle.trim()) {
+      return;
+    }
+    patchMut.mutate();
+  };
+
+  const handleQuickAddTag = (e: FormEvent) => {
+    e.preventDefault();
+    if (!quickNewTag.trim()) {
+      return;
+    }
+    quickCreateTagMut.mutate(quickNewTag.trim());
+  };
+
+  if (docQuery.isLoading) {
+    return (
+      <main className="px-5 py-6 max-w-[760px]">
+        <LoadingState />
+      </main>
+    );
+  }
+
+  if (docQuery.isError || !doc) {
+    return (
+      <main className="px-5 py-6 max-w-[760px]">
+        <ErrorState onRetry={() => void docQuery.refetch()} />
+      </main>
+    );
+  }
+
+  const isProcessing = doc.status === 'uploaded' || doc.status === 'processing';
+  const isFailed = doc.status === 'failed';
+  const isReady = doc.status === 'ready';
+
+  const languageLabel =
+    doc.language === 'it'
+      ? t('documentDetail.languages.it')
+      : doc.language === 'en'
+        ? t('documentDetail.languages.en')
+        : t('documentDetail.languages.other');
+
+  const metaParts = [
+    languageLabel,
+    doc.originalFormat.toUpperCase(),
+    doc.pageCount ? t('documentDetail.pagesCount', { count: doc.pageCount }) : null,
+    t('documentDetail.readPercent', { percent: Math.round(doc.progress * 100) }),
+  ].filter(Boolean);
+
+  const tabs: Array<{ id: DetailTab; label: string }> = [
+    { id: 'highlights', label: t('documentDetail.tabs.highlights', { count: 0 }) },
+    { id: 'notes', label: t('documentDetail.tabs.notes', { count: 0 }) },
+    { id: 'cards', label: t('documentDetail.tabs.cards', { count: 0 }) },
+  ];
+
+  return (
+    <main className="px-5 pt-3 pb-8 sidebar:px-10 sidebar:py-8 flex flex-col gap-5 max-w-[760px]">
+      <header className="min-h-[56px] flex items-center gap-2">
+        <Link
+          to="/library"
+          aria-label={t('documentDetail.backToLibrary')}
+          className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text hover:bg-surface-muted no-underline"
+        >
+          <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
+        </Link>
+
+        <span className="flex-grow" />
+
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setEditError(null);
+            setEditOpen(true);
+          }}
+        >
+          <Pencil size={16} strokeWidth={2} aria-hidden="true" />
+          <span>{t('documentDetail.editMetadata')}</span>
+        </Button>
+
+        <Button
+          variant="danger"
+          onClick={() => setDeleteOpen(true)}
+          aria-label={t('documentDetail.deleteBook')}
+        >
+          <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+          <span className="hidden sidebar:inline">{t('documentDetail.deleteBook')}</span>
+        </Button>
+      </header>
+
+      {isProcessing && (
+        <div
+          role="status"
+          className="flex items-center gap-3 p-3.5 rounded-lg bg-surface-muted border border-border text-base-sm text-text"
+        >
+          <Loader2 size={18} strokeWidth={2} className="text-ink animate-spin shrink-0" aria-hidden="true" />
+          <span>{t('documentDetail.processingBanner')}</span>
+        </div>
+      )}
+
+      {isFailed && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 p-4 rounded-lg bg-danger/10 border border-danger text-danger text-base-sm"
+        >
+          <AlertTriangle size={20} strokeWidth={2} className="shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="flex flex-col gap-1">
+            <strong className="font-semibold">{t('documentDetail.failedBannerTitle')}</strong>
+            <span>{doc.error}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Intestazione libro (Dettaglio.dc.html) */}
+      <section className="flex items-start gap-4">
+        <div
+          aria-hidden="true"
+          className="w-24 h-36 shrink-0 rounded-md overflow-hidden shadow-card bg-ink-solid text-on-ink flex items-end p-2.5"
+        >
+          {doc.hasCover ? (
+            <img
+              src={`/api/v1/documents/${encodeURIComponent(doc.id)}/cover`}
+              alt=""
+              className="w-full h-full object-cover -m-2.5 max-w-none"
+              style={{ width: '96px', height: '144px' }}
+            />
+          ) : (
+            <span className="font-serif text-sm leading-tight line-clamp-4">{doc.title}</span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1.5 min-w-0 flex-grow">
+          <h1 className="m-0 font-serif text-3xl font-semibold leading-tight text-text">
+            {doc.title}
+          </h1>
+          {doc.author && <span className="text-base text-text-muted">{doc.author}</span>}
+          <span className="text-sm text-text-muted">{metaParts.join(' · ')}</span>
+
+          <div className="flex flex-wrap items-center gap-2 mt-2">
+            {doc.tags.map((tg) => (
+              <span
+                key={tg.id}
+                className="min-h-touch px-3 rounded-pill bg-ink-tint text-ink text-sm font-medium inline-flex items-center"
+              >
+                # {tg.name}
+              </span>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setDraftTagIds(doc.tags.map((tg) => tg.id));
+                setTagsOpen(true);
+              }}
+              className="min-h-touch min-w-touch px-3.5 rounded-pill border border-dashed border-ink text-ink bg-transparent text-sm font-semibold cursor-pointer hover:bg-ink-tint transition-colors"
+            >
+              {t('documentDetail.addTagButton')}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Barra azioni lettura / download (NF-05) */}
+      <div className="flex flex-wrap gap-2.5">
+        {isReady && (
+          <a
+            href={`/api/v1/documents/${encodeURIComponent(doc.id)}/content`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-grow min-h-touch px-5 rounded-lg bg-ink-solid text-on-ink no-underline text-base font-semibold inline-flex items-center justify-center gap-2 hover:bg-ink-hover transition-colors"
+          >
+            <ExternalLink size={18} strokeWidth={2} aria-hidden="true" />
+            <span>{t('documentDetail.openOrDownload')}</span>
+          </a>
+        )}
+        <a
+          href={`/api/v1/documents/${encodeURIComponent(doc.id)}/content?original=true`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-h-touch px-4 rounded-lg bg-surface text-text border border-border-strong no-underline text-base font-medium inline-flex items-center justify-center gap-2 hover:bg-surface-muted transition-colors"
+        >
+          <Download size={18} strokeWidth={2} aria-hidden="true" />
+          <span>{t('documentDetail.downloadOriginal')}</span>
+        </a>
+      </div>
+
+      {/* Tab Sottolineature / Note / Carte (Dettaglio.dc.html) */}
+      <div
+        role="tablist"
+        aria-label={t('documentDetail.tabs.ariaLabel')}
+        className="grid grid-cols-3 gap-1 p-1 bg-surface-muted rounded-lg"
+      >
+        {tabs.map((tb) => {
+          const selected = activeTab === tb.id;
+          return (
+            <button
+              key={tb.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActiveTab(tb.id)}
+              className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer transition-colors ${
+                selected
+                  ? 'bg-surface text-text font-semibold shadow-raised'
+                  : 'bg-transparent text-text-muted font-medium hover:text-text'
+              }`}
+            >
+              {tb.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div role="tabpanel" className="p-5 rounded-lg bg-surface border border-border text-base-sm text-text-muted">
+        {activeTab === 'highlights' && t('documentDetail.tabs.emptyHighlights')}
+        {activeTab === 'notes' && t('documentDetail.tabs.emptyNotes')}
+        {activeTab === 'cards' && t('documentDetail.tabs.emptyCards')}
+      </div>
+
+      {/* Foglio Modifica metadati e lingua (F-12, NF-34) */}
+      <BottomSheet
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        title={t('documentDetail.editSheet.title')}
+        closeLabel={t('library.addSheet.close')}
+      >
+        <form onSubmit={handleEditSubmit} className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={titleInputId} className="text-base-sm font-semibold text-text">
+              {t('documentDetail.editSheet.titleLabel')}
+            </label>
+            <input
+              id={titleInputId}
+              type="text"
+              required
+              maxLength={500}
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={authorInputId} className="text-base-sm font-semibold text-text">
+              {t('documentDetail.editSheet.authorLabel')}
+            </label>
+            <input
+              id={authorInputId}
+              type="text"
+              maxLength={300}
+              value={editAuthor}
+              onChange={(e) => setEditAuthor(e.target.value)}
+              placeholder={t('documentDetail.editSheet.authorPlaceholder')}
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={langSelectId} className="text-base-sm font-semibold text-text">
+              {t('documentDetail.editSheet.languageLabel')}
+            </label>
+            <select
+              id={langSelectId}
+              value={editLanguage}
+              onChange={(e) => setEditLanguage(e.target.value)}
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
+            >
+              <option value="it">{t('documentDetail.languages.it')}</option>
+              <option value="en">{t('documentDetail.languages.en')}</option>
+              <option value="other">{t('documentDetail.languages.other')}</option>
+            </select>
+          </div>
+
+          {editError && (
+            <p role="alert" className="m-0 text-base-sm text-danger">
+              {editError}
+            </p>
+          )}
+
+          <Button type="submit" variant="primary" disabled={patchMut.isPending}>
+            {t('documentDetail.editSheet.save')}
+          </Button>
+        </form>
+      </BottomSheet>
+
+      {/* Foglio Assegnazione Tag (F-14) */}
+      <BottomSheet
+        open={tagsOpen}
+        onOpenChange={setTagsOpen}
+        title={t('documentDetail.assignTagsSheet.title')}
+        closeLabel={t('library.addSheet.close')}
+      >
+        <form onSubmit={handleQuickAddTag} className="flex items-center gap-2">
+          <label htmlFor={quickTagInputId} className="sr-only">
+            {t('library.tagsSheet.newPlaceholder')}
+          </label>
+          <input
+            id={quickTagInputId}
+            type="text"
+            maxLength={80}
+            value={quickNewTag}
+            onChange={(e) => setQuickNewTag(e.target.value)}
+            placeholder={t('library.tagsSheet.newPlaceholder')}
+            className="flex-grow min-w-0 min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
+          />
+          <Button type="submit" variant="secondary" disabled={quickCreateTagMut.isPending}>
+            {t('library.tagsSheet.create')}
+          </Button>
+        </form>
+
+        <div className="flex flex-col gap-1.5 max-h-[260px] overflow-y-auto">
+          {(tagsQuery.data ?? []).length === 0 ? (
+            <p className="m-0 text-base-sm text-text-muted py-2">{t('library.tagsSheet.empty')}</p>
+          ) : (
+            (tagsQuery.data ?? []).map((tg) => {
+              const checked = draftTagIds.includes(tg.id);
+              return (
+                <div key={tg.id} className="px-2 rounded-lg bg-surface border border-border">
+                  <CheckboxField
+                    checked={checked}
+                    onCheckedChange={(nextChecked) =>
+                      setDraftTagIds((prev) =>
+                        nextChecked ? [...prev, tg.id] : prev.filter((x) => x !== tg.id)
+                      )
+                    }
+                    label={`# ${tg.name}`}
+                  />
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <Button
+          variant="primary"
+          onClick={() => saveTagsMut.mutate(draftTagIds)}
+          disabled={saveTagsMut.isPending}
+        >
+          {t('documentDetail.assignTagsSheet.save')}
+        </Button>
+      </BottomSheet>
+
+      {/* Conferma Eliminazione Libro (F-15) */}
+      <BottomSheet
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={t('documentDetail.deleteDialog.title')}
+        closeLabel={t('library.addSheet.close')}
+      >
+        <p className="m-0 text-base text-text-muted leading-relaxed">
+          {t('documentDetail.deleteDialog.description')}
+        </p>
+        <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+          <Button variant="secondary" onClick={() => setDeleteOpen(false)}>
+            {t('documentDetail.deleteDialog.cancel')}
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => deleteMut.mutate()}
+            disabled={deleteMut.isPending}
+          >
+            {t('documentDetail.deleteDialog.confirm')}
+          </Button>
+        </div>
+      </BottomSheet>
+    </main>
+  );
+}

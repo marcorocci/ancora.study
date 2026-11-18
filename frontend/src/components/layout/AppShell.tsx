@@ -1,9 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { BookOpen, Layers, MailWarning, Search, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useSearchParams } from 'react-router';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/I18nProvider';
 import { apiFetch } from '../../lib/api';
+import { fetchTags, TAGS_QUERY_KEY } from '../../lib/libraryApi';
 import { Button } from '../ui/Button';
 import { Logo } from '../ui/Logo';
 import { OfflineBanner } from '../ui/ScreenStates';
@@ -11,10 +13,18 @@ import { OfflineBanner } from '../ui/ScreenStates';
 export function AppShell() {
   const { t } = useI18n();
   const { user } = useAuth();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
   const [resendSent, setResendSent] = useState(false);
+
+  const tagsQuery = useQuery({
+    queryKey: TAGS_QUERY_KEY,
+    queryFn: fetchTags,
+    enabled: Boolean(user),
+  });
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -43,6 +53,9 @@ export function AppShell() {
     { to: '/profile', label: t('nav.profile'), Icon: User },
   ];
 
+  const activeTagsInUrl = location.pathname === '/library' ? searchParams.getAll('tag') : [];
+  const sidebarTags = tagsQuery.data ?? [];
+
   return (
     <div className="min-h-screen bg-paper text-text flex flex-col sidebar:flex-row">
       <nav
@@ -70,11 +83,31 @@ export function AppShell() {
           </NavLink>
         ))}
 
-        <div className="hidden sidebar:flex flex-col gap-1.5 mt-5 px-3">
+        <div className="hidden sidebar:flex flex-col gap-1 mt-5 px-3">
           <span className="text-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
             {t('nav.tagsHeading')}
           </span>
-          <span className="text-base-sm text-text-muted py-1">{t('nav.noTagsYet')}</span>
+          {sidebarTags.length === 0 ? (
+            <span className="text-base-sm text-text-muted py-1">{t('nav.noTagsYet')}</span>
+          ) : (
+            sidebarTags.map((tag) => {
+              const isSelected = activeTagsInUrl.includes(tag.id);
+              return (
+                <Link
+                  key={tag.id}
+                  to={isSelected ? '/library' : `/library?tag=${encodeURIComponent(tag.id)}`}
+                  className={`min-h-touch flex items-center justify-between gap-2 px-2 rounded-md no-underline text-base transition-colors ${
+                    isSelected
+                      ? 'bg-surface text-ink font-semibold shadow-raised'
+                      : 'text-text hover:text-ink'
+                  }`}
+                >
+                  <span className="truncate"># {tag.name}</span>
+                  <span className="text-sm text-text-muted">{tag.documentCount}</span>
+                </Link>
+              );
+            })
+          )}
         </div>
       </nav>
 
@@ -93,7 +126,7 @@ export function AppShell() {
               variant="secondary"
               onClick={() => void handleResendVerification()}
               disabled={resendSent}
-              className="text-base-sm py-1"
+              className="text-base-sm"
             >
               {resendSent ? t('states.resendEmailSent') : t('states.resendEmail')}
             </Button>

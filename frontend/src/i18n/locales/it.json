@@ -110,11 +110,32 @@
   },
   "library": {
     "title": "Libreria",
-    "searchLabel": "Cerca per titolo o autore",
-    "searchPlaceholder": "Cerca per titolo o autore",
+    "searchLabel": "Cerca nel testo, titolo o autore",
+    "searchPlaceholder": "Cerca nel testo, titolo o autore",
     "addContent": "Aggiungi",
     "addAriaLabel": "Aggiungi un libro, un documento o un video",
     "sortAndFilterAriaLabel": "Ordina e filtra",
+    "viewGridAriaLabel": "Vista a griglia",
+    "viewListAriaLabel": "Vista a elenco",
+    "manageTagsButton": "Gestisci tag",
+    "allItemsHeading": "Tutti i contenuti · {count}",
+    "loadMore": "Mostra altri",
+    "processingBadge": "In elaborazione",
+    "failedBadge": "Errore file",
+    "unknownAuthor": "Documento",
+    "noMatchesTitle": "Nessun contenuto corrisponde ai filtri",
+    "noMatchesDescription": "Prova a cambiare ricerca, formato o tag selezionati.",
+    "resetFilters": "Azzera filtri",
+    "sort": {
+      "label": "Ordina per",
+      "lastRead": "Ultima lettura",
+      "createdAt": "Data di aggiunta",
+      "title": "Titolo (A–Z)"
+    },
+    "formatFilter": {
+      "label": "Formato",
+      "all": "Tutti i formati"
+    },
     "filters": {
       "all": "Tutto",
       "books": "Libri",
@@ -129,12 +150,69 @@
       "close": "Chiudi",
       "unverifiedWarning": "Devi prima confermare il tuo indirizzo email (controlla la posta ricevuta) per poter caricare file nella libreria.",
       "uploadTitle": "Carica un file",
-      "uploadFormats": "PDF, EPUB, MOBI, DOCX, TXT · video e audio MP4, MP3 · sottotitoli .srt e .vtt",
+      "uploadFormats": "PDF, EPUB, MOBI, AZW3, FB2, CBZ, DOCX, ODT, RTF, TXT, MD, HTML",
+      "uploadingStatus": "Caricamento in corso ({percent}%)…",
+      "resumedNote": "Ripreso automaticamente dal blocco interrotto.",
+      "retryUpload": "Riprendi caricamento",
       "linkTitle": "Incolla un link",
       "linkSubtitle": "Un video YouTube o il link diretto a un file",
-      "comingSoonNote": "La pipeline di caricamento multipart verso Garage si attiverà nella Fase 2.",
-      "quotaDocs": "Documenti: 0 di 2 GB · max 200 MB per file",
-      "quotaMedia": "Video: 0 di 5 GB · max 2 ore e 2 GB per file"
+      "comingSoonNote": "L'importazione di video YouTube e tracce audio si attiverà nella Fase 7.",
+      "quotaDocsDynamic": "Documenti: {used} di {quota} GB · max 200 MB per file",
+      "quotaMediaDynamic": "Video: {used} di {quota} GB · max 2 ore e 2 GB per file"
+    },
+    "tagsSheet": {
+      "title": "I tuoi tag",
+      "newPlaceholder": "Nuovo tag (es. Esame Fisica)",
+      "create": "Crea",
+      "renameAria": "Rinomina tag {name}",
+      "deleteAria": "Elimina tag {name}",
+      "save": "Salva",
+      "cancel": "Annulla",
+      "empty": "Non hai ancora creato tag personali."
+    }
+  },
+  "documentDetail": {
+    "backToLibrary": "Torna alla libreria",
+    "editMetadata": "Modifica scheda",
+    "deleteBook": "Elimina",
+    "openOrDownload": "Apri file pronto",
+    "downloadOriginal": "Scarica originale",
+    "processingBanner": "Stiamo validando, convertendo e preparando la copertina di questo documento…",
+    "failedBannerTitle": "Elaborazione non riuscita",
+    "addTagButton": "+ Tag",
+    "readPercent": "{percent}% letto",
+    "pagesCount": "{count} pagine",
+    "languages": {
+      "it": "Italiano",
+      "en": "Inglese",
+      "other": "Altra lingua"
+    },
+    "tabs": {
+      "ariaLabel": "Contenuti del libro",
+      "highlights": "Sottolineature {count}",
+      "notes": "Note {count}",
+      "cards": "Carte {count}",
+      "emptyHighlights": "Le tue sottolineature appariranno qui mentre leggi.",
+      "emptyNotes": "Non ci sono ancora note libere per questo contenuto.",
+      "emptyCards": "Nessuna flashcard creata da questo documento."
+    },
+    "editSheet": {
+      "title": "Modifica metadati",
+      "titleLabel": "Titolo",
+      "authorLabel": "Autore",
+      "authorPlaceholder": "Nome autore (opzionale)",
+      "languageLabel": "Lingua del testo (per la ricerca)",
+      "save": "Salva modifiche"
+    },
+    "assignTagsSheet": {
+      "title": "Tag associati",
+      "save": "Applica tag"
+    },
+    "deleteDialog": {
+      "title": "Eliminare questo contenuto?",
+      "description": "Il documento, i file sullo storage, le sottolineature, le note e le flashcard associate verranno cancellati definitivamente e lo spazio verrà liberato.",
+      "cancel": "Annulla",
+      "confirm": "Sì, elimina definitivamente"
     }
   },
   "study": {

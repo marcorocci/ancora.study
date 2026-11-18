@@ -47,7 +47,7 @@ function renderAuthenticatedAt(route = '/library', user: MeProfile | null = MOCK
 describe('Fase 0 — Navigazione principale, stati schermata e telemetria', () => {
   beforeEach(() => {
     document.cookie = 'XSRF-TOKEN=test-csrf-token';
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(JSON.stringify({ reminderPush: false, reminderEmail: false }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -64,7 +64,7 @@ describe('Fase 0 — Navigazione principale, stati schermata e telemetria', () =
     renderAuthenticatedAt('/library');
 
     expect(screen.getByRole('heading', { level: 1, name: 'Libreria' })).toBeInTheDocument();
-    expect(screen.getByText('La tua libreria è vuota')).toBeInTheDocument();
+    expect(await screen.findByText('La tua libreria è vuota')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Aggiungi il primo contenuto' }));
     expect(screen.getByRole('dialog', { name: 'Aggiungi alla libreria' })).toBeInTheDocument();

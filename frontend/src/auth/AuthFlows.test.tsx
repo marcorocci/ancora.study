@@ -103,7 +103,7 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     expect(fetchSpy).toHaveBeenCalled();
 
     // Verifica F-01 nel pannello Aggiungi
-    await user.click(screen.getByRole('button', { name: 'Aggiungi il primo contenuto' }));
+    await user.click(await screen.findByRole('button', { name: 'Aggiungi il primo contenuto' }));
     expect(screen.getByText(/Devi prima confermare il tuo indirizzo email/)).toBeInTheDocument();
   });
 
