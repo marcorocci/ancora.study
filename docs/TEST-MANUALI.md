@@ -38,3 +38,26 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
   - [ ] nessun servizio interno (`5432`, `8080`, `3000`, `3900`, `8000`, `3001`) è raggiungibile dall'esterno sull'IP pubblico della VPS (sono in ascolto solo su `127.0.0.1` o rete interna Docker);
   - [ ] **Umami** non imposta alcun cookie nel browser visitando `https://ancora.study` (`NF-44`);
   - [ ] **GlitchTip** è raggiungibile dall'amministratore e pronto a ricevere eventuali errori con DSN configurato (`NF-43`).
+
+---
+
+## Fase 1 — Account
+
+**Obiettivo ("Fatto quando"):** l'intero ciclo dell'account funziona da telefono, e un test automatico dimostra che un utente non vede i dati di un altro. Requisiti: `F-01`–`F-08`, `NF-02`, `NF-03`, `NF-07`, `NF-10`.
+
+### A. Pagine legali e registrazione (`F-01`, `F-07`, `NF-10`)
+- [ ] Da ospite non autenticato, aprendo `/library` si viene portati automaticamente a `/login`.
+- [ ] Prima di registrarsi, cliccando in basso su **Informativa privacy** (`/privacy`) e **Termini d'uso** (`/terms`) entrambe le pagine si aprono regolarmente e passano tra italiano e inglese (`NF-10`, `NF-32`).
+- [ ] In `/register`, provando a premere **Crea account** senza spuntare *"Dichiaro di avere almeno 14 anni"* o *"Accetto i termini d'uso..."*, l'account **non** viene creato e compare il messaggio d'errore chiaro (`F-07`).
+- [ ] Spuntando entrambe le caselle e registrandosi:
+  - [ ] si entra in **Libreria** con il banner giallo in alto *"Conferma la tua email..."* (`F-01`);
+  - [ ] aprendo **+ Aggiungi**, compare l'avviso che senza email verificata non è possibile caricare file (`F-01`);
+  - [ ] in **Mailpit** (`http://127.0.0.1:8025` in locale) o nella casella reale (con Mailgun UE sulla VPS) arriva l'email di conferma: aprendo il link `/verify-email?token=...` compare *"Email confermata!"* e il banner scompare.
+
+### B. Sessione, Reset Password, Esportazione ed Eliminazione (`F-02`–`F-05`, `NF-03`, `NF-07`)
+- [ ] Chiudendo e riaprendo la scheda del browser, la sessione resta attiva senza dover rifare il login (`ANCORA_SESSION` `HttpOnly`, `SameSite=Lax`, durata 30 giorni, `F-02`, `NF-03`).
+- [ ] Da **Profilo** → **Esci dall'account**, la sessione viene chiusa e si torna a `/login`.
+- [ ] Da `/forgot-password`, inserendo la propria email arriva in Mailpit/Mailgun il link di recupero; aprendolo si imposta la nuova password (`F-03`). Riaprendo una seconda volta lo stesso link compare *"Link non valido o scaduto"*.
+- [ ] Eseguendo più di 10 tentativi di login errati consecutivi in un minuto compare l'errore `429 Troppe richieste` (`NF-07`).
+- [ ] Da **Profilo** → **Esporta i miei dati (ZIP)** viene scaricato il file `ancora-export.zip` contenente `account.json`, `notes/README.md` e `flashcards.csv` (`F-05`).
+- [ ] Da **Profilo** → **Elimina l'account** → **Sì, elimina l'account**, l'account sparisce dal database e provando a riaccedere con le vecchie credenziali il login viene rifiutato (`F-04`).

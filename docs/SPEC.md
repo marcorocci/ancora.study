@@ -536,10 +536,10 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 1 — Account
 
-- [ ] Registrazione, verifica email, login, logout, reset password; accesso con Google
-- [ ] Invio delle email di servizio con Mailgun (regione UE, API REST), template in italiano e inglese
-- [ ] Eliminazione ed esportazione dell'account; pagine privacy e termini; dichiarazione dell'età; lavoro giornaliero per gli account inattivi
-- [ ] Limiti di frequenza su login e registrazione
+- [x] Registrazione, verifica email, login, logout, reset password; accesso con Google
+- [x] Invio delle email di servizio con Mailgun (regione UE, API REST), template in italiano e inglese
+- [x] Eliminazione ed esportazione dell'account; pagine privacy e termini; dichiarazione dell'età; lavoro giornaliero per gli account inattivi
+- [x] Limiti di frequenza su login e registrazione
 
 **Fatto quando:** l'intero ciclo dell'account funziona da telefono, e un test automatico dimostra che un utente non vede i dati di un altro. Requisiti: F-01–F-08, NF-02, NF-03, NF-07, NF-10.
 
