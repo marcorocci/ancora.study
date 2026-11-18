@@ -1,6 +1,9 @@
 package study.ancora.library;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -38,7 +41,8 @@ import study.ancora.storage.StorageProperties;
 
 /**
  * Libreria personale dell'utente: ricerca full-text IT/EN, filtri, metadati, tag,
- * eliminazione completa e URL firmati con scadenza di 5 minuti (F-12, F-13, F-14, F-15, NF-05, NF-24, NF-34).
+ * posizione di lettura sincronizzata, avanzamento, eliminazione completa e URL firmati
+ * con scadenza di 5 minuti (F-12..F-15, F-20..F-23, NF-05, NF-21, NF-22, NF-24, NF-34).
  */
 @Service
 public class LibraryService {
@@ -46,6 +50,9 @@ public class LibraryService {
     private static final Logger log = LoggerFactory.getLogger(LibraryService.class);
     private static final int DEFAULT_PAGE_LIMIT = 30;
     private static final int MAX_PAGE_LIMIT = 100;
+    private static final Set<String> VALID_LOCATOR_KINDS = Set.of("pdf", "ebook", "media");
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
 
     private final DocumentRepository documentRepository;
     private final UserRepository userRepository;
@@ -54,6 +61,7 @@ public class LibraryService {
     private final S3Presigner s3Presigner;
     private final StorageProperties storageProperties;
     private final LibraryProperties libraryProperties;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public LibraryService(
@@ -64,6 +72,7 @@ public class LibraryService {
             S3Presigner s3Presigner,
             StorageProperties storageProperties,
             LibraryProperties libraryProperties,
+            ObjectMapper objectMapper,
             Clock clock
     ) {
         this.documentRepository = documentRepository;
@@ -73,6 +82,7 @@ public class LibraryService {
         this.s3Presigner = s3Presigner;
         this.storageProperties = storageProperties;
         this.libraryProperties = libraryProperties;
+        this.objectMapper = objectMapper;
         this.clock = clock;
     }
 
@@ -134,7 +144,6 @@ public class LibraryService {
                 case "document" -> where.append(" AND d.original_format IN ('pdf', 'docx', 'odt', 'rtf', 'txt', 'md', 'html')");
                 case "media" -> where.append(" AND d.render_kind = 'media'");
                 default -> {
-                    // Ignora valori categoria sconosciuti
                 }
             }
         }
@@ -183,11 +192,15 @@ public class LibraryService {
                 SELECT d.id, d.user_id, d.title, d.author, d.language, d.search_config,
                        d.original_format, d.render_kind, d.original_key, d.render_key, d.cover_key,
                        d.size_bytes, d.page_count, d.status, d.error, d.transcript_status,
-                       d.last_opened_at, d.created_at, d.updated_at
+                       d.last_opened_at, d.created_at, d.updated_at,
+                       COALESCE(rp.progress, 0.0) AS reading_progress,
+                       rp.locator::text AS reading_locator_json
                 FROM documents d
+                LEFT JOIN reading_positions rp
+                       ON rp.document_id = d.id AND rp.user_id = d.user_id
                 """ + pageWhere + orderBy + " LIMIT ?";
 
-        List<DocumentEntity> fetched = jdbcTemplate.query(selectSql, (rs, rowNum) -> {
+        List<RowWithPosition> fetched = jdbcTemplate.query(selectSql, (rs, rowNum) -> {
             DocumentEntity d = new DocumentEntity();
             d.setId(rs.getObject("id", UUID.class));
             d.setUserId(rs.getObject("user_id", UUID.class));
@@ -212,24 +225,32 @@ public class LibraryService {
             d.setCreatedAt(createdAt != null ? createdAt.toInstant() : null);
             OffsetDateTime updatedAt = rs.getObject("updated_at", OffsetDateTime.class);
             d.setUpdatedAt(updatedAt != null ? updatedAt.toInstant() : null);
-            return d;
+
+            double progress = rs.getDouble("reading_progress");
+            Map<String, Object> locator = parseLocatorJson(rs.getString("reading_locator_json"));
+            return new RowWithPosition(d, progress, locator);
         }, pageParams.toArray());
 
         boolean hasMore = fetched.size() > effectiveLimit;
-        List<DocumentEntity> pageEntities = hasMore ? fetched.subList(0, effectiveLimit) : fetched;
+        List<RowWithPosition> pageRows = hasMore ? fetched.subList(0, effectiveLimit) : fetched;
 
         Map<UUID, List<LibraryDtos.TagSummary>> tagsByDoc = loadTagsForDocuments(
                 userId,
-                pageEntities.stream().map(DocumentEntity::getId).toList()
+                pageRows.stream().map(r -> r.doc().getId()).toList()
         );
 
-        List<LibraryDtos.DocumentResponse> items = pageEntities.stream()
-                .map(d -> LibraryDtos.DocumentResponse.fromEntity(d, tagsByDoc.getOrDefault(d.getId(), List.of())))
+        List<LibraryDtos.DocumentResponse> items = pageRows.stream()
+                .map(r -> LibraryDtos.DocumentResponse.fromEntity(
+                        r.doc(),
+                        tagsByDoc.getOrDefault(r.doc().getId(), List.of()),
+                        r.progress(),
+                        r.locator()
+                ))
                 .toList();
 
         String nextCursor = null;
-        if (hasMore && !pageEntities.isEmpty()) {
-            DocumentEntity last = pageEntities.get(pageEntities.size() - 1);
+        if (hasMore && !pageRows.isEmpty()) {
+            DocumentEntity last = pageRows.get(pageRows.size() - 1).doc();
             nextCursor = encodeCursor(normalizedSort, last);
         }
 
@@ -239,9 +260,7 @@ public class LibraryService {
     @Transactional(readOnly = true)
     public LibraryDtos.DocumentResponse getDocument(UUID userId, UUID documentId) {
         DocumentEntity doc = requireUserDocument(userId, documentId);
-        List<LibraryDtos.TagSummary> tags = loadTagsForDocuments(userId, List.of(documentId))
-                .getOrDefault(documentId, List.of());
-        return LibraryDtos.DocumentResponse.fromEntity(doc, tags);
+        return buildDocumentResponseWithPosition(userId, doc);
     }
 
     @Transactional
@@ -279,9 +298,7 @@ public class LibraryService {
         doc.setUpdatedAt(Instant.now(clock));
         documentRepository.save(doc);
 
-        List<LibraryDtos.TagSummary> tags = loadTagsForDocuments(userId, List.of(documentId))
-                .getOrDefault(documentId, List.of());
-        return LibraryDtos.DocumentResponse.fromEntity(doc, tags);
+        return buildDocumentResponseWithPosition(userId, doc);
     }
 
     @Transactional
@@ -327,9 +344,72 @@ public class LibraryService {
             );
         }
 
-        List<LibraryDtos.TagSummary> tags = loadTagsForDocuments(userId, List.of(documentId))
-                .getOrDefault(documentId, List.of());
-        return LibraryDtos.DocumentResponse.fromEntity(doc, tags);
+        return buildDocumentResponseWithPosition(userId, doc);
+    }
+
+    @Transactional(readOnly = true)
+    public LibraryDtos.ReadingPositionResponse getReadingPosition(UUID userId, UUID documentId) {
+        requireUserDocument(userId, documentId);
+        return queryReadingPosition(userId, documentId);
+    }
+
+    @Transactional
+    public LibraryDtos.ReadingPositionResponse saveReadingPosition(
+            UUID userId,
+            UUID documentId,
+            LibraryDtos.SavePositionRequest request
+    ) {
+        DocumentEntity doc = requireUserDocument(userId, documentId);
+
+        Object kindObj = request.locator().get("kind");
+        String kind = kindObj instanceof String s ? s.trim().toLowerCase(Locale.ROOT) : "";
+        if (!VALID_LOCATOR_KINDS.contains(kind)) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-locator",
+                    "Posizione non valida",
+                    "Il campo locator.kind deve essere 'pdf', 'ebook' o 'media'."
+            );
+        }
+
+        String locatorJson;
+        try {
+            locatorJson = objectMapper.writeValueAsString(request.locator());
+        } catch (Exception ex) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-locator",
+                    "Posizione non valida",
+                    "Impossibile serializzare la posizione di lettura."
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        Instant effectiveUpdatedAt = (request.clientUpdatedAt() != null && request.clientUpdatedAt().isBefore(now))
+                ? request.clientUpdatedAt()
+                : now;
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO reading_positions (user_id, document_id, locator, progress, updated_at)
+                VALUES (?, ?, ?::jsonb, ?, ?)
+                ON CONFLICT (user_id, document_id) DO UPDATE
+                SET locator = EXCLUDED.locator,
+                    progress = EXCLUDED.progress,
+                    updated_at = EXCLUDED.updated_at
+                WHERE reading_positions.updated_at <= EXCLUDED.updated_at
+                """,
+                userId,
+                documentId,
+                locatorJson,
+                request.progress(),
+                Timestamp.from(effectiveUpdatedAt)
+        );
+
+        doc.setLastOpenedAt(now);
+        documentRepository.save(doc);
+
+        return queryReadingPosition(userId, documentId);
     }
 
     @Transactional
@@ -412,6 +492,24 @@ public class LibraryService {
                 .toString();
     }
 
+    @Transactional
+    public LibraryDtos.SignedContentUrlResponse buildSignedContentUrlResponse(
+            UUID userId,
+            UUID documentId,
+            boolean original
+    ) {
+        DocumentEntity doc = requireUserDocument(userId, documentId);
+        String signedUrl = presignContentUrl(userId, documentId, original);
+        Instant expiresAt = Instant.now(clock).plus(libraryProperties.signedUrlTtl());
+        return new LibraryDtos.SignedContentUrlResponse(
+                signedUrl,
+                doc.getRenderKind(),
+                doc.getOriginalFormat(),
+                doc.getSizeBytes(),
+                expiresAt
+        );
+    }
+
     @Transactional(readOnly = true)
     public byte[] loadCoverWebp(UUID userId, UUID documentId) {
         DocumentEntity doc = requireUserDocument(userId, documentId);
@@ -437,6 +535,50 @@ public class LibraryService {
                     "Copertina non disponibile",
                     "Impossibile leggere la copertina dallo storage."
             );
+        }
+    }
+
+    private LibraryDtos.DocumentResponse buildDocumentResponseWithPosition(UUID userId, DocumentEntity doc) {
+        List<LibraryDtos.TagSummary> tags = loadTagsForDocuments(userId, List.of(doc.getId()))
+                .getOrDefault(doc.getId(), List.of());
+        LibraryDtos.ReadingPositionResponse pos = queryReadingPosition(userId, doc.getId());
+        return LibraryDtos.DocumentResponse.fromEntity(doc, tags, pos.progress(), pos.locator());
+    }
+
+    private LibraryDtos.ReadingPositionResponse queryReadingPosition(UUID userId, UUID documentId) {
+        List<LibraryDtos.ReadingPositionResponse> rows = jdbcTemplate.query(
+                """
+                SELECT locator::text AS locator_json, progress, updated_at
+                FROM reading_positions
+                WHERE user_id = ? AND document_id = ?
+                """,
+                (rs, rowNum) -> {
+                    Map<String, Object> locator = parseLocatorJson(rs.getString("locator_json"));
+                    double progress = rs.getDouble("progress");
+                    OffsetDateTime updated = rs.getObject("updated_at", OffsetDateTime.class);
+                    return new LibraryDtos.ReadingPositionResponse(
+                            documentId,
+                            locator,
+                            progress,
+                            updated != null ? updated.toInstant() : null
+                    );
+                },
+                userId,
+                documentId
+        );
+        return rows.isEmpty()
+                ? new LibraryDtos.ReadingPositionResponse(documentId, null, 0.0, null)
+                : rows.getFirst();
+    }
+
+    private Map<String, Object> parseLocatorJson(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, MAP_TYPE);
+        } catch (Exception ex) {
+            return null;
         }
     }
 
@@ -552,5 +694,8 @@ public class LibraryService {
     }
 
     private record DecodedCursor(String key, UUID id) {
+    }
+
+    private record RowWithPosition(DocumentEntity doc, double progress, Map<String, Object> locator) {
     }
 }

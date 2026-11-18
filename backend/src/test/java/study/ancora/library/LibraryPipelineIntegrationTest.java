@@ -719,6 +719,14 @@ class LibraryPipelineIntegrationTest {
                 .andExpect(status().isNotFound());
         mockMvc.perform(userB.auth(get("/api/v1/documents/" + docA + "/content")))
                 .andExpect(status().isNotFound());
+        mockMvc.perform(userB.auth(get("/api/v1/documents/" + docA + "/content-url")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(userB.auth(get("/api/v1/documents/" + docA + "/position")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(userB.withCsrf(put("/api/v1/documents/" + docA + "/position"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locator\":{\"kind\":\"ebook\",\"cfi\":\"epubcfi(/6/2!/4:0)\"},\"progress\":0.5}"))
+                .andExpect(status().isNotFound());
         mockMvc.perform(userB.auth(get("/api/v1/documents/" + docA + "/cover")))
                 .andExpect(status().isNotFound());
         mockMvc.perform(userB.withCsrf(delete("/api/v1/documents/" + docA)))
@@ -737,6 +745,207 @@ class LibraryPipelineIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"parts\":[{\"partNumber\":1,\"etag\":\"\\\"fake\\\"\"}]}"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void F_20_F_21_NF_21_NF_22_signedContentUrlSupportsHttp206RangeRequestsForPdfAndEpub() throws Exception {
+        SessionClient user = registerVerifiedUser("lettore-range@esempio.it");
+
+        UUID pdfId = uploadSingleFileAndRunWorker(
+                user,
+                "manuale-range.pdf",
+                TestDocumentFixtures.createValidPdf(
+                        "Manuale Range",
+                        "Autore PDF",
+                        "Prima pagina per lettura parziale HTTP 206.",
+                        "Seconda pagina del manuale."
+                )
+        );
+        UUID epubId = uploadSingleFileAndRunWorker(
+                user,
+                "libro-range.epub",
+                TestDocumentFixtures.createEpub(
+                        "Libro Range",
+                        "Autore EPUB",
+                        "it",
+                        "<p>Capitolo letto tramite HttpRangeReader senza scaricare tutto il file.</p>",
+                        true,
+                        false
+                )
+        );
+
+        // NF-21: Range request (bytes=0-255) sul PDF firmato -> 206 Partial Content
+        MvcResult pdfUrlRes = mockMvc.perform(user.auth(get("/api/v1/documents/" + pdfId + "/content-url")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.renderKind").value("pdf"))
+                .andExpect(jsonPath("$.originalFormat").value("pdf"))
+                .andReturn();
+        String pdfSignedUrl = objectMapper.readTree(pdfUrlRes.getResponse().getContentAsString()).get("url").asText();
+        assertThat(pdfSignedUrl).contains("X-Amz-Expires=300");
+
+        HttpResponse<byte[]> pdfRangeRes = httpClient.send(
+                HttpRequest.newBuilder(URI.create(pdfSignedUrl))
+                        .header("Range", "bytes=0-255")
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofByteArray()
+        );
+        assertThat(pdfRangeRes.statusCode()).isEqualTo(206);
+        assertThat(pdfRangeRes.body()).hasSize(256);
+        assertThat(new String(pdfRangeRes.body(), 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        assertThat(pdfRangeRes.headers().firstValue("Content-Range").orElse("")).startsWith("bytes 0-255/");
+
+        // NF-22: Range request iniziale e di coda (ZIP central directory per zip.js HttpRangeReader) sull'EPUB -> 206 Partial Content
+        MvcResult epubUrlRes = mockMvc.perform(user.auth(get("/api/v1/documents/" + epubId + "/content-url")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.renderKind").value("ebook"))
+                .andReturn();
+        String epubSignedUrl = objectMapper.readTree(epubUrlRes.getResponse().getContentAsString()).get("url").asText();
+
+        HttpResponse<byte[]> epubHeadRange = httpClient.send(
+                HttpRequest.newBuilder(URI.create(epubSignedUrl))
+                        .header("Range", "bytes=0-63")
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofByteArray()
+        );
+        assertThat(epubHeadRange.statusCode()).isEqualTo(206);
+        assertThat(epubHeadRange.body()).hasSize(64);
+        assertThat(epubHeadRange.body()[0]).isEqualTo((byte) 'P');
+        assertThat(epubHeadRange.body()[1]).isEqualTo((byte) 'K');
+    }
+
+    @Test
+    void F_21_F_22_F_23_readingPositionAndPreferencesSyncAcrossDevicesWithLastWriteWins() throws Exception {
+        SessionClient phoneSession = registerVerifiedUser("sincro@esempio.it");
+
+        // Seconda sessione indipendente ("PC") dello stesso utente
+        MvcResult anonCsrfRes = mockMvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn();
+        Cookie anonXsrf = anonCsrfRes.getResponse().getCookie("XSRF-TOKEN");
+        assertThat(anonXsrf).isNotNull();
+        MvcResult pcLoginRes = mockMvc.perform(post("/api/v1/auth/login")
+                        .cookie(anonXsrf)
+                        .header("X-XSRF-TOKEN", anonXsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"sincro@esempio.it\",\"password\":\"PasswordSicura123!\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        Cookie pcSessionCookie = pcLoginRes.getResponse().getCookie("ANCORA_SESSION");
+        assertThat(pcSessionCookie).isNotNull();
+        Cookie pcXsrf = mockMvc.perform(get("/api/v1/auth/csrf").cookie(pcSessionCookie))
+                .andReturn().getResponse().getCookie("XSRF-TOKEN");
+        assertThat(pcXsrf).isNotNull();
+        SessionClient desktopSession = new SessionClient(pcSessionCookie, pcXsrf);
+
+        // F-21: Preferenze del lettore salvate sul telefono e ritrovate identiche sul PC
+        mockMvc.perform(phoneSession.withCsrf(put("/api/v1/settings"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "readerPrefs": {
+                                    "fontFamily": "Literata",
+                                    "fontSize": 21,
+                                    "lineHeight": 1.75,
+                                    "margin": "wide",
+                                    "layout": "paginated",
+                                    "theme": "sepia"
+                                  }
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readerPrefs.theme").value("sepia"));
+
+        mockMvc.perform(desktopSession.auth(get("/api/v1/settings")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readerPrefs.fontFamily").value("Literata"))
+                .andExpect(jsonPath("$.readerPrefs.fontSize").value(21))
+                .andExpect(jsonPath("$.readerPrefs.theme").value("sepia"));
+
+        // Carica un EPUB e un PDF
+        UUID epubId = uploadSingleFileAndRunWorker(
+                phoneSession,
+                "sincro.epub",
+                TestDocumentFixtures.createEpub("Libro Sincronizzato", "Italo S.", "it",
+                        "<p>Testo del capitolo sincronizzato tra telefono e PC.</p>", false, false)
+        );
+        UUID pdfId = uploadSingleFileAndRunWorker(
+                phoneSession,
+                "sincro.pdf",
+                TestDocumentFixtures.createValidPdf("PDF Sincronizzato", "Autore", "Pag 1", "Pag 2")
+        );
+
+        // Posizione iniziale vuota (0%)
+        mockMvc.perform(desktopSession.auth(get("/api/v1/documents/" + epubId + "/position")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress").value(0.0))
+                .andExpect(jsonPath("$.locator").isEmpty());
+
+        // Validazione locator non valido -> 400
+        mockMvc.perform(phoneSession.withCsrf(put("/api/v1/documents/" + epubId + "/position"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locator\":{\"kind\":\"sconosciuto\"},\"progress\":0.2}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid-locator"));
+
+        // F-22 & F-23: Salva posizione CFI (42%) dal telefono -> il PC riparte dallo stesso CFI e vede 42% in libreria!
+        mockMvc.perform(phoneSession.withCsrf(put("/api/v1/documents/" + epubId + "/position"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "locator": {"kind": "ebook", "cfi": "epubcfi(/6/4!/4/2/1:18)", "section": 0},
+                                  "progress": 0.42
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress").value(0.42))
+                .andExpect(jsonPath("$.locator.cfi").value("epubcfi(/6/4!/4/2/1:18)"));
+
+        mockMvc.perform(desktopSession.auth(get("/api/v1/documents/" + epubId + "/position")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress").value(0.42))
+                .andExpect(jsonPath("$.locator.cfi").value("epubcfi(/6/4!/4/2/1:18)"));
+
+        mockMvc.perform(desktopSession.auth(get("/api/v1/documents/" + epubId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress").value(0.42))
+                .andExpect(jsonPath("$.readingLocator.cfi").value("epubcfi(/6/4!/4/2/1:18)"));
+
+        mockMvc.perform(desktopSession.auth(get("/api/v1/documents")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(epubId.toString()))
+                .andExpect(jsonPath("$.items[0].progress").value(0.42));
+
+        // F-22: Politica Last-Write-Wins -> un pacchetto offline più vecchio (1 ora prima) NON sovrascrive il 42%
+        Instant staleTimestamp = Instant.now().minusSeconds(3600);
+        mockMvc.perform(desktopSession.withCsrf(put("/api/v1/documents/" + epubId + "/position"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "locator": {"kind": "ebook", "cfi": "epubcfi(/6/2!/4/1:0)"},
+                                  "progress": 0.05,
+                                  "clientUpdatedAt": "%s"
+                                }
+                                """.formatted(staleTimestamp)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress").value(0.42))
+                .andExpect(jsonPath("$.locator.cfi").value("epubcfi(/6/4!/4/2/1:18)"));
+
+        // Salva posizione pagina PDF dal PC -> il telefono vede pagina 2 e 50%
+        mockMvc.perform(desktopSession.withCsrf(put("/api/v1/documents/" + pdfId + "/position"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "locator": {"kind": "pdf", "page": 2},
+                                  "progress": 0.5
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress").value(0.5));
+
+        mockMvc.perform(phoneSession.auth(get("/api/v1/documents/" + pdfId + "/position")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locator.page").value(2))
+                .andExpect(jsonPath("$.progress").value(0.5));
     }
 
     // --- Helpers ---

@@ -1,10 +1,14 @@
 package study.ancora.library;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class LibraryDtos {
@@ -41,6 +45,7 @@ public final class LibraryDtos {
             long sizeBytes,
             Integer pageCount,
             double progress,
+            Map<String, Object> readingLocator,
             String status,
             String error,
             List<TagSummary> tags,
@@ -48,6 +53,15 @@ public final class LibraryDtos {
             Instant createdAt
     ) {
         public static DocumentResponse fromEntity(DocumentEntity doc, List<TagSummary> tags) {
+            return fromEntity(doc, tags, 0.0, null);
+        }
+
+        public static DocumentResponse fromEntity(
+                DocumentEntity doc,
+                List<TagSummary> tags,
+                double progress,
+                Map<String, Object> readingLocator
+        ) {
             String category = SupportedFormat.fromExtension("x." + doc.getOriginalFormat())
                     .map(SupportedFormat::category)
                     .orElse("media".equals(doc.getRenderKind()) ? "media" : "document");
@@ -63,7 +77,8 @@ public final class LibraryDtos {
                     doc.getCoverKey() != null && !doc.getCoverKey().isBlank(),
                     doc.getSizeBytes(),
                     doc.getPageCount(),
-                    0.0,
+                    progress,
+                    readingLocator,
                     doc.getStatus(),
                     doc.getError(),
                     tags,
@@ -90,6 +105,30 @@ public final class LibraryDtos {
             @Size(min = 1, max = 500) String title,
             @Size(max = 300) String author,
             @Size(min = 2, max = 16) String language
+    ) {
+    }
+
+    public record SavePositionRequest(
+            @NotEmpty Map<String, Object> locator,
+            @DecimalMin("0.0") @DecimalMax("1.0") double progress,
+            Instant clientUpdatedAt
+    ) {
+    }
+
+    public record ReadingPositionResponse(
+            UUID documentId,
+            Map<String, Object> locator,
+            double progress,
+            Instant updatedAt
+    ) {
+    }
+
+    public record SignedContentUrlResponse(
+            String url,
+            String renderKind,
+            String originalFormat,
+            long sizeBytes,
+            Instant expiresAt
     ) {
     }
 }
