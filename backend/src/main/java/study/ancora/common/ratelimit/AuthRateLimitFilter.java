@@ -34,16 +34,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        if (HttpMethod.POST.matches(request.getMethod())) {
+        if (HttpMethod.POST.matches(request.getMethod()) || HttpMethod.PUT.matches(request.getMethod())) {
             String uri = request.getRequestURI();
             String clientIp = extractClientIp(request);
-            RateLimitService.RateLimitDecision decision = switch (uri) {
-                case "/api/v1/auth/login" -> rateLimitService.checkLogin(clientIp);
-                case "/api/v1/auth/register" -> rateLimitService.checkRegister(clientIp);
-                case "/api/v1/auth/password/forgot" -> rateLimitService.checkForgotPassword(clientIp);
-                case "/api/v1/uploads" -> rateLimitService.checkUpload(clientIp);
-                default -> new RateLimitService.RateLimitDecision(true, 0L);
-            };
+            RateLimitService.RateLimitDecision decision = resolveDecision(request.getMethod(), uri, clientIp);
 
             if (!decision.allowed()) {
                 ProblemDetail problem = ProblemDetail.forStatusAndDetail(
@@ -63,6 +57,24 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    private RateLimitService.RateLimitDecision resolveDecision(String method, String uri, String clientIp) {
+        if (HttpMethod.PUT.matches(method) && uri.startsWith("/api/v1/ai/keys/")) {
+            return rateLimitService.checkAi(clientIp);
+        }
+        if (HttpMethod.POST.matches(method)) {
+            return switch (uri) {
+                case "/api/v1/auth/login" -> rateLimitService.checkLogin(clientIp);
+                case "/api/v1/auth/register" -> rateLimitService.checkRegister(clientIp);
+                case "/api/v1/auth/password/forgot" -> rateLimitService.checkForgotPassword(clientIp);
+                case "/api/v1/uploads" -> rateLimitService.checkUpload(clientIp);
+                case "/api/v1/ai/actions", "/api/v1/ai/cards/suggest", "/api/v1/translate" ->
+                        rateLimitService.checkAi(clientIp);
+                default -> new RateLimitService.RateLimitDecision(true, 0L);
+            };
+        }
+        return new RateLimitService.RateLimitDecision(true, 0L);
     }
 
     private static String extractClientIp(HttpServletRequest request) {

@@ -27,3 +27,5 @@ ancora:
     access-key: ${S3_ACCESS_KEY:GK000000000000000000000001}
     secret-key: ${S3_SECRET_KEY:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
     health-enabled: false
+  ai:
+    libretranslate-base-url: ${LIBRETRANSLATE_URL:http://127.0.0.1:8089}

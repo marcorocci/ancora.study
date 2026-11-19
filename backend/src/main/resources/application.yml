@@ -120,6 +120,8 @@ ancora:
     forgot-window: ${RATELIMIT_FORGOT_WINDOW:10m}
     upload-capacity: ${RATELIMIT_UPLOAD_CAPACITY:30}
     upload-window: ${RATELIMIT_UPLOAD_WINDOW:1m}
+    ai-capacity: ${RATELIMIT_AI_CAPACITY:30}
+    ai-window: ${RATELIMIT_AI_WINDOW:1m}
   library:
     max-document-bytes: ${MAX_DOCUMENT_BYTES:209715200}
     multipart-chunk-bytes: ${MULTIPART_CHUNK_BYTES:5242880}
@@ -149,3 +151,15 @@ ancora:
     secret-key: ${S3_SECRET_KEY:dev-secret-key}
     path-style-access: ${S3_PATH_STYLE:true}
     health-enabled: ${S3_HEALTH_ENABLED:true}
+  ai:
+    openrouter-base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
+    openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+    anthropic-base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com/v1}
+    libretranslate-base-url: ${LIBRETRANSLATE_URL:http://libretranslate:5000}
+    openrouter-small-model: ${OPENROUTER_SMALL_MODEL:openai/gpt-4o-mini}
+    openai-small-model: ${OPENAI_SMALL_MODEL:gpt-4o-mini}
+    anthropic-small-model: ${ANTHROPIC_SMALL_MODEL:claude-3-5-haiku-latest}
+    max-selection-context-words: ${AI_MAX_SELECTION_CONTEXT_WORDS:2000}
+    chapter-chunk-words: ${AI_CHAPTER_CHUNK_WORDS:3000}
+    request-timeout: ${AI_REQUEST_TIMEOUT:60s}
+    translate-timeout: ${AI_TRANSLATE_TIMEOUT:1500ms}

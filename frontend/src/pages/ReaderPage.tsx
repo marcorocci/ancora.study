@@ -8,6 +8,7 @@ import {
   Minus,
   Plus,
   Search,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -27,6 +28,14 @@ import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
+import {
+  type AiKeysListDto,
+  fetchAiKeys,
+  isLanguageDifferent,
+  translateSelectionText,
+} from '../lib/aiApi';
+import { apiFetch } from '../lib/api';
+import { AiPanelContent } from '../readers/AiPanel';
 import {
   buildDocumentMarkdownExportUrl,
   describeHighlightLocation,
@@ -99,7 +108,7 @@ type AnnotationSheetTab = 'highlights' | 'notes';
 export function ReaderPage() {
   const { id = '' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -143,6 +152,20 @@ export function ReaderPage() {
   } | null>(null);
   const [editingHighlight, setEditingHighlight] = useState<HighlightItem | null>(null);
 
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
+  const [aiSelectionContext, setAiSelectionContext] = useState<{
+    quote: string;
+    locator: HighlightLocator;
+    existingHighlightId?: string;
+  } | null>(null);
+  const [aiInitialAction, setAiInitialAction] = useState<'explain' | 'suggest_cards' | null>(null);
+  const [aiKeys, setAiKeys] = useState<AiKeysListDto | null>(null);
+  const [userTranslateTo, setUserTranslateTo] = useState<string>(locale);
+  const [userAiResponseLang, setUserAiResponseLang] = useState<string>('ui');
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth >= 768
+  );
+
   const [pdfSearchQuery, setPdfSearchQuery] = useState('');
   const [pdfMatches, setPdfMatches] = useState<PdfSearchMatch[]>([]);
   const [pdfSearching, setPdfSearching] = useState(false);
@@ -171,6 +194,31 @@ export function ReaderPage() {
       void refreshAnnotations();
     });
   }, [refreshAnnotations]);
+
+  useEffect(() => {
+    const onResize = () => setIsDesktopViewport(window.innerWidth >= 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+    void fetchAiKeys()
+      .then((res) => setAiKeys(res))
+      .catch(() => {});
+    void apiFetch<{ translateTo?: string; aiResponseLanguage?: string }>('/api/v1/settings')
+      .then((s) => {
+        if (s.translateTo) {
+          setUserTranslateTo(s.translateTo);
+        }
+        if (s.aiResponseLanguage) {
+          setUserAiResponseLang(s.aiResponseLanguage);
+        }
+      })
+      .catch(() => {});
+  }, [userId]);
 
   const flushPendingPosition = useCallback(
     (docId: string) => {
@@ -450,6 +498,71 @@ export function ReaderPage() {
     await deleteHighlightOfflineFirst(userId, targetId);
   };
 
+  const getActiveSectionText = useCallback((): string => {
+    return (
+      pdfRef.current?.getActiveText() ||
+      ebookRef.current?.getActiveText() ||
+      ''
+    );
+  }, []);
+
+  const openAiFromSelection = (mode: 'explain' | 'suggest_cards') => {
+    const active = editingHighlight
+      ? {
+          quote: editingHighlight.quote,
+          locator: editingHighlight.locator,
+          existingHighlightId: editingHighlight.id,
+        }
+      : pendingSelection
+        ? {
+            quote: pendingSelection.quote,
+            locator: pendingSelection.locator,
+          }
+        : null;
+    setAiSelectionContext(active);
+    setAiInitialAction(mode);
+    setPendingSelection(null);
+    setEditingHighlight(null);
+    setAiPanelOpen(true);
+  };
+
+  const handleSaveAiResponseAsNote = async (noteBody: string, attachToSelection: boolean) => {
+    if (!userId || !id) {
+      return;
+    }
+    if (attachToSelection && aiSelectionContext) {
+      const existing = aiSelectionContext.existingHighlightId
+        ? highlights.find((h) => h.id === aiSelectionContext.existingHighlightId)
+        : undefined;
+      const mergedNote = existing?.note?.trim()
+        ? `${existing.note.trim()}\n\n${noteBody}`
+        : noteBody;
+      const saved = await saveHighlightOfflineFirst({
+        userId,
+        id: existing?.id,
+        documentId: id,
+        color: existing?.color ?? 'yellow',
+        locator: aiSelectionContext.locator,
+        quote: aiSelectionContext.quote,
+        note: mergedNote,
+        createdAt: existing?.createdAt,
+      });
+      setHighlights((prev) => [...prev.filter((h) => h.id !== saved.id), saved]);
+      setAiSelectionContext({
+        quote: saved.quote,
+        locator: saved.locator,
+        existingHighlightId: saved.id,
+      });
+      return;
+    }
+    const freeNote = await saveNoteOfflineFirst({
+      userId,
+      documentId: id,
+      body: noteBody,
+    });
+    setNotes((prev) => [freeNote, ...prev.filter((n) => n.id !== freeNote.id)]);
+  };
+
   const handleAddFreeNote = async (e: FormEvent) => {
     e.preventDefault();
     if (!userId || !id || !freeNoteDraft.trim()) {
@@ -619,67 +732,140 @@ export function ReaderPage() {
           >
             <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
           </button>
+
+          <button
+            type="button"
+            data-testid="reader-ai-button"
+            onClick={() => {
+              setAiInitialAction(null);
+              setAiPanelOpen((v) => !v);
+            }}
+            className="min-h-touch px-3 inline-flex items-center justify-center gap-1.5 rounded-md border-0 text-sm font-medium cursor-pointer"
+            style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
+          >
+            <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+            <span>{t('ai.headerButton')}</span>
+          </button>
         </header>
       )}
 
-      {/* Area centrale del lettore (caricata in lazy chunk separato NF-20) */}
-      <main className="flex-grow min-h-0 flex flex-col relative">
-        <Suspense fallback={<LoadingState />}>
-          {isPdf ? (
-            <LazyPdfReader
-              ref={pdfRef}
-              signedUrl={signedUrl}
-              sizeBytes={contentSizeBytes}
-              layout={prefs.pdfLayout}
-              theme={prefs.theme}
-              zoomScale={zoomScale}
-              initialPage={initialLocator?.kind === 'pdf' ? initialLocator.page : 1}
-              highlights={highlights}
-              onLocationChange={handlePdfLocation}
-              onTocReady={setToc}
-              onToggleChrome={() => setChromeVisible((v) => !v)}
-              onSelectionCapture={handleSelectionCapture}
-              onHighlightClick={handleHighlightClick}
-              pageLabelTemplate={pageLabelTemplate}
-              errorLabel={t('reader.loadError')}
-            />
-          ) : (
-            <LazyEbookReader
-              ref={ebookRef}
-              signedUrl={signedUrl}
-              originalFormat={doc.originalFormat}
-              documentTitle={doc.title}
-              documentLanguage={doc.language}
-              prefs={prefs}
-              initialLocator={initialLocator?.kind === 'ebook' ? initialLocator : null}
-              highlights={highlights}
-              onLocationChange={handleEbookLocation}
-              onTocReady={setToc}
-              onToggleChrome={() => setChromeVisible((v) => !v)}
-              onSelectionCapture={handleSelectionCapture}
-              onHighlightClick={handleHighlightClick}
-              errorLabel={t('reader.loadError')}
+      {/* Area centrale + Pannello AI laterale su desktop (Desktop.dc.html) */}
+      <div className="flex-grow min-h-0 flex items-stretch overflow-hidden">
+        <main className="flex-grow min-w-0 min-h-0 flex flex-col relative">
+          <Suspense fallback={<LoadingState />}>
+            {isPdf ? (
+              <LazyPdfReader
+                ref={pdfRef}
+                signedUrl={signedUrl}
+                sizeBytes={contentSizeBytes}
+                layout={prefs.pdfLayout}
+                theme={prefs.theme}
+                zoomScale={zoomScale}
+                initialPage={initialLocator?.kind === 'pdf' ? initialLocator.page : 1}
+                highlights={highlights}
+                onLocationChange={handlePdfLocation}
+                onTocReady={setToc}
+                onToggleChrome={() => setChromeVisible((v) => !v)}
+                onSelectionCapture={handleSelectionCapture}
+                onHighlightClick={handleHighlightClick}
+                pageLabelTemplate={pageLabelTemplate}
+                errorLabel={t('reader.loadError')}
+              />
+            ) : (
+              <LazyEbookReader
+                ref={ebookRef}
+                signedUrl={signedUrl}
+                originalFormat={doc.originalFormat}
+                documentTitle={doc.title}
+                documentLanguage={doc.language}
+                prefs={prefs}
+                initialLocator={initialLocator?.kind === 'ebook' ? initialLocator : null}
+                highlights={highlights}
+                onLocationChange={handleEbookLocation}
+                onTocReady={setToc}
+                onToggleChrome={() => setChromeVisible((v) => !v)}
+                onSelectionCapture={handleSelectionCapture}
+                onHighlightClick={handleHighlightClick}
+                errorLabel={t('reader.loadError')}
+              />
+            )}
+          </Suspense>
+
+          {(pendingSelection || editingHighlight) && (
+            <SelectionToolbar
+              activeColor={editingHighlight?.color ?? null}
+              existingNote={editingHighlight?.note ?? null}
+              isExistingHighlight={Boolean(editingHighlight)}
+              showTranslateButton={isLanguageDifferent(doc.language, userTranslateTo || locale)}
+              onSelectColor={(c) => void handleSelectHighlightColor(c)}
+              onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
+              onDeleteHighlight={
+                editingHighlight ? () => void handleDeleteActiveHighlight() : undefined
+              }
+              onTranslate={() =>
+                translateSelectionText({
+                  documentId: id,
+                  text: editingHighlight?.quote ?? pendingSelection?.quote ?? '',
+                  from: doc.language ?? undefined,
+                  to: userTranslateTo || locale,
+                })
+              }
+              onAskAi={() => openAiFromSelection('explain')}
+              onSuggestCards={() => openAiFromSelection('suggest_cards')}
+              onDismiss={() => {
+                setPendingSelection(null);
+                setEditingHighlight(null);
+              }}
             />
           )}
-        </Suspense>
+        </main>
 
-        {(pendingSelection || editingHighlight) && (
-          <SelectionToolbar
-            activeColor={editingHighlight?.color ?? null}
-            existingNote={editingHighlight?.note ?? null}
-            isExistingHighlight={Boolean(editingHighlight)}
-            onSelectColor={(c) => void handleSelectHighlightColor(c)}
-            onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
-            onDeleteHighlight={
-              editingHighlight ? () => void handleDeleteActiveHighlight() : undefined
-            }
-            onDismiss={() => {
-              setPendingSelection(null);
-              setEditingHighlight(null);
-            }}
-          />
+        {aiPanelOpen && isDesktopViewport && (
+          <aside
+            aria-label={t('ai.panelAria')}
+            data-testid="ai-desktop-sidebar"
+            className="w-[380px] lg:w-[420px] shrink-0 bg-surface border-l border-border p-5 overflow-y-auto"
+          >
+            <AiPanelContent
+              documentId={id}
+              documentLanguage={doc.language}
+              chapterTitle={locationLabel}
+              selectedQuote={aiSelectionContext?.quote ?? null}
+              initialAction={aiInitialAction}
+              aiKeys={aiKeys}
+              defaultResponseLanguage={userAiResponseLang}
+              getActiveSectionText={getActiveSectionText}
+              onSaveAsNote={handleSaveAiResponseAsNote}
+              onClose={() => setAiPanelOpen(false)}
+            />
+          </aside>
         )}
-      </main>
+      </div>
+
+      {/* Foglio AI dal basso su telefono (SPEC.md sez. 7) */}
+      {!isDesktopViewport && (
+        <BottomSheet
+          open={aiPanelOpen}
+          onOpenChange={setAiPanelOpen}
+          title={t('ai.panelTitle')}
+          closeLabel={t('ai.closePanelAria')}
+        >
+          <div className="max-h-[75vh] overflow-y-auto pr-1">
+            <AiPanelContent
+              documentId={id}
+              documentLanguage={doc.language}
+              chapterTitle={locationLabel}
+              selectedQuote={aiSelectionContext?.quote ?? null}
+              initialAction={aiInitialAction}
+              aiKeys={aiKeys}
+              defaultResponseLanguage={userAiResponseLang}
+              getActiveSectionText={getActiveSectionText}
+              onSaveAsNote={handleSaveAiResponseAsNote}
+              onClose={() => setAiPanelOpen(false)}
+            />
+          </div>
+        </BottomSheet>
+      )}
 
       {/* Barra inferiore con avanzamento, pagine e contatore sottolineature (Main.dc.html) */}
       {chromeVisible && (

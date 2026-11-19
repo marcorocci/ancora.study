@@ -46,6 +46,7 @@ export interface PdfReaderHandle {
   nextPage: () => void;
   prevPage: () => void;
   searchInDocument: (query: string) => Promise<PdfSearchMatch[]>;
+  getActiveText: () => string;
 }
 
 const RANGE_CHUNK_SIZE = 65536;
@@ -336,6 +337,17 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       return matches;
     }, []);
 
+    const getActiveText = useCallback((): string => {
+      const container = scrollContainerRef.current;
+      if (!container) {
+        return '';
+      }
+      const layer =
+        container.querySelector(`[data-testid="pdf-text-layer-${currentPage}"]`) ??
+        container.querySelector('[data-testid^="pdf-text-layer-"]');
+      return (layer?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    }, [currentPage]);
+
     useImperativeHandle(
       ref,
       () => ({
@@ -343,8 +355,9 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         nextPage,
         prevPage,
         searchInDocument,
+        getActiveText,
       }),
-      [goToPage, nextPage, prevPage, searchInDocument]
+      [goToPage, nextPage, prevPage, searchInDocument, getActiveText]
     );
 
     const handleSurfaceClick = (e: MouseEvent<HTMLDivElement>) => {

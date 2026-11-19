@@ -39,6 +39,10 @@ public class RateLimitService {
         return consume("upload:" + clientKey, properties.uploadCapacity(), properties.uploadWindow());
     }
 
+    public RateLimitDecision checkAi(String clientKey) {
+        return consume("ai:" + clientKey, properties.aiCapacity(), properties.aiWindow());
+    }
+
     public void resetAll() {
         buckets.clear();
     }

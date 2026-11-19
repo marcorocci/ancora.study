@@ -79,6 +79,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${APP_PUBLIC_URL:-https://ancora.study}/api/v1/auth/google/callback
+      LIBRETRANSLATE_URL: ${LIBRETRANSLATE_URL:-http://libretranslate:5000}
       GLITCHTIP_DSN: ${GLITCHTIP_BACKEND_DSN:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
@@ -226,6 +227,21 @@ services:
     networks:
       - internal
 
+  libretranslate:
+    image: libretranslate/libretranslate:v1.6.4
+    restart: unless-stopped
+    environment:
+      LT_LOAD_ONLY: ${LIBRETRANSLATE_LANGS:-it,en,fr,de,es}
+      LT_DISABLE_WEB_UI: "true"
+      LT_UPDATE_MODELS: "false"
+    volumes:
+      - libretranslate_models:/home/libretranslate/.local
+    cpus: 1.0
+    mem_limit: 2g
+    logging: *default-logging
+    networks:
+      - internal
+
 networks:
   internal:
     driver: bridge
@@ -234,3 +250,4 @@ volumes:
   postgres_data:
   garage_meta:
   garage_data:
+  libretranslate_models:

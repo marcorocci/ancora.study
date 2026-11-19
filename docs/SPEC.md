@@ -572,9 +572,9 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 5 — AI con chiave propria
 
-- [ ] Gestione delle chiavi cifrate per OpenRouter, OpenAI e Anthropic, con verifica
-- [ ] Scelta del modello; azioni sulla selezione e sul capitolo, in streaming SSE con Stop
-- [ ] Salvataggio della risposta come nota; registro d'uso; pulsante Traduci sulla selezione (AI o LibreTranslate) con cache
+- [x] Gestione delle chiavi cifrate per OpenRouter, OpenAI e Anthropic, con verifica
+- [x] Scelta del modello; azioni sulla selezione e sul capitolo, in streaming SSE con Stop
+- [x] Salvataggio della risposta come nota; registro d'uso; pulsante Traduci sulla selezione (AI o LibreTranslate) con cache
 
 **Fatto quando:** con una chiave OpenRouter, Spiega su una selezione risponde in streaming, la risposta diventa una nota, e la chiave non compare mai in log o risposte. Requisiti: F-36, F-40–F-49, NF-04, NF-11, NF-12.
 

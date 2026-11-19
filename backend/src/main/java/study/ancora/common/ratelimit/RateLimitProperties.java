@@ -15,6 +15,8 @@ public record RateLimitProperties(
         @Positive int forgotCapacity,
         Duration forgotWindow,
         @Positive int uploadCapacity,
-        Duration uploadWindow
+        Duration uploadWindow,
+        @Positive int aiCapacity,
+        Duration aiWindow
 ) {
 }
