@@ -238,6 +238,7 @@ public class LibraryService {
         Map<UUID, List<LibraryDtos.TagSummary>> tagsByDoc = loadTagsForDocuments(userId, docIds);
         Map<UUID, Long> highlightsByDoc = loadActiveCountsByDocument(userId, docIds, "highlights");
         Map<UUID, Long> notesByDoc = loadActiveCountsByDocument(userId, docIds, "notes");
+        Map<UUID, Long> cardsByDoc = loadActiveCountsByDocument(userId, docIds, "cards");
 
         List<LibraryDtos.DocumentResponse> items = pageRows.stream()
                 .map(r -> LibraryDtos.DocumentResponse.fromEntity(
@@ -246,7 +247,8 @@ public class LibraryService {
                         r.progress(),
                         r.locator(),
                         highlightsByDoc.getOrDefault(r.doc().getId(), 0L),
-                        notesByDoc.getOrDefault(r.doc().getId(), 0L)
+                        notesByDoc.getOrDefault(r.doc().getId(), 0L),
+                        cardsByDoc.getOrDefault(r.doc().getId(), 0L)
                 ))
                 .toList();
 
@@ -561,6 +563,8 @@ public class LibraryService {
                 .getOrDefault(doc.getId(), 0L);
         long noteCount = loadActiveCountsByDocument(userId, single, "notes")
                 .getOrDefault(doc.getId(), 0L);
+        long cardCount = loadActiveCountsByDocument(userId, single, "cards")
+                .getOrDefault(doc.getId(), 0L);
         LibraryDtos.ReadingPositionResponse pos = queryReadingPosition(userId, doc.getId());
         return LibraryDtos.DocumentResponse.fromEntity(
                 doc,
@@ -568,7 +572,8 @@ public class LibraryService {
                 pos.progress(),
                 pos.locator(),
                 highlightCount,
-                noteCount
+                noteCount,
+                cardCount
         );
     }
 
@@ -576,7 +581,11 @@ public class LibraryService {
         if (documentIds.isEmpty()) {
             return Map.of();
         }
-        String safeTable = "highlights".equals(table) ? "highlights" : "notes";
+        String safeTable = switch (table) {
+            case "highlights" -> "highlights";
+            case "cards" -> "cards";
+            default -> "notes";
+        };
         String placeholders = String.join(",", Collections.nCopies(documentIds.size(), "?"));
         List<Object> args = new ArrayList<>();
         args.add(userId);

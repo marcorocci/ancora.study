@@ -163,3 +163,9 @@ ancora:
     chapter-chunk-words: ${AI_CHAPTER_CHUNK_WORDS:3000}
     request-timeout: ${AI_REQUEST_TIMEOUT:60s}
     translate-timeout: ${AI_TRANSLATE_TIMEOUT:1500ms}
+  study:
+    vapid-public-key: ${VAPID_PUBLIC_KEY:}
+    vapid-private-key: ${VAPID_PRIVATE_KEY:}
+    vapid-subject: ${VAPID_SUBJECT:mailto:noreply@ancora.study}
+    allow-http-push-endpoints: ${ALLOW_HTTP_PUSH_ENDPOINTS:false}
+    reminder-cron: ${STUDY_REMINDER_CRON:0 * * * * *}

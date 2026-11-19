@@ -70,6 +70,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfRepository)
                         .csrfTokenRequestHandler(new SpaCsrfSupport.SpaCsrfTokenRequestHandler())
+                        .ignoringRequestMatchers("/api/v1/reminders/unsubscribe")
                 )
                 .addFilterBefore(authRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new SpaCsrfSupport.CsrfCookieFilter(), BasicAuthenticationFilter.class)
@@ -93,7 +94,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/google",
                                 "/api/v1/auth/google/callback",
                                 "/api/v1/auth/google/pending",
-                                "/api/v1/auth/google/complete"
+                                "/api/v1/auth/google/complete",
+                                "/api/v1/reminders/unsubscribe"
                         ).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()

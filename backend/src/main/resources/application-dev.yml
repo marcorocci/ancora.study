@@ -29,3 +29,5 @@ ancora:
     health-enabled: false
   ai:
     libretranslate-base-url: ${LIBRETRANSLATE_URL:http://127.0.0.1:8089}
+  study:
+    allow-http-push-endpoints: true

@@ -21,3 +21,5 @@ ancora:
     mailgun-api-key: test-mailgun-key
   storage:
     health-enabled: false
+  study:
+    allow-http-push-endpoints: true

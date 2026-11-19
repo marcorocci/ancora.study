@@ -57,6 +57,22 @@ public class EmailService {
         send(recipientEmail, EmailTemplates.inactivityWarningEmail(locale, url), "inactivity_warning");
     }
 
+    public void sendStudyReminderEmail(
+            String recipientEmail,
+            String locale,
+            long dueCount,
+            String unsubscribeToken
+    ) {
+        String base = trimTrailingSlash(appProperties.publicUrl());
+        String studyUrl = base + "/study";
+        String unsubscribeUrl = base + "/unsubscribe-reminders?token=" + unsubscribeToken;
+        send(
+                recipientEmail,
+                EmailTemplates.studyReminderEmail(locale, dueCount, studyUrl, unsubscribeUrl),
+                "study_reminder"
+        );
+    }
+
     private void send(String recipientEmail, EmailTemplates.RenderedEmail email, String kind) {
         String provider = mailProperties.provider().trim().toLowerCase(Locale.ROOT);
         switch (provider) {

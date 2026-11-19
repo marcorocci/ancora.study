@@ -28,6 +28,7 @@ import study.ancora.ai.AiKeyAndUsageService;
 import study.ancora.annotations.AnnotationService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.storage.StorageProperties;
+import study.ancora.study.CardService;
 
 /**
  * Gestione profilo utente, impostazioni, esportazione archivio ZIP (F-05)
@@ -51,6 +52,7 @@ public class AccountService {
     private final StorageProperties storageProperties;
     private final AnnotationService annotationService;
     private final AiKeyAndUsageService aiKeyAndUsageService;
+    private final CardService cardService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -63,6 +65,7 @@ public class AccountService {
             StorageProperties storageProperties,
             AnnotationService annotationService,
             AiKeyAndUsageService aiKeyAndUsageService,
+            CardService cardService,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -74,6 +77,7 @@ public class AccountService {
         this.storageProperties = storageProperties;
         this.annotationService = annotationService;
         this.aiKeyAndUsageService = aiKeyAndUsageService;
+        this.cardService = cardService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -216,7 +220,7 @@ public class AccountService {
                 writeZipEntry(zos, "notes/" + mdFile.getKey(), mdFile.getValue().getBytes(StandardCharsets.UTF_8));
             }
 
-            String flashcardsCsv = "document_title,type,front,back,due,state\n";
+            String flashcardsCsv = cardService.exportUserCardsCsv(userId);
             writeZipEntry(zos, "flashcards.csv", flashcardsCsv.getBytes(StandardCharsets.UTF_8));
 
             writeZipEntry(zos, "ai_usage.json",
