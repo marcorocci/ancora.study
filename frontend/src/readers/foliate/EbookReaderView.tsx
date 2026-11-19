@@ -31,6 +31,7 @@ export interface EbookReaderHandle {
   jumpToCfi: (cfi: string) => void;
   nextPage: () => void;
   prevPage: () => void;
+  getActiveText: () => string;
 }
 
 interface EbookReaderViewProps {
@@ -602,6 +603,11 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       [paintChapterHighlights, positionToCfiInLoadedDoc, renderChapterIntoIframe, sectionIndex]
     );
 
+    const getActiveText = useCallback((): string => {
+      const main = iframeRef.current?.contentDocument?.querySelector('main');
+      return (main?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    }, []);
+
     useImperativeHandle(
       ref,
       () => ({
@@ -609,8 +615,9 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         jumpToCfi,
         nextPage,
         prevPage,
+        getActiveText,
       }),
-      [goToSection, jumpToCfi, nextPage, prevPage]
+      [goToSection, jumpToCfi, nextPage, prevPage, getActiveText]
     );
 
     // Gestione selezione testo mouse/touch (F-30) e navigazione ai lati/centro/swipe (F-24)
