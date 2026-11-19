@@ -34,26 +34,26 @@ ancora.study/
 
 Per risparmiare RAM e spazio disco sul PC, i container in locale avviano solo i servizi di supporto (**PostgreSQL 17 + pgvector**, **Garage S3**, **Mailpit** per intercettare le email in locale e **WireMock** per simulare le API esterne), mentre **backend** e **frontend** girano direttamente sulla macchina con ricaricamento automatico.
 
-### Opzione A — Avvio rapido con un solo comando (Windows PowerShell)
+### Opzione A — Avvio rapido con un solo comando (Windows)
 
-Dalla radice del repository:
+Dalla radice del repository (funziona sia da PowerShell che da Prompt dei comandi, senza problemi di `ExecutionPolicy`):
 
 ```powershell
 # Prima volta o dopo aggiornamenti delle dipendenze frontend:
 pnpm --dir frontend install
 
 # Avvia Docker + inizializza Garage S3/CORS + apre Backend e Frontend:
-.\infra\scripts\start-dev.ps1
+.\infra\scripts\start-dev.cmd
 ```
 
 Quando hai finito:
 
 ```powershell
 # Ferma Frontend, Backend e container Docker mantenendo libri e database locali:
-.\infra\scripts\stop-dev.ps1
+.\infra\scripts\stop-dev.cmd
 
 # Oppure, se vuoi azzerare completamente database e bucket locali:
-.\infra\scripts\stop-dev.ps1 -RemoveVolumes
+.\infra\scripts\stop-dev.cmd -RemoveVolumes
 ```
 
 ### Opzione B — Avvio manuale passo-passo (Windows / Linux / macOS)
@@ -78,7 +78,8 @@ In un terminale PowerShell:
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12.1'
-mvn -f backend/pom.xml spring-boot:run "-Dspring-boot.run.profiles=api,dev"
+$env:SPRING_PROFILES_ACTIVE = 'api,dev'
+mvn -f backend/pom.xml spring-boot:run
 ```
 
 - API attiva su `http://127.0.0.1:8080/api/v1/system/status`
@@ -95,6 +96,15 @@ pnpm --dir frontend run dev -- --host 127.0.0.1
 ```
 
 Apri `http://127.0.0.1:5173` (le chiamate `/api` e `/actuator` vengono inoltrate automaticamente a `localhost:8080`, e i link di conferma email in Mailpit puntano a `http://127.0.0.1:5173`).
+
+### Come funzionano Registrazione, Email e Google OAuth in locale
+
+1. **Registrazione con email e password (attiva subito in locale):**
+   - Vai su `http://127.0.0.1:5173/register`, inserisci **qualsiasi indirizzo email** (anche inventato, es. `marco@studio.local`), una **password di almeno 10 caratteri** e spunta **entrambe** le caselle obbligatorie (*almeno 14 anni* e *Termini/Privacy*).
+   - In locale le email **non** vengono spedite su Internet: finiscono istantaneamente in **Mailpit** su `http://127.0.0.1:8025`.
+   - Apri `http://127.0.0.1:8025`, apri il messaggio *"Conferma il tuo indirizzo email"* e clicca il link di verifica per sbloccare il caricamento dei libri (`NF-10`).
+2. **Continua con Google (disattivato di default in locale):**
+   - Senza credenziali OAuth reali di Google Cloud Console (`GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`), il pulsante *Continua con Google* risponde *"L'accesso con Google non è configurato su questa istanza"*. Per testare in locale usa la registrazione con email + Mailpit (oppure imposta `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` con redirect URI `http://127.0.0.1:5173/api/v1/auth/google/callback`).
 
 ---
 

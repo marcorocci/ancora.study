@@ -41,8 +41,8 @@ if (Test-LocalPortListening 8080) {
     Write-Host "[Ancora] Backend già in ascolto sulla porta 8080." -ForegroundColor Yellow
 } else {
     Write-Host "[Ancora] Avvio finestra Backend Spring Boot (porta 8080)..." -ForegroundColor Cyan
-    $BackendCmd = "`$Host.UI.RawUI.WindowTitle = 'Ancora Backend (8080)'; `$env:JAVA_HOME = '$Java21Home'; Set-Location '$RepoRoot'; mvn -f backend/pom.xml spring-boot:run '-Dspring-boot.run.profiles=api,dev'"
-    Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', $BackendCmd | Out-Null
+    $BackendCmd = "`$Host.UI.RawUI.WindowTitle = 'Ancora Backend (8080)'; `$env:JAVA_HOME = '$Java21Home'; `$env:SPRING_PROFILES_ACTIVE = 'api,dev'; Set-Location '$RepoRoot'; mvn -f backend/pom.xml spring-boot:run"
+    Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command', $BackendCmd | Out-Null
 }
 
 if (Test-LocalPortListening 5173) {
@@ -50,7 +50,7 @@ if (Test-LocalPortListening 5173) {
 } else {
     Write-Host "[Ancora] Avvio finestra Frontend Vite (http://127.0.0.1:5173)..." -ForegroundColor Cyan
     $FrontendCmd = "`$Host.UI.RawUI.WindowTitle = 'Ancora Frontend (5173)'; Set-Location '$RepoRoot'; pnpm --dir frontend run dev -- --host 127.0.0.1"
-    Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', $FrontendCmd | Out-Null
+    Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command', $FrontendCmd | Out-Null
 }
 
 Write-Host ""
