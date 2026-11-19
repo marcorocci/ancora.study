@@ -149,10 +149,17 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       if (isYouTube) {
         ytRef.current?.seekToMs(clamped);
       } else if (mediaElRef.current) {
-        try {
-          mediaElRef.current.currentTime = clamped / 1000;
-        } catch {
-          // Il seek viene applicato anche su loadedmetadata se il buffer non è ancora pronto
+        const el = mediaElRef.current;
+        const targetSec = clamped / 1000;
+        if (
+          el.readyState >= 1 &&
+          (!Number.isFinite(el.duration) || el.duration <= 0 || targetSec <= el.duration)
+        ) {
+          try {
+            el.currentTime = targetSec;
+          } catch {
+            // Il seek viene applicato anche su loadedmetadata se il buffer non è ancora pronto
+          }
         }
       }
       const effDur = durationMs > 0 ? durationMs : (doc.durationMs ?? 0);
@@ -266,10 +273,17 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       if (isYouTube) {
         ytRef.current?.seekToMs(initialTimeMs);
       } else if (mediaElRef.current) {
-        try {
-          mediaElRef.current.currentTime = initialTimeMs / 1000;
-        } catch {
-          // gestito in onLoadedMetadata
+        const el = mediaElRef.current;
+        const targetSec = initialTimeMs / 1000;
+        if (
+          el.readyState >= 1 &&
+          (!Number.isFinite(el.duration) || el.duration <= 0 || targetSec <= el.duration)
+        ) {
+          try {
+            el.currentTime = targetSec;
+          } catch {
+            // gestito in onLoadedMetadata
+          }
         }
       }
     }
@@ -603,10 +617,15 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   onLoadedMetadata={(e) => {
                     const dur = e.currentTarget.duration;
                     if (Number.isFinite(dur) && dur > 0) {
-                      setDurationMs(Math.round(dur * 1000));
+                      setDurationMs((prev) => Math.max(prev, Math.round(dur * 1000)));
                     }
-                    if (currentTimeMs > 0 && Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800) {
-                      e.currentTarget.currentTime = currentTimeMs / 1000;
+                    const targetSec = currentTimeMs / 1000;
+                    if (
+                      currentTimeMs > 0 &&
+                      Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800 &&
+                      (!Number.isFinite(dur) || dur <= 0 || targetSec <= dur)
+                    ) {
+                      e.currentTarget.currentTime = targetSec;
                     }
                     e.currentTarget.playbackRate = playbackRate;
                   }}
@@ -668,10 +687,15 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   onLoadedMetadata={(e) => {
                     const dur = e.currentTarget.duration;
                     if (Number.isFinite(dur) && dur > 0) {
-                      setDurationMs(Math.round(dur * 1000));
+                      setDurationMs((prev) => Math.max(prev, Math.round(dur * 1000)));
                     }
-                    if (currentTimeMs > 0 && Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800) {
-                      e.currentTarget.currentTime = currentTimeMs / 1000;
+                    const targetSec = currentTimeMs / 1000;
+                    if (
+                      currentTimeMs > 0 &&
+                      Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800 &&
+                      (!Number.isFinite(dur) || dur <= 0 || targetSec <= dur)
+                    ) {
+                      e.currentTarget.currentTime = targetSec;
                     }
                     e.currentTarget.playbackRate = playbackRate;
                   }}

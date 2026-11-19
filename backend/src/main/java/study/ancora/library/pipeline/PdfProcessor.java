@@ -66,16 +66,29 @@ public class PdfProcessor {
         }
 
         if (commandRunner.isBinaryAvailable("qpdf")) {
-            commandRunner.runWithTimeout(
-                    List.of(
-                            "qpdf",
-                            "--linearize",
-                            sourcePdf.toAbsolutePath().toString(),
-                            targetLinearizedPdf.toAbsolutePath().toString()
-                    ),
-                    sourcePdf.getParent(),
-                    timeout
-            );
+            try {
+                commandRunner.runWithTimeout(
+                        List.of(
+                                "qpdf",
+                                "--linearize",
+                                sourcePdf.toAbsolutePath().toString(),
+                                targetLinearizedPdf.toAbsolutePath().toString()
+                        ),
+                        sourcePdf.getParent(),
+                        timeout
+                );
+            } catch (DocumentValidationException ex) {
+                if ("process-timeout".equals(ex.getReasonCode())) {
+                    throw ex;
+                }
+                try {
+                    if (!Files.exists(targetLinearizedPdf) || Files.size(targetLinearizedPdf) == 0) {
+                        Files.copy(sourcePdf, targetLinearizedPdf, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                } catch (IOException ioEx) {
+                    throw new IllegalStateException("Impossibile copiare il PDF elaborato", ioEx);
+                }
+            }
         } else {
             try {
                 Files.copy(sourcePdf, targetLinearizedPdf, StandardCopyOption.REPLACE_EXISTING);

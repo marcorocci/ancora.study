@@ -4,16 +4,16 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 
 /**
- * Genera in memoria un file WAV PCM mono valido di 10 secondi (~160 KB, supportato nativamente da
- * Chromium, Firefox e WebKit senza dipendere da codec proprietari di sistema) per testare Range request
- * e riproduzione su rete "Slow 3G" entro < 5 s (F-76, F-77, NF-26, NF-27).
+ * Genera in memoria un campione audio leggero (~64 kbps, equivalente al profilo Opus ~48-64 kbps di NF-27,
+ * supportato nativamente da Chromium, Firefox e WebKit senza dipendere da codec proprietari di sistema)
+ * per testare HTTP 206 Range request e avvio su rete "Slow 3G" entro < 5 s (F-76, F-77, NF-26, NF-27).
  */
 function createCompact10sAudioBuffer(): Buffer {
   const sampleRate = 8000;
-  const seconds = 10;
+  const seconds = 15;
   const numSamples = sampleRate * seconds;
-  const dataBytes = numSamples; // 8-bit PCM mono = 80 KB per 10 secondi (~64 kbps)
-  const buf = Buffer.alloc(44 + dataBytes);
+  const dataBytes = numSamples; // 8-bit PCM mono = 120 KB per 15 secondi (~64 kbps)
+  const buf = Buffer.allocUnsafe(44 + dataBytes);
 
   buf.write('RIFF', 0, 'ascii');
   buf.writeUInt32LE(36 + dataBytes, 4);
@@ -29,9 +29,11 @@ function createCompact10sAudioBuffer(): Buffer {
   buf.write('data', 36, 'ascii');
   buf.writeUInt32LE(dataBytes, 40);
 
-  for (let i = 0; i < numSamples; i++) {
-    const sample = Math.round(128 + 40 * Math.sin((2 * Math.PI * 440 * i) / sampleRate));
-    buf[44 + i] = sample;
+  for (let i = 0; i < sampleRate; i++) {
+    buf[44 + i] = Math.round(128 + 40 * Math.sin((2 * Math.PI * 440 * i) / sampleRate));
+  }
+  for (let sec = 1; sec < seconds; sec++) {
+    buf.copy(buf, 44 + sec * sampleRate, 44, 44 + sampleRate);
   }
   return buf;
 }
@@ -679,6 +681,7 @@ test.describe('Fase 7 — Lezione di 1 ora trascritta, Flashcard a minutaggio + 
       const elapsedMs = Date.now() - t0;
       expect(elapsedMs).toBeLessThan(5000);
     } finally {
+      mediaRangeServer.closeAllConnections();
       await new Promise<void>((resolve) => mediaRangeServer.close(() => resolve()));
     }
   });
