@@ -30,6 +30,7 @@ import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
@@ -554,12 +555,32 @@ public class LibraryService {
     ) {
         DocumentEntity doc = requireUserDocument(userId, documentId);
         String signedUrl = presignContentUrl(userId, documentId, original);
+        String targetKey = original
+                ? doc.getOriginalKey()
+                : (doc.getRenderKey() != null && !doc.getRenderKey().isBlank() ? doc.getRenderKey() : doc.getOriginalKey());
+
+        long exactBytes = doc.getSizeBytes();
+        if (targetKey != null && !targetKey.isBlank()) {
+            try {
+                Long headLen = s3Client.headObject(HeadObjectRequest.builder()
+                                .bucket(storageProperties.bucket())
+                                .key(targetKey)
+                                .build())
+                        .contentLength();
+                if (headLen != null && headLen > 0) {
+                    exactBytes = headLen;
+                }
+            } catch (Exception ignored) {
+                // Fallback su sizeBytes salvato sul documento se HeadObject non è disponibile
+            }
+        }
+
         Instant expiresAt = Instant.now(clock).plus(libraryProperties.signedUrlTtl());
         return new LibraryDtos.SignedContentUrlResponse(
                 signedUrl,
                 doc.getRenderKind(),
                 doc.getOriginalFormat(),
-                doc.getSizeBytes(),
+                exactBytes,
                 expiresAt
         );
     }

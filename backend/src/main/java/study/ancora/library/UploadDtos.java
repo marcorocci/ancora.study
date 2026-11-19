@@ -17,18 +17,10 @@ public final class UploadDtos {
     public record InitiateUploadRequest(
             @NotBlank @Size(max = 500) String filename,
             @Positive long sizeBytes,
-            @Size(max = 128) String contentType,
-            @Size(max = 128) String clientFingerprint,
+            @Size(max = 255) String contentType,
+            @Size(max = 1024) String clientFingerprint,
             Integer durationSeconds
     ) {
-        public InitiateUploadRequest(
-                String filename,
-                long sizeBytes,
-                String contentType,
-                String clientFingerprint
-        ) {
-            this(filename, sizeBytes, contentType, clientFingerprint, null);
-        }
     }
 
     public record PresignedPartUrl(
@@ -59,8 +51,5 @@ public final class UploadDtos {
             @Size(max = 200) String subtitleFilename,
             @Size(max = 2_000_000) String subtitleContent
     ) {
-        public CompleteUploadRequest(List<CompletedPartInfo> parts) {
-            this(parts, null, null);
-        }
     }
 }

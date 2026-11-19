@@ -123,9 +123,7 @@ public class UploadService {
         }
 
         Instant now = Instant.now(clock);
-        String fingerprint = request.clientFingerprint() != null && !request.clientFingerprint().isBlank()
-                ? request.clientFingerprint().trim()
-                : null;
+        String fingerprint = normalizeClientFingerprint(request.clientFingerprint());
 
         if (fingerprint != null) {
             UploadSessionEntity existing = uploadSessionRepository
@@ -413,6 +411,23 @@ public class UploadService {
         );
     }
 
+    private static String normalizeClientFingerprint(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.length() <= 128) {
+            return trimmed;
+        }
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(trimmed.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "sha256:" + java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return trimmed.substring(0, 128);
+        }
+    }
+
     private static String sanitizeFilename(String filename) {
         String base = filename.replace('\\', '/');
         int slash = base.lastIndexOf('/');
@@ -420,7 +435,15 @@ public class UploadService {
             base = base.substring(slash + 1);
         }
         String cleaned = base.replaceAll("[^A-Za-z0-9._\\- ()\\[\\]àèéìòùÀÈÉÌÒÙ]", "_").trim();
-        return cleaned.isEmpty() ? "documento.txt" : cleaned;
+        if (cleaned.isEmpty()) {
+            return "documento.txt";
+        }
+        if (cleaned.length() <= 200) {
+            return cleaned;
+        }
+        int dot = cleaned.lastIndexOf('.');
+        String ext = (dot > 0 && cleaned.length() - dot <= 16) ? cleaned.substring(dot) : "";
+        return cleaned.substring(0, Math.max(1, 200 - ext.length())) + ext;
     }
 
     private static String stripExtension(String filename) {

@@ -141,8 +141,10 @@ const allowedOrigins = Array.from(
 
 const corsXml = `<?xml version="1.0" encoding="UTF-8"?>
 <CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
-  <CORSRule>
-${allowedOrigins.map((o) => `    <AllowedOrigin>${o}</AllowedOrigin>`).join('\n')}
+${allowedOrigins
+  .map(
+    (origin) => `  <CORSRule>
+    <AllowedOrigin>${origin}</AllowedOrigin>
     <AllowedMethod>GET</AllowedMethod>
     <AllowedMethod>HEAD</AllowedMethod>
     <AllowedMethod>PUT</AllowedMethod>
@@ -153,7 +155,9 @@ ${allowedOrigins.map((o) => `    <AllowedOrigin>${o}</AllowedOrigin>`).join('\n'
     <ExposeHeader>Content-Range</ExposeHeader>
     <ExposeHeader>ETag</ExposeHeader>
     <MaxAgeSeconds>3600</MaxAgeSeconds>
-  </CORSRule>
+  </CORSRule>`
+  )
+  .join('\n')}
 </CORSConfiguration>`;
 
 const hmac = (key, data) => crypto.createHmac('sha256', key).update(data, 'utf8').digest();

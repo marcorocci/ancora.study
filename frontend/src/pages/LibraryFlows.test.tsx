@@ -7,7 +7,7 @@ import { AppRoutes } from '../App';
 import { AuthProvider, type MeProfile } from '../auth/AuthProvider';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { DocumentItem, TagItem } from '../lib/libraryApi';
-import { uploadFileMultipart } from '../lib/multipartUpload';
+import { buildFileFingerprint, uploadFileMultipart } from '../lib/multipartUpload';
 import { ThemeProvider } from '../theme/ThemeProvider';
 
 const VERIFIED_USER: MeProfile = {
@@ -76,6 +76,14 @@ describe('Fase 2 — Caricamento Multipart, Libreria, Tag e Scheda Dettaglio', (
   });
 
   it('F_10_multipartUploadSlicesChunksAndResumesFromCompletedPartsAfterFailure', async () => {
+    const veryLongPdf = new File([new Uint8Array(8)], `${'capitolo_manuale_universitario_'.repeat(8)}.pdf`, {
+      type: 'application/pdf',
+      lastModified: 1763580000000,
+    });
+    const longFp = buildFileFingerprint(veryLongPdf);
+    expect(longFp.length).toBeLessThanOrEqual(120);
+    expect(buildFileFingerprint(veryLongPdf)).toBe(longFp);
+
     const fileBytes = new Uint8Array(12);
     fileBytes.fill(65);
     const file = new File([fileBytes], 'appunti.txt', {

@@ -37,7 +37,19 @@ export interface MultipartUploadOptions {
 }
 
 export function buildFileFingerprint(file: File): string {
-  return `${file.name}:${file.size}:${file.lastModified}`;
+  const raw = `${file.name}:${file.size}:${file.lastModified}`;
+  if (raw.length <= 120) {
+    return raw;
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < file.name.length; i++) {
+    const ch = file.name.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (ch + i), 0x811c9dc5) >>> 0;
+  }
+  const hashHex = `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+  return `${file.name.slice(0, 64)}#${hashHex}:${file.size}:${file.lastModified}`;
 }
 
 export async function uploadFileMultipart(
@@ -45,14 +57,16 @@ export async function uploadFileMultipart(
   options: MultipartUploadOptions = {}
 ): Promise<DocumentItem> {
   const clientFingerprint = buildFileFingerprint(file);
+  const safeName = file.name.length > 500 ? file.name.slice(-500) : file.name;
+  const safeType = file.type ? file.type.slice(0, 128) : undefined;
 
   const session = await apiFetch<InitiateUploadResponse>('/api/v1/uploads', {
     method: 'POST',
     signal: options.signal,
     json: {
-      filename: file.name,
+      filename: safeName,
       sizeBytes: file.size,
-      contentType: file.type || undefined,
+      contentType: safeType,
       clientFingerprint,
       durationSeconds: options.durationSeconds ?? undefined,
     },
