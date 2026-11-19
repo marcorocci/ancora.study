@@ -199,3 +199,33 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 - [ ] Su iPhone (con PWA aggiunta alla schermata Home) e su Android Chrome vai in **Profilo → Promemoria di ripasso**:
   - [ ] attiva **Notifica giornaliera**, scegli **Orario del promemoria** e **Fuso orario**, e concedi il permesso alle notifiche: all'orario impostato (solo se ci sono carte in scadenza) arriva la notifica *"Hai N carte da ripassare"* (`F-56`);
   - [ ] attiva **Anche via email**: l'email giornaliera contiene il pulsante **Disattivali con un tocco** che porta a `/unsubscribe-reminders?token=...` e spegne subito `Anche via email` senza richiedere il login (`F-57`).
+
+---
+
+## Fase 7 — Video e audio (`F-70`–`F-80`, `F-35`, `NF-13`, `NF-14`, `NF-24`, `NF-27`, `NF-45`)
+
+**Obiettivo ("Fatto quando"):** una lezione caricata di un'ora viene trascritta; una flashcard creata sulla trascrizione si ripassa e *Apri nel video* riparte dal secondo giusto; su "Slow 3G" l'audio parte entro 5 s.
+
+### A. Limiti pre-caricamento, caricamento lezione, sottotitoli compagni e codifica leggera (`F-72`, `F-73`, `F-77`, `F-80`, `NF-27`, `NF-45`)
+- [ ] Apri **+ Aggiungi** su **iPhone (Safari)** o **Android (Chrome)**:
+  - [ ] prova a selezionare un file video che supera `2 GB` o `2 ore` di durata (oppure la quota residua separata di `5 GB` Free / `30 GB` Pro): l'avviso chiaro compare **prima** che parta qualsiasi caricamento verso S3 (`F-72`);
+  - [ ] seleziona insieme un file video/audio (es. `lezione.mp4`) e un file `.srt` o `.vtt` con lo stesso nome (`lezione.srt`): il caricamento abbina automaticamente i sottotitoli (`F-73`);
+  - [ ] carica una lezione video di circa **1 ora** senza sottotitoli: il worker estrae subito l'audio Opus leggero (`~48 kbps`, `NF-27`) e accoda in secondo piano il video leggero H.264 `480p` con `+faststart` (`F-80`), rispettando il tetto di massimo 2 processi `ffmpeg` contemporanei a bassa priorità (`NF-45`).
+
+### B. Trascrizione OpenAI BYOK con stima costo e consenso esplicito (`F-74`, `F-75`, `NF-13`)
+- [ ] Senza chiave OpenAI configurata, apri la lezione caricata senza sottotitoli: il pulsante **Trascrivi con AI** è disattivato e compare l'invito ad aggiungere una chiave **OpenAI** in **Profilo** (mentre `.srt`/`.vtt` e riproduzione restano disponibili, `F-75`).
+- [ ] In **Profilo → AI e collegamenti** collega una chiave **OpenAI**, torna nella lezione e premi **Trascrivi con AI**:
+  - [ ] prima dell'invio compare il riquadro con **durata in minuti**, tariffa e **stima del costo in USD** (`F-74`);
+  - [ ] alla **prima trascrizione assoluta** dell'account compare la casella obbligatoria di **consenso esplicito** all'invio dell'audio a OpenAI (`NF-13`, descritta anche in `/privacy`); nelle trascrizioni successive il consenso già registrato non viene più richiesto;
+  - [ ] confermando, l'audio viene diviso dietro le quinte in blocchi, trascritto con `gpt-4o-transcribe` e riallineato coi minutaggi reali dell'intera ora (`F-74`), paginando la trascrizione a blocchi temporali (`NF-24`).
+
+### C. Trascrizione sincronizzata, Sottolineature, Flashcard, Apri nel video e Cerca (`F-76`–`F-79`, `F-35`)
+- [ ] Avvia la riproduzione e cambia velocità (`0,75×`–`2×`): il segmento attivo si illumina, cliccando un minutaggio il player salta a quel punto (`F-76`), e aprendo **Capitoli** puoi generare o cliccare i capitoli e premere **Riassumi** sul capitolo corrente (`F-79`).
+- [ ] Seleziona una frase nella trascrizione:
+  - [ ] sottolineala e aggiungi una nota (ancorata a `start_ms`–`end_ms`), poi verifica da **Cerca** che compaia nel gruppo **Trascrizioni** e che un tocco apra il video a quel secondo (`F-35`, `F-78`);
+  - [ ] crea una **flashcard** in 2 tocchi sulla trascrizione, vai in **Studio → Inizia ripasso**, premi **Mostra risposta** e tocca **Apri nel video**: il player si apre e riparte **dal secondo esatto** del passaggio (`F-78`).
+
+### D. Modalità Solo audio su Slow 3G `< 5 s` e Canale YouTube (`F-70`, `F-71`, `F-77`, `NF-14`, `NF-27`)
+- [ ] Imposta **Slow 3G** negli Strumenti Sviluppatore (o su rete mobile debole), apri la lezione in modalità **Solo audio** e premi Play: l'audio Opus parte **entro 5 secondi** ricordando la posizione anche su schermo spento (`F-77`, `NF-27`).
+- [ ] Da **+ Aggiungi → Incolla un link**, incolla un link YouTube pubblico: il video usa esclusivamente il **player incorporato ufficiale YouTube** (zero download dai server YouTube, `F-70`, `NF-14`) e puoi caricare `.srt`/`.vtt` o incollare la trascrizione coi minutaggi (`F-71`).
+- [ ] In **Profilo → Canale YouTube**, collega il tuo canale (consenso incrementale Google) e importa un video del **tuo** canale con sottotitoli: i sottotitoli vengono importati automaticamente tramite l'API ufficiale; premendo **Scollega** il token viene revocato presso Google e rimosso dal database (`F-71`, `NF-14`).

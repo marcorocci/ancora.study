@@ -2,7 +2,7 @@
 
 Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
 
-> **Stato del manuale (Fase 3):** sono completi e operativi i capitoli **1, 2 (inclusi SPF, DKIM e DMARC Mailgun), 3 (GlitchTip, Umami, Mailgun UE e Google Cloud OAuth), 4, 5 (inclusi CORS Range Request per `files.ancora.study` e compressione Brotli/Gzip anche per i Web Worker `.mjs`), 6 (inclusa pipeline documenti `qpdf`/`pandoc` e migrazioni `V1`–`V4`) e 7 (verifiche salute, email, Google OAuth, pipeline libreria e lettori PDF/Ebook con HTTP `206` Range)**. I capitoli relativi a YouTube/video (Fase 7) e backup/aggiornamenti/monitoraggio/problemi frequenti (Fase 8) verranno completati nelle rispettive fasi come previsto da `docs/SPEC.md`.
+> **Stato del manuale (Fase 7):** sono completi e operativi i capitoli **1, 2 (inclusi SPF, DKIM e DMARC Mailgun), 3 (GlitchTip, Umami, Mailgun UE, Google Cloud OAuth e YouTube Data API v3 con consenso incrementale), 4 (inclusi VAPID Web Push e parametri video/trascrizione), 5 (inclusi CORS Range Request per `files.ancora.study`, SSE senza buffering e timeout trascrizioni lunghe), 6 (pipeline `qpdf`/`pandoc`/`ffmpeg` con tetto di 2 lavori paralleli `NF-45`, LibreTranslate e migrazioni `V1`–`V8`) e 7 (verifiche salute, email, Google OAuth, pipeline libreria, lettori PDF/Ebook `206` e video/audio/trascrizione)**. I capitoli relativi a backup, aggiornamenti, monitoraggio e problemi frequenti (Fase 8) verranno completati nella Fase 8 come previsto da `docs/SPEC.md`.
 
 ---
 
@@ -159,6 +159,22 @@ Dopo il primo avvio (Capitolo 6):
    GOOGLE_CLIENT_SECRET=<secret>
    ```
 
+### 3.5 Google Cloud — YouTube Data API v3 per sottotitoli del proprio canale (`F-70`, `F-71`, `NF-14`)
+
+Ancora rispetta rigorosamente i Termini di Servizio di YouTube (`NF-14`): i video YouTube vengono riprodotti solo tramite il player incorporato ufficiale (senza mai scaricare flussi audio/video dai server YouTube) e le API ufficiali `captions.list` / `captions.download` vengono interrogate **solo** per i video caricati sul canale personale dell'utente che ha collegato il proprio canale.
+
+1. Nello stesso progetto di [Google Cloud Console](https://console.cloud.google.com/), apri **APIs & Services** → **Library**, cerca **YouTube Data API v3** e premi **Enable**.
+2. *(Opzionale ma consigliato per metadati e capitoli nella descrizione dei video pubblici)* Vai in **APIs & Services** → **Credentials** → **Create Credentials** → **API key**:
+   - In **API restrictions**, seleziona **Restrict key** e limita la chiave esclusivamente a **YouTube Data API v3**.
+   - Incolla la chiave in `/opt/ancora/infra/.env` alla voce `YOUTUBE_API_KEY=<chiave-api>`.
+3. Vai in **APIs & Services** → **Credentials**, apri il tuo client **OAuth 2.0 Web application** (`Ancora Web`) e aggiungi tra gli **Authorized redirect URIs**:
+   - `https://ancora.study/api/v1/integrations/youtube/callback`
+   - *(e `https://staging.ancora.study/api/v1/integrations/youtube/callback` se usi staging)*
+4. Vai in **APIs & Services** → **OAuth consent screen** → **Edit App** → **Scopes**:
+   - Aggiungi lo scope `https://www.googleapis.com/auth/youtube.force-ssl` *(necessario per `captions.list` e `captions.download` sui video del proprio canale)*.
+   - **Consenso incrementale:** Ancora **non** chiede mai questo permesso durante il normale *Continua con Google* (`F-06`), ma solo quando l'utente preme esplicitamente **Collega canale YouTube** in **Profilo** (`NF-14`). Alla disconnessione del canale, il backend revoca il token presso `https://oauth2.googleapis.com/revoke` e lo cancella dal database.
+   - **Nota sulla verifica Google:** finché l'app resta in stato *Testing*, aggiungi gli indirizzi Google autorizzati nell'elenco **Test users**; prima dell'apertura al pubblico oltre 100 utenti, invia la richiesta **Verify App** dalla schermata OAuth indicando l'informativa `https://ancora.study/privacy`.
+
 ---
 
 ## 4. Scaricamento del codice e file `.env`
@@ -203,6 +219,8 @@ Genera ciascun segreto con i seguenti comandi e incollalo nella relativa riga di
 | `GLITCHTIP_SECRET_KEY` | Chiave segreta Django di GlitchTip | `openssl rand -hex 32` |
 | `UMAMI_APP_SECRET` | Segreto applicativo di Umami | `openssl rand -hex 32` |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Coppia di chiavi P-256 in Base64URL per i promemoria Web Push (`F-56`) | `npx --yes web-push generate-vapid-keys --json` |
+| `YOUTUBE_API_KEY` | Chiave ristretta a *YouTube Data API v3* per metadati e capitoli nella descrizione (`F-70`, `F-79`) | Creata al Capitolo 3.5 |
+| `MAX_PARALLEL_FFMPEG` | Tetto massimo di lavori `ffmpeg` in parallelo a bassa priorità `nice` (`NF-45`, predefinito `2`) | Già impostata a `2` in `.env.example` |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Credenziali S3 dell'app verso Garage | Generate al Capitolo 6.2 da `garage key create` |
 
 Se procedi a mano, crea anche `/opt/ancora/infra/garage/garage.toml` sostituendo `__GARAGE_RPC_SECRET__` e `__GARAGE_ADMIN_TOKEN__` coi due valori appena messi in `.env` e imposta `chmod 600 /opt/ancora/infra/garage/garage.toml`.
@@ -320,7 +338,7 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec glitchtip-web ./manage.py migrate
 ```
 
-All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`..`V6__ai_keys_requests_and_translation_cache.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`) e `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
+All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`..`V8__media_transcripts_chapters_and_consent.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`), `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), `ffmpeg` + `ffprobe` (estrazione audio Opus ~48 kbps `F-77`/`NF-27`, video leggero H.264 480p `+faststart` `F-80` e spezzettamento audio per `gpt-4o-transcribe` `F-74`, limitati a **massimo 2 lavori `ffmpeg` in parallelo** a bassa priorità `nice` per non rallentare la VPS, `NF-45`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
 
 Il servizio interno **`libretranslate`** (`mem_limit: 2g` secondo `NF-45`, non esposto su porte pubbliche) scarica automaticamente al primo avvio nel volume persistente `libretranslate_models` i soli modelli linguistici elencati in `LIBRETRANSLATE_LANGS` (`it,en,fr,de,es`, `F-36`). Puoi verificarne il completamento con:
 
@@ -390,7 +408,11 @@ Inoltre verifica dal tuo telefono su `https://ancora.study`:
    - Verifica che su un EPUB l'elemento `<iframe data-testid="ebook-sandbox-iframe">` abbia `sandbox="allow-same-origin"` (senza `allow-scripts`, `NF-06`).
    - Avanza di qualche pagina sul telefono e imposta il tema **Seppia** da `Aa`; apri `https://ancora.study/library` sul PC e verifica che la card **Continua a leggere** riparta dallo stesso punto e con le stesse preferenze (`F-21`–`F-23`).
 
-*(Le verifiche di caricamento video/audio e trascrizione verranno aggiunte nella Fase 7.)*
+6. **Video, audio, trascrizione OpenAI BYOK, flashcard a minutaggio e Solo audio (`F-70`–`F-80`, `NF-13`, `NF-14`, `NF-27`, `NF-45`):**
+   - Premi **+ Aggiungi** e carica un file `.mp4` o `.mp3` (anche insieme a un `.srt`/`.vtt` con lo stesso nome): entro pochi secondi `backend-worker` estrae la traccia audio Opus leggera (`~48 kbps`, `NF-27`) rendendo subito riproducibile il contenuto, e avvia in secondo piano la codifica H.264 `480p` con `+faststart` (`F-80`).
+   - Con una chiave **OpenAI** configurata in **Profilo**, apri una lezione senza sottotitoli e premi **Trascrivi con AI**: verifica che compaia la stima preventiva del costo in USD e, alla prima esecuzione, la richiesta di consenso esplicito all'invio dell'audio a OpenAI (`F-74`, `NF-13`).
+   - Seleziona un passaggio nella trascrizione sincronizzata, crea una flashcard in 2 tocchi e avvia il ripasso da **Studio**: dopo *Mostra risposta*, premi **Apri nel video** e verifica che il player riparta esattamente dal secondo del segmento di origine (`F-78`).
+   - Attiva **Solo audio** o imposta negli Strumenti Sviluppatore il profilo di rete **Slow 3G**: verifica che l'audio Opus parta entro `5 s` (`NF-27`).
 
 ---
 
