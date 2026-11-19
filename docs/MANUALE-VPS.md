@@ -319,7 +319,13 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec glitchtip-web ./manage.py migrate
 ```
 
-All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`, `V2__accounts_and_sessions.sql`, `V3__library_documents_tags_and_jobs.sql`, `V4__reading_positions.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`) e `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
+All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`..`V6__ai_keys_requests_and_translation_cache.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`) e `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
+
+Il servizio interno **`libretranslate`** (`mem_limit: 2g` secondo `NF-45`, non esposto su porte pubbliche) scarica automaticamente al primo avvio nel volume persistente `libretranslate_models` i soli modelli linguistici elencati in `LIBRETRANSLATE_LANGS` (`it,en,fr,de,es`, `F-36`). Puoi verificarne il completamento con:
+
+```bash
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml logs --tail=20 libretranslate
+```
 
 ### 6.4 Creazione / promozione del primo utente amministratore
 

@@ -145,3 +145,32 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 - [ ] Riattiva il Wi-Fi / dati mobili sul telefono:
   - [ ] la coda offline viene inviata automaticamente a `/api/v1/sync` senza dover ricaricare la pagina;
   - [ ] aprendo lo stesso libro o la schermata **Cerca** sul **PC**, la sottolineatura e la nota fatte offline sul telefono sono presenti nel punto esatto.
+
+---
+
+## Fase 5 — AI con chiave propria (BYOK) e Traduzione della selezione
+
+**Obiettivo ("Fatto quando"):** con una chiave OpenRouter, *Spiega* su una selezione risponde in streaming, la risposta diventa una nota, e la chiave non compare mai in log o risposte. Requisiti: `F-36`, `F-40`–`F-49`, `NF-04`, `NF-07`, `NF-11`, `NF-12`, `NF-45`.
+
+### A. Stato senza chiave e configurazione chiavi BYOK (`F-40`, `F-41`, `F-48`, `NF-04`)
+- [ ] Prima di configurare una chiave, apri un libro e tocca il pulsante **AI**:
+  - [ ] le azioni (*Spiega*, *Riassumi*, *Traduci*, *Riassumi il capitolo*, *Domande sul capitolo*) sono visibili ma disattivate e compare l'invito chiaro con il pulsante **Aggiungi una chiave in Profilo** (`F-48`).
+- [ ] Vai in **Profilo → AI e collegamenti** e tocca **OpenRouter**:
+  - [ ] incollando una chiave errata compare subito il messaggio di rifiuto del provider senza salvare nulla;
+  - [ ] incollando una chiave OpenRouter valida, lo stato diventa **Collegata ···xxxx** (solo ultime 4 cifre, `F-40`), compare il selettore **Modello AI predefinito** (`F-41`) e la chiave completa non compare né nella pagina né nelle risposte di rete DevTools (`NF-04`).
+
+### B. Streaming SSE, tasto Stop, salvataggio come nota e lingua risposte (`F-42`–`F-47`, `F-49`, `NF-11`, `NF-12`)
+- [ ] Apri un libro in **inglese** (con interfaccia in **italiano**), seleziona un passaggio e premi **Chiedi**:
+  - [ ] nel pannello AI (foglio dal basso su telefono, colonna destra su desktop) compare il riquadro **Basato su questo passaggio** (`NF-11`) e la spiegazione di *Spiega* arriva parola per parola in **italiano** (`F-44`, `F-49`);
+  - [ ] cambiando nel pannello la lingua risposta in **Inglese** o **Libro** e premendo **Riassumi**, la risposta arriva in inglese (`F-49`);
+  - [ ] avviando una domanda lunga e premendo **Stop**, la generazione si interrompe subito (`F-44`).
+- [ ] Al termine di una risposta premi **Salva come nota** (`F-45`): aprendo il pannello **Sottolineature e note** la spiegazione compare ancorata al passaggio selezionato.
+- [ ] Premi **Crea flashcard** (`F-46`): compaiono 2–3 proposte modificabili o scartabili prima di qualsiasi salvataggio.
+- [ ] Su un capitolo lungo (`> 3.000` parole), premendo **Riassumi il capitolo** compare l'avviso con il numero di blocchi e il **costo stimato in USD** prima dell'avvio (`F-43`).
+- [ ] Tornando in **Profilo → Registro d'uso AI** compaiono il conteggio delle richieste e dei token per modello (`F-47`), senza alcun testo dei libri o delle domande nei log del server (`NF-12`).
+
+### C. Pulsante Traduci sulla selezione con cache (`F-36`)
+- [ ] Aprendo un libro nella **stessa lingua** dell'utente (es. libro italiano con traduzione verso italiano), il pulsante **Traduci** non compare nel menu di selezione.
+- [ ] Aprendo un libro in **lingua diversa** (es. inglese) e selezionando una parola singola o una frase:
+  - [ ] la traduzione **non** parte da sola: compare solo dopo il tocco su **Traduci**, entro ~1,5 s, con il badge del motore usato (*OpenRouter* / *OpenAI* / *Anthropic* oppure *LibreTranslate* se rimuovi le chiavi AI) e una breve definizione per le parole singole;
+  - [ ] toccando **Salva come nota** la traduzione viene allegata al passaggio; riselezionando la stessa frase la traduzione è istantanea dalla cache senza nuove chiamate esterne.
