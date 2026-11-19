@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import study.ancora.ai.AiKeyAndUsageService;
 import study.ancora.annotations.AnnotationService;
 import study.ancora.mail.EmailService;
 
@@ -27,6 +28,7 @@ public class InactiveAccountService {
     private final EmailTokenRepository emailTokenRepository;
     private final AccountService accountService;
     private final AnnotationService annotationService;
+    private final AiKeyAndUsageService aiKeyAndUsageService;
     private final EmailService emailService;
     private final AuthProperties authProperties;
     private final JdbcTemplate jdbcTemplate;
@@ -37,6 +39,7 @@ public class InactiveAccountService {
             EmailTokenRepository emailTokenRepository,
             AccountService accountService,
             AnnotationService annotationService,
+            AiKeyAndUsageService aiKeyAndUsageService,
             EmailService emailService,
             AuthProperties authProperties,
             JdbcTemplate jdbcTemplate,
@@ -46,6 +49,7 @@ public class InactiveAccountService {
         this.emailTokenRepository = emailTokenRepository;
         this.accountService = accountService;
         this.annotationService = annotationService;
+        this.aiKeyAndUsageService = aiKeyAndUsageService;
         this.emailService = emailService;
         this.authProperties = authProperties;
         this.jdbcTemplate = jdbcTemplate;
@@ -59,6 +63,7 @@ public class InactiveAccountService {
 
         int deletedTokens = emailTokenRepository.deleteExpiredBefore(now);
         int purgedSoftDeletedAnnotations = annotationService.purgeSoftDeletedBefore(now.minus(Duration.ofDays(30)));
+        int purgedAiUsage = aiKeyAndUsageService.purgeOlderThan(now.minus(Duration.ofDays(730)));
 
         Instant warnCutoff = now.minus(Duration.ofDays(authProperties.inactivityWarnDays()));
         List<UserEntity> toWarn = userRepository.findFreeAccountsToWarn(warnCutoff);
@@ -87,9 +92,10 @@ public class InactiveAccountService {
         }
 
         log.info(
-                "Completed daily account maintenance: expiredTokensDeleted={}, softDeletedAnnotationsPurged={}, warnedUsers={}, purgedUsers={}",
+                "Completed daily account maintenance: expiredTokensDeleted={}, softDeletedAnnotationsPurged={}, aiUsagePurged={}, warnedUsers={}, purgedUsers={}",
                 deletedTokens,
                 purgedSoftDeletedAnnotations,
+                purgedAiUsage,
                 warnedCount,
                 purgedCount
         );

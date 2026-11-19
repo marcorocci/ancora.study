@@ -1,0 +1,515 @@
+package study.ancora.ai;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import study.ancora.account.UserEntity;
+import study.ancora.account.UserRepository;
+import study.ancora.account.UserSettingsEntity;
+import study.ancora.account.UserSettingsRepository;
+import study.ancora.common.error.ApiProblemException;
+import study.ancora.common.logging.LogSanitizer;
+import study.ancora.library.DocumentEntity;
+import study.ancora.library.DocumentRepository;
+
+/**
+ * Streaming SSE interrompibile per azioni su selezione e capitolo (F-42..F-44, F-49, NF-11, NF-12)
+ * e generazione proposte flashcard senza persistenza automatica (F-46).
+ */
+@Service
+public class AiActionStreamService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiActionStreamService.class);
+
+    private static final Set<String> ALLOWED_ACTIONS = Set.of(
+            "explain", "summarize", "translate", "ask", "chapter_summary", "chapter_questions"
+    );
+
+    private final AiKeyAndUsageService keyService;
+    private final JdbcTemplate jdbcTemplate;
+    private final UserRepository userRepository;
+    private final UserSettingsRepository settingsRepository;
+    private final DocumentRepository documentRepository;
+    private final AiProperties aiProperties;
+    private final ObjectMapper objectMapper;
+    private final ExecutorService sseTasks = Executors.newVirtualThreadPerTaskExecutor();
+
+    public AiActionStreamService(
+            AiKeyAndUsageService keyService,
+            JdbcTemplate jdbcTemplate,
+            UserRepository userRepository,
+            UserSettingsRepository settingsRepository,
+            DocumentRepository documentRepository,
+            AiProperties aiProperties,
+            ObjectMapper objectMapper
+    ) {
+        this.keyService = keyService;
+        this.jdbcTemplate = jdbcTemplate;
+        this.userRepository = userRepository;
+        this.settingsRepository = settingsRepository;
+        this.documentRepository = documentRepository;
+        this.aiProperties = aiProperties;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional(readOnly = true)
+    public AiDtos.AiChapterEstimateResponse estimateChapter(
+            UUID userId,
+            AiDtos.AiChapterEstimateRequest request
+    ) {
+        String action = validateAction(request.action());
+        if (!"chapter_summary".equals(action) && !"chapter_questions".equals(action)) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-chapter-action",
+                    "Azione capitolo non valida",
+                    "Specifica chapter_summary o chapter_questions."
+            );
+        }
+
+        DocumentEntity doc = loadOwnedDoc(userId, request.documentId());
+        AiKeyAndUsageService.ResolvedKey resolved =
+                keyService.requireResolvedKey(userId, request.provider(), request.model());
+
+        String body = AiContextTextSplitter.firstPresent(
+                request.chapterText(), doc.getExtractedText(), doc.getTitle()
+        );
+        List<String> slices = AiContextTextSplitter.chunkChapterByWords(body, aiProperties.chapterChunkWords());
+        int words = AiContextTextSplitter.wordCount(body);
+        int chunks = Math.max(1, slices.size());
+
+        int inTok = OpenAiCompatibleSupport.estimateTokens(body.length()) + (chunks * 120)
+                + (chunks > 1 ? chunks * 340 : 0);
+        int outTok = chunks > 1 ? (chunks * 320 + 500) : 550;
+
+        BigDecimal[] pricing = ratesPerMillion(resolved.provider().providerId(), resolved.model());
+        BigDecimal cost = pricing[0].multiply(BigDecimal.valueOf(inTok))
+                .add(pricing[1].multiply(BigDecimal.valueOf(outTok)))
+                .divide(BigDecimal.valueOf(1_000_000L), 5, RoundingMode.HALF_UP);
+
+        return new AiDtos.AiChapterEstimateResponse(
+                words,
+                chunks,
+                chunks > 1,
+                inTok,
+                outTok,
+                cost,
+                resolved.provider().providerId(),
+                resolved.model()
+        );
+    }
+
+    public SseEmitter streamAction(UUID userId, AiDtos.AiActionRequest request) {
+        String action = validateAction(request.action());
+        DocumentEntity doc = loadOwnedDoc(userId, request.documentId());
+        UserEntity user = userRepository.findById(userId).orElseThrow();
+        UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
+        AiKeyAndUsageService.ResolvedKey resolved =
+                keyService.requireResolvedKey(userId, request.provider(), request.model());
+
+        boolean chapterAction = "chapter_summary".equals(action) || "chapter_questions".equals(action);
+        if (!chapterAction && (request.selection() == null || request.selection().isBlank())) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "selection-required",
+                    "Selezione richiesta",
+                    "Evidenzia o seleziona un brano per questa azione."
+            );
+        }
+        if ("ask".equals(action) && (request.question() == null || request.question().isBlank())) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "question-required",
+                    "Domanda richiesta",
+                    "Inserisci la domanda da porre sul passaggio."
+            );
+        }
+
+        String replyLang = AiContextTextSplitter.resolveReplyLanguage(
+                request.responseLanguage(),
+                settings != null ? settings.getAiResponseLanguage() : null,
+                user.getLocale(),
+                doc.getLanguage()
+        );
+        String targetLang = AiContextTextSplitter.firstPresent(
+                request.targetLanguage(),
+                settings != null ? settings.getTranslateTo() : null,
+                replyLang
+        );
+
+        List<String> slices;
+        String boundedCtx;
+        String shownPassage;
+        if (chapterAction) {
+            String fullChapter = AiContextTextSplitter.firstPresent(
+                    request.chapterText(), doc.getExtractedText(), doc.getTitle()
+            );
+            slices = AiContextTextSplitter.chunkChapterByWords(fullChapter, aiProperties.chapterChunkWords());
+            String title = AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle());
+            shownPassage = title + " — " + AiContextTextSplitter.limitWords(fullChapter, 28)
+                    + (AiContextTextSplitter.wordCount(fullChapter) > 28 ? "…" : "");
+            boundedCtx = "";
+        } else {
+            slices = List.of();
+            boundedCtx = AiContextTextSplitter.boundedSelectionContext(
+                    request.selection(),
+                    request.context(),
+                    aiProperties.maxSelectionContextWords()
+            );
+            shownPassage = request.selection().trim();
+        }
+
+        UUID reqId = UUID.randomUUID();
+        SseEmitter emitter = new SseEmitter(180_000L);
+        AtomicBoolean aborted = new AtomicBoolean(false);
+        emitter.onCompletion(() -> aborted.set(true));
+        emitter.onTimeout(() -> {
+            aborted.set(true);
+            emitter.complete();
+        });
+        emitter.onError(err -> aborted.set(true));
+
+        int chunkCount = chapterAction ? Math.max(1, slices.size()) : 1;
+
+        sseTasks.submit(() -> {
+            int inTokens = 0;
+            int outTokens = 0;
+            try {
+                writeEvent(emitter, "meta", new AiDtos.AiStreamMetaEvent(
+                        reqId,
+                        action,
+                        resolved.provider().providerId(),
+                        resolved.provider().displayName(),
+                        resolved.model(),
+                        replyLang,
+                        shownPassage,
+                        chunkCount
+                ));
+
+                AiProvider.AiPromptSpec promptSpec;
+                if (chapterAction && slices.size() > 1) {
+                    List<String> summaries = new ArrayList<>(slices.size());
+                    for (int idx = 0; idx < slices.size(); idx++) {
+                        if (aborted.get()) {
+                            keyService.recordRequest(
+                                    reqId, userId, doc.getId(), action,
+                                    resolved.provider().providerId(), resolved.model(),
+                                    inTokens, outTokens, null, "stopped"
+                            );
+                            finishEmitter(emitter);
+                            return;
+                        }
+                        AiProvider.AiCompletionResult partial = resolved.provider().completeSync(
+                                resolved.decryptedKey(),
+                                new AiProvider.AiPromptSpec(
+                                        resolved.model(),
+                                        "Riassumi questa sezione (" + (idx + 1) + "/" + slices.size() + ") in "
+                                                + AiContextTextSplitter.langLabel(replyLang) + ".",
+                                        slices.get(idx),
+                                        420,
+                                        0.2
+                                )
+                        );
+                        inTokens += partial.inputTokens();
+                        outTokens += partial.outputTokens();
+                        summaries.add(partial.content());
+                    }
+                    promptSpec = buildChapterPrompt(
+                            action,
+                            String.join("\n\n---\n\n", summaries),
+                            AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle()),
+                            replyLang,
+                            resolved.model()
+                    );
+                } else if (chapterAction) {
+                    promptSpec = buildChapterPrompt(
+                            action,
+                            slices.isEmpty() ? doc.getTitle() : slices.getFirst(),
+                            AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle()),
+                            replyLang,
+                            resolved.model()
+                    );
+                } else {
+                    promptSpec = buildSelectionPrompt(
+                            action,
+                            request.selection().trim(),
+                            boundedCtx,
+                            request.question(),
+                            targetLang,
+                            replyLang,
+                            doc.getTitle(),
+                            resolved.model()
+                    );
+                }
+
+                AiProvider.AiStreamResult outcome = resolved.provider().streamCompletion(
+                        resolved.decryptedKey(),
+                        promptSpec,
+                        chunk -> {
+                            if (aborted.get()) {
+                                throw new AiStreamCancelledException();
+                            }
+                            try {
+                                writeEvent(emitter, "delta", new AiDtos.AiStreamDeltaEvent(chunk));
+                            } catch (IOException ioEx) {
+                                aborted.set(true);
+                                throw new AiStreamCancelledException();
+                            }
+                        },
+                        aborted::get
+                );
+
+                inTokens += outcome.inputTokens();
+                outTokens += outcome.outputTokens();
+                String status = (outcome.stopped() || aborted.get()) ? "stopped" : "succeeded";
+
+                keyService.recordRequest(
+                        reqId, userId, doc.getId(), action,
+                        resolved.provider().providerId(), resolved.model(),
+                        inTokens, outTokens, null, status
+                );
+
+                if (!aborted.get()) {
+                    writeEvent(emitter, "done", new AiDtos.AiStreamDoneEvent(reqId, inTokens, outTokens, status));
+                    emitter.complete();
+                }
+            } catch (AiStreamCancelledException stopEx) {
+                keyService.recordRequest(
+                        reqId, userId, doc.getId(), action,
+                        resolved.provider().providerId(), resolved.model(),
+                        inTokens, outTokens, null, "stopped"
+                );
+                finishEmitter(emitter);
+            } catch (ApiProblemException apiEx) {
+                keyService.recordRequest(
+                        reqId, userId, doc.getId(), action,
+                        resolved.provider().providerId(), resolved.model(),
+                        inTokens, outTokens, null, "failed"
+                );
+                sendErrorEvent(emitter, apiEx.getCode(), LogSanitizer.sanitizeText(apiEx.getMessage()));
+            } catch (Exception ex) {
+                keyService.recordRequest(
+                        reqId, userId, doc.getId(), action,
+                        resolved.provider().providerId(), resolved.model(),
+                        inTokens, outTokens, null, "failed"
+                );
+                log.warn("AI streaming task failed requestId={} provider={}", reqId, resolved.provider().providerId());
+                sendErrorEvent(emitter, "ai-stream-error", "Generazione AI interrotta per un errore imprevisto.");
+            }
+        });
+
+        return emitter;
+    }
+
+    public AiDtos.SuggestCardsResponse suggestCards(UUID userId, AiDtos.SuggestCardsRequest request) {
+        DocumentEntity doc = loadOwnedDoc(userId, request.documentId());
+        if (request.highlightId() != null) {
+            Integer exists = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM highlights WHERE id = ? AND user_id = ? AND document_id = ? AND deleted_at IS NULL",
+                    Integer.class,
+                    request.highlightId(),
+                    userId,
+                    doc.getId()
+            );
+            if (exists == null || exists == 0) {
+                throw new ApiProblemException(
+                        HttpStatus.NOT_FOUND,
+                        "highlight-not-found",
+                        "Sottolineatura non trovata",
+                        "Nessuna sottolineatura corrispondente nel libro."
+                );
+            }
+        }
+
+        UserEntity user = userRepository.findById(userId).orElseThrow();
+        UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
+        AiKeyAndUsageService.ResolvedKey resolved =
+                keyService.requireResolvedKey(userId, request.provider(), request.model());
+        String replyLang = AiContextTextSplitter.resolveReplyLanguage(
+                request.responseLanguage(),
+                settings != null ? settings.getAiResponseLanguage() : null,
+                user.getLocale(),
+                doc.getLanguage()
+        );
+        String ctx = AiContextTextSplitter.boundedSelectionContext(
+                request.quote(), request.context(), Math.min(800, aiProperties.maxSelectionContextWords())
+        );
+
+        String sysPrompt = "Genera 2-3 flashcard di studio rispondendo SOLO con JSON: "
+                + "{\"cards\":[{\"type\":\"qa\",\"front\":\"...\",\"back\":\"...\"}]} in "
+                + AiContextTextSplitter.langLabel(replyLang) + ".";
+        String userPrompt = "Titolo: " + doc.getTitle() + "\nPassaggio:\n«" + request.quote().trim() + "»"
+                + (request.note() != null && !request.note().isBlank() ? "\nNota: " + request.note().trim() : "")
+                + (!ctx.equals(request.quote().trim()) ? "\nContesto:\n" + ctx : "");
+
+        UUID reqId = UUID.randomUUID();
+        try {
+            AiProvider.AiCompletionResult out = resolved.provider().completeSync(
+                    resolved.decryptedKey(),
+                    new AiProvider.AiPromptSpec(resolved.model(), sysPrompt, userPrompt, 700, 0.2)
+            );
+            List<AiDtos.ProposedCardDto> proposals = parseCardList(out.content(), request.quote());
+            keyService.recordRequest(
+                    reqId, userId, doc.getId(), "suggest_cards",
+                    resolved.provider().providerId(), resolved.model(),
+                    out.inputTokens(), out.outputTokens(), null, "succeeded"
+            );
+            return new AiDtos.SuggestCardsResponse(
+                    resolved.provider().providerId(),
+                    resolved.model(),
+                    replyLang,
+                    proposals
+            );
+        } catch (ApiProblemException ex) {
+            keyService.recordRequest(
+                    reqId, userId, doc.getId(), "suggest_cards",
+                    resolved.provider().providerId(), resolved.model(),
+                    0, 0, null, "failed"
+            );
+            throw ex;
+        }
+    }
+
+    private DocumentEntity loadOwnedDoc(UUID userId, UUID docId) {
+        return documentRepository.findByIdAndUserId(docId, userId)
+                .orElseThrow(() -> new ApiProblemException(
+                        HttpStatus.NOT_FOUND,
+                        "document-not-found",
+                        "Contenuto non trovato",
+                        "Il libro richiesto non appartiene al tuo account."
+                ));
+    }
+
+    private static AiProvider.AiPromptSpec buildSelectionPrompt(
+            String action,
+            String selection,
+            String boundedCtx,
+            String question,
+            String targetLang,
+            String replyLang,
+            String docTitle,
+            String model
+    ) {
+        String langName = AiContextTextSplitter.langLabel("translate".equals(action) ? targetLang : replyLang);
+        String sys = "Assistente di studio Ancora: dai del tu, frasi chiare e fedeli al brano. Rispondi solo in " + langName + ".";
+        String verb = switch (action) {
+            case "explain" -> "Spiega il senso e l'importanza di questo brano:";
+            case "summarize" -> "Sintetizza in pochi punti questo brano:";
+            case "translate" -> "Traduci fedelmente in " + langName + " questo brano:";
+            case "ask" -> "Rispondi a «" + question.trim() + "» a partire da questo brano:";
+            default -> "Commenta questo brano:";
+        };
+        String usr = verb + "\n\nLibro: " + docTitle + "\nSelezione:\n«" + selection + "»"
+                + (!boundedCtx.isBlank() && !boundedCtx.equals(selection) ? "\n\nContesto vicino:\n" + boundedCtx : "");
+        return new AiProvider.AiPromptSpec(model, sys, usr, 900, 0.3);
+    }
+
+    private static AiProvider.AiPromptSpec buildChapterPrompt(
+            String action,
+            String content,
+            String chapterHeading,
+            String replyLang,
+            String model
+    ) {
+        String langName = AiContextTextSplitter.langLabel(replyLang);
+        String sys = "Assistente di studio Ancora: dai del tu, stile limpido. Rispondi solo in " + langName + ".";
+        String verb = "chapter_questions".equals(action)
+                ? "Scrivi 5 domande di verifica con sintetica risposta per «" + chapterHeading + "»:"
+                : "Scrivi un riassunto ordinato dei punti chiave di «" + chapterHeading + "»:";
+        return new AiProvider.AiPromptSpec(model, sys, verb + "\n\n" + content, 1100, 0.3);
+    }
+
+    private List<AiDtos.ProposedCardDto> parseCardList(String content, String quote) {
+        String text = TranslationService.cleanFence(content);
+        try {
+            JsonNode root = objectMapper.readTree(text);
+            JsonNode arr = root.isArray() ? root : root.get("cards");
+            if (arr != null && arr.isArray()) {
+                List<AiDtos.ProposedCardDto> cards = new ArrayList<>();
+                for (JsonNode item : arr) {
+                    String kind = "cloze".equalsIgnoreCase(item.path("type").asText("qa")) ? "cloze" : "qa";
+                    String q = item.path("front").asText("").trim();
+                    String a = item.path("back").asText("").trim();
+                    if (!q.isEmpty() && !a.isEmpty()) {
+                        cards.add(new AiDtos.ProposedCardDto(kind, q, a));
+                    }
+                }
+                if (!cards.isEmpty()) {
+                    return cards;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return List.of(new AiDtos.ProposedCardDto(
+                "qa",
+                "Qual è l'idea centrale di «" + AiContextTextSplitter.limitWords(quote, 15) + "»?",
+                text.isBlank() ? quote.trim() : AiContextTextSplitter.limitWords(text, 60)
+        ));
+    }
+
+    private void writeEvent(SseEmitter emitter, String name, Object payload) throws IOException {
+        emitter.send(SseEmitter.event().name(name).data(objectMapper.writeValueAsString(payload)));
+    }
+
+    private void sendErrorEvent(SseEmitter emitter, String code, String msg) {
+        try {
+            writeEvent(emitter, "error", new AiDtos.AiStreamErrorEvent(code, msg));
+        } catch (IOException ignored) {
+        } finally {
+            finishEmitter(emitter);
+        }
+    }
+
+    private static void finishEmitter(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String validateAction(String raw) {
+        if (raw != null) {
+            String normalized = raw.trim().toLowerCase(Locale.ROOT);
+            if (ALLOWED_ACTIONS.contains(normalized)) {
+                return normalized;
+            }
+        }
+        throw new ApiProblemException(
+                HttpStatus.BAD_REQUEST,
+                "unsupported-ai-action",
+                "Azione AI non supportata",
+                "Scegli una delle azioni: explain, summarize, translate, ask, chapter_summary, chapter_questions."
+        );
+    }
+
+    private static BigDecimal[] ratesPerMillion(String provider, String model) {
+        String low = model == null ? "" : model.toLowerCase(Locale.ROOT);
+        if (low.contains("mini") || low.contains("flash")) {
+            return new BigDecimal[]{new BigDecimal("0.15"), new BigDecimal("0.60")};
+        }
+        if (low.contains("haiku")) {
+            return new BigDecimal[]{new BigDecimal("0.80"), new BigDecimal("4.00")};
+        }
+        if ("anthropic".equals(provider) || low.contains("sonnet") || low.contains("claude")) {
+            return new BigDecimal[]{new BigDecimal("3.00"), new BigDecimal("15.00")};
+        }
+        return new BigDecimal[]{new BigDecimal("2.50"), new BigDecimal("10.00")};
+    }
+}
