@@ -8,5 +8,7 @@ public interface OAuthAccountRepository extends JpaRepository<OAuthAccountEntity
 
     Optional<OAuthAccountEntity> findByProviderAndSubject(String provider, String subject);
 
+    Optional<OAuthAccountEntity> findFirstByUserIdAndProvider(UUID userId, String provider);
+
     boolean existsByUserIdAndProvider(UUID userId, String provider);
 }

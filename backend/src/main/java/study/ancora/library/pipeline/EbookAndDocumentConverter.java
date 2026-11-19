@@ -593,20 +593,29 @@ public class EbookAndDocumentConverter {
         if (!commandRunner.isBinaryAvailable("pandoc")) {
             return false;
         }
-        commandRunner.runWithTimeout(
-                List.of(
-                        "pandoc",
-                        "--sandbox",
-                        "-f", fromFormat,
-                        "-t", "epub3",
-                        "--metadata", "title=" + title,
-                        "-o", targetEpub.toAbsolutePath().toString(),
-                        sourceFile.toAbsolutePath().toString()
-                ),
-                sourceFile.getParent(),
-                timeout
-        );
-        return true;
+        try {
+            commandRunner.runWithTimeout(
+                    List.of(
+                            "pandoc",
+                            "--sandbox",
+                            "-f", fromFormat,
+                            "-t", "epub3",
+                            "--metadata", "title=" + title,
+                            "-o", targetEpub.toAbsolutePath().toString(),
+                            sourceFile.toAbsolutePath().toString()
+                    ),
+                    sourceFile.getParent(),
+                    timeout
+            );
+            return Files.exists(targetEpub) && Files.size(targetEpub) > 0;
+        } catch (DocumentValidationException ex) {
+            if ("process-timeout".equals(ex.getReasonCode())) {
+                throw ex;
+            }
+            return false;
+        } catch (IOException ex) {
+            return false;
+        }
     }
 
     public static void writePackagedEpub3(

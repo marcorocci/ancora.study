@@ -588,11 +588,11 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 7 — Video e audio
 
-- [ ] YouTube: player ufficiale incorporato, capitoli, trascrizione incollata o da file .srt/.vtt
-- [ ] Collegamento del canale YouTube con OAuth e sottotitoli ufficiali dei video propri
-- [ ] Caricamento di video e audio; ffmpeg per traccia Opus e versione 480p, al massimo 2 lavori in parallelo
-- [ ] Trascrizione con gpt-transcribe (chiave OpenAI), con costo stimato prima dell'avvio e consenso alla prima volta
-- [ ] Lettore video con trascrizione sincronizzata, modalità solo audio, sottolineature, note e flashcard a minutaggio
+- [x] YouTube: player ufficiale incorporato, capitoli, trascrizione incollata o da file .srt/.vtt
+- [x] Collegamento del canale YouTube con OAuth e sottotitoli ufficiali dei video propri
+- [x] Caricamento di video e audio; ffmpeg per traccia Opus e versione 480p, al massimo 2 lavori in parallelo
+- [x] Trascrizione con gpt-transcribe (chiave OpenAI), con costo stimato prima dell'avvio e consenso alla prima volta
+- [x] Lettore video con trascrizione sincronizzata, modalità solo audio, sottolineature, note e flashcard a minutaggio
 
 **Fatto quando:** una lezione caricata di un'ora viene trascritta; una flashcard creata sulla trascrizione si ripassa e Apri nel video riparte dal secondo giusto; su "Slow 3G" l'audio parte entro 5 s. Requisiti: F-70–F-80, NF-13, NF-14, NF-27, NF-45.
 

@@ -97,7 +97,12 @@ public class AccountService {
         }
 
         boolean isPro = "pro".equalsIgnoreCase(user.getPlan());
-        boolean googleLinked = oauthRepository.existsByUserIdAndProvider(userId, "google");
+        OAuthAccountEntity googleOAuth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
+        boolean googleLinked = googleOAuth != null;
+        boolean youtubeLinked = googleOAuth != null
+                && googleOAuth.getScopes() != null
+                && googleOAuth.getScopes().contains("youtube")
+                && googleOAuth.getRefreshTokenCiphertext() != null;
 
         return new AccountDtos.MeResponse(
                 user.getId(),
@@ -113,6 +118,9 @@ public class AccountService {
                 isPro ? PRO_VIDEO_QUOTA_BYTES : FREE_VIDEO_QUOTA_BYTES,
                 user.getOnboardingDoneAt() != null,
                 googleLinked,
+                youtubeLinked,
+                youtubeLinked ? googleOAuth.getYoutubeChannelTitle() : null,
+                user.getTranscriptionConsentAt() != null,
                 user.getCreatedAt()
         );
     }

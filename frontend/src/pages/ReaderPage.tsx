@@ -75,11 +75,13 @@ import {
   type TocItem,
 } from '../lib/readerApi';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
+import type { MediaReaderHandle } from '../readers/media/MediaReaderView';
 import type { PdfReaderHandle, PdfSearchMatch } from '../readers/pdf/PdfReaderView';
 import { SelectionToolbar } from '../readers/SelectionToolbar';
 
 const LazyPdfReader = lazy(() => import('../readers/pdf/PdfReaderView'));
 const LazyEbookReader = lazy(() => import('../readers/foliate/EbookReaderView'));
+const LazyMediaReader = lazy(() => import('../readers/media/MediaReaderView'));
 
 const CHROME_PALETTES = {
   light: {
@@ -120,6 +122,8 @@ export function ReaderPage() {
 
   const pdfRef = useRef<PdfReaderHandle | null>(null);
   const ebookRef = useRef<EbookReaderHandle | null>(null);
+  const mediaRef = useRef<MediaReaderHandle | null>(null);
+  const mediaChapterTextRef = useRef<string>('');
   const pendingSaveRef = useRef<{ locator: ReadingLocator; progress: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handledDeepLinkHighlightRef = useRef<string | null>(null);
@@ -160,7 +164,9 @@ export function ReaderPage() {
     locator: HighlightLocator;
     existingHighlightId?: string;
   } | null>(null);
-  const [aiInitialAction, setAiInitialAction] = useState<'explain' | 'suggest_cards' | null>(null);
+  const [aiInitialAction, setAiInitialAction] = useState<
+    'explain' | 'suggest_cards' | 'chapter_summary' | null
+  >(null);
   const [aiKeys, setAiKeys] = useState<AiKeysListDto | null>(null);
   const [userTranslateTo, setUserTranslateTo] = useState<string>(locale);
   const [userAiResponseLang, setUserAiResponseLang] = useState<string>('ui');
@@ -261,19 +267,16 @@ export function ReaderPage() {
     setLoading(true);
     setFatalError(false);
 
-    Promise.all([
-      fetchDocument(id),
-      fetchSignedContentUrl(id),
-      fetchReadingPosition(id),
-      fetchReaderPrefs(),
-    ])
-      .then(([docData, urlData, posData, prefsData]) => {
+    Promise.all([fetchDocument(id), fetchReadingPosition(id), fetchReaderPrefs()])
+      .then(async ([docData, posData, prefsData]) => {
+        const isMedia = docData.renderKind === 'media';
+        const urlData = isMedia ? null : await fetchSignedContentUrl(id);
         if (cancelled) {
           return;
         }
         setDoc(docData);
-        setSignedUrl(urlData.url);
-        setContentSizeBytes(urlData.sizeBytes || docData.sizeBytes || 0);
+        setSignedUrl(urlData ? urlData.url : null);
+        setContentSizeBytes(urlData?.sizeBytes || docData.sizeBytes || 0);
         setInitialLocator(posData.locator);
         setProgress(posData.progress);
         setPrefs(prefsData);
@@ -295,7 +298,7 @@ export function ReaderPage() {
     };
   }, [id, flushPendingPosition]);
 
-  // Salto automatico al passaggio evidenziato da ?highlight=<id> (F-32, F-35)
+  // Salto automatico al passaggio evidenziato da ?highlight=<id> o ?t=<ms> (F-32, F-35, F-78)
   const jumpToHighlightLocator = useCallback((hl: HighlightItem) => {
     if (hl.locator.kind === 'pdf') {
       pdfRef.current?.goToPage(hl.locator.page);
@@ -303,6 +306,9 @@ export function ReaderPage() {
     } else if (hl.locator.kind === 'ebook') {
       ebookRef.current?.jumpToCfi(hl.locator.cfi);
       setInitialLocator({ kind: 'ebook', cfi: hl.locator.cfi, section: hl.locator.section });
+    } else if (hl.locator.kind === 'media') {
+      mediaRef.current?.seekToMs(hl.locator.start_ms);
+      setInitialLocator({ kind: 'media', start_ms: hl.locator.start_ms });
     }
   }, []);
 
@@ -310,12 +316,21 @@ export function ReaderPage() {
     const deepHighlightId = searchParams.get('highlight');
     const deepPage = searchParams.get('page');
     const deepCfi = searchParams.get('cfi');
-    const deepKey = deepHighlightId ?? (deepPage ? `p:${deepPage}` : deepCfi ? `c:${deepCfi}` : null);
+    const deepTimeMs = searchParams.get('t');
+    const deepKey =
+      deepHighlightId ??
+      (deepTimeMs
+        ? `t:${deepTimeMs}`
+        : deepPage
+          ? `p:${deepPage}`
+          : deepCfi
+            ? `c:${deepCfi}`
+            : null);
     if (!deepKey || loading || handledDeepLinkHighlightRef.current === deepKey) {
       return;
     }
 
-    if (deepHighlightId) {
+    if (deepHighlightId && !deepTimeMs) {
       if (highlights.length === 0) {
         return;
       }
@@ -335,7 +350,13 @@ export function ReaderPage() {
 
     handledDeepLinkHighlightRef.current = deepKey;
     const timer = setTimeout(() => {
-      if (deepPage) {
+      if (deepTimeMs) {
+        const parsedMs = Number.parseInt(deepTimeMs, 10);
+        if (Number.isFinite(parsedMs) && parsedMs >= 0) {
+          mediaRef.current?.seekToMs(parsedMs);
+          setInitialLocator({ kind: 'media', start_ms: parsedMs });
+        }
+      } else if (deepPage) {
         const parsedPage = Number.parseInt(deepPage, 10);
         if (Number.isFinite(parsedPage) && parsedPage >= 1) {
           pdfRef.current?.goToPage(parsedPage);
@@ -348,14 +369,16 @@ export function ReaderPage() {
       const next = new URLSearchParams(searchParams);
       next.delete('page');
       next.delete('cfi');
+      next.delete('t');
+      next.delete('highlight');
       setSearchParams(next, { replace: true });
-    }, 180);
+    }, 120);
     return () => clearTimeout(timer);
   }, [highlights, jumpToHighlightLocator, loading, searchParams, setSearchParams]);
 
   // Rinnovo automatico URL firmato ogni 4 minuti prima della scadenza dei 5 minuti (NF-05)
   useEffect(() => {
-    if (!id || loading || fatalError) {
+    if (!id || loading || fatalError || doc?.renderKind === 'media') {
       return;
     }
     const timer = setInterval(() => {
@@ -524,6 +547,7 @@ export function ReaderPage() {
 
   const getActiveSectionText = useCallback((): string => {
     return (
+      mediaChapterTextRef.current ||
       pdfRef.current?.getActiveText() ||
       ebookRef.current?.getActiveText() ||
       ''
@@ -695,11 +719,189 @@ export function ReaderPage() {
     );
   }
 
-  if (fatalError || !doc || !signedUrl) {
+  const isMedia = doc?.renderKind === 'media';
+  if (fatalError || !doc || (!isMedia && !signedUrl)) {
     return (
       <main className="min-h-screen bg-paper text-text flex items-center justify-center p-6">
         <ErrorState onRetry={() => window.location.reload()} />
       </main>
+    );
+  }
+
+  const deepParamTimeMs = Number.parseInt(searchParams.get('t') ?? '', 10);
+  const initialMediaTimeMs =
+    Number.isFinite(deepParamTimeMs) && deepParamTimeMs >= 0
+      ? deepParamTimeMs
+      : initialLocator?.kind === 'media' && typeof initialLocator.start_ms === 'number'
+        ? initialLocator.start_ms
+        : 0;
+  const hasOpenAiKey = Boolean(aiKeys?.keys?.some((k) => k.provider === 'openai'));
+  const hasAnyAiKey = Boolean(aiKeys?.keys && aiKeys.keys.length > 0);
+
+  if (isMedia) {
+    const filteredMediaHighlights =
+      colorFilter === 'all'
+        ? highlights
+        : highlights.filter((h) => h.color === colorFilter);
+
+    return (
+      <div className="min-h-screen flex flex-col bg-paper text-text">
+        <div className="flex-grow min-h-0 flex items-stretch">
+          <div className="flex-grow min-w-0">
+            <Suspense fallback={<LoadingState />}>
+              <LazyMediaReader
+                ref={mediaRef}
+                doc={doc}
+                initialTimeMs={initialMediaTimeMs}
+                hasOpenAiKey={hasOpenAiKey}
+                hasAnyAiKey={hasAnyAiKey}
+                highlights={highlights}
+                onOpenAnnotations={() => setAnnotationsOpen(true)}
+                onPositionChange={(loc, nextProg) => {
+                  setProgress(nextProg);
+                  schedulePositionSave(loc, nextProg);
+                }}
+                onSelectPassage={handleSelectionCapture}
+                onSelectExistingHighlight={handleHighlightClick}
+                onSummarizeChapter={(chapTitle, chapText) => {
+                  setLocationLabel(chapTitle);
+                  mediaChapterTextRef.current = chapText;
+                  setAiSelectionContext(null);
+                  setAiInitialAction('chapter_summary');
+                  setAiPanelOpen(true);
+                }}
+                onDocumentTranscriptReady={() => {
+                  void fetchDocument(id).then((fresh) => setDoc(fresh)).catch(() => {});
+                }}
+              />
+            </Suspense>
+
+            {(pendingSelection || editingHighlight) && (
+              <SelectionToolbar
+                activeColor={editingHighlight?.color ?? null}
+                existingNote={editingHighlight?.note ?? null}
+                isExistingHighlight={Boolean(editingHighlight)}
+                selectedQuote={editingHighlight?.quote ?? pendingSelection?.quote ?? ''}
+                showTranslateButton={isLanguageDifferent(doc.language, userTranslateTo || locale)}
+                onSelectColor={(c) => void handleSelectHighlightColor(c)}
+                onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
+                onSaveQuickCard={handleSaveQuickCardFromSelection}
+                onDeleteHighlight={
+                  editingHighlight ? () => void handleDeleteActiveHighlight() : undefined
+                }
+                onTranslate={() =>
+                  translateSelectionText({
+                    documentId: id,
+                    text: editingHighlight?.quote ?? pendingSelection?.quote ?? '',
+                    from: doc.language ?? undefined,
+                    to: userTranslateTo || locale,
+                  })
+                }
+                onAskAi={() => openAiFromSelection('explain')}
+                onSuggestCards={() => openAiFromSelection('suggest_cards')}
+                onDismiss={() => {
+                  setPendingSelection(null);
+                  setEditingHighlight(null);
+                }}
+              />
+            )}
+          </div>
+
+          {aiPanelOpen && isDesktopViewport && (
+            <aside
+              aria-label={t('ai.panelAria')}
+              data-testid="ai-desktop-sidebar"
+              className="w-[380px] lg:w-[420px] shrink-0 bg-surface border-l border-border p-5 overflow-y-auto"
+            >
+              <AiPanelContent
+                documentId={id}
+                documentLanguage={doc.language}
+                chapterTitle={locationLabel || doc.title}
+                selectedQuote={aiSelectionContext?.quote ?? null}
+                initialAction={aiInitialAction}
+                aiKeys={aiKeys}
+                defaultResponseLanguage={userAiResponseLang}
+                getActiveSectionText={getActiveSectionText}
+                onSaveAsNote={handleSaveAiResponseAsNote}
+                onConfirmCard={handleConfirmAiCard}
+                onClose={() => setAiPanelOpen(false)}
+              />
+            </aside>
+          )}
+        </div>
+
+        {!isDesktopViewport && (
+          <BottomSheet
+            open={aiPanelOpen}
+            onOpenChange={setAiPanelOpen}
+            title={t('ai.panelTitle')}
+            closeLabel={t('ai.closePanelAria')}
+          >
+            <div className="max-h-[75vh] overflow-y-auto pr-1">
+              <AiPanelContent
+                documentId={id}
+                documentLanguage={doc.language}
+                chapterTitle={locationLabel || doc.title}
+                selectedQuote={aiSelectionContext?.quote ?? null}
+                initialAction={aiInitialAction}
+                aiKeys={aiKeys}
+                defaultResponseLanguage={userAiResponseLang}
+                getActiveSectionText={getActiveSectionText}
+                onSaveAsNote={handleSaveAiResponseAsNote}
+                onConfirmCard={handleConfirmAiCard}
+                onClose={() => setAiPanelOpen(false)}
+              />
+            </div>
+          </BottomSheet>
+        )}
+
+        <BottomSheet
+          open={annotationsOpen}
+          onOpenChange={setAnnotationsOpen}
+          title={t('annotations.panelTitle')}
+          closeLabel={t('reader.close')}
+        >
+          <div className="flex flex-col gap-3 max-h-[72vh] overflow-y-auto pr-1">
+            {filteredMediaHighlights.length === 0 ? (
+              <p className="m-0 text-base-sm text-text-muted py-3">
+                {t('annotations.emptyHighlights')}
+              </p>
+            ) : (
+              filteredMediaHighlights.map((hl) => {
+                const swatch =
+                  HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
+                const locLabel = describeHighlightLocation(hl.locator);
+                return (
+                  <button
+                    key={hl.id}
+                    type="button"
+                    onClick={() => {
+                      jumpToHighlightLocator(hl);
+                      setAnnotationsOpen(false);
+                    }}
+                    className="min-h-touch flex gap-2.5 p-2.5 rounded-lg bg-surface border border-border text-left cursor-pointer text-text"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-1 shrink-0 rounded-xs"
+                      style={{ backgroundColor: swatch }}
+                    />
+                    <span className="flex flex-col gap-1 min-w-0">
+                      <span className="font-serif text-base-sm leading-snug">«{hl.quote}»</span>
+                      {hl.note && (
+                        <span className="text-xs text-text p-1.5 rounded bg-surface-muted">
+                          {hl.note}
+                        </span>
+                      )}
+                      <span className="text-xs text-text-muted">{locLabel}</span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </BottomSheet>
+      </div>
     );
   }
 
@@ -841,7 +1043,7 @@ export function ReaderPage() {
             {isPdf ? (
               <LazyPdfReader
                 ref={pdfRef}
-                signedUrl={signedUrl}
+                signedUrl={signedUrl!}
                 sizeBytes={contentSizeBytes}
                 layout={prefs.pdfLayout}
                 theme={prefs.theme}
@@ -859,7 +1061,7 @@ export function ReaderPage() {
             ) : (
               <LazyEbookReader
                 ref={ebookRef}
-                signedUrl={signedUrl}
+                signedUrl={signedUrl!}
                 originalFormat={doc.originalFormat}
                 documentTitle={doc.title}
                 documentLanguage={doc.language}

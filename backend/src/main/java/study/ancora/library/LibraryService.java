@@ -191,7 +191,9 @@ public class LibraryService {
         String selectSql = """
                 SELECT d.id, d.user_id, d.title, d.author, d.language, d.search_config,
                        d.original_format, d.render_kind, d.original_key, d.render_key, d.cover_key,
-                       d.size_bytes, d.page_count, d.status, d.error, d.transcript_status,
+                       d.size_bytes, d.page_count, d.status, d.error,
+                       d.media_source, d.youtube_video_id, d.source_url, d.duration_ms,
+                       d.audio_key, d.video_low_key, d.transcript_status, d.transcript_source,
                        d.last_opened_at, d.created_at, d.updated_at,
                        COALESCE(rp.progress, 0.0) AS reading_progress,
                        rp.locator::text AS reading_locator_json
@@ -218,7 +220,15 @@ public class LibraryService {
             d.setPageCount(rs.wasNull() ? null : pages);
             d.setStatus(rs.getString("status"));
             d.setError(rs.getString("error"));
+            d.setMediaSource(rs.getString("media_source"));
+            d.setYoutubeVideoId(rs.getString("youtube_video_id"));
+            d.setSourceUrl(rs.getString("source_url"));
+            long durMs = rs.getLong("duration_ms");
+            d.setDurationMs(rs.wasNull() ? null : durMs);
+            d.setAudioKey(rs.getString("audio_key"));
+            d.setVideoLowKey(rs.getString("video_low_key"));
             d.setTranscriptStatus(rs.getString("transcript_status"));
+            d.setTranscriptSource(rs.getString("transcript_source"));
             OffsetDateTime lastOpened = rs.getObject("last_opened_at", OffsetDateTime.class);
             d.setLastOpenedAt(lastOpened != null ? lastOpened.toInstant() : null);
             OffsetDateTime createdAt = rs.getObject("created_at", OffsetDateTime.class);
@@ -306,6 +316,12 @@ public class LibraryService {
             );
             jdbcTemplate.update(
                     "UPDATE notes SET search_config = ? WHERE document_id = ? AND user_id = ?",
+                    nextSearchConfig,
+                    documentId,
+                    userId
+            );
+            jdbcTemplate.update(
+                    "UPDATE transcript_segments SET search_config = ? WHERE document_id = ? AND user_id = ?",
                     nextSearchConfig,
                     documentId,
                     userId
@@ -443,6 +459,12 @@ public class LibraryService {
         if (doc.getCoverKey() != null && !doc.getCoverKey().isBlank()) {
             s3Objects.add(ObjectIdentifier.builder().key(doc.getCoverKey()).build());
         }
+        if (doc.getAudioKey() != null && !doc.getAudioKey().isBlank()) {
+            s3Objects.add(ObjectIdentifier.builder().key(doc.getAudioKey()).build());
+        }
+        if (doc.getVideoLowKey() != null && !doc.getVideoLowKey().isBlank()) {
+            s3Objects.add(ObjectIdentifier.builder().key(doc.getVideoLowKey()).build());
+        }
 
         if (!s3Objects.isEmpty()) {
             try {
@@ -458,7 +480,11 @@ public class LibraryService {
 
         UserEntity user = userRepository.findById(userId).orElse(null);
         if (user != null && doc.getSizeBytes() > 0) {
-            user.setStorageUsedBytes(Math.max(0L, user.getStorageUsedBytes() - doc.getSizeBytes()));
+            if ("media".equals(doc.getRenderKind())) {
+                user.setVideoUsedBytes(Math.max(0L, user.getVideoUsedBytes() - doc.getSizeBytes()));
+            } else {
+                user.setStorageUsedBytes(Math.max(0L, user.getStorageUsedBytes() - doc.getSizeBytes()));
+            }
             userRepository.save(user);
         }
 

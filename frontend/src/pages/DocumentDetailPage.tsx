@@ -407,9 +407,13 @@ export function DocumentDetailPage() {
           >
             <BookOpen size={18} strokeWidth={2} aria-hidden="true" />
             <span>
-              {doc.progress > 0
-                ? t('documentDetail.resumeReading')
-                : t('documentDetail.readNow')}
+              {doc.renderKind === 'media'
+                ? doc.progress > 0
+                  ? t('documentDetail.resumeWatching')
+                  : t('documentDetail.watchNow')
+                : doc.progress > 0
+                  ? t('documentDetail.resumeReading')
+                  : t('documentDetail.readNow')}
             </span>
           </Link>
         )}
@@ -424,15 +428,17 @@ export function DocumentDetailPage() {
           <span>{t('documentDetail.exportMarkdown')}</span>
         </a>
 
-        <a
-          href={`/api/v1/documents/${encodeURIComponent(doc.id)}/content?original=true`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="min-h-touch px-4 rounded-lg bg-surface text-text border border-border-strong no-underline text-base font-medium inline-flex items-center justify-center gap-2 hover:bg-surface-muted transition-colors"
-        >
-          <Download size={18} strokeWidth={2} aria-hidden="true" />
-          <span>{t('documentDetail.downloadOriginal')}</span>
-        </a>
+        {doc.mediaSource !== 'youtube' && (
+          <a
+            href={`/api/v1/documents/${encodeURIComponent(doc.id)}/content?original=true`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-touch px-4 rounded-lg bg-surface text-text border border-border-strong no-underline text-base font-medium inline-flex items-center justify-center gap-2 hover:bg-surface-muted transition-colors"
+          >
+            <Download size={18} strokeWidth={2} aria-hidden="true" />
+            <span>{t('documentDetail.downloadOriginal')}</span>
+          </a>
+        )}
       </div>
 
       {/* Tab Sottolineature / Note / Carte (Dettaglio.dc.html righe 50-94) */}
@@ -484,10 +490,14 @@ export function DocumentDetailPage() {
                         : t('documentDetail.manyLinkedCards', { count: String(linkedCardsCount) })
                     }`
                   : locLabel;
+              const hlHref =
+                hl.locator.kind === 'media'
+                  ? `/read/${encodeURIComponent(doc.id)}?highlight=${encodeURIComponent(hl.id)}&t=${encodeURIComponent(String(hl.locator.start_ms))}`
+                  : `/read/${encodeURIComponent(doc.id)}?highlight=${encodeURIComponent(hl.id)}`;
               return (
                 <Link
                   key={hl.id}
-                  to={`/read/${encodeURIComponent(doc.id)}?highlight=${encodeURIComponent(hl.id)}`}
+                  to={hlHref}
                   data-testid={`detail-highlight-${hl.id}`}
                   className="min-h-touch flex gap-3 p-3.5 rounded-lg bg-surface border border-border no-underline text-text hover:bg-surface-muted transition-colors"
                 >

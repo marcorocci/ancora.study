@@ -31,16 +31,23 @@ import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.pipeline.DocumentJobWorker;
+import study.ancora.media.MediaPipelineService;
+import study.ancora.media.MediaTranscriptService;
+import study.ancora.media.SupportedMediaFormat;
+import study.ancora.media.TranscriptParser;
 import study.ancora.storage.StorageProperties;
 
 /**
- * Caricamento multipart verso Garage S3 con URL firmati e ripresa in caso di caduta rete (F-10, F-11).
+ * Caricamento multipart verso Garage S3 con URL firmati e ripresa in caso di caduta rete,
+ * sia per documenti/ebook (F-10, F-11) sia per video/audio con quota separata e sottotitoli (F-72, F-73).
  */
 @Service
 public class UploadService {
 
     private static final long FREE_DOCS_QUOTA_BYTES = 2L * 1024 * 1024 * 1024;
     private static final long PRO_DOCS_QUOTA_BYTES = 20L * 1024 * 1024 * 1024;
+    private static final long FREE_VIDEO_QUOTA_BYTES = 5L * 1024 * 1024 * 1024;
+    private static final long PRO_VIDEO_QUOTA_BYTES = 30L * 1024 * 1024 * 1024;
     private static final Duration SESSION_RETENTION = Duration.ofHours(24);
 
     private final AccountService accountService;
@@ -48,6 +55,7 @@ public class UploadService {
     private final UploadSessionRepository uploadSessionRepository;
     private final DocumentRepository documentRepository;
     private final JobRepository jobRepository;
+    private final MediaTranscriptService mediaTranscriptService;
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
     private final StorageProperties storageProperties;
@@ -60,6 +68,7 @@ public class UploadService {
             UploadSessionRepository uploadSessionRepository,
             DocumentRepository documentRepository,
             JobRepository jobRepository,
+            MediaTranscriptService mediaTranscriptService,
             S3Client s3Client,
             S3Presigner s3Presigner,
             StorageProperties storageProperties,
@@ -71,6 +80,7 @@ public class UploadService {
         this.uploadSessionRepository = uploadSessionRepository;
         this.documentRepository = documentRepository;
         this.jobRepository = jobRepository;
+        this.mediaTranscriptService = mediaTranscriptService;
         this.s3Client = s3Client;
         this.s3Presigner = s3Presigner;
         this.storageProperties = storageProperties;
@@ -87,32 +97,29 @@ public class UploadService {
         UserEntity user = userRepository.findById(userId).orElseThrow();
 
         String safeFilename = sanitizeFilename(request.filename());
-        SupportedFormat format = SupportedFormat.fromExtension(safeFilename)
-                .orElseThrow(() -> new ApiProblemException(
-                        HttpStatus.BAD_REQUEST,
-                        "unsupported-format",
-                        "Formato non supportato",
-                        "Formato non accettato. Carica un file PDF, EPUB, MOBI, AZW3, FB2, CBZ, DOCX, ODT, RTF, TXT, MD o HTML."
-                ));
+        SupportedFormat docFormat = SupportedFormat.fromExtension(safeFilename).orElse(null);
+        SupportedMediaFormat mediaFormat = docFormat == null
+                ? SupportedMediaFormat.fromExtension(safeFilename).orElse(null)
+                : null;
 
-        if (request.sizeBytes() > libraryProperties.maxDocumentBytes()) {
-            long maxMb = libraryProperties.maxDocumentBytes() / (1024 * 1024);
+        if (docFormat == null && mediaFormat == null) {
             throw new ApiProblemException(
-                    HttpStatus.PAYLOAD_TOO_LARGE,
-                    "file-too-large",
-                    "File troppo grande",
-                    "Il file supera il limite massimo di " + maxMb + " MB per documento."
+                    HttpStatus.BAD_REQUEST,
+                    "unsupported-format",
+                    "Formato non supportato",
+                    "Formato non accettato. Carica un documento (PDF, EPUB, MOBI, AZW3, FB2, CBZ, DOCX, ODT, RTF, TXT, MD, HTML) oppure un video/audio (MP4, WebM, MOV, MP3, M4A, WAV, OGG)."
             );
         }
 
-        long quota = "pro".equalsIgnoreCase(user.getPlan()) ? PRO_DOCS_QUOTA_BYTES : FREE_DOCS_QUOTA_BYTES;
-        if (user.getStorageUsedBytes() + request.sizeBytes() > quota) {
-            throw new ApiProblemException(
-                    HttpStatus.BAD_REQUEST,
-                    "storage-quota-exceeded",
-                    "Spazio documenti esaurito",
-                    "Non hai spazio sufficiente nella quota documenti per caricare questo file."
-            );
+        boolean isPro = "pro".equalsIgnoreCase(user.getPlan());
+        String defaultContentType;
+
+        if (mediaFormat != null) {
+            validateMediaLimitsBeforeUpload(user, isPro, request.sizeBytes(), request.durationSeconds());
+            defaultContentType = mediaFormat.contentType();
+        } else {
+            validateDocumentLimitsBeforeUpload(user, isPro, request.sizeBytes());
+            defaultContentType = docFormat.renderContentType();
         }
 
         Instant now = Instant.now(clock);
@@ -140,7 +147,7 @@ public class UploadService {
                         .key(s3Key)
                         .contentType(request.contentType() != null && !request.contentType().isBlank()
                                 ? request.contentType()
-                                : format.renderContentType())
+                                : defaultContentType)
                         .build()
         );
 
@@ -227,24 +234,14 @@ public class UploadService {
                 .build());
 
         long actualBytes = head.contentLength() != null ? head.contentLength() : session.getSizeBytes();
-        if (actualBytes > libraryProperties.maxDocumentBytes()) {
-            throw new ApiProblemException(
-                    HttpStatus.PAYLOAD_TOO_LARGE,
-                    "file-too-large",
-                    "File oltre il limite",
-                    "La dimensione effettiva del file supera il massimo consentito."
-            );
-        }
-
         UserEntity user = userRepository.findById(userId).orElseThrow();
-        long quota = "pro".equalsIgnoreCase(user.getPlan()) ? PRO_DOCS_QUOTA_BYTES : FREE_DOCS_QUOTA_BYTES;
-        if (user.getStorageUsedBytes() + actualBytes > quota) {
-            throw new ApiProblemException(
-                    HttpStatus.BAD_REQUEST,
-                    "storage-quota-exceeded",
-                    "Quota spazio superata",
-                    "Spazio disponibile non sufficiente per completare il caricamento."
-            );
+        boolean isPro = "pro".equalsIgnoreCase(user.getPlan());
+
+        SupportedMediaFormat mediaFormat = SupportedMediaFormat.fromExtension(session.getFilename()).orElse(null);
+        if (mediaFormat != null) {
+            validateMediaLimitsBeforeUpload(user, isPro, actualBytes, null);
+        } else {
+            validateDocumentLimitsBeforeUpload(user, isPro, actualBytes);
         }
 
         Instant now = Instant.now(clock);
@@ -252,29 +249,47 @@ public class UploadService {
         session.setUpdatedAt(now);
         uploadSessionRepository.save(session);
 
-        user.setStorageUsedBytes(user.getStorageUsedBytes() + actualBytes);
-        userRepository.save(user);
-
-        SupportedFormat initialFormat = SupportedFormat.fromExtension(session.getFilename())
-                .orElse(SupportedFormat.TXT);
-
         DocumentEntity doc = new DocumentEntity();
         doc.setId(UUID.randomUUID());
         doc.setUserId(userId);
         doc.setTitle(stripExtension(session.getFilename()));
-        doc.setOriginalFormat(initialFormat.code());
-        doc.setRenderKind(initialFormat.renderKind());
         doc.setOriginalKey(session.getS3Key());
         doc.setSizeBytes(actualBytes);
         doc.setStatus("uploaded");
         doc.setCreatedAt(now);
         doc.setUpdatedAt(now);
-        documentRepository.save(doc);
+
+        String jobType;
+        if (mediaFormat != null) {
+            user.setVideoUsedBytes(user.getVideoUsedBytes() + actualBytes);
+            doc.setOriginalFormat(mediaFormat.code());
+            doc.setRenderKind("media");
+            doc.setMediaSource("upload");
+            jobType = MediaPipelineService.JOB_TYPE_PROCESS_MEDIA;
+        } else {
+            SupportedFormat initialFormat = SupportedFormat.fromExtension(session.getFilename())
+                    .orElse(SupportedFormat.TXT);
+            user.setStorageUsedBytes(user.getStorageUsedBytes() + actualBytes);
+            doc.setOriginalFormat(initialFormat.code());
+            doc.setRenderKind(initialFormat.renderKind());
+            jobType = DocumentJobWorker.JOB_TYPE_PROCESS_DOCUMENT;
+        }
+
+        userRepository.saveAndFlush(user);
+        documentRepository.saveAndFlush(doc);
+
+        if (mediaFormat != null
+                && request.subtitleContent() != null
+                && !request.subtitleContent().isBlank()) {
+            List<TranscriptParser.ParsedSegment> subs =
+                    TranscriptParser.parse(request.subtitleFilename(), request.subtitleContent(), null);
+            mediaTranscriptService.saveParsedSegments(doc, subs, "subtitle_file");
+        }
 
         JobEntity job = new JobEntity();
         job.setId(UUID.randomUUID());
         job.setUserId(userId);
-        job.setType(DocumentJobWorker.JOB_TYPE_PROCESS_DOCUMENT);
+        job.setType(jobType);
         job.setDocumentId(doc.getId());
         job.setStatus("queued");
         job.setAttempts(0);
@@ -284,7 +299,64 @@ public class UploadService {
         job.setUpdatedAt(now);
         jobRepository.save(job);
 
-        return LibraryDtos.DocumentResponse.fromEntity(doc, List.of());
+        DocumentEntity saved = documentRepository.findById(doc.getId()).orElse(doc);
+        return LibraryDtos.DocumentResponse.fromEntity(saved, List.of());
+    }
+
+    private void validateDocumentLimitsBeforeUpload(UserEntity user, boolean isPro, long sizeBytes) {
+        if (sizeBytes > libraryProperties.maxDocumentBytes()) {
+            long maxMb = libraryProperties.maxDocumentBytes() / (1024 * 1024);
+            throw new ApiProblemException(
+                    HttpStatus.PAYLOAD_TOO_LARGE,
+                    "file-too-large",
+                    "File troppo grande",
+                    "Il file supera il limite massimo di " + maxMb + " MB per documento."
+            );
+        }
+        long quota = isPro ? PRO_DOCS_QUOTA_BYTES : FREE_DOCS_QUOTA_BYTES;
+        if (user.getStorageUsedBytes() + sizeBytes > quota) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "storage-quota-exceeded",
+                    "Spazio documenti esaurito",
+                    "Non hai spazio sufficiente nella quota documenti per caricare questo file."
+            );
+        }
+    }
+
+    private void validateMediaLimitsBeforeUpload(
+            UserEntity user,
+            boolean isPro,
+            long sizeBytes,
+            Integer durationSeconds
+    ) {
+        if (sizeBytes > libraryProperties.maxMediaBytes()) {
+            long maxGb = Math.max(1L, libraryProperties.maxMediaBytes() / (1024 * 1024 * 1024));
+            throw new ApiProblemException(
+                    HttpStatus.PAYLOAD_TOO_LARGE,
+                    "file-too-large",
+                    "File video/audio troppo grande",
+                    "Il file supera il limite massimo di " + maxGb + " GB per video e audio (F-72)."
+            );
+        }
+        if (durationSeconds != null && durationSeconds > libraryProperties.maxMediaDurationSeconds()) {
+            long maxHours = Math.max(1L, libraryProperties.maxMediaDurationSeconds() / 3600);
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "media-too-long",
+                    "Durata massima superata",
+                    "Il file supera il limite massimo di " + maxHours + " ore per video e audio (F-72)."
+            );
+        }
+        long videoQuota = isPro ? PRO_VIDEO_QUOTA_BYTES : FREE_VIDEO_QUOTA_BYTES;
+        if (user.getVideoUsedBytes() + sizeBytes > videoQuota) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "video-quota-exceeded",
+                    "Spazio video e audio esaurito",
+                    "Non hai spazio sufficiente nella quota video e audio (5 GB nel piano Free, 30 GB nel Pro)."
+            );
+        }
     }
 
     private UploadDtos.InitiateUploadResponse buildSessionState(UploadSessionEntity session, boolean checkExistingParts) {

@@ -12,10 +12,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import study.ancora.media.MediaPipelineService;
+import study.ancora.media.MediaTranscriptionService;
 
 /**
  * Preleva i lavori in coda su PostgreSQL con SELECT ... FOR UPDATE SKIP LOCKED
- * ed esegue la pipeline con fino a 3 tentativi per errori transitori (SPEC.md Pipeline).
+ * ed esegue le pipeline documenti e media con fino a 3 tentativi per errori transitori (SPEC.md Pipeline).
  */
 @Service
 public class DocumentJobWorker {
@@ -26,17 +28,23 @@ public class DocumentJobWorker {
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
     private final DocumentPipelineService pipelineService;
+    private final MediaPipelineService mediaPipelineService;
+    private final MediaTranscriptionService mediaTranscriptionService;
     private final Clock clock;
 
     public DocumentJobWorker(
             JdbcTemplate jdbcTemplate,
             TransactionTemplate transactionTemplate,
             DocumentPipelineService pipelineService,
+            MediaPipelineService mediaPipelineService,
+            MediaTranscriptionService mediaTranscriptionService,
             Clock clock
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = transactionTemplate;
         this.pipelineService = pipelineService;
+        this.mediaPipelineService = mediaPipelineService;
+        this.mediaTranscriptionService = mediaTranscriptionService;
         this.clock = clock;
     }
 
@@ -54,12 +62,21 @@ public class DocumentJobWorker {
         }
 
         try {
-            if (JOB_TYPE_PROCESS_DOCUMENT.equals(job.type()) && job.documentId() != null) {
-                pipelineService.processDocument(job.documentId());
+            if (job.documentId() != null) {
+                switch (job.type()) {
+                    case JOB_TYPE_PROCESS_DOCUMENT -> pipelineService.processDocument(job.documentId());
+                    case MediaPipelineService.JOB_TYPE_PROCESS_MEDIA ->
+                            mediaPipelineService.processMedia(job.documentId());
+                    case MediaPipelineService.JOB_TYPE_TRANSCODE_VIDEO_LOW ->
+                            mediaPipelineService.transcodeVideoLow(job.documentId());
+                    case MediaTranscriptionService.JOB_TYPE_TRANSCRIBE_MEDIA ->
+                            mediaTranscriptionService.executeTranscriptionJob(job.documentId());
+                    default -> log.warn("Unknown job type skipped: {}", job.type());
+                }
             }
             markJobSucceeded(job.id());
         } catch (DocumentValidationException validationEx) {
-            // Gli errori deterministici (DRM, formato non supportato, zip bomb) non vanno ritentati
+            // Gli errori deterministici (DRM, formato non supportato, oltre 2 ore) non vanno ritentati
             markJobFailedPermanent(job.id(), validationEx.getMessage());
         } catch (Exception transientEx) {
             handleTransientFailure(job, transientEx);
@@ -121,10 +138,12 @@ public class DocumentJobWorker {
         if (job.attempts() >= job.maxAttempts()) {
             log.error("Job {} reached max attempts ({}): {}", job.id(), job.maxAttempts(), ex.getClass().getSimpleName());
             markJobFailedPermanent(job.id(), "Elaborazione fallita dopo " + job.attempts() + " tentativi.");
-            if (job.documentId() != null) {
+            if (job.documentId() != null
+                    && (JOB_TYPE_PROCESS_DOCUMENT.equals(job.type())
+                    || MediaPipelineService.JOB_TYPE_PROCESS_MEDIA.equals(job.type()))) {
                 pipelineService.markFailed(
                         job.documentId(),
-                        "Non siamo riusciti a elaborare il documento dopo più tentativi. Riprova a caricarlo."
+                        "Non siamo riusciti a elaborare il contenuto dopo più tentativi. Riprova a caricarlo."
                 );
             }
         } else {

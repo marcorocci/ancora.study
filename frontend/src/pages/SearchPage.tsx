@@ -145,10 +145,14 @@ export function SearchPage() {
                 const locText = describeHighlightLocation(hit.locator, (p) =>
                   t('reader.searchPageResult', { page: p })
                 );
+                const hlHref =
+                  hit.locator.kind === 'media'
+                    ? `/read/${encodeURIComponent(hit.documentId)}?highlight=${encodeURIComponent(hit.id)}&t=${encodeURIComponent(String(hit.locator.start_ms))}`
+                    : `/read/${encodeURIComponent(hit.documentId)}?highlight=${encodeURIComponent(hit.id)}`;
                 return (
                   <Link
                     key={hit.id}
-                    to={`/read/${encodeURIComponent(hit.documentId)}?highlight=${encodeURIComponent(hit.id)}`}
+                    to={hlHref}
                     data-testid={`search-highlight-hit-${hit.id}`}
                     className="min-h-touch flex gap-3 p-3.5 bg-surface border border-border rounded-lg no-underline text-text hover:bg-surface-muted transition-colors"
                   >
@@ -243,7 +247,8 @@ export function SearchPage() {
                 return (
                   <Link
                     key={seg.id}
-                    to={`/read/${encodeURIComponent(seg.documentId)}`}
+                    to={`/read/${encodeURIComponent(seg.documentId)}?t=${encodeURIComponent(String(seg.startMs))}`}
+                    data-testid={`search-transcript-hit-${seg.id}`}
                     className="min-h-touch flex gap-3 p-3.5 bg-surface border border-border rounded-lg no-underline text-text hover:bg-surface-muted transition-colors"
                   >
                     <span className="text-xs font-semibold text-ink tabular-nums pt-0.5">

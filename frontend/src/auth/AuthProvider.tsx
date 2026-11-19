@@ -26,6 +26,9 @@ export interface MeProfile {
   videoQuotaBytes: number;
   onboardingCompleted: boolean;
   googleLinked: boolean;
+  youtubeLinked?: boolean;
+  youtubeChannelTitle?: string | null;
+  transcriptionConsentGranted?: boolean;
   createdAt: string;
 }
 

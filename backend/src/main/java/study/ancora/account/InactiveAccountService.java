@@ -87,7 +87,7 @@ public class InactiveAccountService {
         for (UserEntity user : toPurge) {
             accountService.purgeUserStoragePrefix(user.getId());
             jdbcTemplate.update(
-                    "UPDATE documents SET original_key = NULL, render_key = NULL, cover_key = NULL, size_bytes = 0 WHERE user_id = ?",
+                    "UPDATE documents SET original_key = NULL, render_key = NULL, cover_key = NULL, audio_key = NULL, video_low_key = NULL, size_bytes = 0 WHERE user_id = ?",
                     user.getId()
             );
             user.setStorageUsedBytes(0L);

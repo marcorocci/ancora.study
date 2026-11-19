@@ -57,8 +57,29 @@ public class DocumentEntity {
     @Column(name = "error", columnDefinition = "text")
     private String error;
 
+    @Column(name = "media_source", length = 16)
+    private String mediaSource;
+
+    @Column(name = "youtube_video_id", length = 32)
+    private String youtubeVideoId;
+
+    @Column(name = "source_url", length = 2048)
+    private String sourceUrl;
+
+    @Column(name = "duration_ms")
+    private Long durationMs;
+
+    @Column(name = "audio_key", length = 512)
+    private String audioKey;
+
+    @Column(name = "video_low_key", length = 512)
+    private String videoLowKey;
+
     @Column(name = "transcript_status", length = 16, nullable = false)
     private String transcriptStatus = "none";
+
+    @Column(name = "transcript_source", length = 32)
+    private String transcriptSource;
 
     @Column(name = "extracted_text", columnDefinition = "text")
     private String extractedText;
@@ -198,6 +219,62 @@ public class DocumentEntity {
 
     public void setTranscriptStatus(String transcriptStatus) {
         this.transcriptStatus = transcriptStatus;
+    }
+
+    public String getMediaSource() {
+        return mediaSource;
+    }
+
+    public void setMediaSource(String mediaSource) {
+        this.mediaSource = mediaSource;
+    }
+
+    public String getYoutubeVideoId() {
+        return youtubeVideoId;
+    }
+
+    public void setYoutubeVideoId(String youtubeVideoId) {
+        this.youtubeVideoId = youtubeVideoId;
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public void setSourceUrl(String sourceUrl) {
+        this.sourceUrl = sourceUrl;
+    }
+
+    public Long getDurationMs() {
+        return durationMs;
+    }
+
+    public void setDurationMs(Long durationMs) {
+        this.durationMs = durationMs;
+    }
+
+    public String getAudioKey() {
+        return audioKey;
+    }
+
+    public void setAudioKey(String audioKey) {
+        this.audioKey = audioKey;
+    }
+
+    public String getVideoLowKey() {
+        return videoLowKey;
+    }
+
+    public void setVideoLowKey(String videoLowKey) {
+        this.videoLowKey = videoLowKey;
+    }
+
+    public String getTranscriptSource() {
+        return transcriptSource;
+    }
+
+    public void setTranscriptSource(String transcriptSource) {
+        this.transcriptSource = transcriptSource;
     }
 
     public String getExtractedText() {

@@ -326,6 +326,13 @@ export function parseClozeSegments(front: string): ClozeSegment[] {
  */
 export function buildCardReaderHref(card: CardItem): string {
   const base = `/read/${encodeURIComponent(card.documentId)}`;
+  if (card.locator?.kind === 'media' && typeof card.locator.start_ms === 'number') {
+    const qs = new URLSearchParams({ t: String(Math.max(0, Math.floor(card.locator.start_ms))) });
+    if (card.highlightId) {
+      qs.set('highlight', card.highlightId);
+    }
+    return `${base}?${qs.toString()}`;
+  }
   if (card.highlightId) {
     return `${base}?highlight=${encodeURIComponent(card.highlightId)}`;
   }

@@ -124,6 +124,8 @@ ancora:
     ai-window: ${RATELIMIT_AI_WINDOW:1m}
   library:
     max-document-bytes: ${MAX_DOCUMENT_BYTES:209715200}
+    max-media-bytes: ${MAX_MEDIA_BYTES:2147483648}
+    max-media-duration-seconds: ${MAX_MEDIA_DURATION_SECONDS:7200}
     multipart-chunk-bytes: ${MULTIPART_CHUNK_BYTES:5242880}
     signed-url-ttl: ${SIGNED_URL_TTL:5m}
     upload-url-ttl: ${UPLOAD_URL_TTL:15m}
@@ -169,3 +171,14 @@ ancora:
     vapid-subject: ${VAPID_SUBJECT:mailto:noreply@ancora.study}
     allow-http-push-endpoints: ${ALLOW_HTTP_PUSH_ENDPOINTS:false}
     reminder-cron: ${STUDY_REMINDER_CRON:0 * * * * *}
+  media:
+    youtube-api-base-url: ${YOUTUBE_API_BASE_URL:https://www.googleapis.com/youtube/v3}
+    youtube-api-key: ${YOUTUBE_API_KEY:}
+    youtube-oembed-url: ${YOUTUBE_OEMBED_URL:https://www.youtube.com/oembed}
+    youtube-redirect-uri: ${YOUTUBE_OAUTH_REDIRECT_URI:https://ancora.study/api/v1/integrations/youtube/callback}
+    google-revoke-url: ${GOOGLE_REVOKE_URL:https://oauth2.googleapis.com/revoke}
+    transcribe-model: ${OPENAI_TRANSCRIBE_MODEL:gpt-4o-transcribe}
+    transcribe-cost-per-minute-usd: ${TRANSCRIBE_COST_PER_MINUTE_USD:0.0045}
+    transcribe-chunk-seconds: ${TRANSCRIBE_CHUNK_SECONDS:900}
+    max-parallel-ffmpeg: ${MAX_PARALLEL_FFMPEG:2}
+    allow-local-media-urls: ${ALLOW_LOCAL_MEDIA_URLS:false}

@@ -36,6 +36,12 @@ public class OAuthAccountEntity {
     @Column(name = "nonce")
     private byte[] nonce;
 
+    @Column(name = "youtube_channel_id", length = 128)
+    private String youtubeChannelId;
+
+    @Column(name = "youtube_channel_title", length = 255)
+    private String youtubeChannelTitle;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -104,6 +110,22 @@ public class OAuthAccountEntity {
 
     public void setNonce(byte[] nonce) {
         this.nonce = nonce;
+    }
+
+    public String getYoutubeChannelId() {
+        return youtubeChannelId;
+    }
+
+    public void setYoutubeChannelId(String youtubeChannelId) {
+        this.youtubeChannelId = youtubeChannelId;
+    }
+
+    public String getYoutubeChannelTitle() {
+        return youtubeChannelTitle;
+    }
+
+    public void setYoutubeChannelTitle(String youtubeChannelTitle) {
+        this.youtubeChannelTitle = youtubeChannelTitle;
     }
 
     public Instant getCreatedAt() {

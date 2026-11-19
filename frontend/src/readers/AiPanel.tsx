@@ -24,7 +24,7 @@ interface AiPanelProps {
   documentLanguage: string | null;
   chapterTitle: string;
   selectedQuote: string | null;
-  initialAction?: 'explain' | 'suggest_cards' | null;
+  initialAction?: 'explain' | 'suggest_cards' | 'chapter_summary' | null;
   aiKeys: AiKeysListDto | null;
   defaultResponseLanguage: string;
   getActiveSectionText: () => string;
@@ -276,7 +276,19 @@ export function AiPanelContent({
   ]);
 
   useEffect(() => {
-    if (!hasAnyKey || !initialAction || !selectedQuote) {
+    if (!hasAnyKey || !initialAction) {
+      return;
+    }
+    if (initialAction === 'chapter_summary') {
+      const chTok = `chapter_summary:${chapterTitle}`;
+      if (autoRanRef.current === chTok) {
+        return;
+      }
+      autoRanRef.current = chTok;
+      void handleChapterActionClick('chapter_summary');
+      return;
+    }
+    if (!selectedQuote) {
       return;
     }
     const token = `${initialAction}:${selectedQuote}`;
@@ -289,7 +301,7 @@ export function AiPanelContent({
     } else if (initialAction === 'explain') {
       void executeStreaming('explain', t('ai.actions.explain'));
     }
-  }, [executeStreaming, handleSuggestCards, hasAnyKey, initialAction, selectedQuote, t]);
+  }, [chapterTitle, executeStreaming, handleSuggestCards, hasAnyKey, initialAction, selectedQuote, t]);
 
   const handleAskSubmit = (e: FormEvent) => {
     e.preventDefault();

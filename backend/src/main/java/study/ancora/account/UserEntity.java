@@ -54,6 +54,9 @@ public class UserEntity {
     @Column(name = "onboarding_done_at")
     private Instant onboardingDoneAt;
 
+    @Column(name = "transcription_consent_at")
+    private Instant transcriptionConsentAt;
+
     @Column(name = "last_active_at", nullable = false)
     private Instant lastActiveAt;
 
@@ -179,6 +182,14 @@ public class UserEntity {
 
     public void setOnboardingDoneAt(Instant onboardingDoneAt) {
         this.onboardingDoneAt = onboardingDoneAt;
+    }
+
+    public Instant getTranscriptionConsentAt() {
+        return transcriptionConsentAt;
+    }
+
+    public void setTranscriptionConsentAt(Instant transcriptionConsentAt) {
+        this.transcriptionConsentAt = transcriptionConsentAt;
     }
 
     public Instant getLastActiveAt() {

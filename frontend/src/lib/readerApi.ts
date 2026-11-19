@@ -39,7 +39,15 @@ export interface EbookReadingLocator {
   [key: string]: unknown;
 }
 
-export type ReadingLocator = PdfReadingLocator | EbookReadingLocator;
+export interface MediaReadingLocator {
+  kind: 'media';
+  start_ms: number;
+  end_ms?: number;
+  quote?: string;
+  [key: string]: unknown;
+}
+
+export type ReadingLocator = PdfReadingLocator | EbookReadingLocator | MediaReadingLocator;
 
 export interface ReadingPositionPayload {
   documentId: string;

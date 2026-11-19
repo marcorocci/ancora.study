@@ -40,6 +40,16 @@ import {
   renameTag,
   TAGS_QUERY_KEY,
 } from '../lib/libraryApi';
+import {
+  addYouTubeVideoApi,
+  importDirectMediaUrlApi,
+  isMediaFilename,
+  isSubtitleFilename,
+  isYouTubeUrl,
+  MAX_MEDIA_DURATION_SECONDS,
+  MAX_MEDIA_FILE_BYTES,
+  probeClientMediaDurationSeconds,
+} from '../lib/mediaApi';
 import { type UploadProgressInfo, uploadFileMultipart } from '../lib/multipartUpload';
 
 type ViewMode = 'grid' | 'list';
@@ -57,10 +67,18 @@ const SUPPORTED_FORMATS = [
   'txt',
   'md',
   'html',
+  'mp4',
+  'webm',
+  'mov',
+  'mp3',
+  'm4a',
+  'wav',
+  'ogg',
+  'youtube',
 ] as const;
 
 const FILE_ACCEPT =
-  '.pdf,.epub,.mobi,.azw3,.fb2,.cbz,.docx,.odt,.rtf,.txt,.md,.markdown,.html,.htm';
+  '.pdf,.epub,.mobi,.azw3,.fb2,.cbz,.docx,.odt,.rtf,.txt,.md,.markdown,.html,.htm,.mp4,.webm,.mov,.mp3,.m4a,.wav,.ogg,.opus,.srt,.vtt';
 
 export function LibraryPage() {
   const { t } = useI18n();
@@ -75,6 +93,7 @@ export function LibraryPage() {
   const mobileSortId = useId();
   const mobileFormatId = useId();
   const newTagInputId = useId();
+  const linkInputId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [category, setCategory] = useState<LibraryCategoryFilter>('all');
@@ -92,11 +111,14 @@ export function LibraryPage() {
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [tagsSheetOpen, setTagsSheetOpen] = useState(false);
 
-  // Stato upload multipart (F-10)
+  // Stato upload multipart e link YouTube / URL diretto (F-10, F-70, F-72, F-73)
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [retryableFile, setRetryableFile] = useState<File | null>(null);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   // Stato gestione tag (F-14)
   const [newTagName, setNewTagName] = useState('');
@@ -218,18 +240,45 @@ export function LibraryPage() {
     }
   };
 
-  const startFileUpload = async (file: File) => {
+  const startFileUpload = async (file: File, companionSubtitle?: File | null) => {
     if (!isEmailVerified || uploading) {
       return;
     }
-    setUploading(true);
     setUploadError(null);
+
+    let durationSeconds: number | null = null;
+    if (isMediaFilename(file.name)) {
+      if (file.size > MAX_MEDIA_FILE_BYTES) {
+        setRetryableFile(null);
+        setUploadError(t('library.addSheet.errorMediaTooLarge'));
+        return;
+      }
+      const usedVideo = user?.videoUsedBytes ?? 0;
+      const quotaVideo = user?.videoQuotaBytes ?? 5 * 1024 * 1024 * 1024;
+      if (usedVideo + file.size > quotaVideo) {
+        setRetryableFile(null);
+        setUploadError(t('library.addSheet.errorMediaQuotaExceeded'));
+        return;
+      }
+      durationSeconds = await probeClientMediaDurationSeconds(file);
+      if (durationSeconds !== null && durationSeconds > MAX_MEDIA_DURATION_SECONDS) {
+        setRetryableFile(null);
+        setUploadError(t('library.addSheet.errorMediaTooLong'));
+        return;
+      }
+    }
+
+    setUploading(true);
     setRetryableFile(file);
     setUploadProgress({ percent: 0, uploadedParts: 0, totalParts: 1, resumed: false });
 
     try {
+      const subtitleContent = companionSubtitle ? await companionSubtitle.text() : null;
       await uploadFileMultipart(file, {
         onProgress: (info) => setUploadProgress(info),
+        durationSeconds,
+        subtitleFilename: companionSubtitle?.name ?? null,
+        subtitleContent,
       });
       setRetryableFile(null);
       setUploadProgress(null);
@@ -248,18 +297,53 @@ export function LibraryPage() {
     }
   };
 
-  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      void startFileUpload(file);
+  const handleSelectedFileList = (fileList: FileList | null | undefined) => {
+    if (!fileList || fileList.length === 0) {
+      return;
     }
+    const files = Array.from(fileList);
+    const subtitle = files.find((f) => isSubtitleFilename(f.name)) ?? null;
+    const primary = files.find((f) => !isSubtitleFilename(f.name)) ?? files[0];
+    if (!primary || isSubtitleFilename(primary.name)) {
+      setUploadError(t('library.addSheet.errorSubtitleNeedsMedia'));
+      return;
+    }
+    void startFileUpload(primary, subtitle);
+  };
+
+  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    handleSelectedFileList(e.target.files);
   };
 
   const handleDropFile = (e: DragEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      void startFileUpload(file);
+    handleSelectedFileList(e.dataTransfer.files);
+  };
+
+  const handleAddLinkSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = linkUrl.trim();
+    if (!trimmed || !isEmailVerified || addingLink) {
+      return;
+    }
+    setAddingLink(true);
+    setLinkError(null);
+    try {
+      if (isYouTubeUrl(trimmed)) {
+        await addYouTubeVideoApi(trimmed);
+      } else {
+        await importDirectMediaUrlApi({ url: trimmed });
+      }
+      setLinkUrl('');
+      setAddSheetOpen(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        refreshUser(),
+      ]);
+    } catch (err) {
+      setLinkError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setAddingLink(false);
     }
   };
 
@@ -597,7 +681,9 @@ export function LibraryPage() {
         <input
           ref={fileInputRef}
           type="file"
+          multiple
           accept={FILE_ACCEPT}
+          aria-label={t('library.addSheet.uploadTitle')}
           onChange={handleFileInputChange}
           disabled={!isEmailVerified || uploading}
           data-testid="library-file-input"
@@ -679,24 +765,53 @@ export function LibraryPage() {
           </div>
         )}
 
-        <div
+        <form
+          onSubmit={(e) => void handleAddLinkSubmit(e)}
           aria-disabled={!isEmailVerified}
           className={`flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg ${
             !isEmailVerified ? 'opacity-60' : ''
           }`}
         >
-          <div className="flex items-center gap-2 text-lg font-semibold text-text">
+          <label
+            htmlFor={linkInputId}
+            className="flex items-center gap-2 text-lg font-semibold text-text"
+          >
             <Link2 size={20} strokeWidth={2} className="text-ink" aria-hidden="true" />
             <span>{t('library.addSheet.linkTitle')}</span>
-          </div>
+          </label>
           <span className="text-base-sm text-text-muted">
             {t('library.addSheet.linkSubtitle')}
           </span>
-          <div className="flex items-start gap-2 p-2.5 bg-surface-muted rounded-md text-sm text-text mt-1">
-            <Info size={16} strokeWidth={2} className="text-ink shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{t('library.addSheet.comingSoonNote')}</span>
+          <div className="flex items-center gap-2 mt-0.5">
+            <input
+              id={linkInputId}
+              data-testid="library-link-input"
+              type="url"
+              disabled={!isEmailVerified || addingLink}
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="https://www.youtube.com/watch?v=…"
+              className="flex-grow min-w-0 min-h-touch px-3 rounded-md bg-paper border border-border-strong text-base-sm text-text"
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              data-testid="library-link-submit"
+              disabled={!isEmailVerified || addingLink || !linkUrl.trim()}
+            >
+              {addingLink ? t('states.loading') : t('library.addSheet.addLinkButton')}
+            </Button>
           </div>
-        </div>
+          {linkError && (
+            <p role="alert" className="m-0 text-sm text-danger">
+              {linkError}
+            </p>
+          )}
+          <div className="flex items-start gap-2 p-2.5 bg-surface-muted rounded-md text-xs text-text leading-relaxed mt-1">
+            <Info size={16} strokeWidth={2} className="text-ink shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{t('library.addSheet.youtubeHelperNote')}</span>
+          </div>
+        </form>
 
         <div className="flex flex-col gap-1 text-sm text-text-muted">
           <span>

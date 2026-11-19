@@ -64,11 +64,15 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return rateLimitService.checkAi(clientIp);
         }
         if (HttpMethod.POST.matches(method)) {
+            if (uri.startsWith("/api/v1/media/") && (uri.endsWith("/transcribe") || uri.endsWith("/chapters/suggest"))) {
+                return rateLimitService.checkAi(clientIp);
+            }
             return switch (uri) {
                 case "/api/v1/auth/login" -> rateLimitService.checkLogin(clientIp);
                 case "/api/v1/auth/register" -> rateLimitService.checkRegister(clientIp);
                 case "/api/v1/auth/password/forgot" -> rateLimitService.checkForgotPassword(clientIp);
-                case "/api/v1/uploads" -> rateLimitService.checkUpload(clientIp);
+                case "/api/v1/uploads", "/api/v1/media/youtube", "/api/v1/media/url" ->
+                        rateLimitService.checkUpload(clientIp);
                 case "/api/v1/ai/actions", "/api/v1/ai/cards/suggest", "/api/v1/translate" ->
                         rateLimitService.checkAi(clientIp);
                 default -> new RateLimitService.RateLimitDecision(true, 0L);

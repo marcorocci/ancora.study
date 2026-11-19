@@ -31,6 +31,9 @@ export interface UploadProgressInfo {
 export interface MultipartUploadOptions {
   onProgress?: (info: UploadProgressInfo) => void;
   signal?: AbortSignal;
+  durationSeconds?: number | null;
+  subtitleFilename?: string | null;
+  subtitleContent?: string | null;
 }
 
 export function buildFileFingerprint(file: File): string {
@@ -51,6 +54,7 @@ export async function uploadFileMultipart(
       sizeBytes: file.size,
       contentType: file.type || undefined,
       clientFingerprint,
+      durationSeconds: options.durationSeconds ?? undefined,
     },
   });
 
@@ -113,7 +117,11 @@ export async function uploadFileMultipart(
     {
       method: 'POST',
       signal: options.signal,
-      json: { parts: orderedParts },
+      json: {
+        parts: orderedParts,
+        subtitleFilename: options.subtitleFilename ?? undefined,
+        subtitleContent: options.subtitleContent ?? undefined,
+      },
     }
   );
 
