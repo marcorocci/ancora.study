@@ -22,5 +22,8 @@ ancora:
   google:
     redirect-uri: http://127.0.0.1:5173/api/v1/auth/google/callback
   storage:
+    endpoint: ${S3_ENDPOINT:http://127.0.0.1:3900}
     public-endpoint: ${S3_PUBLIC_ENDPOINT:http://127.0.0.1:3900}
+    access-key: ${S3_ACCESS_KEY:GK000000000000000000000001}
+    secret-key: ${S3_SECRET_KEY:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
     health-enabled: false

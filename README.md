@@ -34,19 +34,45 @@ ancora.study/
 
 Per risparmiare RAM e spazio disco sul PC, i container in locale avviano solo i servizi di supporto (**PostgreSQL 17 + pgvector**, **Garage S3**, **Mailpit** per intercettare le email in locale e **WireMock** per simulare le API esterne), mentre **backend** e **frontend** girano direttamente sulla macchina con ricaricamento automatico.
 
-### 1. Avvia i servizi di supporto
+### Opzione A — Avvio rapido con un solo comando (Windows PowerShell)
+
+Dalla radice del repository:
 
 ```powershell
-docker compose -f infra/docker-compose.dev.yml up -d
+# Prima volta o dopo aggiornamenti delle dipendenze frontend:
+pnpm --dir frontend install
+
+# Avvia Docker + inizializza Garage S3/CORS + apre Backend e Frontend:
+.\infra\scripts\start-dev.ps1
+```
+
+Quando hai finito:
+
+```powershell
+# Ferma Frontend, Backend e container Docker mantenendo libri e database locali:
+.\infra\scripts\stop-dev.ps1
+
+# Oppure, se vuoi azzerare completamente database e bucket locali:
+.\infra\scripts\stop-dev.ps1 -RemoveVolumes
+```
+
+### Opzione B — Avvio manuale passo-passo (Windows / Linux / macOS)
+
+#### 1. Avvia i servizi di supporto e inizializza Garage S3 (idempotente)
+
+Lo script [infra/scripts/init-dev.mjs](infra/scripts/init-dev.mjs) avvia `docker-compose.dev.yml` e, se necessario, configura automaticamente su Garage S3 il layout del nodo, il bucket `ancora-files`, le chiavi di sviluppo usate da `application-dev.yml` e le regole CORS per `http://127.0.0.1:5173`:
+
+```powershell
+node infra/scripts/init-dev.mjs
 ```
 
 Servizi disponibili in locale:
-- **PostgreSQL 17 + pgvector:** `localhost:5432` (db `ancora`, utente `ancora`, password `ancora_dev_password`)
-- **Garage S3 API:** `http://localhost:3900`
-- **Mailpit (interfaccia web email simulate):** `http://localhost:8025` (SMTP su `localhost:1025`)
-- **WireMock (API esterne simulate):** `http://localhost:8089/__mock/status`
+- **PostgreSQL 17 + pgvector:** `127.0.0.1:5432` (db `ancora`, utente `ancora`, password `ancora_dev_password`)
+- **Garage S3 API:** `http://127.0.0.1:3900` (bucket `ancora-files`)
+- **Mailpit (interfaccia web email simulate):** `http://127.0.0.1:8025` (SMTP su `127.0.0.1:1025`)
+- **WireMock (API esterne simulate):** `http://127.0.0.1:8089/__mock/status`
 
-### 2. Avvia il backend con ricaricamento automatico
+#### 2. Avvia il backend con ricaricamento automatico
 
 In un terminale PowerShell:
 
@@ -55,20 +81,20 @@ $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12.1'
 mvn -f backend/pom.xml spring-boot:run "-Dspring-boot.run.profiles=api,dev"
 ```
 
-- API attiva su `http://localhost:8080/api/v1/system/status`
-- Health check su `http://localhost:8080/actuator/health`
-- Documentazione OpenAPI / Swagger UI su `http://localhost:8080/swagger-ui.html`
+- API attiva su `http://127.0.0.1:8080/api/v1/system/status`
+- Health check su `http://127.0.0.1:8080/actuator/health`
+- Documentazione OpenAPI / Swagger UI su `http://127.0.0.1:8080/swagger-ui.html`
 
-### 3. Avvia il frontend con Hot Module Replacement
+#### 3. Avvia il frontend con Hot Module Replacement
 
 In un secondo terminale PowerShell:
 
 ```powershell
 pnpm --dir frontend install
-pnpm --dir frontend run dev
+pnpm --dir frontend run dev -- --host 127.0.0.1
 ```
 
-Apri `http://localhost:5173` (le chiamate `/api` e `/actuator` vengono inoltrate automaticamente a `localhost:8080`).
+Apri `http://127.0.0.1:5173` (le chiamate `/api` e `/actuator` vengono inoltrate automaticamente a `localhost:8080`, e i link di conferma email in Mailpit puntano a `http://127.0.0.1:5173`).
 
 ---
 
@@ -95,11 +121,11 @@ pnpm --dir frontend run test:e2e
 
 ## Spegnimento e pulizia dello spazio su disco
 
-Quando hai finito di lavorare in locale, puoi fermare i container e liberare spazio temporaneo:
+Quando hai finito di lavorare in locale, puoi fermare i servizi e liberare spazio temporaneo:
 
 ```powershell
-# Ferma i servizi di sviluppo mantenendo i dati locali
-docker compose -f infra/docker-compose.dev.yml stop
+# Ferma processi locali (5173/8080) e container di sviluppo mantenendo i dati
+.\infra\scripts\stop-dev.ps1
 
 # Rimuove container fermi, reti inutilizzate e immagini penzolanti (sicuro)
 docker system prune -f
