@@ -674,9 +674,12 @@ public class AnnotationService {
         List<AnnotationDtos.NoteSearchHit> noteHits = activeTypes.contains("notes")
                 ? searchNotesGroup(userId, trimmed, groupLimit)
                 : List.of();
+        List<AnnotationDtos.TranscriptSearchHit> transcriptHits = activeTypes.contains("transcripts")
+                ? searchTranscriptsGroup(userId, trimmed, groupLimit)
+                : List.of();
 
-        int total = docHits.size() + hlHits.size() + noteHits.size();
-        return new AnnotationDtos.GlobalSearchResponse(trimmed, total, docHits, hlHits, noteHits, List.of());
+        int total = docHits.size() + hlHits.size() + noteHits.size() + transcriptHits.size();
+        return new AnnotationDtos.GlobalSearchResponse(trimmed, total, docHits, hlHits, noteHits, transcriptHits);
     }
 
     // =========================================================================
@@ -882,6 +885,64 @@ public class AnnotationService {
                             rs.getString("document_title"),
                             rs.getString("body"),
                             rs.getTimestamp("created_at").toInstant()
+                    ),
+                    userId,
+                    likePattern,
+                    limit
+            ));
+        }
+        return hits;
+    }
+
+    private List<AnnotationDtos.TranscriptSearchHit> searchTranscriptsGroup(UUID userId, String q, int limit) {
+        List<AnnotationDtos.TranscriptSearchHit> hits = new ArrayList<>(jdbcTemplate.query(
+                """
+                SELECT ts.id, ts.document_id, d.title AS document_title, ts.start_ms, ts.end_ms, ts.text
+                FROM transcript_segments ts
+                JOIN documents d ON d.id = ts.document_id AND d.user_id = ts.user_id
+                WHERE ts.user_id = ?
+                  AND (
+                      ts.tsv @@ websearch_to_tsquery('italian', ?)
+                      OR ts.tsv @@ websearch_to_tsquery('english', ?)
+                      OR ts.tsv @@ websearch_to_tsquery('simple', ?)
+                  )
+                ORDER BY ts.start_ms ASC
+                LIMIT ?
+                """,
+                (rs, rowNum) -> new AnnotationDtos.TranscriptSearchHit(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("document_id", UUID.class),
+                        rs.getString("document_title"),
+                        rs.getLong("start_ms"),
+                        rs.getLong("end_ms"),
+                        rs.getString("text")
+                ),
+                userId,
+                q,
+                q,
+                q,
+                limit
+        ));
+
+        if (hits.isEmpty() && q.length() <= 4) {
+            String likePattern = "%" + escapeLike(q.toLowerCase(Locale.ROOT)) + "%";
+            hits.addAll(jdbcTemplate.query(
+                    """
+                    SELECT ts.id, ts.document_id, d.title AS document_title, ts.start_ms, ts.end_ms, ts.text
+                    FROM transcript_segments ts
+                    JOIN documents d ON d.id = ts.document_id AND d.user_id = ts.user_id
+                    WHERE ts.user_id = ?
+                      AND LOWER(ts.text) LIKE ? ESCAPE '\\'
+                    ORDER BY ts.start_ms ASC
+                    LIMIT ?
+                    """,
+                    (rs, rowNum) -> new AnnotationDtos.TranscriptSearchHit(
+                            rs.getObject("id", UUID.class),
+                            rs.getObject("document_id", UUID.class),
+                            rs.getString("document_title"),
+                            rs.getLong("start_ms"),
+                            rs.getLong("end_ms"),
+                            rs.getString("text")
                     ),
                     userId,
                     likePattern,

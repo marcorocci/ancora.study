@@ -1,0 +1,899 @@
+package study.ancora.media;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import jakarta.servlet.http.Cookie;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testcontainers.containers.Container.ExecResult;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.images.builder.Transferable;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+import study.ancora.account.OAuthAccountRepository;
+import study.ancora.account.UserEntity;
+import study.ancora.account.UserRepository;
+import study.ancora.account.UserSettingsEntity;
+import study.ancora.account.UserSettingsRepository;
+import study.ancora.common.ratelimit.RateLimitService;
+import study.ancora.library.DocumentEntity;
+import study.ancora.library.DocumentRepository;
+import study.ancora.library.pipeline.DocumentJobWorker;
+
+/**
+ * Test d'integrazione completi della Fase 7 — Video e audio (PostgreSQL 17 + Garage S3 + ffmpeg/ffprobe + WireMock):
+ * F-70..F-80, F-35 (ricerca trascrizioni), NF-05, NF-12, NF-13, NF-14, NF-24, NF-27, NF-34, NF-45
+ * e isolamento 404 tra utenti su tutti gli endpoint media.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles({"api", "test"})
+@Testcontainers(disabledWithoutDocker = true)
+@ExtendWith(OutputCaptureExtension.class)
+class MediaPipelineAndYouTubeIntegrationTest {
+
+    private static final String GARAGE_TOML = """
+            metadata_dir = "/var/lib/garage/meta"
+            data_dir = "/var/lib/garage/data"
+            db_engine = "sqlite"
+            replication_factor = 1
+            rpc_bind_addr = "[::]:3901"
+            rpc_public_addr = "127.0.0.1:3901"
+            rpc_secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+            [s3_api]
+            s3_region = "garage"
+            api_bind_addr = "[::]:3900"
+            root_domain = ".s3.garage.localhost"
+
+            [admin]
+            api_bind_addr = "[::]:3903"
+            admin_token = "test-admin-token"
+            """;
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
+            DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres")
+    )
+            .withDatabaseName("ancora_media_test")
+            .withUsername("ancora")
+            .withPassword("ancora_test_pw");
+
+    @Container
+    @SuppressWarnings("resource")
+    static final GenericContainer<?> GARAGE = new GenericContainer<>(
+            DockerImageName.parse("dxflrs/garage:v1.0.1")
+    )
+            .withCopyToContainer(Transferable.of(GARAGE_TOML), "/etc/garage.toml")
+            .withExposedPorts(3900, 3903)
+            .waitingFor(Wait.forListeningPorts(3900, 3903));
+
+    static final WireMockServer WIREMOCK = new WireMockServer(WireMockConfiguration.wireMockConfig().dynamicPort());
+
+    private static String garageAccessKey;
+    private static String garageSecretKey;
+
+    static {
+        WIREMOCK.start();
+    }
+
+    @DynamicPropertySource
+    static void registerProperties(DynamicPropertyRegistry registry) {
+        initGarageOnce();
+        String s3Endpoint = "http://" + GARAGE.getHost() + ":" + GARAGE.getMappedPort(3900);
+        String wm = "http://127.0.0.1:" + WIREMOCK.port();
+
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("ancora.storage.endpoint", () -> s3Endpoint);
+        registry.add("ancora.storage.public-endpoint", () -> s3Endpoint);
+        registry.add("ancora.storage.region", () -> "garage");
+        registry.add("ancora.storage.bucket", () -> "ancora-media-bucket");
+        registry.add("ancora.storage.access-key", () -> garageAccessKey);
+        registry.add("ancora.storage.secret-key", () -> garageSecretKey);
+        registry.add("ancora.storage.path-style-access", () -> "true");
+        registry.add("ancora.google.client-id", () -> "test-google-client-id");
+        registry.add("ancora.google.client-secret", () -> "test-google-client-secret");
+        registry.add("ancora.google.token-url", () -> wm + "/oauth2/token");
+        registry.add("ancora.media.google-revoke-url", () -> wm + "/oauth2/revoke");
+        registry.add("ancora.media.youtube-api-base-url", () -> wm + "/youtube/v3");
+        registry.add("ancora.media.youtube-oembed-url", () -> wm + "/oembed");
+        registry.add("ancora.ai.openai-base-url", () -> wm + "/openai/v1");
+        registry.add("ancora.media.transcribe-chunk-seconds", () -> "5");
+        registry.add("ancora.media.transcribe-cost-per-minute-usd", () -> "0.0045");
+        registry.add("ancora.media.allow-local-media-urls", () -> "true");
+        registry.add("ancora.ratelimit.upload-capacity", () -> "200");
+        registry.add("ancora.ratelimit.ai-capacity", () -> "200");
+    }
+
+    @AfterAll
+    static void tearDownWireMock() {
+        WIREMOCK.stop();
+    }
+
+    private static final String USER_PASS = "PasswordFase7Sicura!";
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private UserSettingsRepository settingsRepository;
+    @Autowired
+    private OAuthAccountRepository oauthRepository;
+    @Autowired
+    private DocumentRepository documentRepository;
+    @Autowired
+    private DocumentJobWorker jobWorker;
+    @Autowired
+    private RateLimitService rateLimitService;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private final HttpClient httpClient = HttpClient.newHttpClient();
+
+    @BeforeEach
+    void resetState() {
+        WIREMOCK.resetAll();
+        rateLimitService.resetAll();
+        jdbcTemplate.execute("DELETE FROM jobs");
+        jdbcTemplate.execute("DELETE FROM documents");
+        jdbcTemplate.execute("DELETE FROM users");
+    }
+
+    @Test
+    void F_72_preUploadLimitsRejectOver2GbOver2HoursAndVideoQuotaExceededBeforeStartingUpload() throws Exception {
+        SessionAuth auth = createAndLoginVerifiedUser("limiti-video@ancora.study");
+
+        // 1. Oltre 2 GB -> 413 prima dell'avvio
+        mockMvc.perform(withSession(auth, post("/api/v1/uploads")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "filename": "lezione-enorme.mp4",
+                                  "sizeBytes": 2500000000,
+                                  "contentType": "video/mp4"
+                                }
+                                """)))
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.code").value("file-too-large"));
+
+        // 2. Oltre 2 ore (7201 s) -> 400 prima dell'avvio
+        mockMvc.perform(withSession(auth, post("/api/v1/uploads")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "filename": "maratona.mp3",
+                                  "sizeBytes": 50000000,
+                                  "durationSeconds": 7201
+                                }
+                                """)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("media-too-long"));
+
+        // 3. Quota video Free (5 GB) superata -> 400 prima dell'avvio, mentre la quota documenti resta separata
+        UserEntity u = userRepository.findById(auth.userId()).orElseThrow();
+        u.setVideoUsedBytes(5L * 1024 * 1024 * 1024 - 1024);
+        userRepository.save(u);
+
+        mockMvc.perform(withSession(auth, post("/api/v1/uploads")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "filename": "extra.mp4",
+                                  "sizeBytes": 100000
+                                }
+                                """)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("video-quota-exceeded"));
+    }
+
+    @Test
+    void F_72_F_77_F_80_NF_27_uploadVideoExtractsOpusFallbackToOriginalUntil480pReadyAndSupportsRangeRequests()
+            throws Exception {
+        SessionAuth auth = createAndLoginVerifiedUser("pipeline-video@ancora.study");
+        byte[] mp4Bytes = Files.readAllBytes(resolveTestdataMedia("lezione-campione.mp4"));
+
+        UUID docId = uploadMultipartMedia(auth, "lezione-campione.mp4", "video/mp4", mp4Bytes, null, null);
+
+        // Esegue solo il primo job (PROCESS_MEDIA: ffprobe + Opus 48 kbps + copertina WebP, accoda TRANSCODE_VIDEO_LOW)
+        assertThat(jobWorker.processNextAvailableJob()).isTrue();
+
+        MvcResult detailBeforeLow = mockMvc.perform(withSession(auth, get("/api/v1/documents/" + docId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ready"))
+                .andExpect(jsonPath("$.renderKind").value("media"))
+                .andExpect(jsonPath("$.hasAudioTrack").value(true))
+                .andExpect(jsonPath("$.hasLowVideo").value(false))
+                .andReturn();
+        JsonNode docNode = objectMapper.readTree(detailBeforeLow.getResponse().getContentAsString());
+        assertThat(docNode.get("durationMs").asLong()).isBetween(9_000L, 11_000L);
+
+        // F-80: Finché la versione 480p non è pronta si riproduce l'originale!
+        MvcResult fallbackRes = mockMvc.perform(withSession(auth,
+                        get("/api/v1/media/" + docId + "/content")
+                                .param("variant", "low")
+                                .param("redirect", "false")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolvedVariant").value("original"))
+                .andReturn();
+
+        // Ora il worker esegue TRANSCODE_VIDEO_LOW (480p H.264 +faststart)
+        assertThat(jobWorker.processNextAvailableJob()).isTrue();
+
+        MvcResult lowRes = mockMvc.perform(withSession(auth,
+                        get("/api/v1/media/" + docId + "/content")
+                                .param("variant", "low")
+                                .param("redirect", "false")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolvedVariant").value("low"))
+                .andReturn();
+        String lowSignedUrl = objectMapper.readTree(lowRes.getResponse().getContentAsString()).get("url").asText();
+
+        // Verifica redirect 302 per variant=audio (Opus ~48 kbps, F-77)
+        MvcResult audioRedirect = mockMvc.perform(withSession(auth,
+                        get("/api/v1/media/" + docId + "/content").param("variant", "audio")))
+                .andExpect(status().isFound())
+                .andExpect(header().exists("Location"))
+                .andReturn();
+        String audioSignedUrl = audioRedirect.getResponse().getHeader("Location");
+        assertThat(audioSignedUrl).isNotBlank();
+
+        // NF-27: Range request HTTP 206 Partial Content sia su video 480p sia su traccia Opus
+        HttpResponse<byte[]> rangeVideo = httpClient.send(
+                HttpRequest.newBuilder(URI.create(lowSignedUrl)).header("Range", "bytes=0-255").GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray()
+        );
+        assertThat(rangeVideo.statusCode()).isEqualTo(206);
+        assertThat(rangeVideo.body()).hasSize(256);
+
+        HttpResponse<byte[]> rangeAudio = httpClient.send(
+                HttpRequest.newBuilder(URI.create(audioSignedUrl)).header("Range", "bytes=0-127").GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray()
+        );
+        assertThat(rangeAudio.statusCode()).isEqualTo(206);
+        assertThat(rangeAudio.body()).hasSize(128);
+
+        // Eliminazione libera la quota video separata
+        assertThat(userRepository.findById(auth.userId()).orElseThrow().getVideoUsedBytes())
+                .isEqualTo(mp4Bytes.length);
+        mockMvc.perform(withSession(auth, delete("/api/v1/documents/" + docId)))
+                .andExpect(status().isNoContent());
+        assertThat(userRepository.findById(auth.userId()).orElseThrow().getVideoUsedBytes()).isZero();
+    }
+
+    @Test
+    void F_73_F_74_F_75_F_35_NF_12_NF_13_subtitlesSkipAiAndGptTranscribeChunkedEstimateConsentSearchAndLogPrivacy(
+            CapturedOutput capturedLogs
+    ) throws Exception {
+        SessionAuth auth = createAndLoginVerifiedUser("trascrizione@ancora.study");
+        byte[] oggBytes = Files.readAllBytes(resolveTestdataMedia("audio-campione.ogg"));
+        String srtContent = Files.readString(resolveTestdataMedia("sottotitoli-lezione.srt"));
+
+        // 1. F-73: Caricamento con sottotitoli .srt abbinati -> trascrizione pronta senza chiamare OpenAI
+        UUID withSubsId = uploadMultipartMedia(
+                auth,
+                "lezione-con-sottotitoli.ogg",
+                "audio/ogg",
+                oggBytes,
+                "sottotitoli-lezione.srt",
+                srtContent
+        );
+        while (jobWorker.processNextAvailableJob()) {
+            // Elabora media
+        }
+        mockMvc.perform(withSession(auth, get("/api/v1/media/" + withSubsId + "/transcript")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transcriptStatus").value("ready"))
+                .andExpect(jsonPath("$.transcriptSource").value("subtitle_file"))
+                .andExpect(jsonPath("$.totalSegments").value(3));
+
+        // 2. F-75: Nuovo file senza sottotitoli e senza chiave OpenAI -> dryRun segnala hasOpenAiKey=false e avvio bloccato
+        UUID lectureId = uploadMultipartMedia(auth, "lezione-economia.ogg", "audio/ogg", oggBytes, null, null);
+        while (jobWorker.processNextAvailableJob()) {
+        }
+
+        // Simuliamo anche durata di 1 ora (3.600.000 ms) per verificare la stima costo 0,0045 $/min * 60 = 0,2700 $
+        DocumentEntity doc = documentRepository.findById(lectureId).orElseThrow();
+        doc.setDurationMs(3_600_000L);
+        documentRepository.save(doc);
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + lectureId + "/transcribe")
+                        .param("dryRun", "true")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasOpenAiKey").value(false))
+                .andExpect(jsonPath("$.consentGranted").value(false))
+                .andExpect(jsonPath("$.estimatedCostUsd").value(0.27));
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + lectureId + "/transcribe")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"consentConfirmed\":true}")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("openai-key-required"));
+
+        // Ripristina la durata reale (~10 s -> 2 pezzi da 5 s) e salva una chiave OpenAI verificata
+        doc.setDurationMs(10_000L);
+        documentRepository.save(doc);
+
+        String secretOpenAiKey = "sk-proj-SegretoOpenAiFase7NonLoggare9988";
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/openai/v1/models"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"data\":[{\"id\":\"gpt-4o-mini\"}]}")));
+
+        mockMvc.perform(withSession(auth, put("/api/v1/ai/keys/openai")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"apiKey\":\"" + secretOpenAiKey + "\"}")))
+                .andExpect(status().isOk());
+
+        // 3. NF-13: Prima trascrizione senza consenso esplicito -> 428 Precondition Required
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + lectureId + "/transcribe")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"consentConfirmed\":false}")))
+                .andExpect(status().isPreconditionRequired())
+                .andExpect(jsonPath("$.code").value("transcription-consent-required"));
+
+        // Stub OpenAI /audio/transcriptions per i 2 pezzi da 5 secondi
+        String secretPhrase = "Lo studio dell'equilibrio economico richiede attenzione costante";
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/openai/v1/audio/transcriptions"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "segments": [
+                                    { "start": 0.0, "end": 2.4, "text": "%s." },
+                                    { "start": 2.4, "end": 4.9, "text": "Gli studenti hanno studiato la curva di domanda." }
+                                  ]
+                                }
+                                """.formatted(secretPhrase))));
+
+        // Avvio con consenso esplicito confermato (NF-13 + F-74)
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + lectureId + "/transcribe")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"consentConfirmed\":true}")))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.transcriptStatus").value("pending"))
+                .andExpect(jsonPath("$.consentGranted").value(true));
+
+        assertThat(jobWorker.processNextAvailableJob()).isTrue();
+        WIREMOCK.verify(2, postRequestedFor(urlEqualTo("/openai/v1/audio/transcriptions")));
+
+        // Verifica segmenti riallineati tra il 1° pezzo (0..5s) e il 2° pezzo (5..10s)
+        MvcResult transcriptRes = mockMvc.perform(withSession(auth,
+                        get("/api/v1/media/" + lectureId + "/transcript")
+                                .param("fromMs", "0")
+                                .param("toMs", "10000")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transcriptStatus").value("ready"))
+                .andExpect(jsonPath("$.transcriptSource").value("gpt_transcribe"))
+                .andExpect(jsonPath("$.totalSegments").value(4))
+                .andReturn();
+        JsonNode segs = objectMapper.readTree(transcriptRes.getResponse().getContentAsString()).get("segments");
+        assertThat(segs.get(0).get("startMs").asLong()).isEqualTo(0L);
+        assertThat(segs.get(2).get("startMs").asLong()).isEqualTo(5_000L);
+
+        // F-35 + NF-34: Ricerca globale trova il segmento in italiano tramite stemming ("studiare" -> "studio"/"studiato")
+        mockMvc.perform(withSession(auth, get("/api/v1/search").param("q", "studiare")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transcripts.length()").value(4));
+
+        // Registro ai_requests con action='transcribe' e audio_seconds=10 senza testo (NF-12)
+        Integer loggedAudioSec = jdbcTemplate.queryForObject(
+                "SELECT audio_seconds FROM ai_requests WHERE user_id = ? AND action = 'transcribe'",
+                Integer.class,
+                auth.userId()
+        );
+        assertThat(loggedAudioSec).isEqualTo(10);
+
+        // NF-04 & NF-12: Né la chiave OpenAI né il testo trascritto compaiono nei log
+        assertThat(capturedLogs.getAll()).doesNotContain(secretOpenAiKey);
+        assertThat(capturedLogs.getAll()).doesNotContain(secretPhrase);
+    }
+
+    @Test
+    void F_70_F_71_F_78_F_79_NF_14_youtubeOwnCaptionsAiChaptersFlashcardAtSecondAndTokenRevoke() throws Exception {
+        SessionAuth auth = createAndLoginVerifiedUser("youtube-prof@ancora.study");
+
+        // 1. Avvia collegamento incrementale canale YouTube (POST /integrations/youtube)
+        MvcResult startRes = mockMvc.perform(withSession(auth, post("/api/v1/integrations/youtube")))
+                .andExpect(status().isOk())
+                .andReturn();
+        String authUrl = objectMapper.readTree(startRes.getResponse().getContentAsString())
+                .get("authorizationUrl").asText();
+        String state = extractQueryParam(authUrl, "state");
+
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/oauth2/token"))
+                .withRequestBody(containing("grant_type=authorization_code"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "access_token": "yt-access-token-1",
+                                  "refresh_token": "yt-refresh-secret-token-xyz"
+                                }
+                                """)));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/channels"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "items": [{
+                                    "id": "UC_MARCO_OWN_CH",
+                                    "snippet": { "title": "Canale Universitario Marco" }
+                                  }]
+                                }
+                                """)));
+
+        mockMvc.perform(withSession(auth, get("/api/v1/integrations/youtube/callback")
+                        .param("code", "google-code-123")
+                        .param("state", state)))
+                .andExpect(status().isFound());
+
+        mockMvc.perform(withSession(auth, get("/api/v1/me")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.youtubeLinked").value(true))
+                .andExpect(jsonPath("$.youtubeChannelTitle").value("Canale Universitario Marco"));
+
+        // 2. Aggiunge un video PROPRIO su YouTube -> scarica capitoli da descrizione + sottotitoli ufficiali (F-70, F-71, F-79)
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/oauth2/token"))
+                .withRequestBody(containing("grant_type=refresh_token"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"access_token\":\"yt-refreshed-access\"}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/videos"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "items": [{
+                                    "id": "dQw4w9WgXcQ",
+                                    "snippet": {
+                                      "title": "Lezione 3 · Domanda e offerta",
+                                      "channelId": "UC_MARCO_OWN_CH",
+                                      "channelTitle": "Canale Universitario Marco",
+                                      "description": "00:00 Introduzione\\n13:14 L'equilibrio di mercato"
+                                    },
+                                    "contentDetails": { "duration": "PT48M12S" }
+                                  }]
+                                }
+                                """)));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"items\":[{\"id\":\"cap-it-1\"}]}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions/cap-it-1"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "text/vtt")
+                        .withBody("""
+                                WEBVTT
+
+                                13:14.000 --> 13:22.000
+                                Questo punto, dove la quantità domandata è uguale a quella offerta, si chiama equilibrio di mercato.
+                                """)));
+
+        MvcResult addYtRes = mockMvc.perform(withSession(auth, post("/api/v1/media/youtube")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"}")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.mediaSource").value("youtube"))
+                .andExpect(jsonPath("$.youtubeVideoId").value("dQw4w9WgXcQ"))
+                .andExpect(jsonPath("$.transcriptStatus").value("ready"))
+                .andExpect(jsonPath("$.transcriptSource").value("youtube_oauth"))
+                .andReturn();
+        String ytDocId = objectMapper.readTree(addYtRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(withSession(auth, get("/api/v1/media/" + ytDocId + "/chapters")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.chapters.length()").value(2))
+                .andExpect(jsonPath("$.chapters[1].title").value("L'equilibrio di mercato"));
+
+        // 3. F-78: Sottolineatura e flashcard ancorate al minutaggio (start_ms = 794000 -> 13:14)
+        MvcResult hlRes = mockMvc.perform(withSession(auth, post("/api/v1/highlights")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "documentId": "%s",
+                                  "color": "yellow",
+                                  "quote": "dove la quantità domandata è uguale a quella offerta, si chiama equilibrio di mercato",
+                                  "locator": {
+                                    "kind": "media",
+                                    "start_ms": 794000,
+                                    "end_ms": 802000,
+                                    "quote": "dove la quantità domandata è uguale a quella offerta, si chiama equilibrio di mercato"
+                                  }
+                                }
+                                """.formatted(ytDocId))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String hlId = objectMapper.readTree(hlRes.getResponse().getContentAsString()).get("id").asText();
+
+        MvcResult cardRes = mockMvc.perform(withSession(auth, post("/api/v1/cards")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "documentId": "%s",
+                                  "highlightId": "%s",
+                                  "type": "qa",
+                                  "front": "Che cos'è l'equilibrio di mercato?",
+                                  "back": "Il punto in cui quantità domandata e offerta coincidono.",
+                                  "originQuote": "dove la quantità domandata è uguale a quella offerta, si chiama equilibrio di mercato",
+                                  "locator": {
+                                    "kind": "media",
+                                    "start_ms": 794000,
+                                    "end_ms": 802000
+                                  }
+                                }
+                                """.formatted(ytDocId, hlId))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.locationLabel").value("13:14"))
+                .andExpect(jsonPath("$.locator.start_ms").value(794000))
+                .andReturn();
+        String cardId = objectMapper.readTree(cardRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(withSession(auth, post("/api/v1/review/" + cardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rating\":3,\"durationMs\":4200}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.card.locator.start_ms").value(794000));
+
+        // 4. F-79: Proposta capitoli dall'AI sulla trascrizione
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/openai/v1/models"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"data\":[{\"id\":\"gpt-4o-mini\"}]}")));
+        mockMvc.perform(withSession(auth, put("/api/v1/ai/keys/openai")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"apiKey\":\"sk-proj-capitoli-test-1234\"}")))
+                .andExpect(status().isOk());
+
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/openai/v1/chat/completions"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "text/event-stream")
+                        .withBody("""
+                                data: {"choices":[{"delta":{"content":"{\\"chapters\\":[{\\"startMs\\":0,\\"title\\":\\"Domanda\\",\\"summary\\":\\"Concetti base.\\"},{\\"startMs\\":794000,\\"title\\":\\"Equilibrio\\",\\"summary\\":\\"Incontro tra curve.\\"}]}"}}]}
+
+                                data: [DONE]
+
+                                """)));
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/chapters/suggest")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.chapters.length()").value(2))
+                .andExpect(jsonPath("$.chapters[1].source").value("ai"))
+                .andExpect(jsonPath("$.chapters[1].summary").value("Incontro tra curve."));
+
+        // 5. NF-14: Scollegando il canale YouTube il token viene revocato presso Google e cancellato dal DB
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/oauth2/revoke"))
+                .willReturn(aResponse().withStatus(200)));
+
+        mockMvc.perform(withSession(auth, delete("/api/v1/integrations/youtube")))
+                .andExpect(status().isNoContent());
+
+        WIREMOCK.verify(postRequestedFor(urlEqualTo("/oauth2/revoke"))
+                .withRequestBody(containing("token=yt-refresh-secret-token-xyz")));
+        assertThat(oauthRepository.findFirstByUserIdAndProvider(auth.userId(), "google")).isEmpty();
+    }
+
+    @Test
+    void F_72_importDirectMediaUrlAndRejectCorruptedMedia() throws Exception {
+        SessionAuth auth = createAndLoginVerifiedUser("url-diretto@ancora.study");
+        byte[] oggBytes = Files.readAllBytes(resolveTestdataMedia("audio-campione.ogg"));
+
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/files/lezione-remota.ogg"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "audio/ogg")
+                        .withHeader("Content-Length", String.valueOf(oggBytes.length))
+                        .withBody(oggBytes)));
+
+        String directUrl = "http://127.0.0.1:" + WIREMOCK.port() + "/files/lezione-remota.ogg";
+        MvcResult importRes = mockMvc.perform(withSession(auth, post("/api/v1/media/url")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "url": "%s",
+                                  "title": "Lezione da URL diretto"
+                                }
+                                """.formatted(directUrl))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.mediaSource").value("url"))
+                .andReturn();
+        String docId = objectMapper.readTree(importRes.getResponse().getContentAsString()).get("id").asText();
+        while (jobWorker.processNextAvailableJob()) {
+        }
+        mockMvc.perform(withSession(auth, get("/api/v1/documents/" + docId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ready"));
+
+        // Caricamento di un file corrotto con estensione .mp4 -> marcato failed da ffprobe
+        byte[] garbage = "contenuto-non-video-corrotto".getBytes(StandardCharsets.UTF_8);
+        UUID badId = uploadMultipartMedia(auth, "falso-video.mp4", "video/mp4", garbage, null, null);
+        assertThat(jobWorker.processNextAvailableJob()).isTrue();
+        mockMvc.perform(withSession(auth, get("/api/v1/documents/" + badId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("failed"));
+    }
+
+    static Stream<Arguments> mediaEndpointsForIsolation() {
+        return Stream.of(
+                Arguments.of("GET", "/api/v1/media/%s/transcript", null),
+                Arguments.of("POST", "/api/v1/media/%s/transcript", "{\"format\":\"pasted\",\"content\":\"00:01 Ciao\"}"),
+                Arguments.of("POST", "/api/v1/media/%s/transcribe?dryRun=true", "{}"),
+                Arguments.of("GET", "/api/v1/media/%s/chapters", null),
+                Arguments.of("POST", "/api/v1/media/%s/chapters/suggest", "{}"),
+                Arguments.of("GET", "/api/v1/media/%s/content?variant=audio", null)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("mediaEndpointsForIsolation")
+    void isolation_userBReceives404OnAllUserAMediaEndpoints(
+            String method,
+            String pathTemplate,
+            String jsonBody
+    ) throws Exception {
+        SessionAuth userA = createAndLoginVerifiedUser("alice-media@ancora.study");
+        SessionAuth userB = createAndLoginVerifiedUser("bob-media@ancora.study");
+
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/oembed"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"title\":\"Video Privato di Alice\",\"author_name\":\"Alice\"}")));
+
+        MvcResult created = mockMvc.perform(withSession(userA, post("/api/v1/media/youtube")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"https://youtu.be/dQw4w9WgXcQ\"}")))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String aliceDocId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        String path = pathTemplate.formatted(aliceDocId);
+        MockHttpServletRequestBuilder req = "POST".equals(method) ? post(path) : get(path);
+        if (jsonBody != null) {
+            req.contentType(MediaType.APPLICATION_JSON).content(jsonBody);
+        }
+
+        mockMvc.perform(withSession(userB, req))
+                .andExpect(status().isNotFound());
+    }
+
+    // =========================================================================
+    // Helper di test
+    // =========================================================================
+
+    private UUID uploadMultipartMedia(
+            SessionAuth auth,
+            String filename,
+            String contentType,
+            byte[] bytes,
+            String subtitleFilename,
+            String subtitleContent
+    ) throws Exception {
+        MvcResult initRes = mockMvc.perform(withSession(auth, post("/api/v1/uploads")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "filename", filename,
+                                "sizeBytes", bytes.length,
+                                "contentType", contentType
+                        )))))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        JsonNode initJson = objectMapper.readTree(initRes.getResponse().getContentAsString());
+        UUID uploadId = UUID.fromString(initJson.get("uploadId").asText());
+        String partUrl = initJson.get("remainingParts").get(0).get("url").asText();
+
+        HttpResponse<Void> putRes = httpClient.send(
+                HttpRequest.newBuilder(URI.create(partUrl))
+                        .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes))
+                        .build(),
+                HttpResponse.BodyHandlers.discarding()
+        );
+        assertThat(putRes.statusCode()).isBetween(200, 204);
+        String etag = putRes.headers().firstValue("ETag").orElseThrow();
+
+        Map<String, Object> completePayload = subtitleContent != null
+                ? Map.of(
+                        "parts", List.of(Map.of("partNumber", 1, "etag", etag)),
+                        "subtitleFilename", subtitleFilename,
+                        "subtitleContent", subtitleContent
+                )
+                : Map.of("parts", List.of(Map.of("partNumber", 1, "etag", etag)));
+
+        MvcResult completeRes = mockMvc.perform(withSession(auth,
+                        post("/api/v1/uploads/" + uploadId + "/complete")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(completePayload))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return UUID.fromString(objectMapper.readTree(completeRes.getResponse().getContentAsString()).get("id").asText());
+    }
+
+    private SessionAuth createAndLoginVerifiedUser(String email) throws Exception {
+        Instant now = Instant.now();
+        UserEntity user = new UserEntity();
+        user.setId(UUID.randomUUID());
+        user.setEmail(email);
+        user.setDisplayName("Studente Media");
+        user.setPasswordHash(passwordEncoder.encode(USER_PASS));
+        user.setEmailVerifiedAt(now);
+        user.setLocale("it");
+        user.setRole("user");
+        user.setStatus("active");
+        user.setPlan("free");
+        user.setAgeConfirmedAt(now);
+        user.setTermsAcceptedAt(now);
+        user.setLastActiveAt(now);
+        user.setCreatedAt(now);
+        user.setUpdatedAt(now);
+        userRepository.save(user);
+
+        UserSettingsEntity settings = new UserSettingsEntity();
+        settings.setUserId(user.getId());
+        settings.setUpdatedAt(now);
+        settingsRepository.save(settings);
+
+        MvcResult csrfRes = mockMvc.perform(get("/api/v1/auth/csrf")).andReturn();
+        Cookie csrfCookie = csrfRes.getResponse().getCookie("XSRF-TOKEN");
+
+        MvcResult loginRes = mockMvc.perform(post("/api/v1/auth/login")
+                        .cookie(csrfCookie)
+                        .header("X-XSRF-TOKEN", csrfCookie.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", email,
+                                "password", USER_PASS
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        Cookie sessionCookie = loginRes.getResponse().getCookie("ANCORA_SESSION");
+        Cookie freshCsrf = loginRes.getResponse().getCookie("XSRF-TOKEN");
+        Cookie activeCsrf = freshCsrf != null ? freshCsrf : csrfCookie;
+        return new SessionAuth(user.getId(), sessionCookie, activeCsrf);
+    }
+
+    private static MockHttpServletRequestBuilder withSession(SessionAuth s, MockHttpServletRequestBuilder b) {
+        return b.cookie(s.sessionCookie(), s.csrfCookie()).header("X-XSRF-TOKEN", s.csrfCookie().getValue());
+    }
+
+    private static Path resolveTestdataMedia(String filename) {
+        Path p1 = Path.of("..").resolve("testdata").resolve("media").resolve(filename);
+        if (Files.exists(p1)) {
+            return p1;
+        }
+        return Path.of("testdata", "media", filename);
+    }
+
+    private static String extractQueryParam(String url, String name) {
+        URI uri = URI.create(url);
+        for (String part : uri.getRawQuery().split("&")) {
+            int eq = part.indexOf('=');
+            if (eq > 0 && name.equals(part.substring(0, eq))) {
+                return part.substring(eq + 1);
+            }
+        }
+        throw new IllegalStateException("Query param non trovato: " + name);
+    }
+
+    private static synchronized void initGarageOnce() {
+        if (garageAccessKey != null) {
+            return;
+        }
+        try {
+            String nodeId = null;
+            Pattern nodePattern = Pattern.compile("(?m)^([0-9a-f]{16})\\b");
+            for (int attempt = 0; attempt < 20 && nodeId == null; attempt++) {
+                ExecResult statusRes = GARAGE.execInContainer("/garage", "status");
+                Matcher m = nodePattern.matcher(statusRes.getStdout());
+                if (m.find()) {
+                    nodeId = m.group(1);
+                } else {
+                    Thread.sleep(250);
+                }
+            }
+            if (nodeId == null) {
+                throw new IllegalStateException("Node ID Garage non trovato");
+            }
+
+            execGarage("/garage", "layout", "assign", "-z", "eu1", "-c", "1G", nodeId);
+            execGarage("/garage", "layout", "apply", "--version", "1");
+            execGarage("/garage", "bucket", "create", "ancora-media-bucket");
+            String keyOut = execGarage("/garage", "key", "create", "media-test-key");
+            execGarage("/garage", "bucket", "allow", "--read", "--write", "--owner", "ancora-media-bucket", "--key", "media-test-key");
+
+            garageAccessKey = extractRegex(keyOut, "Key ID:\\s+(\\S+)");
+            garageSecretKey = extractRegex(keyOut, "Secret key:\\s+(\\S+)");
+        } catch (Exception ex) {
+            throw new IllegalStateException("Inizializzazione Garage S3 fallita", ex);
+        }
+    }
+
+    private static String execGarage(String... cmd) throws Exception {
+        ExecResult res = GARAGE.execInContainer(cmd);
+        if (res.getExitCode() != 0) {
+            throw new IllegalStateException("Errore Garage " + Arrays.toString(cmd) + ": " + res.getStderr());
+        }
+        return res.getStdout();
+    }
+
+    private static String extractRegex(String text, String pattern) {
+        Matcher m = Pattern.compile(pattern).matcher(text);
+        if (!m.find()) {
+            throw new IllegalStateException("Pattern non trovato: " + pattern);
+        }
+        return m.group(1);
+    }
+
+    private record SessionAuth(UUID userId, Cookie sessionCookie, Cookie csrfCookie) {
+    }
+}

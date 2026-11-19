@@ -1,0 +1,11 @@
+1
+00:00:00,000 --> 00:00:04,200
+Partiamo da una domanda semplice: cosa succede al prezzo quando un bene diventa più richiesto?
+
+2
+00:00:04,200 --> 00:00:07,500
+Se l'offerta resta uguale, i compratori competono tra loro e il prezzo tende a salire.
+
+3
+00:00:07,500 --> 00:00:10,000
+Questo punto, dove la quantità domandata è uguale a quella offerta, si chiama equilibrio di mercato.

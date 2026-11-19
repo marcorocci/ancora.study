@@ -312,6 +312,10 @@ public class AiKeyAndUsageService {
         );
     }
 
+    public String findDecryptedKeyForProvider(UUID userId, String providerId) {
+        return decryptKeyOrNull(userId, providerId.trim().toLowerCase(Locale.ROOT));
+    }
+
     private String decryptKeyOrNull(UUID userId, String providerId) {
         List<EncryptionService.EncryptedPayload> rows = jdbcTemplate.query(
                 "SELECT key_ciphertext, key_nonce FROM api_keys WHERE user_id = ? AND provider = ? LIMIT 1",

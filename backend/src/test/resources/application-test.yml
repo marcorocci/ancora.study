@@ -23,3 +23,5 @@ ancora:
     health-enabled: false
   study:
     allow-http-push-endpoints: true
+  media:
+    allow-local-media-urls: true

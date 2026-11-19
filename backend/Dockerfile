@@ -9,7 +9,7 @@ RUN mvn -B -DskipTests package
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends qpdf pandoc wget ca-certificates \
+    && apt-get install -y --no-install-recommends qpdf pandoc ffmpeg wget ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system ancora \
     && useradd --system --gid ancora --create-home ancora

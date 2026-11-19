@@ -5,13 +5,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Esecutore di processi esterni (qpdf, pandoc) con timeout rigoroso (NF-08).
+ * Esecutore di processi esterni (qpdf, pandoc, ffmpeg, ffprobe) con timeout rigoroso (NF-08, NF-45).
  */
 @Component
 public class ExternalCommandRunner {
@@ -19,10 +21,15 @@ public class ExternalCommandRunner {
     private static final Logger log = LoggerFactory.getLogger(ExternalCommandRunner.class);
 
     public boolean isBinaryAvailable(String binaryName) {
+        String lower = binaryName.toLowerCase(Locale.ROOT);
+        String versionFlag = (lower.startsWith("ffmpeg") || lower.startsWith("ffprobe"))
+                ? "-version"
+                : "--version";
         try {
-            Process process = new ProcessBuilder(binaryName, "--version")
+            Process process = new ProcessBuilder(binaryName, versionFlag)
                     .redirectErrorStream(true)
                     .start();
+            process.getInputStream().readAllBytes();
             boolean finished = process.waitFor(5, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
@@ -35,6 +42,10 @@ public class ExternalCommandRunner {
     }
 
     public void runWithTimeout(List<String> command, Path workingDir, Duration timeout) {
+        runAndCaptureOutput(command, workingDir, timeout);
+    }
+
+    public String runAndCaptureOutput(List<String> command, Path workingDir, Duration timeout) {
         Process process = null;
         try {
             ProcessBuilder pb = new ProcessBuilder(command);
@@ -43,6 +54,15 @@ public class ExternalCommandRunner {
             }
             pb.redirectErrorStream(true);
             process = pb.start();
+
+            Process started = process;
+            CompletableFuture<byte[]> stdoutFuture = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return started.getInputStream().readAllBytes();
+                } catch (IOException ex) {
+                    return new byte[0];
+                }
+            });
 
             boolean finished = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
             if (!finished) {
@@ -54,16 +74,20 @@ public class ExternalCommandRunner {
                 );
             }
 
+            byte[] outBytes = stdoutFuture.get(5, TimeUnit.SECONDS);
+            String output = new String(outBytes, StandardCharsets.UTF_8);
+
             int exitCode = process.exitValue();
             if (exitCode != 0) {
-                byte[] out = process.getInputStream().readNBytes(512);
+                String snippet = output.length() > 512 ? output.substring(output.length() - 512) : output;
                 log.warn("External tool {} exited with code {}", command.getFirst(), exitCode);
                 throw new DocumentValidationException(
                         "conversion-failed",
                         "Impossibile convertire o normalizzare il file ("
-                                + new String(out, StandardCharsets.UTF_8).replaceAll("\\s+", " ").trim() + ")."
+                                + snippet.replaceAll("\\s+", " ").trim() + ")."
                 );
             }
+            return output;
         } catch (DocumentValidationException ex) {
             throw ex;
         } catch (InterruptedException ex) {
@@ -74,6 +98,8 @@ public class ExternalCommandRunner {
             throw new IllegalStateException("Processo esterno interrotto", ex);
         } catch (IOException ex) {
             throw new IllegalStateException("Impossibile avviare il processo esterno " + command.getFirst(), ex);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Errore durante la lettura dell'output del processo esterno", ex);
         }
     }
 }
