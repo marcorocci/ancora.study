@@ -76,6 +76,7 @@ services:
       MAILGUN_API_BASE_URL: ${MAILGUN_API_BASE_URL:-https://api.eu.mailgun.net}
       MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-ancora.study}
       MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
+      ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-admin@ancora.study}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${APP_PUBLIC_URL:-https://ancora.study}/api/v1/auth/google/callback
@@ -131,6 +132,7 @@ services:
       MAILGUN_API_BASE_URL: ${MAILGUN_API_BASE_URL:-https://api.eu.mailgun.net}
       MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-ancora.study}
       MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
+      ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-admin@ancora.study}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:noreply@ancora.study}

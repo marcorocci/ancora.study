@@ -73,6 +73,57 @@ public class EmailService {
         );
     }
 
+    public void sendAdminFeedbackAlert(
+            String adminEmail,
+            String category,
+            String reporterEmail,
+            String page,
+            String platform,
+            boolean hasScreenshot,
+            String body
+    ) {
+        if (adminEmail == null || adminEmail.isBlank()) {
+            return;
+        }
+        String adminUrl = trimTrailingSlash(appProperties.publicUrl()) + "/admin";
+        send(
+                adminEmail.trim(),
+                EmailTemplates.adminFeedbackAlertEmail(
+                        category,
+                        reporterEmail,
+                        page,
+                        platform,
+                        hasScreenshot,
+                        body,
+                        adminUrl
+                ),
+                "admin_feedback_alert"
+        );
+    }
+
+    public void sendTakedownNoticeEmail(String recipientEmail, String locale, String reason) {
+        String appUrl = trimTrailingSlash(appProperties.publicUrl()) + "/library";
+        send(
+                recipientEmail,
+                EmailTemplates.takedownNoticeEmail(locale, reason, appUrl),
+                "takedown_notice"
+        );
+    }
+
+    public void sendTakedownDecisionEmail(
+            String recipientEmail,
+            String locale,
+            boolean removed,
+            String decisionNote
+    ) {
+        String appUrl = trimTrailingSlash(appProperties.publicUrl()) + "/library";
+        send(
+                recipientEmail,
+                EmailTemplates.takedownDecisionEmail(locale, removed, decisionNote, appUrl),
+                "takedown_decision"
+        );
+    }
+
     private void send(String recipientEmail, EmailTemplates.RenderedEmail email, String kind) {
         String provider = mailProperties.provider().trim().toLowerCase(Locale.ROOT);
         switch (provider) {

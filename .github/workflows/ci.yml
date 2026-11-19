@@ -97,9 +97,9 @@ jobs:
         run: pnpm run test:e2e
 
   infra:
-    name: Infra (Docker Compose validation)
+    name: Infra (Docker Compose & Restic Backup/Restore Drill)
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -109,9 +109,48 @@ jobs:
 
       - name: Generate test .env and validate production docker-compose.yml (NF-42)
         run: |
+          chmod +x infra/scripts/*.sh
           bash -n infra/scripts/generate-env.sh
           bash -n infra/scripts/init-db.sh
           bash -n infra/scripts/init-garage.sh
           bash -n infra/scripts/check-health.sh
+          bash -n infra/scripts/backup-restic.sh
+          bash -n infra/scripts/restore-verify-restic.sh
           ./infra/scripts/generate-env.sh
           docker compose --env-file infra/.env -f infra/docker-compose.yml config -q
+
+      - name: Encrypted Restic backup & temporary PostgreSQL 17 restore verification (NF-40)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends restic
+          docker run -d --name ci-ancora-pg \
+            -e POSTGRES_DB=ancora \
+            -e POSTGRES_USER=ancora \
+            -e POSTGRES_PASSWORD=ci_secret \
+            pgvector/pgvector:pg17
+          for i in $(seq 1 30); do
+            docker exec ci-ancora-pg pg_isready -U ancora -d ancora && break
+            sleep 1
+          done
+          docker exec ci-ancora-pg psql -U ancora -d ancora -c "
+            CREATE TABLE system_info (id INT PRIMARY KEY, schema_phase TEXT NOT NULL);
+            INSERT INTO system_info (id, schema_phase) VALUES (1, 'fase-8-pwa-beta');
+            CREATE TABLE users (id UUID PRIMARY KEY, email TEXT NOT NULL);
+            INSERT INTO users (id, email) VALUES ('00000000-0000-0000-0000-000000000001', 'admin@ancora.study');
+            CREATE TABLE documents (id UUID PRIMARY KEY, title TEXT NOT NULL);
+            INSERT INTO documents (id, title) VALUES ('00000000-0000-0000-0000-000000000099', 'Manuale Restic');
+          "
+          FAKE_GARAGE="$(mktemp -d)"
+          mkdir -p "${FAKE_GARAGE}/meta" "${FAKE_GARAGE}/data"
+          echo "garage-meta-ok" > "${FAKE_GARAGE}/meta/layout"
+          echo "garage-block-ok" > "${FAKE_GARAGE}/data/block-001"
+          LOCAL_REPO="$(mktemp -d)"
+          REMOTE_REPO="$(mktemp -d)"
+          POSTGRES_CONTAINER=ci-ancora-pg \
+          GARAGE_DATA_SOURCE_DIR="${FAKE_GARAGE}" \
+          RESTIC_REPOSITORY_LOCAL="${LOCAL_REPO}" \
+          RESTIC_REPOSITORY_REMOTE="${REMOTE_REPO}" \
+          ./infra/scripts/backup-restic.sh
+          VERIFY_REPOSITORY="${REMOTE_REPO}" ./infra/scripts/restore-verify-restic.sh
+          docker rm -f ci-ancora-pg
+          rm -rf "${FAKE_GARAGE}" "${LOCAL_REPO}" "${REMOTE_REPO}"

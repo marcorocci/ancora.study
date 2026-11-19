@@ -125,6 +125,17 @@ public class AccountService {
         );
     }
 
+    @Transactional
+    public AccountDtos.MeResponse completeOnboarding(UUID userId) {
+        UserEntity user = requireActiveUser(userId);
+        if (user.getOnboardingDoneAt() == null) {
+            user.setOnboardingDoneAt(Instant.now(clock));
+            userRepository.saveAndFlush(user);
+            log.info("Completed guided onboarding userId={}", userId);
+        }
+        return getMe(userId);
+    }
+
     @Transactional(readOnly = true)
     public AccountDtos.UserSettingsResponse getSettings(UUID userId) {
         UserEntity user = requireActiveUser(userId);

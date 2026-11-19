@@ -25,3 +25,6 @@ ancora:
     allow-http-push-endpoints: true
   media:
     allow-local-media-urls: true
+  admin:
+    alert-email: admin-alerts@ancora.study
+    max-screenshot-bytes: 5242880

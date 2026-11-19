@@ -598,10 +598,10 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 8 — PWA e beta chiusa
 
-- [ ] Manifest, service worker, installazione, share target su Android
-- [ ] Controllo di accessibilità, test end-to-end su 390 px e 1280 px; pannello di amministrazione; documenti legali rivisti; backup esterni attivi
-- [ ] Backup giornalieri e ripristino di prova; manuale VPS completo e provato da zero su una VPS pulita
-- [ ] Primo avvio guidato e Segnala un problema; beta chiusa con 5–10 utenti reali
+- [x] Manifest, service worker, installazione, share target su Android
+- [x] Controllo di accessibilità, test end-to-end su 390 px e 1280 px; pannello di amministrazione; documenti legali rivisti; backup esterni attivi
+- [x] Backup giornalieri e ripristino di prova; manuale VPS completo e provato da zero su una VPS pulita
+- [x] Primo avvio guidato e Segnala un problema; beta chiusa con 5–10 utenti reali
 
 **Fatto quando:** i beta tester usano l'app per due settimane senza bug bloccanti. Requisiti: F-60–F-63, F-90–F-94, NF-30, NF-31, NF-40.
 

@@ -229,3 +229,32 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 - [ ] Imposta **Slow 3G** negli Strumenti Sviluppatore (o su rete mobile debole), apri la lezione in modalità **Solo audio** e premi Play: l'audio Opus parte **entro 5 secondi** ricordando la posizione anche su schermo spento (`F-77`, `NF-27`).
 - [ ] Da **+ Aggiungi → Incolla un link**, incolla un link YouTube pubblico: il video usa esclusivamente il **player incorporato ufficiale YouTube** (zero download dai server YouTube, `F-70`, `NF-14`) e puoi caricare `.srt`/`.vtt` o incollare la trascrizione coi minutaggi (`F-71`).
 - [ ] In **Profilo → Canale YouTube**, collega il tuo canale (consenso incrementale Google) e importa un video del **tuo** canale con sottotitoli: i sottotitoli vengono importati automaticamente tramite l'API ufficiale; premendo **Scollega** il token viene revocato presso Google e rimosso dal database (`F-71`, `NF-14`).
+
+---
+
+## Fase 8 — PWA e beta chiusa (`F-60`–`F-63`, `F-90`–`F-94`, `NF-10`, `NF-30`, `NF-31`, `NF-40`)
+
+**Obiettivo ("Fatto quando"):** i beta tester usano l'app per due settimane senza bug bloccanti.
+
+### A. Installazione PWA su iPhone e Android + Share Target Android (`F-60`, `F-61`)
+- [ ] Su **iPhone (Safari)** apri `https://ancora.study`, tocca **Condividi → Aggiungi alla schermata Home** e apri l'icona installata: l'app si avvia a schermo intero (`standalone`, senza barra del browser), mostra l'icona Ancora ad alta risoluzione e mantiene funzionanti le notifiche Web Push (`F-56`, `F-60`).
+- [ ] Su **Android (Chrome)** apri `https://ancora.study`, installa l'app tramite il prompt **Installa app / Aggiungi a schermata Home** e verifica l'avvio standalone anche con modalità aereo attiva sulla schermata già caricata (`F-60`).
+- [ ] Su **Android** apri un file PDF o EPUB dal gestore file o dal browser, tocca **Condividi** e scegli **Ancora** nell'elenco delle app di sistema: il file viene ricevuto tramite `/share-target`, caricato nella tua Libreria e si apre la scheda del contenuto (`F-61`).
+
+### B. Primo avvio guidato e Segnala un problema (`F-62`, `F-63`)
+- [ ] Accedi per la prima volta con un nuovo account di test su `https://ancora.study`:
+  - [ ] si apre automaticamente il percorso guidato in 3 passi (`/welcome`: *Carica il tuo primo libro o video* → *Sottolinea una frase* → *Crea la tua prima carta*), sempre saltabile con **Salta** in alto a destra (`F-62`);
+  - [ ] una volta completato o saltato, ricaricando o rientrando nell'app non viene più riproposto (`F-62`).
+- [ ] Vai in **Profilo → Account e privacy → Segnala un problema**:
+  - [ ] scegli una categoria (*Problema*, *Bloccante*, *Suggerimento*), inserisci la descrizione, allega opzionalmente una schermata PNG/JPEG/WebP (`<= 5 MB`) e invia: compare la conferma immediata, arriva l'email di avviso a `ADMIN_ALERT_EMAIL` via Mailgun UE e la segnalazione compare subito in `/admin` (`F-63`, `F-91`).
+
+### C. Pannello di amministrazione, Documenti legali e Backup esterni (`F-90`–`F-94`, `NF-10`, `NF-40`)
+- [ ] Verifica con un account utente normale (`role = user`) che `/admin` e tutte le API `/api/v1/admin/*` siano bloccate (`403` / redirect a `/library`, `F-90`).
+- [ ] Accedi con il tuo account amministratore (`role = admin`) e apri **Profilo → Amministrazione** (`/admin`):
+  - [ ] nella **Panoramica** controlla le 6 metriche aggregate della beta senza che compaia mai alcun titolo, testo, sottolineatura, nota o flashcard privata degli utenti (`F-94`);
+  - [ ] in **Utenti** prova a sospendere e riattivare un account di test, verificando che la sessione sospesa venga invalidata subito e che ogni operazione compaia nel **Registro di audit** (`F-90`);
+  - [ ] in **Segnalazioni** apri una schermata allegata e cambia lo stato (*Nuova* → *In corso* → *Chiusa*) con un tocco (`F-91`);
+  - [ ] in **Lavori falliti** verifica il pulsante **Riprova** (`F-92`);
+  - [ ] in **Richieste di rimozione** prova la procedura formale su un documento di test (*Registra e nascondi* → avviso email → *Ripristina contenuto* oppure *Rimuovi definitivamente*, `F-93`).
+- [ ] Fai rivedere i testi definitivi di `/privacy` e `/terms` prima dell'apertura esterna e verifica sulla VPS che `/var/log/ancora-backup.log` riporti ogni notte `[OK]` sia per `backup-restic.sh` (locale 14gg + storage esterno UE 30gg) sia per `restore-verify-restic.sh` (`NF-10`, `NF-40`).
+- [ ] Invita **5–10 beta tester reali** (amici e studenti) e monitora l'utilizzo reale per **2 settimane** consecutive azzerando ogni eventuale segnalazione bloccante prima del lancio pubblico.

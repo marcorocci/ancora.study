@@ -712,6 +712,7 @@ public class AnnotationService {
                        SUBSTRING(COALESCE(extracted_text, ''), 1, 220) AS snippet
                 FROM documents
                 WHERE user_id = ?
+                  AND hidden_at IS NULL
                   AND (
                       tsv @@ websearch_to_tsquery('italian', ?)
                       OR tsv @@ websearch_to_tsquery('english', ?)
@@ -743,6 +744,7 @@ public class AnnotationService {
                            SUBSTRING(COALESCE(extracted_text, ''), 1, 220) AS snippet
                     FROM documents
                     WHERE user_id = ?
+                      AND hidden_at IS NULL
                       AND (
                           LOWER(title) LIKE ? ESCAPE '\\'
                           OR LOWER(COALESCE(author, '')) LIKE ? ESCAPE '\\'
@@ -774,7 +776,7 @@ public class AnnotationService {
                 SELECT h.id, h.document_id, d.title AS document_title, h.color, h.quote, h.note,
                        h.locator::text AS locator_json
                 FROM highlights h
-                JOIN documents d ON d.id = h.document_id AND d.user_id = h.user_id
+                JOIN documents d ON d.id = h.document_id AND d.user_id = h.user_id AND d.hidden_at IS NULL
                 WHERE h.user_id = ?
                   AND h.deleted_at IS NULL
                   AND (
@@ -808,7 +810,7 @@ public class AnnotationService {
                     SELECT h.id, h.document_id, d.title AS document_title, h.color, h.quote, h.note,
                            h.locator::text AS locator_json
                     FROM highlights h
-                    JOIN documents d ON d.id = h.document_id AND d.user_id = h.user_id
+                    JOIN documents d ON d.id = h.document_id AND d.user_id = h.user_id AND d.hidden_at IS NULL
                     WHERE h.user_id = ?
                       AND h.deleted_at IS NULL
                       AND (
@@ -841,7 +843,7 @@ public class AnnotationService {
                 """
                 SELECT n.id, n.document_id, d.title AS document_title, n.body, n.created_at
                 FROM notes n
-                JOIN documents d ON d.id = n.document_id AND d.user_id = n.user_id
+                JOIN documents d ON d.id = n.document_id AND d.user_id = n.user_id AND d.hidden_at IS NULL
                 WHERE n.user_id = ?
                   AND n.deleted_at IS NULL
                   AND (
@@ -872,7 +874,7 @@ public class AnnotationService {
                     """
                     SELECT n.id, n.document_id, d.title AS document_title, n.body, n.created_at
                     FROM notes n
-                    JOIN documents d ON d.id = n.document_id AND d.user_id = n.user_id
+                    JOIN documents d ON d.id = n.document_id AND d.user_id = n.user_id AND d.hidden_at IS NULL
                     WHERE n.user_id = ?
                       AND n.deleted_at IS NULL
                       AND LOWER(n.body) LIKE ? ESCAPE '\\'
@@ -899,7 +901,7 @@ public class AnnotationService {
                 """
                 SELECT ts.id, ts.document_id, d.title AS document_title, ts.start_ms, ts.end_ms, ts.text
                 FROM transcript_segments ts
-                JOIN documents d ON d.id = ts.document_id AND d.user_id = ts.user_id
+                JOIN documents d ON d.id = ts.document_id AND d.user_id = ts.user_id AND d.hidden_at IS NULL
                 WHERE ts.user_id = ?
                   AND (
                       ts.tsv @@ websearch_to_tsquery('italian', ?)
@@ -930,7 +932,7 @@ public class AnnotationService {
                     """
                     SELECT ts.id, ts.document_id, d.title AS document_title, ts.start_ms, ts.end_ms, ts.text
                     FROM transcript_segments ts
-                    JOIN documents d ON d.id = ts.document_id AND d.user_id = ts.user_id
+                    JOIN documents d ON d.id = ts.document_id AND d.user_id = ts.user_id AND d.hidden_at IS NULL
                     WHERE ts.user_id = ?
                       AND LOWER(ts.text) LIKE ? ESCAPE '\\'
                     ORDER BY ts.start_ms ASC

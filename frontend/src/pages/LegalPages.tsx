@@ -30,7 +30,7 @@ function LegalContainer({ title, children }: { title: string; children: ReactNod
           </button>
         </header>
 
-        <main className="bg-surface border border-border rounded-xl p-6 sidebar:p-8 flex flex-col gap-5">
+        <main className="bg-surface border border-border rounded-xl p-6 sidebar:p-8 flex flex-col gap-6">
           <div className="flex flex-col gap-1">
             <h1 className="m-0 font-reading text-4xl font-semibold text-text">{title}</h1>
             <span className="text-sm text-text-muted">{t('legal.lastUpdated')}</span>
@@ -42,6 +42,10 @@ function LegalContainer({ title, children }: { title: string; children: ReactNod
   );
 }
 
+/**
+ * Informativa privacy completa conforme a GDPR e SPEC.md sez. "Aspetti legali e conservazione dei dati"
+ * (NF-10, NF-11, NF-12, NF-13, NF-14, NF-40, NF-44).
+ */
 export function PrivacyPage() {
   const { t } = useI18n();
   const sections = [
@@ -51,19 +55,133 @@ export function PrivacyPage() {
       body: t('legal.privacy.audioTranscriptionBody'),
     },
     { title: t('legal.privacy.cookiesTitle'), body: t('legal.privacy.cookiesBody') },
-    { title: t('legal.privacy.retentionTitle'), body: t('legal.privacy.retentionBody') },
     { title: t('legal.privacy.rightsTitle'), body: t('legal.privacy.rightsBody') },
+  ];
+
+  const providers = [
+    {
+      name: t('legal.privacy.providers.vps.name'),
+      data: t('legal.privacy.providers.vps.data'),
+      where: t('legal.privacy.providers.vps.where'),
+    },
+    {
+      name: t('legal.privacy.providers.backup.name'),
+      data: t('legal.privacy.providers.backup.data'),
+      where: t('legal.privacy.providers.backup.where'),
+    },
+    {
+      name: t('legal.privacy.providers.mailgun.name'),
+      data: t('legal.privacy.providers.mailgun.data'),
+      where: t('legal.privacy.providers.mailgun.where'),
+    },
+    {
+      name: t('legal.privacy.providers.google.name'),
+      data: t('legal.privacy.providers.google.data'),
+      where: t('legal.privacy.providers.google.where'),
+    },
+    {
+      name: t('legal.privacy.providers.ai.name'),
+      data: t('legal.privacy.providers.ai.data'),
+      where: t('legal.privacy.providers.ai.where'),
+    },
+  ];
+
+  const retentions = [
+    {
+      item: t('legal.privacy.retentionTable.active.item'),
+      duration: t('legal.privacy.retentionTable.active.duration'),
+    },
+    {
+      item: t('legal.privacy.retentionTable.deletedAccount.item'),
+      duration: t('legal.privacy.retentionTable.deletedAccount.duration'),
+    },
+    {
+      item: t('legal.privacy.retentionTable.deletedItems.item'),
+      duration: t('legal.privacy.retentionTable.deletedItems.duration'),
+    },
+    {
+      item: t('legal.privacy.retentionTable.inactiveFree.item'),
+      duration: t('legal.privacy.retentionTable.inactiveFree.duration'),
+    },
+    {
+      item: t('legal.privacy.retentionTable.logs.item'),
+      duration: t('legal.privacy.retentionTable.logs.duration'),
+    },
+    {
+      item: t('legal.privacy.retentionTable.aiUsage.item'),
+      duration: t('legal.privacy.retentionTable.aiUsage.duration'),
+    },
+    {
+      item: t('legal.privacy.retentionTable.reports.item'),
+      duration: t('legal.privacy.retentionTable.reports.duration'),
+    },
+    {
+      item: t('legal.privacy.retentionTable.tokens.item'),
+      duration: t('legal.privacy.retentionTable.tokens.duration'),
+    },
   ];
 
   return (
     <LegalContainer title={t('legal.privacy.title')}>
       <p className="m-0 text-lg text-text leading-[1.6]">{t('legal.privacy.intro')}</p>
+
       {sections.map((section) => (
         <section key={section.title} className="flex flex-col gap-2">
           <h2 className="m-0 text-lg font-semibold text-text">{section.title}</h2>
           <p className="m-0 text-base text-text-muted leading-[1.6]">{section.body}</p>
         </section>
       ))}
+
+      <section className="flex flex-col gap-2.5">
+        <h2 className="m-0 text-lg font-semibold text-text">
+          {t('legal.privacy.providersTitle')}
+        </h2>
+        <div className="border border-border rounded-lg overflow-hidden">
+          <table className="w-full table-fixed border-collapse text-sm break-words">
+            <thead>
+              <tr className="border-b border-divider bg-surface-muted text-xs uppercase text-text-muted">
+                <th className="w-[30%] p-2.5 text-left">{t('legal.privacy.providersCols.provider')}</th>
+                <th className="w-[42%] p-2.5 text-left">{t('legal.privacy.providersCols.data')}</th>
+                <th className="w-[28%] p-2.5 text-left">{t('legal.privacy.providersCols.location')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {providers.map((p) => (
+                <tr key={p.name} className="border-b border-divider last:border-b-0">
+                  <td className="p-2.5 font-medium text-text">{p.name}</td>
+                  <td className="p-2.5 text-text-muted">{p.data}</td>
+                  <td className="p-2.5 text-text-muted">{p.where}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-2.5">
+        <h2 className="m-0 text-lg font-semibold text-text">{t('legal.privacy.retentionTitle')}</h2>
+        <p className="m-0 text-base text-text-muted leading-[1.6]">
+          {t('legal.privacy.retentionBody')}
+        </p>
+        <div className="border border-border rounded-lg overflow-hidden">
+          <table className="w-full table-fixed border-collapse text-sm break-words">
+            <thead>
+              <tr className="border-b border-divider bg-surface-muted text-xs uppercase text-text-muted">
+                <th className="w-[38%] p-2.5 text-left">{t('legal.privacy.retentionCols.data')}</th>
+                <th className="w-[62%] p-2.5 text-left">{t('legal.privacy.retentionCols.period')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {retentions.map((r) => (
+                <tr key={r.item} className="border-b border-divider last:border-b-0">
+                  <td className="p-2.5 font-medium text-text">{r.item}</td>
+                  <td className="p-2.5 text-text-muted">{r.duration}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </LegalContainer>
   );
 }

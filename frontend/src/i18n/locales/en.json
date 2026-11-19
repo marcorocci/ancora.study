@@ -82,7 +82,7 @@
   },
   "legal": {
     "backToApp": "Back",
-    "lastUpdated": "Last updated: November 17, 2026",
+    "lastUpdated": "Last updated: November 19, 2026",
     "privacy": {
       "title": "Privacy Policy (GDPR)",
       "intro": "Ancora is designed to keep your study materials private: every user sees only their own files, highlights, notes, and flashcards.",
@@ -95,7 +95,78 @@
       "retentionTitle": "4. Data retention & inactive accounts",
       "retentionBody": "Your data stays active as long as your account exists. Deleting your account immediately removes database rows and storage files (and encrypted backup copies expire within 30 days). Free accounts without a sign-in for 12 months receive an email notice; after 13 months of inactivity uploaded files are removed, while signing in once immediately resets the counter.",
       "rightsTitle": "5. Your rights (export & deletion)",
-      "rightsBody": "From your Profile screen you can export a ZIP archive containing all your notes, Markdown highlights, and CSV flashcards at any time, or permanently delete your account. For privacy inquiries write to privacy@ancora.study."
+      "rightsBody": "From your Profile screen you can export a ZIP archive containing all your notes, Markdown highlights, and CSV flashcards at any time, or permanently delete your account. For privacy inquiries write to privacy@ancora.study.",
+      "providersTitle": "Service providers & data processors",
+      "providersCols": {
+        "provider": "Provider",
+        "data": "Data processed",
+        "location": "Location"
+      },
+      "providers": {
+        "vps": {
+          "name": "VPS hosting provider",
+          "data": "All application data and uploaded study files",
+          "where": "European Union"
+        },
+        "backup": {
+          "name": "External backup storage",
+          "data": "Encrypted backups (restic)",
+          "where": "European Union"
+        },
+        "mailgun": {
+          "name": "Mailgun",
+          "data": "Email address and service email contents",
+          "where": "EU region (api.eu.mailgun.net)"
+        },
+        "google": {
+          "name": "Google",
+          "data": "Google sign-in, captions of your own YouTube videos",
+          "where": "Under Google's terms"
+        },
+        "ai": {
+          "name": "OpenAI, Anthropic, OpenRouter",
+          "data": "Text passages and audio sent on demand using your own API key",
+          "where": "Under the provider's terms, including outside the EU"
+        }
+      },
+      "retentionCols": {
+        "data": "Data",
+        "period": "Retention"
+      },
+      "retentionTable": {
+        "active": {
+          "item": "Active account",
+          "duration": "As long as the account exists"
+        },
+        "deletedAccount": {
+          "item": "Deleted account",
+          "duration": "Database rows and files deleted immediately; encrypted backup copies expire within 30 days"
+        },
+        "deletedItems": {
+          "item": "Deleted items (highlights, notes, cards)",
+          "duration": "Permanently purged after 30 days"
+        },
+        "inactiveFree": {
+          "item": "Inactive Free accounts",
+          "duration": "Warning email after 12 months without sign-in and 30 days before expiry; files deleted after 13 months, export remains available until then"
+        },
+        "logs": {
+          "item": "Application logs",
+          "duration": "30 days"
+        },
+        "aiUsage": {
+          "item": "AI usage log (metadata without text)",
+          "duration": "24 months"
+        },
+        "reports": {
+          "item": "Feedback reports and takedown requests",
+          "duration": "24 months"
+        },
+        "tokens": {
+          "item": "Verification and reset tokens",
+          "duration": "Deleted upon expiration"
+        }
+      }
     },
     "terms": {
       "title": "Terms of Use",
@@ -107,7 +178,7 @@
       "byokTitle": "3. Personal API keys (BYOK) & storage quotas",
       "byokBody": "When you configure personal API keys (OpenRouter, OpenAI, Anthropic), you remain responsible for usage billed by that provider; keys are stored encrypted and can be deleted anytime. Free plan quotas are 2 GB for documents (max 200 MB/file) and 5 GB for video (max 2 hours and 2 GB/file).",
       "takedownTitle": "4. Copyright notices & takedown",
-      "takedownBody": "Rights holders may send takedown notices to abuse@ancora.study specifying the work and reason: every request is formally logged and reviewed within 7 days."
+      "takedownBody": "Rights holders may send takedown notices to the dedicated address abuse@ancora.study specifying the work and reason: every request is formally logged, the reported item may be temporarily hidden with notice to the account holder, and a final decision is issued within 7 days."
     }
   },
   "library": {
@@ -460,7 +531,23 @@
     "removeKey": "Remove key",
     "aiUsageGroup": "AI usage log",
     "aiUsageSummary": "{requests} requests · {inputTokens} input tokens · {outputTokens} output tokens",
-    "aiUsageEmpty": "No AI requests recorded yet."
+    "aiUsageEmpty": "No AI requests recorded yet.",
+    "adminLink": "Administration",
+    "reportProblem": "Report a problem",
+    "feedbackSheet": {
+      "title": "Report a problem",
+      "description": "Tell us what went wrong or what we could improve. Optionally attach a screenshot (PNG, JPEG, or WebP up to 5 MB).",
+      "bodyLabel": "Description",
+      "bodyPlaceholder": "Describe what you were doing and what happened…",
+      "screenshotLabel": "Optional screenshot",
+      "submitButton": "Send report",
+      "sentSuccess": "Report sent. Thank you for helping improve Ancora!",
+      "categories": {
+        "bug": "Bug",
+        "blocking": "Blocking",
+        "suggestion": "Suggestion"
+      }
+    }
   },
   "ai": {
     "headerButton": "AI",
@@ -558,6 +645,128 @@
       "pasted": "pasted transcript",
       "transcribing": "transcribing",
       "noTranscript": "no transcript"
+    }
+  },
+  "onboarding": {
+    "stepOfThree": "Step {step} of 3",
+    "skip": "Skip",
+    "step1": {
+      "coverLabel": "Your book",
+      "title": "Upload your first book or video",
+      "text": "PDF, EPUB, Word documents, video, and audio. Or paste a YouTube video link.",
+      "primary": "Choose a file",
+      "secondaryYoutube": "Paste a YouTube link"
+    },
+    "step2": {
+      "quotePrefix": "A highlighted sentence",
+      "quoteHighlight": "reviewed at the right time",
+      "quoteSuffix": "stays with you much longer than one read only once.",
+      "title": "Highlight a passage",
+      "text": "Press and drag across the text. Then pick a color, add a note, or ask AI to explain it.",
+      "primary": "Got it"
+    },
+    "step3": {
+      "cardBadge": "Card · due tonight",
+      "cardQuestion": "What makes a passage stay with you longer?",
+      "cardAnswer": "Reviewing it at the right time.",
+      "title": "Create your first flashcard",
+      "text": "Tap Flashcard on any highlight. Every day Ancora schedules the cards due right when you need to remember them.",
+      "finish": "Start studying"
+    }
+  },
+  "shareTarget": {
+    "uploadingTitle": "Adding shared file to your library…",
+    "doneTitle": "Added to your library",
+    "errorTitle": "Could not import shared file",
+    "backToLibrary": "Back to library"
+  },
+  "admin": {
+    "navAria": "Administration",
+    "backToApp": "Back to app",
+    "overviewTitle": "Beta overview",
+    "betaSummaryBadge": "Closed beta · {count} users · aggregate data",
+    "metricsAria": "Beta metrics",
+    "recentFeedbackTitle": "Recent reports",
+    "noFeedback": "No reports yet.",
+    "noFailedJobs": "No failed jobs in queue.",
+    "noTakedowns": "No takedown requests logged.",
+    "noAuditEntries": "No administrative actions logged.",
+    "privacyAuditNotice": "This console shows aggregate operational data only and never exposes private user content; every action is recorded in the audit log.",
+    "userSearchPlaceholder": "Search by email…",
+    "suspendUser": "Suspend",
+    "reactivateUser": "Reactivate",
+    "auditLogTitle": "Audit log",
+    "filterAll": "All",
+    "openScreenshot": "Open attached screenshot",
+    "retryButton": "Retry",
+    "nav": {
+      "overview": "Overview",
+      "users": "Users",
+      "feedback": "Reports",
+      "jobs": "Failed jobs",
+      "takedowns": "Takedown requests"
+    },
+    "metrics": {
+      "retention7d": "Users returning after 7 days",
+      "retention7dTarget": "target at least 40%",
+      "dailyCards": "Daily cards per active user",
+      "dailyCardsTarget": "target at least 10",
+      "docsHighlighted": "Items with at least one highlight",
+      "docsHighlightedTarget": "target at least 50%",
+      "onboardingDone": "Onboarding completed",
+      "onboardingDoneTarget": "target at least 70%",
+      "failedFiles": "Files failing processing",
+      "failedFilesTarget": "target under 2%",
+      "blockingReports": "Open blocking reports",
+      "blockingReportsTarget": "target zero",
+      "onTrack": "On track",
+      "needsAttention": "Needs attention"
+    },
+    "category": {
+      "bug": "Bug",
+      "blocking": "Blocking",
+      "suggestion": "Suggestion"
+    },
+    "feedbackStatus": {
+      "new": "New",
+      "in_progress": "In progress",
+      "closed": "Closed"
+    },
+    "userStatus": {
+      "active": "Active",
+      "suspended": "Suspended"
+    },
+    "usersTable": {
+      "email": "Email",
+      "plan": "Plan",
+      "storage": "Storage (docs / video)",
+      "lastActive": "Last active",
+      "status": "Status",
+      "action": "Action"
+    },
+    "jobsTable": {
+      "type": "Type",
+      "format": "Format",
+      "error": "Error",
+      "when": "When"
+    },
+    "takedownForm": {
+      "title": "Log takedown request",
+      "documentIdLabel": "Reported item ID",
+      "reporterEmailLabel": "Reporter email",
+      "reasonLabel": "Reason for request",
+      "submit": "Log & hide"
+    },
+    "takedownSteps": {
+      "registered": "Logged",
+      "hidden": "Hidden",
+      "notified": "User notified",
+      "closed": "Closed"
+    },
+    "takedownActions": {
+      "notifyUser": "Notify user",
+      "restore": "Restore item",
+      "remove": "Remove permanently"
     }
   }
 }

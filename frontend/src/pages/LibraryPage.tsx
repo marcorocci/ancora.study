@@ -107,7 +107,7 @@ export function LibraryPage() {
     return 'grid';
   });
 
-  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [addSheetOpen, setAddSheetOpen] = useState(() => searchParams.get('openAdd') === '1');
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [tagsSheetOpen, setTagsSheetOpen] = useState(false);
 
