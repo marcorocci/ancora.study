@@ -82,7 +82,7 @@
   },
   "legal": {
     "backToApp": "Indietro",
-    "lastUpdated": "Ultimo aggiornamento: 17 novembre 2026",
+    "lastUpdated": "Ultimo aggiornamento: 19 novembre 2026",
     "privacy": {
       "title": "Informativa sulla privacy (GDPR)",
       "intro": "Ancora è progettata per tenere privati i tuoi materiali di studio: ogni utente vede esclusivamente i propri file, sottolineature, note e flashcard.",
@@ -95,7 +95,78 @@
       "retentionTitle": "4. Conservazione e account inattivi",
       "retentionBody": "I dati restano attivi finché mantieni l'account. Quando elimini l'account, righe del database e file nello storage vengono cancellati subito (e spariscono dai backup cifrati entro 30 giorni). Per gli account gratuiti (Free) senza accessi per 12 mesi inviamo un avviso via email; dopo 13 mesi senza accessi i file caricati vengono rimossi, mentre un qualsiasi accesso azzera subito il conteggio.",
       "rightsTitle": "5. I tuoi diritti (esportazione e cancellazione)",
-      "rightsBody": "Dalla schermata Profilo puoi esportare in qualsiasi momento un archivio ZIP con tutte le tue note, sottolineature in Markdown e flashcard in CSV, oppure eliminare autonomamente l'intero account. Per richieste privacy o segnalazioni puoi scrivere a privacy@ancora.study."
+      "rightsBody": "Dalla schermata Profilo puoi esportare in qualsiasi momento un archivio ZIP con tutte le tue note, sottolineature in Markdown e flashcard in CSV, oppure eliminare autonomamente l'intero account. Per richieste privacy o segnalazioni puoi scrivere a privacy@ancora.study.",
+      "providersTitle": "Fornitori e responsabili del trattamento",
+      "providersCols": {
+        "provider": "Fornitore",
+        "data": "Cosa tratta",
+        "location": "Dove"
+      },
+      "providers": {
+        "vps": {
+          "name": "Fornitore della VPS",
+          "data": "Tutti i dati dell'applicazione e file caricati",
+          "where": "Unione Europea"
+        },
+        "backup": {
+          "name": "Storage esterno per i backup",
+          "data": "Backup cifrati (restic)",
+          "where": "Unione Europea"
+        },
+        "mailgun": {
+          "name": "Mailgun",
+          "data": "Indirizzo email e testo delle email di servizio",
+          "where": "Regione UE (api.eu.mailgun.net)"
+        },
+        "google": {
+          "name": "Google",
+          "data": "Accesso con Google, sottotitoli dei video YouTube propri",
+          "where": "Secondo le condizioni di Google"
+        },
+        "ai": {
+          "name": "OpenAI, Anthropic, OpenRouter",
+          "data": "Passaggi di testo e audio inviati su richiesta con la tua chiave",
+          "where": "Secondo le condizioni del provider, anche fuori UE"
+        }
+      },
+      "retentionCols": {
+        "data": "Dato",
+        "period": "Conservazione"
+      },
+      "retentionTable": {
+        "active": {
+          "item": "Account attivo",
+          "duration": "Finché l'account esiste"
+        },
+        "deletedAccount": {
+          "item": "Account eliminato",
+          "duration": "Dati e file cancellati subito; le copie nei backup cifrati spariscono entro 30 giorni"
+        },
+        "deletedItems": {
+          "item": "Elementi cancellati (sottolineature, note, carte)",
+          "duration": "Eliminati definitivamente dopo 30 giorni"
+        },
+        "inactiveFree": {
+          "item": "Account Free inattivi",
+          "duration": "Email di avviso dopo 12 mesi senza accessi e 30 giorni prima della scadenza; file cancellati dopo 13 mesi, esportazione possibile fino ad allora"
+        },
+        "logs": {
+          "item": "Log applicativi",
+          "duration": "30 giorni"
+        },
+        "aiUsage": {
+          "item": "Registro d'uso AI (senza testo)",
+          "duration": "24 mesi"
+        },
+        "reports": {
+          "item": "Segnalazioni e richieste di rimozione",
+          "duration": "24 mesi"
+        },
+        "tokens": {
+          "item": "Token di verifica e reimpostazione",
+          "duration": "Cancellati alla scadenza"
+        }
+      }
     },
     "terms": {
       "title": "Termini d'uso",
@@ -107,7 +178,7 @@
       "byokTitle": "3. Chiavi API personali (BYOK) e quote",
       "byokBody": "Se inserisci chiavi API personali (OpenRouter, OpenAI, Anthropic), resti responsabile dei consumi presso il rispettivo provider; le chiavi sono custodite cifrate e puoi rimuoverle in ogni momento. Nel piano Free lo spazio massimo è di 2 GB per i documenti (max 200 MB/file) e 5 GB per i video (max 2 ore e 2 GB/file).",
       "takedownTitle": "4. Segnalazioni e rimozione contenuti",
-      "takedownBody": "Eventuali segnalazioni di violazione dei diritti possono essere inviate a abuse@ancora.study indicando l'opera e la motivazione: prendiamo in carico ogni richiesta con tracciamento formale entro 7 giorni."
+      "takedownBody": "Eventuali segnalazioni di violazione dei diritti possono essere inviate all'indirizzo dedicato abuse@ancora.study indicando l'opera e la motivazione: ogni richiesta viene registrata formalmente, il contenuto segnalato può essere nascosto temporaneamente con avviso all'utente interessato e la pratica riceve risposta ed esito definitivo entro 7 giorni."
     }
   },
   "library": {
@@ -460,7 +531,23 @@
     "removeKey": "Rimuovi chiave",
     "aiUsageGroup": "Registro d'uso AI",
     "aiUsageSummary": "{requests} richieste · {inputTokens} token in ingresso · {outputTokens} in uscita",
-    "aiUsageEmpty": "Nessuna richiesta AI registrata finora."
+    "aiUsageEmpty": "Nessuna richiesta AI registrata finora.",
+    "adminLink": "Amministrazione",
+    "reportProblem": "Segnala un problema",
+    "feedbackSheet": {
+      "title": "Segnala un problema",
+      "description": "Raccontaci cosa non ha funzionato o cosa potremmo migliorare. Se vuoi, allega una schermata (PNG, JPEG o WebP fino a 5 MB).",
+      "bodyLabel": "Descrizione",
+      "bodyPlaceholder": "Descrivi cosa stavi facendo e cosa è successo…",
+      "screenshotLabel": "Schermata opzionale",
+      "submitButton": "Invia segnalazione",
+      "sentSuccess": "Segnalazione inviata. Grazie per aiutarci a migliorare Ancora!",
+      "categories": {
+        "bug": "Problema",
+        "blocking": "Bloccante",
+        "suggestion": "Suggerimento"
+      }
+    }
   },
   "ai": {
     "headerButton": "AI",
@@ -558,6 +645,128 @@
       "pasted": "trascrizione incollata",
       "transcribing": "trascrizione in corso",
       "noTranscript": "senza trascrizione"
+    }
+  },
+  "onboarding": {
+    "stepOfThree": "Passo {step} di 3",
+    "skip": "Salta",
+    "step1": {
+      "coverLabel": "Il tuo libro",
+      "title": "Carica il tuo primo libro o video",
+      "text": "PDF, EPUB, documenti Word, video e audio. Oppure incolla il link di un video YouTube.",
+      "primary": "Scegli un file",
+      "secondaryYoutube": "Incolla un link YouTube"
+    },
+    "step2": {
+      "quotePrefix": "Una frase sottolineata e",
+      "quoteHighlight": "ripassata al momento giusto",
+      "quoteSuffix": "resta con te molto più a lungo di una letta una volta sola.",
+      "title": "Sottolinea una frase",
+      "text": "Tieni premuto sul testo e trascina. Poi scegli un colore, aggiungi una nota o chiedi all’AI di spiegartela.",
+      "primary": "Ho capito"
+    },
+    "step3": {
+      "cardBadge": "Carta · da ripassare stasera",
+      "cardQuestion": "Che cosa fa durare più a lungo una frase letta?",
+      "cardAnswer": "Ripassarla al momento giusto.",
+      "title": "Crea la tua prima carta",
+      "text": "Da una sottolineatura tocca Flashcard. Ogni giorno Ancora ti propone le carte da ripassare, al momento giusto per ricordarle.",
+      "finish": "Inizia a studiare"
+    }
+  },
+  "shareTarget": {
+    "uploadingTitle": "Aggiunta del file condiviso alla libreria…",
+    "doneTitle": "Contenuto aggiunto alla libreria",
+    "errorTitle": "Impossibile importare il file condiviso",
+    "backToLibrary": "Torna alla libreria"
+  },
+  "admin": {
+    "navAria": "Amministrazione",
+    "backToApp": "Torna all'app",
+    "overviewTitle": "Panoramica della beta",
+    "betaSummaryBadge": "Beta chiusa · {count} utenti · dati aggregati",
+    "metricsAria": "Metriche della beta",
+    "recentFeedbackTitle": "Segnalazioni recenti",
+    "noFeedback": "Nessuna segnalazione presente.",
+    "noFailedJobs": "Nessun lavoro fallito in coda.",
+    "noTakedowns": "Nessuna richiesta di rimozione registrata.",
+    "noAuditEntries": "Nessuna azione amministrativa registrata.",
+    "privacyAuditNotice": "Il pannello mostra solo dati aggregati e mai il contenuto degli utenti; ogni azione finisce nel registro di audit.",
+    "userSearchPlaceholder": "Cerca per email…",
+    "suspendUser": "Sospendi",
+    "reactivateUser": "Riattiva",
+    "auditLogTitle": "Registro di audit",
+    "filterAll": "Tutte",
+    "openScreenshot": "Apri schermata allegata",
+    "retryButton": "Riprova",
+    "nav": {
+      "overview": "Panoramica",
+      "users": "Utenti",
+      "feedback": "Segnalazioni",
+      "jobs": "Lavori falliti",
+      "takedowns": "Richieste di rimozione"
+    },
+    "metrics": {
+      "retention7d": "Utenti che tornano dopo 7 giorni",
+      "retention7dTarget": "obiettivo almeno 40%",
+      "dailyCards": "Carte al giorno per utente attivo",
+      "dailyCardsTarget": "obiettivo almeno 10",
+      "docsHighlighted": "Contenuti con almeno una sottolineatura",
+      "docsHighlightedTarget": "obiettivo almeno 50%",
+      "onboardingDone": "Primo avvio completato",
+      "onboardingDoneTarget": "obiettivo almeno 70%",
+      "failedFiles": "File che falliscono l'elaborazione",
+      "failedFilesTarget": "obiettivo meno del 2%",
+      "blockingReports": "Segnalazioni bloccanti aperte",
+      "blockingReportsTarget": "obiettivo nessuna",
+      "onTrack": "In linea",
+      "needsAttention": "Da sistemare"
+    },
+    "category": {
+      "bug": "Problema",
+      "blocking": "Bloccante",
+      "suggestion": "Suggerimento"
+    },
+    "feedbackStatus": {
+      "new": "Nuova",
+      "in_progress": "In corso",
+      "closed": "Chiusa"
+    },
+    "userStatus": {
+      "active": "Attivo",
+      "suspended": "Sospeso"
+    },
+    "usersTable": {
+      "email": "Email",
+      "plan": "Piano",
+      "storage": "Spazio (doc / video)",
+      "lastActive": "Ultimo accesso",
+      "status": "Stato",
+      "action": "Azione"
+    },
+    "jobsTable": {
+      "type": "Tipo",
+      "format": "Formato",
+      "error": "Errore",
+      "when": "Quando"
+    },
+    "takedownForm": {
+      "title": "Registra richiesta di rimozione",
+      "documentIdLabel": "ID contenuto segnalato",
+      "reporterEmailLabel": "Email segnalante",
+      "reasonLabel": "Motivazione della richiesta",
+      "submit": "Registra e nascondi"
+    },
+    "takedownSteps": {
+      "registered": "Registrata",
+      "hidden": "Nascosta",
+      "notified": "Utente avvisato",
+      "closed": "Chiusa"
+    },
+    "takedownActions": {
+      "notifyUser": "Avvisa utente",
+      "restore": "Ripristina contenuto",
+      "remove": "Rimuovi definitivamente"
     }
   }
 }

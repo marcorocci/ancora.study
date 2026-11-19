@@ -1,0 +1,911 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
+import { useId, useState, type FormEvent } from 'react';
+import { Link, Navigate } from 'react-router';
+import { useAuth } from '../auth/AuthProvider';
+import { Button } from '../components/ui/Button';
+import { Chip } from '../components/ui/Chip';
+import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
+import { useI18n } from '../i18n/I18nProvider';
+import {
+  createAdminTakedownApi,
+  fetchAdminAuditLogApi,
+  fetchAdminFeedbackApi,
+  fetchAdminJobsApi,
+  fetchAdminTakedownsApi,
+  fetchAdminUsersApi,
+  fetchBetaMetricsApi,
+  patchAdminFeedbackApi,
+  patchAdminTakedownApi,
+  patchAdminUserStatusApi,
+  retryAdminJobApi,
+  type FeedbackStatus,
+} from '../lib/adminAndFeedbackApi';
+import { ApiError } from '../lib/api';
+
+type AdminTab = 'overview' | 'users' | 'feedback' | 'jobs' | 'takedowns';
+
+function formatGbShort(bytes: number): string {
+  const gb = bytes / (1024 * 1024 * 1024);
+  return gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+function formatShortDate(iso: string | null | undefined, locale: string): string {
+  if (!iso) {
+    return '—';
+  }
+  try {
+    return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+/**
+ * Pannello di amministrazione riservato al ruolo admin (F-90..F-94, Admin.dc.html).
+ * Mostra esclusivamente metriche aggregate e metadati operativi, mai contenuti privati degli utenti.
+ */
+export default function AdminPage() {
+  const { t, locale } = useI18n();
+  const { user, isLoading: authLoading } = useAuth();
+  const queryClient = useQueryClient();
+
+  const userSearchId = useId();
+  const tdDocInputId = useId();
+  const tdEmailInputId = useId();
+  const tdReasonInputId = useId();
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [userSearch, setUserSearch] = useState('');
+  const [feedbackFilter, setFeedbackFilter] = useState<'all' | FeedbackStatus>('all');
+  const [tdDocId, setTdDocId] = useState('');
+  const [tdReporterEmail, setTdReporterEmail] = useState('');
+  const [tdReason, setTdReason] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const isAdmin = user?.role === 'admin';
+
+  const metricsQuery = useQuery({
+    queryKey: ['admin', 'metrics'],
+    queryFn: fetchBetaMetricsApi,
+    enabled: Boolean(isAdmin),
+  });
+
+  const usersQuery = useQuery({
+    queryKey: ['admin', 'users', userSearch],
+    queryFn: () => fetchAdminUsersApi(userSearch),
+    enabled: Boolean(isAdmin && activeTab === 'users'),
+  });
+
+  const feedbackQuery = useQuery({
+    queryKey: ['admin', 'feedback', feedbackFilter],
+    queryFn: () => fetchAdminFeedbackApi(feedbackFilter),
+    enabled: Boolean(isAdmin && (activeTab === 'overview' || activeTab === 'feedback')),
+  });
+
+  const jobsQuery = useQuery({
+    queryKey: ['admin', 'jobs'],
+    queryFn: () => fetchAdminJobsApi('failed'),
+    enabled: Boolean(isAdmin && (activeTab === 'overview' || activeTab === 'jobs')),
+  });
+
+  const takedownsQuery = useQuery({
+    queryKey: ['admin', 'takedowns'],
+    queryFn: fetchAdminTakedownsApi,
+    enabled: Boolean(isAdmin && activeTab === 'takedowns'),
+  });
+
+  const auditQuery = useQuery({
+    queryKey: ['admin', 'audit'],
+    queryFn: fetchAdminAuditLogApi,
+    enabled: Boolean(isAdmin && (activeTab === 'users' || activeTab === 'takedowns')),
+  });
+
+  const invalidateAllAdmin = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['admin'] });
+  };
+
+  const userStatusMut = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: 'active' | 'suspended' }) =>
+      patchAdminUserStatusApi(id, status),
+    onSuccess: () => {
+      setActionError(null);
+      void invalidateAllAdmin();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : t('states.errorDefault')),
+  });
+
+  const feedbackStatusMut = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: FeedbackStatus }) =>
+      patchAdminFeedbackApi(id, status),
+    onSuccess: () => {
+      setActionError(null);
+      void invalidateAllAdmin();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : t('states.errorDefault')),
+  });
+
+  const retryJobMut = useMutation({
+    mutationFn: (jobId: string) => retryAdminJobApi(jobId),
+    onSuccess: () => {
+      setActionError(null);
+      void invalidateAllAdmin();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : t('states.errorDefault')),
+  });
+
+  const createTakedownMut = useMutation({
+    mutationFn: createAdminTakedownApi,
+    onSuccess: () => {
+      setActionError(null);
+      setTdDocId('');
+      setTdReporterEmail('');
+      setTdReason('');
+      void invalidateAllAdmin();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : t('states.errorDefault')),
+  });
+
+  const patchTakedownMut = useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: { notifyUser?: boolean; decision?: 'remove' | 'restore'; decisionNote?: string };
+    }) => patchAdminTakedownApi(id, payload),
+    onSuccess: () => {
+      setActionError(null);
+      void invalidateAllAdmin();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : t('states.errorDefault')),
+  });
+
+  if (authLoading) {
+    return <LoadingState />;
+  }
+
+  if (!user || !isAdmin) {
+    return <Navigate to="/library" replace />;
+  }
+
+  const handleCreateTakedown = (e: FormEvent) => {
+    e.preventDefault();
+    if (!tdDocId.trim() || !tdReporterEmail.trim() || !tdReason.trim()) {
+      return;
+    }
+    createTakedownMut.mutate({
+      documentId: tdDocId.trim(),
+      reporterEmail: tdReporterEmail.trim(),
+      reason: tdReason.trim(),
+      notifyUser: true,
+    });
+  };
+
+  const metrics = metricsQuery.data;
+
+  const navItems: Array<{ id: AdminTab; label: string; badge?: number; amberBadge?: boolean }> = [
+    { id: 'overview', label: t('admin.nav.overview') },
+    { id: 'users', label: t('admin.nav.users') },
+    {
+      id: 'feedback',
+      label: t('admin.nav.feedback'),
+      badge: metrics?.openFeedbackCount,
+      amberBadge: true,
+    },
+    { id: 'jobs', label: t('admin.nav.jobs'), badge: metrics?.failedJobsCount },
+    { id: 'takedowns', label: t('admin.nav.takedowns'), badge: metrics?.openTakedownsCount },
+  ];
+
+  return (
+    <div
+      data-testid="admin-console-root"
+      className="min-h-screen bg-paper text-text flex flex-col sidebar:flex-row"
+    >
+      {/* Barra di navigazione laterale blu inchiostro (Admin.dc.html righe 23-34) */}
+      <nav
+        aria-label={t('admin.navAria')}
+        className="w-full sidebar:w-[250px] shrink-0 bg-ink-solid text-on-ink p-4 sidebar:py-6 sidebar:px-4 flex flex-col gap-1"
+      >
+        <div className="flex items-center justify-between sidebar:justify-start gap-2.5 px-2 pb-3 sidebar:pb-5">
+          <div className="flex items-center gap-2.5">
+            <span className="font-reading text-2xl font-semibold text-on-ink">ancora</span>
+            <span
+              className="text-[11px] font-semibold px-2 py-0.5 rounded-pill"
+              style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+            >
+              admin
+            </span>
+          </div>
+
+          <Link
+            to="/library"
+            className="sidebar:hidden min-h-touch px-3 rounded-md inline-flex items-center gap-1.5 text-xs text-on-ink no-underline"
+            style={{ backgroundColor: 'rgba(255,255,255,0.14)' }}
+          >
+            <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
+            <span>{t('admin.backToApp')}</span>
+          </Link>
+        </div>
+
+        <div className="flex sidebar:flex-col gap-1 overflow-x-auto">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`admin-tab-${item.id}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveTab(item.id)}
+                className="min-h-touch px-3 rounded-lg border-0 flex items-center gap-2 text-sm cursor-pointer whitespace-nowrap text-left"
+                style={{
+                  backgroundColor: active ? 'rgba(255,255,255,0.16)' : 'transparent',
+                  color: active ? '#FFFFFF' : '#DCE4EF',
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                <span className="flex-grow">{item.label}</span>
+                {typeof item.badge === 'number' && item.badge > 0 && (
+                  <span
+                    className="text-xs font-semibold px-2 py-0.5 rounded-pill"
+                    style={
+                      item.amberBadge
+                        ? { backgroundColor: '#F2B544', color: '#1E2228' }
+                        : { backgroundColor: 'rgba(255,255,255,0.22)', color: '#FFFFFF' }
+                    }
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <Link
+          to="/library"
+          className="hidden sidebar:inline-flex mt-6 min-h-touch px-3 rounded-lg items-center gap-1.5 text-xs no-underline"
+          style={{ color: '#DCE4EF' }}
+        >
+          <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
+          <span>{t('admin.backToApp')}</span>
+        </Link>
+      </nav>
+
+      {/* Area principale (Admin.dc.html righe 36-85) */}
+      <main className="flex-grow min-w-0 p-5 sidebar:p-8 flex flex-col gap-6 max-w-[1180px]">
+        {actionError && (
+          <div
+            role="alert"
+            className="p-3 rounded-lg bg-surface border border-danger-border text-danger text-sm"
+          >
+            {actionError}
+          </div>
+        )}
+
+        {activeTab === 'overview' && (
+          <>
+            <header className="flex flex-wrap items-center gap-3">
+              <h1 className="m-0 flex-grow text-3xl font-bold text-text">
+                {t('admin.overviewTitle')}
+              </h1>
+              {metrics && (
+                <span className="text-xs font-medium px-3 py-1.5 bg-surface border border-border rounded-pill text-text">
+                  {t('admin.betaSummaryBadge', { count: String(metrics.totalUsers) })}
+                </span>
+              )}
+            </header>
+
+            {metricsQuery.isLoading ? (
+              <LoadingState />
+            ) : metricsQuery.isError || !metrics ? (
+              <ErrorState
+                message={t('states.errorDefault')}
+                onRetry={() => void metricsQuery.refetch()}
+              />
+            ) : (
+              <>
+                <section
+                  aria-label={t('admin.metricsAria')}
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
+                >
+                  <MetricCard
+                    label={t('admin.metrics.retention7d')}
+                    value={`${metrics.retention7dPercent}%`}
+                    ok={metrics.retention7dPercent >= 40}
+                    target={t('admin.metrics.retention7dTarget')}
+                    okLabel={t('admin.metrics.onTrack')}
+                    warnLabel={t('admin.metrics.needsAttention')}
+                  />
+                  <MetricCard
+                    label={t('admin.metrics.dailyCards')}
+                    value={String(metrics.dailyReviewsPerActiveUser)}
+                    ok={metrics.dailyReviewsPerActiveUser >= 10}
+                    target={t('admin.metrics.dailyCardsTarget')}
+                    okLabel={t('admin.metrics.onTrack')}
+                    warnLabel={t('admin.metrics.needsAttention')}
+                  />
+                  <MetricCard
+                    label={t('admin.metrics.docsHighlighted')}
+                    value={`${metrics.documentsWithHighlightPercent}%`}
+                    ok={metrics.documentsWithHighlightPercent >= 50}
+                    target={t('admin.metrics.docsHighlightedTarget')}
+                    okLabel={t('admin.metrics.onTrack')}
+                    warnLabel={t('admin.metrics.needsAttention')}
+                  />
+                  <MetricCard
+                    label={t('admin.metrics.onboardingDone')}
+                    value={`${metrics.onboardingCompletedPercent}%`}
+                    ok={metrics.onboardingCompletedPercent >= 70}
+                    target={t('admin.metrics.onboardingDoneTarget')}
+                    okLabel={t('admin.metrics.onTrack')}
+                    warnLabel={t('admin.metrics.needsAttention')}
+                  />
+                  <MetricCard
+                    label={t('admin.metrics.failedFiles')}
+                    value={`${metrics.failedProcessingPercent}%`}
+                    ok={metrics.failedProcessingPercent < 2}
+                    target={t('admin.metrics.failedFilesTarget')}
+                    okLabel={t('admin.metrics.onTrack')}
+                    warnLabel={t('admin.metrics.needsAttention')}
+                  />
+                  <MetricCard
+                    label={t('admin.metrics.blockingReports')}
+                    value={String(metrics.openBlockingFeedbackCount)}
+                    ok={metrics.openBlockingFeedbackCount === 0}
+                    dangerBorder={metrics.openBlockingFeedbackCount > 0}
+                    target={t('admin.metrics.blockingReportsTarget')}
+                    okLabel={t('admin.metrics.onTrack')}
+                    warnLabel={t('admin.metrics.needsAttention')}
+                  />
+                </section>
+
+                <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
+                  <section
+                    aria-labelledby="overview-jobs-heading"
+                    className="lg:col-span-3 bg-surface border border-border rounded-lg p-4 flex flex-col gap-3"
+                  >
+                    <h2 id="overview-jobs-heading" className="m-0 text-base font-semibold text-text">
+                      {t('admin.nav.jobs')}
+                    </h2>
+                    <JobsTable
+                      jobs={jobsQuery.data ?? []}
+                      locale={locale}
+                      retrying={retryJobMut.isPending}
+                      onRetry={(id) => retryJobMut.mutate(id)}
+                    />
+                  </section>
+
+                  <section
+                    aria-labelledby="overview-feedback-heading"
+                    className="lg:col-span-2 bg-surface border border-border rounded-lg p-4 flex flex-col gap-2.5"
+                  >
+                    <h2
+                      id="overview-feedback-heading"
+                      className="m-0 text-base font-semibold text-text"
+                    >
+                      {t('admin.recentFeedbackTitle')}
+                    </h2>
+                    {(feedbackQuery.data ?? []).length === 0 ? (
+                      <p className="m-0 text-sm text-text-muted py-2">{t('admin.noFeedback')}</p>
+                    ) : (
+                      (feedbackQuery.data ?? []).slice(0, 4).map((fb) => (
+                        <div
+                          key={fb.id}
+                          className="py-2.5 border-b border-divider last:border-b-0 flex flex-col gap-1"
+                        >
+                          <span className="text-sm text-text leading-snug">{fb.body}</span>
+                          <span className="text-xs text-text-muted flex flex-wrap gap-1.5">
+                            {fb.category === 'blocking' && (
+                              <strong className="text-danger">{t('admin.category.blocking')}</strong>
+                            )}
+                            <span>
+                              · {t(`admin.feedbackStatus.${fb.status}`)}
+                              {fb.platform ? ` · ${fb.platform}` : ''} ·{' '}
+                              {formatShortDate(fb.createdAt, locale)}
+                            </span>
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </section>
+                </div>
+              </>
+            )}
+
+            <p className="m-0 text-xs text-text-muted">{t('admin.privacyAuditNotice')}</p>
+          </>
+        )}
+
+        {activeTab === 'users' && (
+          <section className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 className="m-0 text-2xl font-bold text-text">{t('admin.nav.users')}</h1>
+              <div className="flex items-center gap-2">
+                <label htmlFor={userSearchId} className="sr-only">
+                  {t('admin.userSearchPlaceholder')}
+                </label>
+                <input
+                  id={userSearchId}
+                  type="search"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder={t('admin.userSearchPlaceholder')}
+                  className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
+                />
+              </div>
+            </div>
+
+            {usersQuery.isLoading ? (
+              <LoadingState />
+            ) : (
+              <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+                <table className="w-full border-collapse min-w-[640px] text-sm">
+                  <thead>
+                    <tr className="border-b border-divider text-xs uppercase text-text-muted">
+                      <th className="p-3 text-left">{t('admin.usersTable.email')}</th>
+                      <th className="p-3 text-left">{t('admin.usersTable.plan')}</th>
+                      <th className="p-3 text-left">{t('admin.usersTable.storage')}</th>
+                      <th className="p-3 text-left">{t('admin.usersTable.lastActive')}</th>
+                      <th className="p-3 text-left">{t('admin.usersTable.status')}</th>
+                      <th className="p-3 text-right">{t('admin.usersTable.action')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(usersQuery.data?.items ?? []).map((u) => {
+                      const suspended = u.status === 'suspended';
+                      const isSelf = u.id === user.id;
+                      return (
+                        <tr key={u.id} className="border-b border-divider last:border-b-0">
+                          <td className="p-3 font-medium text-text">
+                            {u.email}
+                            {u.role === 'admin' && (
+                              <span className="ml-2 text-xs font-semibold text-ink">(admin)</span>
+                            )}
+                          </td>
+                          <td className="p-3 uppercase text-xs font-semibold text-text-muted">
+                            {u.plan}
+                          </td>
+                          <td className="p-3 text-text-muted tabular-nums">
+                            {formatGbShort(u.storageUsedBytes)} / {formatGbShort(u.videoUsedBytes)}
+                          </td>
+                          <td className="p-3 text-text-muted whitespace-nowrap">
+                            {formatShortDate(u.lastActiveAt, locale)}
+                          </td>
+                          <td className="p-3">
+                            <span
+                              className={`text-xs font-semibold ${
+                                suspended ? 'text-danger' : 'text-success'
+                              }`}
+                            >
+                              {suspended ? t('admin.userStatus.suspended') : t('admin.userStatus.active')}
+                            </span>
+                          </td>
+                          <td className="p-3 text-right">
+                            {!isSelf && (
+                              <Button
+                                type="button"
+                                variant={suspended ? 'secondary' : 'danger'}
+                                data-testid={`admin-toggle-user-${u.id}`}
+                                disabled={userStatusMut.isPending}
+                                onClick={() =>
+                                  userStatusMut.mutate({
+                                    id: u.id,
+                                    status: suspended ? 'active' : 'suspended',
+                                  })
+                                }
+                              >
+                                {suspended ? t('admin.reactivateUser') : t('admin.suspendUser')}
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <section className="bg-surface border border-border rounded-lg p-4 flex flex-col gap-2">
+              <h2 className="m-0 text-base font-semibold text-text">{t('admin.auditLogTitle')}</h2>
+              {(auditQuery.data ?? []).length === 0 ? (
+                <p className="m-0 text-sm text-text-muted">{t('admin.noAuditEntries')}</p>
+              ) : (
+                <div className="flex flex-col gap-1.5 max-h-[260px] overflow-y-auto text-xs">
+                  {(auditQuery.data ?? []).map((entry) => (
+                    <div
+                      key={entry.id}
+                      data-testid="admin-audit-row"
+                      className="py-1.5 border-b border-divider last:border-b-0 flex flex-wrap justify-between gap-2"
+                    >
+                      <span>
+                        <strong className="text-ink">{entry.action}</strong> · {entry.targetType}:
+                        {entry.targetId.slice(0, 8)}
+                      </span>
+                      <span className="text-text-muted">
+                        {entry.adminEmail ?? 'admin'} · {formatShortDate(entry.createdAt, locale)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </section>
+        )}
+
+        {activeTab === 'feedback' && (
+          <section className="flex flex-col gap-4">
+            <h1 className="m-0 text-2xl font-bold text-text">{t('admin.nav.feedback')}</h1>
+
+            <div className="flex flex-wrap gap-2">
+              {(['all', 'new', 'in_progress', 'closed'] as const).map((st) => (
+                <Chip
+                  key={st}
+                  active={feedbackFilter === st}
+                  onClick={() => setFeedbackFilter(st)}
+                >
+                  {st === 'all' ? t('admin.filterAll') : t(`admin.feedbackStatus.${st}`)}
+                </Chip>
+              ))}
+            </div>
+
+            {feedbackQuery.isLoading ? (
+              <LoadingState />
+            ) : (feedbackQuery.data ?? []).length === 0 ? (
+              <p className="m-0 text-sm text-text-muted">{t('admin.noFeedback')}</p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {(feedbackQuery.data ?? []).map((fb) => (
+                  <article
+                    key={fb.id}
+                    data-testid={`admin-feedback-card-${fb.id}`}
+                    className="bg-surface border border-border rounded-lg p-4 flex flex-col gap-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+                      <span>
+                        <strong
+                          className={fb.category === 'blocking' ? 'text-danger' : 'text-ink'}
+                        >
+                          {t(`admin.category.${fb.category}`)}
+                        </strong>{' '}
+                        · {fb.reporterEmail ?? '—'}
+                        {fb.platform ? ` · ${fb.platform}` : ''}
+                        {fb.page ? ` · ${fb.page}` : ''}
+                      </span>
+                      <span>{formatShortDate(fb.createdAt, locale)}</span>
+                    </div>
+
+                    <p className="m-0 text-base text-text leading-relaxed">{fb.body}</p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {fb.hasScreenshot ? (
+                        <a
+                          href={`/api/v1/admin/feedback/${encodeURIComponent(fb.id)}/screenshot`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="min-h-touch inline-flex items-center gap-1.5 text-sm font-semibold text-ink no-underline hover:underline"
+                        >
+                          <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
+                          <span>{t('admin.openScreenshot')}</span>
+                        </a>
+                      ) : (
+                        <span />
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['new', 'in_progress', 'closed'] as const).map((st) => (
+                          <Chip
+                            key={st}
+                            data-testid={`admin-feedback-${fb.id}-status-${st}`}
+                            active={fb.status === st}
+                            disabled={feedbackStatusMut.isPending}
+                            onClick={() => feedbackStatusMut.mutate({ id: fb.id, status: st })}
+                          >
+                            {t(`admin.feedbackStatus.${st}`)}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === 'jobs' && (
+          <section className="flex flex-col gap-4">
+            <h1 className="m-0 text-2xl font-bold text-text">{t('admin.nav.jobs')}</h1>
+            <div className="bg-surface border border-border rounded-lg p-4">
+              <JobsTable
+                jobs={jobsQuery.data ?? []}
+                locale={locale}
+                retrying={retryJobMut.isPending}
+                onRetry={(id) => retryJobMut.mutate(id)}
+              />
+            </div>
+          </section>
+        )}
+
+        {activeTab === 'takedowns' && (
+          <section className="flex flex-col gap-5">
+            <h1 className="m-0 text-2xl font-bold text-text">{t('admin.nav.takedowns')}</h1>
+
+            <form
+              onSubmit={handleCreateTakedown}
+              className="bg-surface border border-border rounded-lg p-4 flex flex-col gap-3"
+            >
+              <div className="flex items-center gap-2 text-base font-semibold text-text">
+                <ShieldAlert size={18} strokeWidth={2} className="text-ink" aria-hidden="true" />
+                <span>{t('admin.takedownForm.title')}</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor={tdDocInputId} className="text-xs font-semibold text-text">
+                    {t('admin.takedownForm.documentIdLabel')}
+                  </label>
+                  <input
+                    id={tdDocInputId}
+                    data-testid="admin-takedown-doc-id"
+                    type="text"
+                    required
+                    value={tdDocId}
+                    onChange={(e) => setTdDocId(e.target.value)}
+                    placeholder="00000000-0000-0000-0000-000000000000"
+                    className="min-h-touch px-3 rounded-lg bg-paper border border-border-strong text-sm text-text"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor={tdEmailInputId} className="text-xs font-semibold text-text">
+                    {t('admin.takedownForm.reporterEmailLabel')}
+                  </label>
+                  <input
+                    id={tdEmailInputId}
+                    data-testid="admin-takedown-email"
+                    type="email"
+                    required
+                    value={tdReporterEmail}
+                    onChange={(e) => setTdReporterEmail(e.target.value)}
+                    placeholder="legal@editore.it"
+                    className="min-h-touch px-3 rounded-lg bg-paper border border-border-strong text-sm text-text"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={tdReasonInputId} className="text-xs font-semibold text-text">
+                  {t('admin.takedownForm.reasonLabel')}
+                </label>
+                <textarea
+                  id={tdReasonInputId}
+                  data-testid="admin-takedown-reason"
+                  rows={2}
+                  required
+                  value={tdReason}
+                  onChange={(e) => setTdReason(e.target.value)}
+                  className="p-3 rounded-lg bg-paper border border-border-strong text-sm text-text"
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  data-testid="admin-takedown-submit"
+                  disabled={createTakedownMut.isPending}
+                >
+                  {t('admin.takedownForm.submit')}
+                </Button>
+              </div>
+            </form>
+
+            {takedownsQuery.isLoading ? (
+              <LoadingState />
+            ) : (takedownsQuery.data ?? []).length === 0 ? (
+              <p className="m-0 text-sm text-text-muted">{t('admin.noTakedowns')}</p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {(takedownsQuery.data ?? []).map((td) => (
+                  <article
+                    key={td.id}
+                    data-testid={`admin-takedown-card-${td.id}`}
+                    className="bg-surface border border-border rounded-lg p-4 flex flex-col gap-3"
+                  >
+                    <div className="flex flex-wrap justify-between gap-2 text-xs text-text-muted">
+                      <span>
+                        <strong className="text-ink uppercase">{td.status}</strong> ·{' '}
+                        {td.reporterEmail}
+                        {td.documentId ? ` · doc ${td.documentId.slice(0, 8)}` : ''}
+                      </span>
+                      <span>{formatShortDate(td.createdAt, locale)}</span>
+                    </div>
+
+                    <p className="m-0 text-sm text-text">{td.reason}</p>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-text-muted bg-surface-muted p-2.5 rounded-md">
+                      <span>
+                        {t('admin.takedownSteps.registered')}:{' '}
+                        <strong className="text-text">{formatShortDate(td.createdAt, locale)}</strong>
+                      </span>
+                      <span>
+                        {t('admin.takedownSteps.hidden')}:{' '}
+                        <strong className="text-text">
+                          {formatShortDate(td.contentHiddenAt, locale)}
+                        </strong>
+                      </span>
+                      <span>
+                        {t('admin.takedownSteps.notified')}:{' '}
+                        <strong className="text-text">
+                          {formatShortDate(td.userNotifiedAt, locale)}
+                        </strong>
+                      </span>
+                      <span>
+                        {t('admin.takedownSteps.closed')}:{' '}
+                        <strong className="text-text">{formatShortDate(td.closedAt, locale)}</strong>
+                      </span>
+                    </div>
+
+                    {!td.closedAt && (
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {!td.userNotifiedAt && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={patchTakedownMut.isPending}
+                            onClick={() =>
+                              patchTakedownMut.mutate({ id: td.id, payload: { notifyUser: true } })
+                            }
+                          >
+                            {t('admin.takedownActions.notifyUser')}
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          data-testid={`admin-takedown-restore-${td.id}`}
+                          disabled={patchTakedownMut.isPending}
+                          onClick={() =>
+                            patchTakedownMut.mutate({
+                              id: td.id,
+                              payload: { decision: 'restore' },
+                            })
+                          }
+                        >
+                          {t('admin.takedownActions.restore')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          data-testid={`admin-takedown-remove-${td.id}`}
+                          disabled={patchTakedownMut.isPending}
+                          onClick={() =>
+                            patchTakedownMut.mutate({
+                              id: td.id,
+                              payload: { decision: 'remove' },
+                            })
+                          }
+                        >
+                          {t('admin.takedownActions.remove')}
+                        </Button>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  ok,
+  target,
+  okLabel,
+  warnLabel,
+  dangerBorder = false,
+}: {
+  label: string;
+  value: string;
+  ok: boolean;
+  target: string;
+  okLabel: string;
+  warnLabel: string;
+  dangerBorder?: boolean;
+}) {
+  return (
+    <div
+      className={`p-4 bg-surface rounded-lg border flex flex-col gap-1.5 ${
+        dangerBorder ? 'border-danger-border' : 'border-border'
+      }`}
+    >
+      <span className="text-xs text-text-muted">{label}</span>
+      <span className="text-3xl font-bold text-text tabular-nums">{value}</span>
+      <span className={`text-xs font-semibold ${ok ? 'text-success' : 'text-danger'}`}>
+        {ok ? okLabel : warnLabel} · {target}
+      </span>
+    </div>
+  );
+}
+
+function JobsTable({
+  jobs,
+  locale,
+  retrying,
+  onRetry,
+}: {
+  jobs: Array<{
+    id: string;
+    type: string;
+    documentId: string | null;
+    documentFormat: string | null;
+    error: string | null;
+    updatedAt: string;
+  }>;
+  locale: string;
+  retrying: boolean;
+  onRetry: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  if (jobs.length === 0) {
+    return <p className="m-0 text-sm text-text-muted py-2">{t('admin.noFailedJobs')}</p>;
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse min-w-[500px] text-sm">
+        <thead>
+          <tr className="border-b border-divider text-xs uppercase text-text-muted">
+            <th className="py-2 px-3 text-left">{t('admin.jobsTable.type')}</th>
+            <th className="py-2 px-3 text-left">{t('admin.jobsTable.format')}</th>
+            <th className="py-2 px-3 text-left">{t('admin.jobsTable.error')}</th>
+            <th className="py-2 px-3 text-left">{t('admin.jobsTable.when')}</th>
+            <th className="py-2 px-3 text-right">
+              <span className="sr-only">{t('admin.retryButton')}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {jobs.map((job) => (
+            <tr key={job.id} className="border-b border-divider last:border-b-0">
+              <td className="py-2.5 px-3 font-medium text-text">{job.type}</td>
+              <td className="py-2.5 px-3 text-text-muted uppercase">
+                {job.documentFormat ?? '—'}
+                {job.documentId ? ` · #${job.documentId.slice(0, 6)}` : ''}
+              </td>
+              <td className="py-2.5 px-3 text-text">{job.error ?? '—'}</td>
+              <td className="py-2.5 px-3 text-text-muted whitespace-nowrap">
+                {formatShortDate(job.updatedAt, locale)}
+              </td>
+              <td className="py-2.5 px-3 text-right">
+                <button
+                  type="button"
+                  data-testid={`admin-retry-job-${job.id}`}
+                  disabled={retrying}
+                  onClick={() => onRetry(job.id)}
+                  className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw size={14} strokeWidth={2} aria-hidden="true" />
+                  <span>{t('admin.retryButton')}</span>
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

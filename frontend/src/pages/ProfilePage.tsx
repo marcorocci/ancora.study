@@ -1,5 +1,5 @@
-import { ChevronRight, Download, LogOut, Trash2 } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import { ChevronRight, Download, LogOut, MessageSquareWarning, Shield, Trash2 } from 'lucide-react';
+import { type ChangeEvent, type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { SwitchRow } from '../components/ui/SwitchRow';
 import { useI18n, type Locale } from '../i18n/I18nProvider';
+import { type FeedbackCategory, submitFeedbackApi } from '../lib/adminAndFeedbackApi';
 import {
   type AiModelOption,
   type AiProviderId,
@@ -82,6 +83,8 @@ export function ProfilePage() {
   const reminderTimeInputId = useId();
   const timezoneSelectId = useId();
   const retentionSelectId = useId();
+  const feedbackBodyId = useId();
+  const feedbackScreenshotId = useId();
 
   const [pushReminder, setPushReminder] = useState(false);
   const [emailReminder, setEmailReminder] = useState(false);
@@ -107,6 +110,45 @@ export function ProfilePage() {
   const [deleting, setDeleting] = useState(false);
   const [youtubeBusy, setYoutubeBusy] = useState(false);
   const [youtubeError, setYoutubeError] = useState<string | null>(null);
+
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] = useState<FeedbackCategory>('bug');
+  const [feedbackBody, setFeedbackBody] = useState('');
+  const [feedbackScreenshot, setFeedbackScreenshot] = useState<File | null>(null);
+  const [feedbackSending, setFeedbackSending] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackSentNotice, setFeedbackSentNotice] = useState(false);
+
+  const handleFeedbackFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    setFeedbackScreenshot(file);
+  };
+
+  const handleFeedbackSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!feedbackBody.trim()) {
+      return;
+    }
+    setFeedbackSending(true);
+    setFeedbackError(null);
+    try {
+      await submitFeedbackApi({
+        category: feedbackCategory,
+        body: feedbackBody.trim(),
+        page: '/profile',
+        screenshotFile: feedbackScreenshot,
+      });
+      setFeedbackOpen(false);
+      setFeedbackBody('');
+      setFeedbackScreenshot(null);
+      setFeedbackCategory('bug');
+      setFeedbackSentNotice(true);
+    } catch (err) {
+      setFeedbackError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setFeedbackSending(false);
+    }
+  };
 
   const refreshAiState = useCallback(async () => {
     if (!user) {
@@ -819,19 +861,52 @@ export function ProfilePage() {
           {t('profile.accountGroup')}
         </h2>
         <div className="bg-surface border border-border rounded-lg flex flex-col">
-          {user && (
-            <button
-              type="button"
-              onClick={() => void handleExport()}
-              disabled={exporting}
-              className="min-h-touch w-full flex items-center justify-between gap-2 px-3.5 bg-transparent border-0 border-b border-divider text-left text-base text-text cursor-pointer hover:bg-surface-muted"
+          {user?.role === 'admin' && (
+            <Link
+              to="/admin"
+              data-testid="profile-admin-link"
+              className="min-h-touch flex items-center justify-between gap-2 px-3.5 border-b border-divider no-underline text-base font-semibold text-ink hover:bg-surface-muted"
             >
               <span className="flex items-center gap-2.5">
-                <Download size={18} strokeWidth={2} className="text-ink" aria-hidden="true" />
-                <span>{exporting ? t('profile.exportingData') : t('profile.exportData')}</span>
+                <Shield size={18} strokeWidth={2} className="text-ink" aria-hidden="true" />
+                <span>{t('profile.adminLink')}</span>
               </span>
               <ChevronRight size={16} strokeWidth={2} className="text-text-muted" aria-hidden="true" />
-            </button>
+            </Link>
+          )}
+
+          {user && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleExport()}
+                disabled={exporting}
+                className="min-h-touch w-full flex items-center justify-between gap-2 px-3.5 bg-transparent border-0 border-b border-divider text-left text-base text-text cursor-pointer hover:bg-surface-muted"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Download size={18} strokeWidth={2} className="text-ink" aria-hidden="true" />
+                  <span>{exporting ? t('profile.exportingData') : t('profile.exportData')}</span>
+                </span>
+                <ChevronRight size={16} strokeWidth={2} className="text-text-muted" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                data-testid="profile-report-problem-button"
+                onClick={() => {
+                  setFeedbackError(null);
+                  setFeedbackSentNotice(false);
+                  setFeedbackOpen(true);
+                }}
+                className="min-h-touch w-full flex items-center justify-between gap-2 px-3.5 bg-transparent border-0 border-b border-divider text-left text-base text-text cursor-pointer hover:bg-surface-muted"
+              >
+                <span className="flex items-center gap-2.5">
+                  <MessageSquareWarning size={18} strokeWidth={2} className="text-ink" aria-hidden="true" />
+                  <span>{t('profile.reportProblem')}</span>
+                </span>
+                <ChevronRight size={16} strokeWidth={2} className="text-text-muted" aria-hidden="true" />
+              </button>
+            </>
           )}
 
           <Link
@@ -874,6 +949,15 @@ export function ProfilePage() {
             </>
           )}
         </div>
+        {feedbackSentNotice && (
+          <p
+            role="status"
+            data-testid="profile-feedback-sent-banner"
+            className="m-0 p-3 rounded-lg bg-surface border border-border text-sm font-medium text-success"
+          >
+            {t('profile.feedbackSheet.sentSuccess')}
+          </p>
+        )}
       </section>
 
       {/* Foglio gestione chiave BYOK (F-40, NF-04) */}
@@ -950,6 +1034,88 @@ export function ProfilePage() {
                 {savingKey ? t('profile.verifyingKey') : t('profile.verifyAndSaveKey')}
               </Button>
             </div>
+          </div>
+        </form>
+      </BottomSheet>
+
+      <BottomSheet
+        open={feedbackOpen}
+        onOpenChange={setFeedbackOpen}
+        title={t('profile.feedbackSheet.title')}
+        closeLabel={t('profile.deleteDialog.cancel')}
+      >
+        <form onSubmit={(e) => void handleFeedbackSubmit(e)} className="flex flex-col gap-3.5">
+          <p className="m-0 text-xs text-text-muted leading-relaxed">
+            {t('profile.feedbackSheet.description')}
+          </p>
+
+          {feedbackError && (
+            <div
+              role="alert"
+              className="p-3 rounded-md border border-danger-border bg-surface text-danger text-sm"
+            >
+              {feedbackError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {(['bug', 'blocking', 'suggestion'] as const).map((cat) => (
+              <Chip
+                key={cat}
+                data-testid={`feedback-category-${cat}`}
+                active={feedbackCategory === cat}
+                onClick={() => setFeedbackCategory(cat)}
+              >
+                {t(`profile.feedbackSheet.categories.${cat}`)}
+              </Chip>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={feedbackBodyId} className="text-sm font-semibold text-text">
+              {t('profile.feedbackSheet.bodyLabel')}
+            </label>
+            <textarea
+              id={feedbackBodyId}
+              data-testid="feedback-body-input"
+              rows={4}
+              required
+              maxLength={4000}
+              value={feedbackBody}
+              onChange={(e) => setFeedbackBody(e.target.value)}
+              placeholder={t('profile.feedbackSheet.bodyPlaceholder')}
+              className="p-3 rounded-lg border border-border-strong bg-paper text-sm text-text"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={feedbackScreenshotId} className="text-sm font-semibold text-text">
+              {t('profile.feedbackSheet.screenshotLabel')}
+            </label>
+            <input
+              id={feedbackScreenshotId}
+              data-testid="feedback-screenshot-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleFeedbackFileChange}
+              className="min-h-touch px-2.5 py-2 rounded-lg border border-border bg-paper text-xs text-text"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="secondary" onClick={() => setFeedbackOpen(false)}>
+              {t('profile.deleteDialog.cancel')}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              data-testid="feedback-submit-button"
+              disabled={feedbackSending || !feedbackBody.trim()}
+            >
+              {feedbackSending
+                ? t('states.loading')
+                : t('profile.feedbackSheet.submitButton')}
+            </Button>
           </div>
         </form>
       </BottomSheet>

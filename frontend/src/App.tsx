@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
-import { AuthProvider, RedirectIfAuthenticated, RequireAuth } from './auth/AuthProvider';
+import { AuthProvider, RedirectIfAuthenticated, RequireAuth, useAuth } from './auth/AuthProvider';
 import { AppShell } from './components/layout/AppShell';
 import { LoadingState } from './components/ui/ScreenStates';
 import { I18nProvider } from './i18n/I18nProvider';
@@ -21,18 +21,26 @@ import { UnsubscribeRemindersPage } from './pages/UnsubscribeRemindersPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { ThemeProvider } from './theme/ThemeProvider';
 
-// NF-20: Il lettore e la sessione di ripasso a schermo intero sono scaricati con code-splitting
+// NF-20: Il lettore, il ripasso, il primo avvio, lo share target e il pannello admin sono in code-splitting
 const LazyReaderPage = lazy(() => import('./pages/ReaderPage'));
 const LazyReviewSessionPage = lazy(() => import('./pages/ReviewSessionPage'));
+const LazyOnboardingPage = lazy(() => import('./pages/OnboardingPage'));
+const LazyShareTargetPage = lazy(() => import('./pages/ShareTargetPage'));
+const LazyAdminPage = lazy(() => import('./pages/AdminPage'));
 
 /**
- * SPEC.md sez. 7: Studio è la schermata di partenza se ci sono carte da ripassare;
- * altrimenti si apre direttamente la Libreria.
+ * SPEC.md sez. 7 & F-62: se il primo avvio non è stato ancora visto si apre /welcome;
+ * altrimenti Studio se ci sono carte da ripassare oggi, oppure Libreria.
  */
 function HomeEntryRedirect() {
-  const [target, setTarget] = useState<'/study' | '/library' | null>(null);
+  const { user } = useAuth();
+  const [target, setTarget] = useState<'/welcome' | '/study' | '/library' | null>(null);
 
   useEffect(() => {
+    if (user && !user.onboardingCompleted) {
+      setTarget('/welcome');
+      return;
+    }
     let cancelled = false;
     fetchReviewStatsApi()
       .then((stats) => {
@@ -48,7 +56,7 @@ function HomeEntryRedirect() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user]);
 
   if (!target) {
     return <LoadingState />;
@@ -85,7 +93,30 @@ export function AppRoutes() {
 
       {/* Rotte autenticate */}
       <Route element={<RequireAuth />}>
-        {/* Il lettore e la sessione di ripasso occupano tutto lo schermo (SPEC.md sez. 7) */}
+        <Route
+          path="/welcome"
+          element={
+            <Suspense fallback={<LoadingState />}>
+              <LazyOnboardingPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/share-target"
+          element={
+            <Suspense fallback={<LoadingState />}>
+              <LazyShareTargetPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <Suspense fallback={<LoadingState />}>
+              <LazyAdminPage />
+            </Suspense>
+          }
+        />
         <Route
           path="/read/:id"
           element={
