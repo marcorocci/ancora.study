@@ -580,9 +580,9 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Fase 6 — Studio e ripasso
 
-- [ ] Flashcard domanda/risposta e cloze, collegate al passaggio
-- [ ] Creazione in 2 tocchi da una sottolineatura; proposta dall'AI con conferma
-- [ ] Sessione di ripasso FSRS (java-fsrs), filtri per libro e tag, Apri nel libro, riepilogo; promemoria push ed email
+- [x] Flashcard domanda/risposta e cloze, collegate al passaggio
+- [x] Creazione in 2 tocchi da una sottolineatura; proposta dall'AI con conferma
+- [x] Sessione di ripasso FSRS (java-fsrs), filtri per libro e tag, Apri nel libro, riepilogo; promemoria push ed email
 
 **Fatto quando:** 20 carte da due libri con lo stesso tag vengono ripassate alternate, e le date calcolate coincidono con quelle di riferimento della libreria FSRS. Requisiti: F-50–F-57.
 
