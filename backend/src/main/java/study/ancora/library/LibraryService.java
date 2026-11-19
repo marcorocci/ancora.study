@@ -100,7 +100,7 @@ public class LibraryService {
         int effectiveLimit = limit == null ? DEFAULT_PAGE_LIMIT : Math.clamp(limit, 1, MAX_PAGE_LIMIT);
         String normalizedSort = normalizeSort(sort);
 
-        StringBuilder where = new StringBuilder(" WHERE d.user_id = ?");
+        StringBuilder where = new StringBuilder(" WHERE d.user_id = ? AND d.hidden_at IS NULL");
         List<Object> filterParams = new ArrayList<>();
         filterParams.add(userId);
 
@@ -448,6 +448,17 @@ public class LibraryService {
     @Transactional
     public void deleteDocument(UUID userId, UUID documentId) {
         DocumentEntity doc = requireUserDocument(userId, documentId);
+        purgeDocumentStorageAndRow(doc);
+    }
+
+    @Transactional
+    public void purgeDocumentByAdmin(DocumentEntity doc) {
+        purgeDocumentStorageAndRow(doc);
+    }
+
+    private void purgeDocumentStorageAndRow(DocumentEntity doc) {
+        UUID userId = doc.getUserId();
+        UUID documentId = doc.getId();
 
         List<ObjectIdentifier> s3Objects = new ArrayList<>();
         if (doc.getOriginalKey() != null && !doc.getOriginalKey().isBlank()) {

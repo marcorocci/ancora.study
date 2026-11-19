@@ -57,6 +57,12 @@ public class AccountController {
         return new ResponseEntity<>(zipBytes, headers, HttpStatus.OK);
     }
 
+    @PutMapping("/me/onboarding")
+    @Operation(summary = "Segna il primo avvio guidato come completato o saltato (F-62)")
+    public AccountDtos.MeResponse completeOnboarding() {
+        return accounts.completeOnboarding(CurrentUser.requireUserId());
+    }
+
     @GetMapping("/settings")
     @Operation(summary = "Legge le preferenze personali di studio e lettura")
     public AccountDtos.UserSettingsResponse getMySettings() {

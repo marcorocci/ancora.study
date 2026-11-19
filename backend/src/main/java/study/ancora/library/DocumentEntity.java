@@ -87,6 +87,9 @@ public class DocumentEntity {
     @Column(name = "last_opened_at")
     private Instant lastOpenedAt;
 
+    @Column(name = "hidden_at")
+    private Instant hiddenAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -291,6 +294,14 @@ public class DocumentEntity {
 
     public void setLastOpenedAt(Instant lastOpenedAt) {
         this.lastOpenedAt = lastOpenedAt;
+    }
+
+    public Instant getHiddenAt() {
+        return hiddenAt;
+    }
+
+    public void setHiddenAt(Instant hiddenAt) {
+        this.hiddenAt = hiddenAt;
     }
 
     public Instant getCreatedAt() {

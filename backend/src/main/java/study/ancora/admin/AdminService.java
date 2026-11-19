@@ -1,0 +1,945 @@
+package study.ancora.admin;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import study.ancora.account.SessionManager;
+import study.ancora.account.UserEntity;
+import study.ancora.account.UserRepository;
+import study.ancora.common.error.ApiProblemException;
+import study.ancora.library.DocumentEntity;
+import study.ancora.library.DocumentRepository;
+import study.ancora.library.LibraryProperties;
+import study.ancora.library.LibraryService;
+import study.ancora.library.pipeline.DocumentJobWorker;
+import study.ancora.mail.EmailService;
+import study.ancora.media.MediaPipelineService;
+import study.ancora.media.MediaTranscriptionService;
+import study.ancora.storage.StorageProperties;
+
+/**
+ * Servizio di amministrazione (F-90..F-94):
+ * - F-90: elenco utenti (senza contenuti privati), sospensione/riattivazione e revoca sessioni
+ * - F-91: segnalazioni e cambio stato in un tocco (new, in_progress, closed)
+ * - F-92: lavori falliti e Riprova
+ * - F-93: richieste di rimozione (registrazione, oscuramento immediato, notifica utente, decisione finale)
+ * - F-94: metriche aggregate della beta (zero contenuti utenti visibili)
+ * Ogni singola mutazione viene registrata in admin_audit_log.
+ */
+@Service
+public class AdminService {
+
+    private static final Logger log = LoggerFactory.getLogger(AdminService.class);
+    private static final Set<String> VALID_USER_STATUSES = Set.of("active", "suspended");
+    private static final Set<String> VALID_FEEDBACK_STATUSES = Set.of("new", "in_progress", "closed");
+    private static final Set<String> VALID_TAKEDOWN_DECISIONS = Set.of("remove", "restore");
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
+
+    private final JdbcTemplate jdbcTemplate;
+    private final UserRepository userRepository;
+    private final DocumentRepository documentRepository;
+    private final LibraryService libraryService;
+    private final LibraryProperties libraryProperties;
+    private final StorageProperties storageProperties;
+    private final S3Presigner s3Presigner;
+    private final SessionManager sessionManager;
+    private final EmailService emailService;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
+
+    public AdminService(
+            JdbcTemplate jdbcTemplate,
+            UserRepository userRepository,
+            DocumentRepository documentRepository,
+            LibraryService libraryService,
+            LibraryProperties libraryProperties,
+            StorageProperties storageProperties,
+            S3Presigner s3Presigner,
+            SessionManager sessionManager,
+            EmailService emailService,
+            ObjectMapper objectMapper,
+            Clock clock
+    ) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.userRepository = userRepository;
+        this.documentRepository = documentRepository;
+        this.libraryService = libraryService;
+        this.libraryProperties = libraryProperties;
+        this.storageProperties = storageProperties;
+        this.s3Presigner = s3Presigner;
+        this.sessionManager = sessionManager;
+        this.emailService = emailService;
+        this.objectMapper = objectMapper;
+        this.clock = clock;
+    }
+
+    // =========================================================================
+    // F-90: Utenti e sospensione
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public AdminDtos.AdminUsersListResponse listUsers(UUID adminId, String q, Integer limitParam) {
+        requireActiveAdmin(adminId);
+        int limit = limitParam == null ? 100 : Math.clamp(limitParam, 1, 250);
+
+        StringBuilder where = new StringBuilder();
+        List<Object> params = new ArrayList<>();
+        if (q != null && !q.isBlank()) {
+            String like = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
+            where.append(" WHERE LOWER(email) LIKE ? OR LOWER(COALESCE(display_name, '')) LIKE ?");
+            params.add(like);
+            params.add(like);
+        }
+
+        Long totalObj = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM users" + where,
+                Long.class,
+                params.toArray()
+        );
+        long totalCount = totalObj != null ? totalObj : 0L;
+
+        List<Object> rowParams = new ArrayList<>(params);
+        rowParams.add(limit);
+
+        List<AdminDtos.AdminUserItem> items = jdbcTemplate.query(
+                "SELECT id, email, display_name, role, status, plan, "
+                        + "storage_used_bytes, video_used_bytes, onboarding_done_at, "
+                        + "last_active_at, created_at FROM users"
+                        + where
+                        + " ORDER BY created_at DESC LIMIT ?",
+                (rs, rowNum) -> new AdminDtos.AdminUserItem(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("email"),
+                        rs.getString("display_name"),
+                        rs.getString("role"),
+                        rs.getString("status"),
+                        rs.getString("plan"),
+                        rs.getLong("storage_used_bytes"),
+                        rs.getLong("video_used_bytes"),
+                        rs.getObject("onboarding_done_at", OffsetDateTime.class) != null,
+                        toInstant(rs.getObject("last_active_at", OffsetDateTime.class)),
+                        toInstant(rs.getObject("created_at", OffsetDateTime.class))
+                ),
+                rowParams.toArray()
+        );
+
+        return new AdminDtos.AdminUsersListResponse(items, totalCount);
+    }
+
+    @Transactional
+    public AdminDtos.AdminUserItem patchUserStatus(
+            UUID adminId,
+            UUID targetUserId,
+            AdminDtos.PatchAdminUserRequest request
+    ) {
+        requireActiveAdmin(adminId);
+        String nextStatus = request.status() == null ? "" : request.status().trim().toLowerCase(Locale.ROOT);
+        if (!VALID_USER_STATUSES.contains(nextStatus)) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-user-status",
+                    "Stato utente non valido",
+                    "Lo stato deve essere active oppure suspended."
+            );
+        }
+        if (adminId.equals(targetUserId) && "suspended".equals(nextStatus)) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "cannot-suspend-self",
+                    "Operazione non consentita",
+                    "Non puoi sospendere il tuo stesso account amministratore."
+            );
+        }
+
+        UserEntity target = userRepository.findById(targetUserId)
+                .orElseThrow(() -> new ApiProblemException(
+                        HttpStatus.NOT_FOUND,
+                        "user-not-found",
+                        "Utente non trovato",
+                        "L'account indicato non esiste."
+                ));
+
+        String previousStatus = target.getStatus();
+        target.setStatus(nextStatus);
+        userRepository.saveAndFlush(target);
+
+        if ("suspended".equals(nextStatus)) {
+            sessionManager.deleteAllUserSessions(targetUserId);
+        }
+
+        recordAudit(
+                adminId,
+                "suspended".equals(nextStatus) ? "user.suspend" : "user.reactivate",
+                "user",
+                targetUserId.toString(),
+                Map.of("previousStatus", previousStatus, "newStatus", nextStatus)
+        );
+        log.info("Admin updated user status adminId={} targetUserId={} status={}", adminId, targetUserId, nextStatus);
+
+        return new AdminDtos.AdminUserItem(
+                target.getId(),
+                target.getEmail(),
+                target.getDisplayName(),
+                target.getRole(),
+                target.getStatus(),
+                target.getPlan(),
+                target.getStorageUsedBytes(),
+                target.getVideoUsedBytes(),
+                target.getOnboardingDoneAt() != null,
+                target.getLastActiveAt(),
+                target.getCreatedAt()
+        );
+    }
+
+    // =========================================================================
+    // F-91: Segnalazioni e cambio stato in un tocco
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public List<AdminDtos.FeedbackResponse> listFeedback(UUID adminId, String statusFilter) {
+        requireActiveAdmin(adminId);
+
+        StringBuilder sql = new StringBuilder("""
+                SELECT id, reporter_email, category, body, screenshot_key, page, platform, status,
+                       created_at, updated_at
+                FROM feedback
+                """);
+        List<Object> params = new ArrayList<>();
+        if (statusFilter != null && !statusFilter.isBlank() && !"all".equalsIgnoreCase(statusFilter)) {
+            String norm = statusFilter.trim().toLowerCase(Locale.ROOT);
+            if (!VALID_FEEDBACK_STATUSES.contains(norm)) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "invalid-feedback-status",
+                        "Stato segnalazione non valido",
+                        "Lo stato deve essere new, in_progress oppure closed."
+                );
+            }
+            sql.append(" WHERE status = ?");
+            params.add(norm);
+        }
+        sql.append(" ORDER BY created_at DESC LIMIT 200");
+
+        return jdbcTemplate.query(
+                sql.toString(),
+                (rs, rowNum) -> new AdminDtos.FeedbackResponse(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("reporter_email"),
+                        rs.getString("category"),
+                        rs.getString("body"),
+                        rs.getString("screenshot_key") != null,
+                        rs.getString("page"),
+                        rs.getString("platform"),
+                        rs.getString("status"),
+                        toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                        toInstant(rs.getObject("updated_at", OffsetDateTime.class))
+                ),
+                params.toArray()
+        );
+    }
+
+    @Transactional
+    public AdminDtos.FeedbackResponse patchFeedback(
+            UUID adminId,
+            UUID feedbackId,
+            AdminDtos.PatchFeedbackRequest request
+    ) {
+        requireActiveAdmin(adminId);
+
+        List<Map<String, Object>> existingRows = jdbcTemplate.queryForList(
+                "SELECT status, category FROM feedback WHERE id = ?",
+                feedbackId
+        );
+        if (existingRows.isEmpty()) {
+            throw new ApiProblemException(
+                    HttpStatus.NOT_FOUND,
+                    "feedback-not-found",
+                    "Segnalazione non trovata",
+                    "La segnalazione indicata non esiste."
+            );
+        }
+
+        String currentStatus = (String) existingRows.getFirst().get("status");
+        String currentCategory = (String) existingRows.getFirst().get("category");
+
+        String nextStatus = currentStatus;
+        if (request.status() != null && !request.status().isBlank()) {
+            nextStatus = request.status().trim().toLowerCase(Locale.ROOT);
+            if (!VALID_FEEDBACK_STATUSES.contains(nextStatus)) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "invalid-feedback-status",
+                        "Stato segnalazione non valido",
+                        "Lo stato deve essere new, in_progress oppure closed."
+                );
+            }
+        }
+
+        String nextCategory = currentCategory;
+        if (request.category() != null && !request.category().isBlank()) {
+            nextCategory = FeedbackService.normalizeCategory(request.category());
+        }
+
+        Instant now = Instant.now(clock);
+        jdbcTemplate.update(
+                "UPDATE feedback SET status = ?, category = ?, updated_at = ? WHERE id = ?",
+                nextStatus,
+                nextCategory,
+                Timestamp.from(now),
+                feedbackId
+        );
+
+        recordAudit(
+                adminId,
+                "feedback.status_change",
+                "feedback",
+                feedbackId.toString(),
+                Map.of("previousStatus", currentStatus, "newStatus", nextStatus, "category", nextCategory)
+        );
+
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT id, reporter_email, category, body, screenshot_key, page, platform, status,
+                       created_at, updated_at
+                FROM feedback
+                WHERE id = ?
+                """,
+                (rs, rowNum) -> new AdminDtos.FeedbackResponse(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("reporter_email"),
+                        rs.getString("category"),
+                        rs.getString("body"),
+                        rs.getString("screenshot_key") != null,
+                        rs.getString("page"),
+                        rs.getString("platform"),
+                        rs.getString("status"),
+                        toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                        toInstant(rs.getObject("updated_at", OffsetDateTime.class))
+                ),
+                feedbackId
+        );
+    }
+
+    @Transactional
+    public AdminDtos.SignedScreenshotResponse resolveFeedbackScreenshotUrl(UUID adminId, UUID feedbackId) {
+        requireActiveAdmin(adminId);
+        List<String> keys = jdbcTemplate.queryForList(
+                "SELECT screenshot_key FROM feedback WHERE id = ?",
+                String.class,
+                feedbackId
+        );
+        if (keys.isEmpty() || keys.getFirst() == null || keys.getFirst().isBlank()) {
+            throw new ApiProblemException(
+                    HttpStatus.NOT_FOUND,
+                    "screenshot-not-found",
+                    "Screenshot non presente",
+                    "Questa segnalazione non contiene uno screenshot allegato."
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        String url = s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
+                        .signatureDuration(libraryProperties.signedUrlTtl())
+                        .getObjectRequest(GetObjectRequest.builder()
+                                .bucket(storageProperties.bucket())
+                                .key(keys.getFirst())
+                                .build())
+                        .build())
+                .url()
+                .toString();
+
+        recordAudit(
+                adminId,
+                "feedback.view_screenshot",
+                "feedback",
+                feedbackId.toString(),
+                Map.of()
+        );
+        return new AdminDtos.SignedScreenshotResponse(url, now.plus(libraryProperties.signedUrlTtl()));
+    }
+
+    // =========================================================================
+    // F-92: Lavori falliti e Riprova (senza esporre titoli/testi privati, F-94)
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public AdminDtos.AdminJobsListResponse listJobs(UUID adminId, String statusFilter) {
+        requireActiveAdmin(adminId);
+        String status = (statusFilter == null || statusFilter.isBlank())
+                ? "failed"
+                : statusFilter.trim().toLowerCase(Locale.ROOT);
+
+        List<AdminDtos.AdminJobItem> items = jdbcTemplate.query(
+                """
+                SELECT j.id, j.type, j.document_id, d.original_format,
+                       j.status, j.attempts, j.max_attempts, j.error,
+                       j.created_at, j.updated_at
+                FROM jobs j
+                LEFT JOIN documents d ON d.id = j.document_id
+                WHERE j.status = ?
+                ORDER BY j.updated_at DESC
+                LIMIT 200
+                """,
+                (rs, rowNum) -> new AdminDtos.AdminJobItem(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("type"),
+                        rs.getObject("document_id", UUID.class),
+                        rs.getString("original_format"),
+                        rs.getString("status"),
+                        rs.getInt("attempts"),
+                        rs.getInt("max_attempts"),
+                        rs.getString("error"),
+                        toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                        toInstant(rs.getObject("updated_at", OffsetDateTime.class))
+                ),
+                status
+        );
+        return new AdminDtos.AdminJobsListResponse(items);
+    }
+
+    @Transactional
+    public AdminDtos.AdminJobItem retryJob(UUID adminId, UUID jobId) {
+        requireActiveAdmin(adminId);
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, type, document_id, status FROM jobs WHERE id = ?",
+                jobId
+        );
+        if (rows.isEmpty()) {
+            throw new ApiProblemException(
+                    HttpStatus.NOT_FOUND,
+                    "job-not-found",
+                    "Lavoro non trovato",
+                    "Il lavoro indicato non esiste nella coda."
+            );
+        }
+
+        Map<String, Object> row = rows.getFirst();
+        String jobType = (String) row.get("type");
+        UUID docId = (UUID) row.get("document_id");
+        Instant now = Instant.now(clock);
+
+        jdbcTemplate.update(
+                """
+                UPDATE jobs
+                SET status = 'queued',
+                    attempts = 0,
+                    run_after = ?,
+                    locked_at = NULL,
+                    error = NULL,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                Timestamp.from(now),
+                Timestamp.from(now),
+                jobId
+        );
+
+        if (docId != null) {
+            if (DocumentJobWorker.JOB_TYPE_PROCESS_DOCUMENT.equals(jobType)
+                    || MediaPipelineService.JOB_TYPE_PROCESS_MEDIA.equals(jobType)) {
+                jdbcTemplate.update(
+                        "UPDATE documents SET status = 'processing', error = NULL WHERE id = ?",
+                        docId
+                );
+            } else if (MediaTranscriptionService.JOB_TYPE_TRANSCRIBE_MEDIA.equals(jobType)) {
+                jdbcTemplate.update(
+                        "UPDATE documents SET transcript_status = 'pending', error = NULL WHERE id = ?",
+                        docId
+                );
+            }
+        }
+
+        recordAudit(
+                adminId,
+                "job.retry",
+                "job",
+                jobId.toString(),
+                Map.of("jobType", jobType != null ? jobType : "unknown")
+        );
+
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT j.id, j.type, j.document_id, d.original_format,
+                       j.status, j.attempts, j.max_attempts, j.error,
+                       j.created_at, j.updated_at
+                FROM jobs j
+                LEFT JOIN documents d ON d.id = j.document_id
+                WHERE j.id = ?
+                """,
+                (rs, rowNum) -> new AdminDtos.AdminJobItem(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("type"),
+                        rs.getObject("document_id", UUID.class),
+                        rs.getString("original_format"),
+                        rs.getString("status"),
+                        rs.getInt("attempts"),
+                        rs.getInt("max_attempts"),
+                        rs.getString("error"),
+                        toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                        toInstant(rs.getObject("updated_at", OffsetDateTime.class))
+                ),
+                jobId
+        );
+    }
+
+    // =========================================================================
+    // F-93: Richieste di rimozione con tutti i passaggi tracciati con data
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public AdminDtos.TakedownsListResponse listTakedowns(UUID adminId) {
+        requireActiveAdmin(adminId);
+        List<AdminDtos.TakedownResponse> items = jdbcTemplate.query(
+                """
+                SELECT id, document_id, target_user_id, reporter_email, reason, status,
+                       decision, decision_note, content_hidden_at, user_notified_at,
+                       created_at, closed_at
+                FROM takedown_requests
+                ORDER BY created_at DESC
+                LIMIT 200
+                """,
+                (rs, rowNum) -> mapTakedownRow(rs)
+        );
+        return new AdminDtos.TakedownsListResponse(items);
+    }
+
+    @Transactional
+    public AdminDtos.TakedownResponse createTakedown(
+            UUID adminId,
+            AdminDtos.CreateTakedownRequest request
+    ) {
+        requireActiveAdmin(adminId);
+
+        DocumentEntity doc = documentRepository.findById(request.documentId())
+                .orElseThrow(() -> new ApiProblemException(
+                        HttpStatus.NOT_FOUND,
+                        "document-not-found",
+                        "Contenuto non trovato",
+                        "Il documento segnalato non esiste."
+                ));
+
+        Instant now = Instant.now(clock);
+        if (doc.getHiddenAt() == null) {
+            doc.setHiddenAt(now);
+            documentRepository.saveAndFlush(doc);
+        }
+
+        boolean notifyImmediately = request.notifyUser() == null || request.notifyUser();
+        Instant notifiedAt = notifyImmediately ? now : null;
+        String status = notifyImmediately ? "notified" : "open";
+
+        UUID takedownId = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO takedown_requests (
+                    id, document_id, target_user_id, reporter_email, reason, status,
+                    content_hidden_at, user_notified_at, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                takedownId,
+                doc.getId(),
+                doc.getUserId(),
+                request.reporterEmail().trim(),
+                request.reason().trim(),
+                status,
+                Timestamp.from(doc.getHiddenAt()),
+                notifiedAt != null ? Timestamp.from(notifiedAt) : null,
+                Timestamp.from(now),
+                Timestamp.from(now)
+        );
+
+        recordAudit(
+                adminId,
+                "takedown.register",
+                "takedown",
+                takedownId.toString(),
+                Map.of(
+                        "documentId", doc.getId().toString(),
+                        "hiddenAt", doc.getHiddenAt().toString(),
+                        "notifiedImmediately", notifyImmediately
+                )
+        );
+
+        if (notifyImmediately) {
+            notifyOwnerAboutTakedown(doc.getUserId(), request.reason().trim());
+            recordAudit(
+                    adminId,
+                    "takedown.notify_user",
+                    "takedown",
+                    takedownId.toString(),
+                    Map.of("notifiedAt", now.toString())
+            );
+        }
+
+        return getTakedownById(takedownId);
+    }
+
+    @Transactional
+    public AdminDtos.TakedownResponse updateTakedown(
+            UUID adminId,
+            UUID takedownId,
+            AdminDtos.PatchTakedownRequest request
+    ) {
+        requireActiveAdmin(adminId);
+
+        AdminDtos.TakedownResponse current = getTakedownById(takedownId);
+        if (current.closedAt() != null) {
+            throw new ApiProblemException(
+                    HttpStatus.CONFLICT,
+                    "takedown-already-closed",
+                    "Richiesta già chiusa",
+                    "Questa richiesta di rimozione ha già una decisione finale registrata."
+            );
+        }
+
+        Instant now = Instant.now(clock);
+
+        if (Boolean.TRUE.equals(request.notifyUser()) && current.userNotifiedAt() == null) {
+            jdbcTemplate.update(
+                    """
+                    UPDATE takedown_requests
+                    SET user_notified_at = ?, status = 'notified', updated_at = ?
+                    WHERE id = ?
+                    """,
+                    Timestamp.from(now),
+                    Timestamp.from(now),
+                    takedownId
+            );
+            if (current.targetUserId() != null) {
+                notifyOwnerAboutTakedown(current.targetUserId(), current.reason());
+            }
+            recordAudit(
+                    adminId,
+                    "takedown.notify_user",
+                    "takedown",
+                    takedownId.toString(),
+                    Map.of("notifiedAt", now.toString())
+            );
+            current = getTakedownById(takedownId);
+        }
+
+        if (request.decision() != null && !request.decision().isBlank()) {
+            String decision = request.decision().trim().toLowerCase(Locale.ROOT);
+            if (!VALID_TAKEDOWN_DECISIONS.contains(decision)) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "invalid-takedown-decision",
+                        "Decisione non valida",
+                        "La decisione finale deve essere remove oppure restore."
+                );
+            }
+
+            boolean removeContent = "remove".equals(decision);
+            String nextStatus = removeContent ? "removed" : "restored";
+            Instant effectiveNotifiedAt = current.userNotifiedAt() != null ? current.userNotifiedAt() : now;
+            String note = request.decisionNote() != null && !request.decisionNote().isBlank()
+                    ? request.decisionNote().trim()
+                    : null;
+
+            if (current.documentId() != null) {
+                DocumentEntity doc = documentRepository.findById(current.documentId()).orElse(null);
+                if (doc != null) {
+                    if (removeContent) {
+                        libraryService.purgeDocumentByAdmin(doc);
+                    } else {
+                        doc.setHiddenAt(null);
+                        documentRepository.saveAndFlush(doc);
+                    }
+                }
+            }
+
+            jdbcTemplate.update(
+                    """
+                    UPDATE takedown_requests
+                    SET status = ?,
+                        decision = ?,
+                        decision_note = ?,
+                        user_notified_at = ?,
+                        closed_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    nextStatus,
+                    decision,
+                    note,
+                    Timestamp.from(effectiveNotifiedAt),
+                    Timestamp.from(now),
+                    Timestamp.from(now),
+                    takedownId
+            );
+
+            if (current.targetUserId() != null) {
+                notifyOwnerAboutDecision(current.targetUserId(), removeContent, note);
+            }
+
+            recordAudit(
+                    adminId,
+                    removeContent ? "takedown.decide_remove" : "takedown.decide_restore",
+                    "takedown",
+                    takedownId.toString(),
+                    Map.of("decision", decision, "closedAt", now.toString())
+            );
+        }
+
+        return getTakedownById(takedownId);
+    }
+
+    // =========================================================================
+    // F-94 & F-90: Metriche aggregate della beta e Registro di audit
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public AdminDtos.BetaMetricsResponse getBetaMetrics(UUID adminId) {
+        requireActiveAdmin(adminId);
+        Instant now = Instant.now(clock);
+        Timestamp sevenDaysAgo = Timestamp.from(now.minus(Duration.ofDays(7)));
+
+        long totalUsers = queryLong("SELECT COUNT(*) FROM users");
+        long activeLast7d = queryLong("SELECT COUNT(*) FROM users WHERE last_active_at >= ?", sevenDaysAgo);
+
+        long cohort7dTotal = queryLong("SELECT COUNT(*) FROM users WHERE created_at <= ?", sevenDaysAgo);
+        long cohort7dRetained = queryLong(
+                "SELECT COUNT(*) FROM users WHERE created_at <= ? AND last_active_at >= created_at + INTERVAL '7 days'",
+                sevenDaysAgo
+        );
+        double retention7dPercent = cohort7dTotal > 0
+                ? roundOneDecimal((cohort7dRetained * 100.0) / cohort7dTotal)
+                : (totalUsers > 0 ? roundOneDecimal((activeLast7d * 100.0) / totalUsers) : 0.0);
+
+        long reviewsLast7d = queryLong("SELECT COUNT(*) FROM review_logs WHERE reviewed_at >= ?", sevenDaysAgo);
+        long reviewActiveUsers7d = queryLong(
+                "SELECT COUNT(DISTINCT user_id) FROM review_logs WHERE reviewed_at >= ?",
+                sevenDaysAgo
+        );
+        double dailyReviewsPerActiveUser = reviewActiveUsers7d > 0
+                ? roundOneDecimal(reviewsLast7d / (reviewActiveUsers7d * 7.0))
+                : 0.0;
+
+        long readyDocuments = queryLong("SELECT COUNT(*) FROM documents WHERE status = 'ready' AND hidden_at IS NULL");
+        long docsWithHighlight = queryLong(
+                """
+                SELECT COUNT(DISTINCT d.id)
+                FROM documents d
+                JOIN highlights h ON h.document_id = d.id AND h.deleted_at IS NULL
+                WHERE d.status = 'ready' AND d.hidden_at IS NULL
+                """
+        );
+        double documentsWithHighlightPercent = readyDocuments > 0
+                ? roundOneDecimal((docsWithHighlight * 100.0) / readyDocuments)
+                : 0.0;
+
+        long onboardedUsers = queryLong("SELECT COUNT(*) FROM users WHERE onboarding_done_at IS NOT NULL");
+        double onboardingCompletedPercent = totalUsers > 0
+                ? roundOneDecimal((onboardedUsers * 100.0) / totalUsers)
+                : 0.0;
+
+        long totalDocs = queryLong("SELECT COUNT(*) FROM documents");
+        long failedDocs = queryLong("SELECT COUNT(*) FROM documents WHERE status = 'failed'");
+        double failedProcessingPercent = totalDocs > 0
+                ? roundOneDecimal((failedDocs * 100.0) / totalDocs)
+                : 0.0;
+
+        long openBlockingFeedback = queryLong(
+                "SELECT COUNT(*) FROM feedback WHERE category = 'blocking' AND status <> 'closed'"
+        );
+        long openFeedback = queryLong("SELECT COUNT(*) FROM feedback WHERE status <> 'closed'");
+        long failedJobs = queryLong("SELECT COUNT(*) FROM jobs WHERE status = 'failed'");
+        long openTakedowns = queryLong("SELECT COUNT(*) FROM takedown_requests WHERE closed_at IS NULL");
+
+        return new AdminDtos.BetaMetricsResponse(
+                totalUsers,
+                activeLast7d,
+                retention7dPercent,
+                dailyReviewsPerActiveUser,
+                documentsWithHighlightPercent,
+                onboardingCompletedPercent,
+                failedProcessingPercent,
+                openBlockingFeedback,
+                openFeedback,
+                failedJobs,
+                openTakedowns
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public AdminDtos.AuditLogListResponse listAuditLog(UUID adminId, Integer limitParam) {
+        requireActiveAdmin(adminId);
+        int limit = limitParam == null ? 100 : Math.clamp(limitParam, 1, 250);
+
+        List<AdminDtos.AuditLogItem> items = jdbcTemplate.query(
+                """
+                SELECT a.id, a.admin_id, u.email AS admin_email, a.action, a.target_type,
+                       a.target_id, a.details::text AS details_json, a.created_at
+                FROM admin_audit_log a
+                LEFT JOIN users u ON u.id = a.admin_id
+                ORDER BY a.created_at DESC
+                LIMIT ?
+                """,
+                (rs, rowNum) -> new AdminDtos.AuditLogItem(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("admin_id", UUID.class),
+                        rs.getString("admin_email"),
+                        rs.getString("action"),
+                        rs.getString("target_type"),
+                        rs.getString("target_id"),
+                        parseJsonMap(rs.getString("details_json")),
+                        toInstant(rs.getObject("created_at", OffsetDateTime.class))
+                ),
+                limit
+        );
+        return new AdminDtos.AuditLogListResponse(items);
+    }
+
+    // =========================================================================
+    // Helper interni
+    // =========================================================================
+
+    private UserEntity requireActiveAdmin(UUID adminId) {
+        return userRepository.findById(adminId)
+                .filter(u -> "active".equalsIgnoreCase(u.getStatus()) && "admin".equalsIgnoreCase(u.getRole()))
+                .orElseThrow(() -> new ApiProblemException(
+                        HttpStatus.FORBIDDEN,
+                        "admin-required",
+                        "Accesso riservato",
+                        "Questa sezione è visibile esclusivamente agli amministratori."
+                ));
+    }
+
+    private void recordAudit(
+            UUID adminId,
+            String action,
+            String targetType,
+            String targetId,
+            Map<String, Object> details
+    ) {
+        String detailsJson = "{}";
+        try {
+            detailsJson = objectMapper.writeValueAsString(details != null ? details : Map.of());
+        } catch (Exception ignored) {
+        }
+        jdbcTemplate.update(
+                """
+                INSERT INTO admin_audit_log (id, admin_id, action, target_type, target_id, details, created_at)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
+                """,
+                UUID.randomUUID(),
+                adminId,
+                action,
+                targetType,
+                targetId,
+                detailsJson,
+                Timestamp.from(Instant.now(clock))
+        );
+    }
+
+    private AdminDtos.TakedownResponse getTakedownById(UUID id) {
+        List<AdminDtos.TakedownResponse> rows = jdbcTemplate.query(
+                """
+                SELECT id, document_id, target_user_id, reporter_email, reason, status,
+                       decision, decision_note, content_hidden_at, user_notified_at,
+                       created_at, closed_at
+                FROM takedown_requests
+                WHERE id = ?
+                """,
+                (rs, rowNum) -> mapTakedownRow(rs),
+                id
+        );
+        if (rows.isEmpty()) {
+            throw new ApiProblemException(
+                    HttpStatus.NOT_FOUND,
+                    "takedown-not-found",
+                    "Richiesta di rimozione non trovata",
+                    "La richiesta di rimozione indicata non esiste."
+            );
+        }
+        return rows.getFirst();
+    }
+
+    private static AdminDtos.TakedownResponse mapTakedownRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new AdminDtos.TakedownResponse(
+                rs.getObject("id", UUID.class),
+                rs.getObject("document_id", UUID.class),
+                rs.getObject("target_user_id", UUID.class),
+                rs.getString("reporter_email"),
+                rs.getString("reason"),
+                rs.getString("status"),
+                rs.getString("decision"),
+                rs.getString("decision_note"),
+                toInstant(rs.getObject("content_hidden_at", OffsetDateTime.class)),
+                toInstant(rs.getObject("user_notified_at", OffsetDateTime.class)),
+                toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                toInstant(rs.getObject("closed_at", OffsetDateTime.class))
+        );
+    }
+
+    private void notifyOwnerAboutTakedown(UUID targetUserId, String reason) {
+        UserEntity owner = userRepository.findById(targetUserId).orElse(null);
+        if (owner == null) {
+            return;
+        }
+        try {
+            emailService.sendTakedownNoticeEmail(owner.getEmail(), owner.getLocale(), reason);
+        } catch (Exception ex) {
+            log.warn("Takedown notice email failed for userId={}: {}", targetUserId, ex.getClass().getSimpleName());
+        }
+    }
+
+    private void notifyOwnerAboutDecision(UUID targetUserId, boolean removed, String decisionNote) {
+        UserEntity owner = userRepository.findById(targetUserId).orElse(null);
+        if (owner == null) {
+            return;
+        }
+        try {
+            emailService.sendTakedownDecisionEmail(owner.getEmail(), owner.getLocale(), removed, decisionNote);
+        } catch (Exception ex) {
+            log.warn("Takedown decision email failed for userId={}: {}", targetUserId, ex.getClass().getSimpleName());
+        }
+    }
+
+    private long queryLong(String sql, Object... args) {
+        Long val = jdbcTemplate.queryForObject(sql, Long.class, args);
+        return val != null ? val : 0L;
+    }
+
+    private Map<String, Object> parseJsonMap(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(json, MAP_TYPE);
+        } catch (Exception ex) {
+            return new LinkedHashMap<>();
+        }
+    }
+
+    private static Instant toInstant(OffsetDateTime odt) {
+        return odt != null ? odt.toInstant() : null;
+    }
+
+    private static double roundOneDecimal(double val) {
+        return Math.round(val * 10.0) / 10.0;
+    }
+}

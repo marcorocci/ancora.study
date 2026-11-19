@@ -199,6 +199,159 @@ public final class EmailTemplates {
         return new RenderedEmail(subject, text, html);
     }
 
+    public static RenderedEmail adminFeedbackAlertEmail(
+            String category,
+            String reporterEmail,
+            String page,
+            String platform,
+            boolean hasScreenshot,
+            String body,
+            String adminUrl
+    ) {
+        String safeAdminUrl = HtmlUtils.htmlEscape(adminUrl);
+        String safeBody = HtmlUtils.htmlEscape(body);
+        String safeMeta = HtmlUtils.htmlEscape(
+                "Categoria: " + category
+                        + " · Utente: " + (reporterEmail != null ? reporterEmail : "n/d")
+                        + " · Pagina: " + (page != null ? page : "n/d")
+                        + " · Piattaforma: " + (platform != null ? platform : "n/d")
+                        + (hasScreenshot ? " · Screenshot allegato" : "")
+        );
+        String subject = "[Ancora] Nuova segnalazione (" + category + ")";
+        String text = """
+                Nuova segnalazione inviata da un utente su Ancora.
+
+                Categoria: %s
+                Utente: %s
+                Pagina: %s
+                Piattaforma: %s
+                Screenshot: %s
+
+                Descrizione:
+                %s
+
+                Apri il pannello di amministrazione:
+                %s
+                """.formatted(
+                category,
+                reporterEmail != null ? reporterEmail : "n/d",
+                page != null ? page : "n/d",
+                platform != null ? platform : "n/d",
+                hasScreenshot ? "sì" : "no",
+                body,
+                adminUrl
+        );
+        String html = wrapHtml(
+                "Nuova segnalazione (" + HtmlUtils.htmlEscape(category) + ")",
+                safeMeta + "<br/><br/>" + safeBody,
+                "Apri Amministrazione",
+                safeAdminUrl,
+                "Ricevi questa notifica come amministratore di Ancora."
+        );
+        return new RenderedEmail(subject, text, html);
+    }
+
+    public static RenderedEmail takedownNoticeEmail(
+            String locale,
+            String reason,
+            String appUrl
+    ) {
+        boolean en = isEnglish(locale);
+        String safeUrl = HtmlUtils.htmlEscape(appUrl);
+        String safeReason = HtmlUtils.htmlEscape(reason);
+        if (en) {
+            String subject = "Notice of takedown review on Ancora";
+            String text = """
+                    Hello,
+
+                    We received a formal takedown notice regarding a file in your Ancora library.
+                    While we review the notice (within 7 days), the reported item has been temporarily hidden.
+
+                    Stated reason:
+                    %s
+
+                    If you hold the rights or lawful permission to use this material, reply to this email.
+                    %s
+                    """.formatted(reason, appUrl);
+            String html = wrapHtml(
+                    "Item temporarily hidden under review",
+                    "We received a formal takedown notice regarding an item in your library. While under review, access to that item is temporarily suspended.<br/><br/><strong>Reason:</strong> " + safeReason,
+                    "Open Ancora",
+                    safeUrl,
+                    "Final review is completed within 7 days in accordance with our Terms of Use."
+            );
+            return new RenderedEmail(subject, text, html);
+        }
+
+        String subject = "Avviso di segnalazione e verifica su Ancora";
+        String text = """
+                Ciao,
+
+                abbiamo ricevuto una richiesta formale di rimozione relativa a un contenuto nella tua libreria Ancora.
+                Durante la verifica (entro 7 giorni), il contenuto segnalato è temporaneamente nascosto.
+
+                Motivazione ricevuta:
+                %s
+
+                Se possiedi i diritti o usi lecitamente il materiale, puoi rispondere a questa email.
+                %s
+                """.formatted(reason, appUrl);
+        String html = wrapHtml(
+                "Contenuto temporaneamente nascosto per verifica",
+                "Abbiamo ricevuto una richiesta formale di rimozione relativa a un contenuto nella tua libreria. Durante l'istruttoria il contenuto resta temporaneamente nascosto.<br/><br/><strong>Motivazione:</strong> " + safeReason,
+                "Apri Ancora",
+                safeUrl,
+                "La decisione finale viene comunicata entro 7 giorni come previsto dai Termini d'uso."
+        );
+        return new RenderedEmail(subject, text, html);
+    }
+
+    public static RenderedEmail takedownDecisionEmail(
+            String locale,
+            boolean removed,
+            String decisionNote,
+            String appUrl
+    ) {
+        boolean en = isEnglish(locale);
+        String safeUrl = HtmlUtils.htmlEscape(appUrl);
+        String safeNote = decisionNote != null && !decisionNote.isBlank()
+                ? HtmlUtils.htmlEscape(decisionNote)
+                : "";
+        if (en) {
+            String subject = removed
+                    ? "Final decision: reported item removed on Ancora"
+                    : "Final decision: reported item restored on Ancora";
+            String outcome = removed
+                    ? "Following our review, the reported item has been permanently removed and your storage quota updated."
+                    : "Following our review, the takedown request was not upheld and the item is visible again in your library.";
+            String text = outcome + (safeNote.isEmpty() ? "" : "\n\nNote: " + decisionNote) + "\n\n" + appUrl;
+            String html = wrapHtml(
+                    removed ? "Item permanently removed" : "Item restored to your library",
+                    outcome + (safeNote.isEmpty() ? "" : "<br/><br/><strong>Note:</strong> " + safeNote),
+                    "Open Ancora",
+                    safeUrl,
+                    "Every step of this procedure has been recorded with date in our audit log."
+            );
+            return new RenderedEmail(subject, text, html);
+        }
+
+        String subject = removed
+                ? "Decisione finale: contenuto rimosso su Ancora"
+                : "Decisione finale: contenuto ripristinato su Ancora";
+        String outcome = removed
+                ? "A seguito della verifica, il contenuto segnalato è stato rimosso definitivamente e lo spazio occupato è stato liberato."
+                : "A seguito della verifica, la richiesta di rimozione è stata respinta e il contenuto è nuovamente visibile nella tua libreria.";
+        String text = outcome + (safeNote.isEmpty() ? "" : "\n\nNota: " + decisionNote) + "\n\n" + appUrl;
+        String html = wrapHtml(
+                removed ? "Contenuto rimosso definitivamente" : "Contenuto ripristinato in libreria",
+                outcome + (safeNote.isEmpty() ? "" : "<br/><br/><strong>Nota:</strong> " + safeNote),
+                "Apri Ancora",
+                safeUrl,
+                "Ogni passaggio della procedura resta tracciato con data nel registro interno."
+        );
+        return new RenderedEmail(subject, text, html);
+    }
+
     private static boolean isEnglish(String locale) {
         return locale != null && locale.trim().toLowerCase(Locale.ROOT).startsWith("en");
     }

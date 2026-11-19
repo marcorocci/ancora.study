@@ -69,5 +69,20 @@ class EncryptionAndTemplatesUnitTest {
         var warnEn = EmailTemplates.inactivityWarningEmail("en", "https://ancora.study/login");
         assertThat(warnIt.textBody()).contains("12 mesi").contains("30 giorni");
         assertThat(warnEn.textBody()).contains("12 months").contains("30 days");
+
+        var fbAlert = EmailTemplates.adminFeedbackAlertEmail(
+                "blocking", "beta@ancora.study", "/read/1", "iOS", true, "Selezione PDF", "https://ancora.study/admin");
+        assertThat(fbAlert.subject()).contains("blocking");
+        assertThat(fbAlert.textBody()).contains("Screenshot: sì");
+
+        var tdNoticeIt = EmailTemplates.takedownNoticeEmail("it", "Segnalazione diritti", "https://ancora.study/library");
+        var tdNoticeEn = EmailTemplates.takedownNoticeEmail("en", "Copyright claim", "https://ancora.study/library");
+        assertThat(tdNoticeIt.textBody()).contains("7 giorni");
+        assertThat(tdNoticeEn.textBody()).contains("7 days");
+
+        var tdDecIt = EmailTemplates.takedownDecisionEmail("it", true, "Confermato", "https://ancora.study/library");
+        var tdDecEn = EmailTemplates.takedownDecisionEmail("en", false, "Respinto", "https://ancora.study/library");
+        assertThat(tdDecIt.subject()).contains("rimosso");
+        assertThat(tdDecEn.subject()).contains("restored");
     }
 }
