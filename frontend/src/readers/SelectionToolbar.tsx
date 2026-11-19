@@ -3,14 +3,17 @@ import { type FormEvent, useEffect, useId, useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import type { TranslateSelectionResponse } from '../lib/aiApi';
 import { HIGHLIGHT_SWATCHES, type HighlightColor } from '../lib/annotationsApi';
+import { autoBuildClozeFromQuote, type CardType } from '../lib/studyApi';
 
 interface SelectionToolbarProps {
   activeColor: HighlightColor | null;
   existingNote: string | null;
   isExistingHighlight: boolean;
+  selectedQuote?: string;
   showTranslateButton?: boolean;
   onSelectColor: (color: HighlightColor) => void;
   onSaveNote: (noteText: string, fallbackColor: HighlightColor) => void;
+  onSaveQuickCard?: (type: CardType, front: string, back: string) => Promise<void> | void;
   onDeleteHighlight?: () => void;
   onTranslate?: () => Promise<TranslateSelectionResponse>;
   onAskAi?: () => void;
@@ -21,17 +24,19 @@ interface SelectionToolbarProps {
 const COLORS: HighlightColor[] = ['yellow', 'green', 'blue', 'pink'];
 
 /**
- * Menu flottante sulla selezione del testo (Main.dc.html + Traduzione.dc.html, F-30, F-36, NF-30):
- * sempre su sfondo `ink` (#1F3A5F) con testo bianco; mostra Traduci solo se la lingua del libro
- * è diversa da quella dell'utente e traduce esclusivamente dopo il tocco.
+ * Menu flottante sulla selezione del testo (Main.dc.html + Traduzione.dc.html, F-30, F-36, F-51, NF-30):
+ * sempre su sfondo `ink` (#1F3A5F) con testo bianco; permette anche di salvare una flashcard
+ * in al massimo 2 tocchi dalla selezione alla carta salvata (F-51).
  */
 export function SelectionToolbar({
   activeColor,
   existingNote,
   isExistingHighlight,
+  selectedQuote = '',
   showTranslateButton = false,
   onSelectColor,
   onSaveNote,
+  onSaveQuickCard,
   onDeleteHighlight,
   onTranslate,
   onAskAi,
@@ -40,8 +45,18 @@ export function SelectionToolbar({
 }: SelectionToolbarProps) {
   const { t } = useI18n();
   const noteInputId = useId();
+  const cardFrontId = useId();
+  const cardBackId = useId();
+
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(existingNote ?? '');
+
+  const [editingCard, setEditingCard] = useState(false);
+  const [cardType, setCardType] = useState<CardType>('cloze');
+  const [cardFront, setCardFront] = useState('');
+  const [cardBack, setCardBack] = useState('');
+  const [savingCard, setSavingCard] = useState(false);
+
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [translating, setTranslating] = useState(false);
   const [translationResult, setTranslationResult] = useState<TranslateSelectionResponse | null>(
@@ -51,6 +66,50 @@ export function SelectionToolbar({
   useEffect(() => {
     setNoteDraft(existingNote ?? '');
   }, [existingNote]);
+
+  const handleOpenQuickCard = () => {
+    if (!onSaveQuickCard) {
+      if (onSuggestCards) {
+        onSuggestCards();
+      } else {
+        setInfoBanner(t('annotations.flashcardPreviewHint'));
+      }
+      return;
+    }
+    setInfoBanner(null);
+    setEditingNote(false);
+    const built = autoBuildClozeFromQuote(selectedQuote);
+    setCardType('cloze');
+    setCardFront(built.front);
+    setCardBack(built.back);
+    setEditingCard(true);
+  };
+
+  const handleCardTypeSwitch = (nextType: CardType) => {
+    setCardType(nextType);
+    if (nextType === 'cloze') {
+      const built = autoBuildClozeFromQuote(selectedQuote);
+      setCardFront(built.front);
+      setCardBack(built.back);
+    } else {
+      setCardFront('');
+      setCardBack(selectedQuote.trim());
+    }
+  };
+
+  const handleCardSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!onSaveQuickCard || !cardFront.trim() || !cardBack.trim() || savingCard) {
+      return;
+    }
+    setSavingCard(true);
+    try {
+      await onSaveQuickCard(cardType, cardFront.trim(), cardBack.trim());
+      setEditingCard(false);
+    } finally {
+      setSavingCard(false);
+    }
+  };
 
   const handleNoteSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -221,8 +280,107 @@ export function SelectionToolbar({
         </button>
       </div>
 
-      {/* Editor nota ancorata (F-30) */}
-      {editingNote ? (
+      {/* Creazione rapida Flashcard in 2 tocchi (F-50, F-51) */}
+      {editingCard ? (
+        <form
+          data-testid="quick-card-composer"
+          onSubmit={(e) => void handleCardSubmit(e)}
+          className="flex flex-col gap-2"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={cardType === 'cloze'}
+              onClick={() => handleCardTypeSwitch('cloze')}
+              className="min-h-touch px-3 rounded-pill border-0 text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: cardType === 'cloze' ? '#F2B544' : 'rgba(255,255,255,0.14)',
+                color: cardType === 'cloze' ? '#1E2228' : '#FFFFFF',
+              }}
+            >
+              {t('annotations.cardTypeCloze')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={cardType === 'qa'}
+              onClick={() => handleCardTypeSwitch('qa')}
+              className="min-h-touch px-3 rounded-pill border-0 text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: cardType === 'qa' ? '#F2B544' : 'rgba(255,255,255,0.14)',
+                color: cardType === 'qa' ? '#1E2228' : '#FFFFFF',
+              }}
+            >
+              {t('annotations.cardTypeQa')}
+            </button>
+            {onSuggestCards && (
+              <button
+                type="button"
+                data-testid="selection-ai-suggest-cards"
+                onClick={onSuggestCards}
+                className="min-h-touch ml-auto px-3 rounded-pill border-0 inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+                style={{ backgroundColor: 'rgba(255,255,255,0.14)', color: '#FFFFFF' }}
+              >
+                <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+                <span>{t('annotations.proposeWithAi')}</span>
+              </button>
+            )}
+          </div>
+
+          <label htmlFor={cardFrontId} className="sr-only">
+            {t('ai.cardFrontLabel')}
+          </label>
+          <input
+            id={cardFrontId}
+            data-testid="quick-card-front"
+            type="text"
+            required
+            value={cardFront}
+            onChange={(e) => setCardFront(e.target.value)}
+            placeholder={
+              cardType === 'cloze'
+                ? t('annotations.cardClozeFrontPlaceholder')
+                : t('annotations.cardQaFrontPlaceholder')
+            }
+            className="min-h-touch px-2.5 rounded-md border text-sm"
+            style={{ backgroundColor: '#FAF8F3', color: '#1E2228', borderColor: '#CFC8BB' }}
+          />
+
+          <label htmlFor={cardBackId} className="sr-only">
+            {t('ai.cardBackLabel')}
+          </label>
+          <textarea
+            id={cardBackId}
+            data-testid="quick-card-back"
+            rows={2}
+            required
+            value={cardBack}
+            onChange={(e) => setCardBack(e.target.value)}
+            placeholder={t('annotations.cardBackPlaceholder')}
+            className="w-full p-2.5 rounded-md border text-sm resize-none"
+            style={{ backgroundColor: '#FAF8F3', color: '#1E2228', borderColor: '#CFC8BB' }}
+          />
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEditingCard(false)}
+              className="min-w-touch min-h-touch px-3 rounded-md border-0 text-sm font-medium cursor-pointer"
+              style={{ backgroundColor: 'rgba(255,255,255,0.14)', color: '#FFFFFF' }}
+            >
+              {t('annotations.cancel')}
+            </button>
+            <button
+              type="submit"
+              data-testid="save-flashcard-button"
+              disabled={savingCard || !cardFront.trim() || !cardBack.trim()}
+              className="min-w-touch min-h-touch px-4 rounded-md border-0 text-sm font-semibold cursor-pointer disabled:opacity-50"
+              style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+            >
+              {t('annotations.saveCardButton')}
+            </button>
+          </div>
+        </form>
+      ) : editingNote ? (
         <form onSubmit={handleNoteSubmit} className="flex flex-col gap-2">
           <label htmlFor={noteInputId} className="sr-only">
             {t('annotations.notePlaceholder')}
@@ -275,13 +433,8 @@ export function SelectionToolbar({
 
           <button
             type="button"
-            onClick={() => {
-              if (onSuggestCards) {
-                onSuggestCards();
-              } else {
-                setInfoBanner(t('annotations.flashcardPreviewHint'));
-              }
-            }}
+            data-testid="selection-flashcard-button"
+            onClick={handleOpenQuickCard}
             className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-medium cursor-pointer"
             style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF' }}
           >

@@ -202,6 +202,7 @@ Genera ciascun segreto con i seguenti comandi e incollalo nella relativa riga di
 | `GARAGE_ADMIN_TOKEN` | Token API admin locale di Garage | `openssl rand -hex 32` |
 | `GLITCHTIP_SECRET_KEY` | Chiave segreta Django di GlitchTip | `openssl rand -hex 32` |
 | `UMAMI_APP_SECRET` | Segreto applicativo di Umami | `openssl rand -hex 32` |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Coppia di chiavi P-256 in Base64URL per i promemoria Web Push (`F-56`) | `npx --yes web-push generate-vapid-keys --json` |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Credenziali S3 dell'app verso Garage | Generate al Capitolo 6.2 da `garage key create` |
 
 Se procedi a mano, crea anche `/opt/ancora/infra/garage/garage.toml` sostituendo `__GARAGE_RPC_SECRET__` e `__GARAGE_ADMIN_TOKEN__` coi due valori appena messi in `.env` e imposta `chmod 600 /opt/ancora/infra/garage/garage.toml`.

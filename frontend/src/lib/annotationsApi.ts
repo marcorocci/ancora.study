@@ -1,6 +1,7 @@
 import type { NormalizedRect, TextQuoteSelector } from '../readers/anchors/textQuoteAnchor';
 import { apiFetch } from './api';
 import type { ReadingPositionPayload } from './readerApi';
+import type { CardItem } from './studyApi';
 
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
 
@@ -60,12 +61,13 @@ export interface SyncDeltaResponse {
   highlights: HighlightItem[];
   notes: NoteItem[];
   positions: ReadingPositionPayload[];
+  cards?: CardItem[];
 }
 
 export interface SyncOperationPayload {
   opId: string;
-  entity: 'highlight' | 'note' | 'position';
-  action: 'upsert' | 'delete';
+  entity: 'highlight' | 'note' | 'position' | 'card' | 'review';
+  action: 'upsert' | 'delete' | 'submit';
   entityId?: string;
   documentId?: string;
   payload?: Record<string, unknown>;
@@ -78,6 +80,7 @@ export interface SyncPushResponse {
   highlights: HighlightItem[];
   notes: NoteItem[];
   positions: ReadingPositionPayload[];
+  cards?: CardItem[];
 }
 
 export interface DocumentSearchHit {

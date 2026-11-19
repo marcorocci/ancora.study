@@ -30,6 +30,7 @@
         <pdfbox.version>3.0.4</pdfbox.version>
         <jsoup.version>1.19.1</jsoup.version>
         <webp.imageio.version>0.1.6</webp.imageio.version>
+        <fsrs.version>1.0.0</fsrs.version>
         <wiremock.version>3.12.1</wiremock.version>
         <jacoco.version>0.8.12</jacoco.version>
     </properties>
@@ -165,6 +166,13 @@
             <groupId>org.sejda.imageio</groupId>
             <artifactId>webp-imageio</artifactId>
             <version>${webp.imageio.version}</version>
+        </dependency>
+
+        <!-- Ripasso spaziato FSRS ufficiale (F-52) -->
+        <dependency>
+            <groupId>io.github.open-spaced-repetition</groupId>
+            <artifactId>fsrs</artifactId>
+            <version>${fsrs.version}</version>
         </dependency>
 
         <!-- Test -->

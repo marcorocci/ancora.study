@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import study.ancora.ai.AiKeyAndUsageService;
 import study.ancora.annotations.AnnotationService;
 import study.ancora.mail.EmailService;
+import study.ancora.study.CardService;
 
 /**
  * Lavoro giornaliero per:
@@ -29,6 +30,7 @@ public class InactiveAccountService {
     private final AccountService accountService;
     private final AnnotationService annotationService;
     private final AiKeyAndUsageService aiKeyAndUsageService;
+    private final CardService cardService;
     private final EmailService emailService;
     private final AuthProperties authProperties;
     private final JdbcTemplate jdbcTemplate;
@@ -40,6 +42,7 @@ public class InactiveAccountService {
             AccountService accountService,
             AnnotationService annotationService,
             AiKeyAndUsageService aiKeyAndUsageService,
+            CardService cardService,
             EmailService emailService,
             AuthProperties authProperties,
             JdbcTemplate jdbcTemplate,
@@ -50,6 +53,7 @@ public class InactiveAccountService {
         this.accountService = accountService;
         this.annotationService = annotationService;
         this.aiKeyAndUsageService = aiKeyAndUsageService;
+        this.cardService = cardService;
         this.emailService = emailService;
         this.authProperties = authProperties;
         this.jdbcTemplate = jdbcTemplate;
@@ -62,7 +66,9 @@ public class InactiveAccountService {
         Instant now = Instant.now(clock);
 
         int deletedTokens = emailTokenRepository.deleteExpiredBefore(now);
-        int purgedSoftDeletedAnnotations = annotationService.purgeSoftDeletedBefore(now.minus(Duration.ofDays(30)));
+        Instant softDeleteCutoff = now.minus(Duration.ofDays(30));
+        int purgedSoftDeletedAnnotations = annotationService.purgeSoftDeletedBefore(softDeleteCutoff)
+                + cardService.purgeSoftDeletedBefore(softDeleteCutoff);
         int purgedAiUsage = aiKeyAndUsageService.purgeOlderThan(now.minus(Duration.ofDays(730)));
 
         Instant warnCutoff = now.minus(Duration.ofDays(authProperties.inactivityWarnDays()));

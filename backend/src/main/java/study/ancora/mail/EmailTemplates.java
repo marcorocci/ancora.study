@@ -142,6 +142,63 @@ public final class EmailTemplates {
         return new RenderedEmail(subject, text, html);
     }
 
+    public static RenderedEmail studyReminderEmail(
+            String locale,
+            long dueCount,
+            String studyUrl,
+            String unsubscribeUrl
+    ) {
+        boolean en = isEnglish(locale);
+        String safeStudyUrl = HtmlUtils.htmlEscape(studyUrl);
+        String safeUnsubUrl = HtmlUtils.htmlEscape(unsubscribeUrl);
+
+        if (en) {
+            String cardsLabel = dueCount == 1 ? "1 card to review" : dueCount + " cards to review";
+            String subject = "You have " + cardsLabel + " on Ancora";
+            String text = """
+                    Hello,
+
+                    You have %s today on Ancora:
+                    %s
+
+                    Disable email reminders with one tap:
+                    %s
+                    """.formatted(cardsLabel, studyUrl, unsubscribeUrl);
+            String footer = "Prefer not to receive email reminders? <a href=\"" + safeUnsubUrl
+                    + "\" style=\"color:#1F3A5F;font-weight:600\">Turn off with one tap</a>.";
+            String html = wrapHtml(
+                    "Today's review",
+                    "You have " + cardsLabel + " waiting in your Study session.",
+                    "Start review",
+                    safeStudyUrl,
+                    footer
+            );
+            return new RenderedEmail(subject, text, html);
+        }
+
+        String cardsLabel = dueCount == 1 ? "1 carta da ripassare" : dueCount + " carte da ripassare";
+        String subject = "Hai " + cardsLabel + " su Ancora";
+        String text = """
+                Ciao,
+
+                oggi hai %s su Ancora:
+                %s
+
+                Disattiva i promemoria via email con un tocco:
+                %s
+                """.formatted(cardsLabel, studyUrl, unsubscribeUrl);
+        String footer = "Non vuoi più ricevere questi promemoria? <a href=\"" + safeUnsubUrl
+                + "\" style=\"color:#1F3A5F;font-weight:600\">Disattivali con un tocco</a>.";
+        String html = wrapHtml(
+                "Il tuo ripasso di oggi",
+                "Hai " + cardsLabel + " pronte nella sezione Studio.",
+                "Inizia ripasso",
+                safeStudyUrl,
+                footer
+        );
+        return new RenderedEmail(subject, text, html);
+    }
+
     private static boolean isEnglish(String locale) {
         return locale != null && locale.trim().toLowerCase(Locale.ROOT).startsWith("en");
     }

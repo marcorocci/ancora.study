@@ -17,6 +17,7 @@ import {
   suggestFlashcards,
 } from '../lib/aiApi';
 import { ApiError } from '../lib/api';
+import type { CardType } from '../lib/studyApi';
 
 interface AiPanelProps {
   documentId: string;
@@ -28,6 +29,7 @@ interface AiPanelProps {
   defaultResponseLanguage: string;
   getActiveSectionText: () => string;
   onSaveAsNote: (noteBody: string, attachToSelection: boolean) => Promise<void>;
+  onConfirmCard?: (type: CardType, front: string, back: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -51,6 +53,7 @@ export function AiPanelContent({
   defaultResponseLanguage,
   getActiveSectionText,
   onSaveAsNote,
+  onConfirmCard,
   onClose,
 }: AiPanelProps) {
   const { t, locale } = useI18n();
@@ -576,14 +579,20 @@ export function AiPanelContent({
                 </button>
                 <button
                   type="button"
+                  data-testid="ai-confirm-card-button"
                   onClick={() => {
-                    void onSaveAsNote(`Q: ${card.front}\nA: ${card.back}`, Boolean(selectedQuote));
+                    const normalizedType: CardType = card.type === 'cloze' ? 'cloze' : 'qa';
+                    if (onConfirmCard) {
+                      void onConfirmCard(normalizedType, card.front, card.back);
+                    } else {
+                      void onSaveAsNote(`Q: ${card.front}\nA: ${card.back}`, Boolean(selectedQuote));
+                    }
                     setProposedCards((prev) => prev.filter((_, idx) => idx !== index));
                   }}
                   className="min-h-touch px-3 rounded-md border-0 text-xs font-semibold cursor-pointer"
                   style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
                 >
-                  {t('ai.saveCardAsNote')}
+                  {onConfirmCard ? t('ai.saveCardButton') : t('ai.saveCardAsNote')}
                 </button>
               </div>
             </div>

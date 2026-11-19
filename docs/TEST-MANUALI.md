@@ -174,3 +174,28 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 - [ ] Aprendo un libro in **lingua diversa** (es. inglese) e selezionando una parola singola o una frase:
   - [ ] la traduzione **non** parte da sola: compare solo dopo il tocco su **Traduci**, entro ~1,5 s, con il badge del motore usato (*OpenRouter* / *OpenAI* / *Anthropic* oppure *LibreTranslate* se rimuovi le chiavi AI) e una breve definizione per le parole singole;
   - [ ] toccando **Salva come nota** la traduzione viene allegata al passaggio; riselezionando la stessa frase la traduzione è istantanea dalla cache senza nuove chiamate esterne.
+
+---
+
+## Fase 6 — Studio e ripasso (`F-50`–`F-57`, `F-46`, `NF-25`)
+
+### A. Creazione flashcard in 2 tocchi e da proposta AI (`F-50`, `F-51`, `F-46`)
+- [ ] Apri un libro su **iPhone (Safari)** o **Android (Chrome)** e seleziona una frase:
+  - [ ] tocca **Flashcard** (tocco 1) e poi **Salva carta** (tocco 2): la carta *Frase con buco (cloze)* viene salvata subito in 2 tocchi totali (`F-51`);
+  - [ ] seleziona un secondo passaggio, tocca **Flashcard**, passa a **Domanda / Risposta**, scrivi domanda e risposta e salva (`F-50`);
+  - [ ] con una chiave AI attiva, tocca **Proponi con AI**, modifica o scarta una proposta e premi **Salva carta** (`F-46`).
+- [ ] Apri la scheda dettaglio del libro e tocca il tab **Carte**: compaiono le carte create con badge **oggi** o **tra N giorni**.
+
+### B. Sessione di ripasso FSRS, intercalazione per tag, Apri nel libro e offline (`F-52`–`F-55`, `NF-25`)
+- [ ] Assegna lo stesso tag (es. `# Esame`) a **due libri diversi** che hanno entrambi carte in scadenza oggi (es. 10 + 10 carte).
+- [ ] Apri l'app su `/`: avendo carte in scadenza si apre direttamente **Studio**, con il conteggio di oggi, il riepilogo per contenuto e l'istogramma **Ultimi 30 giorni** (`F-55`).
+- [ ] Tocca `# Esame` e premi **Inizia ripasso**:
+  - [ ] nella sessione a schermo intero le carte dei due libri **si alternano** (`Libro A`, `Libro B`, `Libro A`…, `F-53`), mostrando sempre libro e capitolo/pagina di origine (`F-50`);
+  - [ ] tocca la carta o **Mostra risposta**: compare la risposta, la citazione evidenziata, il link **Apri nel libro** e i 4 pulsanti grandi usabili con una mano (**Di nuovo**, **Difficile**, **Bene**, **Facile**, `>= 64 px`, `F-52`);
+  - [ ] toccando **Apri nel libro** si apre il lettore esattamente sul passaggio di origine (`F-54`).
+- [ ] Disattiva Wi-Fi e dati durante una sessione, valuta 2–3 carte e poi riattiva la rete: le risposte vengono sincronizzate automaticamente senza perdita (`NF-25`).
+
+### C. Promemoria Web Push VAPID ed email con disattivazione in un tocco (`F-56`, `F-57`)
+- [ ] Su iPhone (con PWA aggiunta alla schermata Home) e su Android Chrome vai in **Profilo → Promemoria di ripasso**:
+  - [ ] attiva **Notifica giornaliera**, scegli **Orario del promemoria** e **Fuso orario**, e concedi il permesso alle notifiche: all'orario impostato (solo se ci sono carte in scadenza) arriva la notifica *"Hai N carte da ripassare"* (`F-56`);
+  - [ ] attiva **Anche via email**: l'email giornaliera contiene il pulsante **Disattivali con un tocco** che porta a `/unsubscribe-reminders?token=...` e spegne subito `Anche via email` senza richiedere il login (`F-57`).

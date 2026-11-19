@@ -20,16 +20,39 @@ import {
   saveAiKey,
 } from '../lib/aiApi';
 import { ApiError, apiFetch } from '../lib/api';
+import {
+  fetchVapidPublicKeyApi,
+  registerPushSubscriptionApi,
+  urlBase64ToUint8Array,
+} from '../lib/studyApi';
 import { useTheme, type ThemePreference } from '../theme/ThemeProvider';
 
 interface UserSettingsDto {
   reminderPush: boolean;
   reminderEmail: boolean;
+  reminderTime?: string;
+  timezone?: string;
+  desiredRetention?: number;
   defaultProvider: AiProviderId | null;
   defaultModel: string | null;
   aiResponseLanguage: string;
   translateTo: string;
 }
+
+const TIMEZONE_OPTIONS = [
+  'Europe/Rome',
+  'Europe/London',
+  'Europe/Berlin',
+  'America/New_York',
+  'UTC',
+];
+
+const RETENTION_OPTIONS = [
+  { value: '0.80', label: '0,80 (80%)' },
+  { value: '0.85', label: '0,85 (85%)' },
+  { value: '0.90', label: '0,90 (90%)' },
+  { value: '0.95', label: '0,95 (95%)' },
+];
 
 const PROVIDERS: Array<{ id: AiProviderId; labelKey: string; hintKey?: string }> = [
   { id: 'openrouter', labelKey: 'profile.openRouter' },
@@ -55,9 +78,15 @@ export function ProfilePage() {
   const defaultModelSelectId = useId();
   const aiLangSelectId = useId();
   const translateToSelectId = useId();
+  const reminderTimeInputId = useId();
+  const timezoneSelectId = useId();
+  const retentionSelectId = useId();
 
   const [pushReminder, setPushReminder] = useState(false);
   const [emailReminder, setEmailReminder] = useState(false);
+  const [reminderTime, setReminderTime] = useState('20:30');
+  const [timezone, setTimezone] = useState('Europe/Rome');
+  const [desiredRetention, setDesiredRetention] = useState('0.90');
   const [aiResponseLang, setAiResponseLang] = useState('ui');
   const [translateTo, setTranslateTo] = useState<string>(locale);
   const [defaultProvider, setDefaultProvider] = useState<AiProviderId | null>(null);
@@ -121,6 +150,15 @@ export function ProfilePage() {
       .then((s) => {
         setPushReminder(s.reminderPush);
         setEmailReminder(s.reminderEmail);
+        if (s.reminderTime) {
+          setReminderTime(s.reminderTime.slice(0, 5));
+        }
+        if (s.timezone) {
+          setTimezone(s.timezone);
+        }
+        if (typeof s.desiredRetention === 'number') {
+          setDesiredRetention(s.desiredRetention.toFixed(2));
+        }
         if (s.aiResponseLanguage) {
           setAiResponseLang(s.aiResponseLanguage);
         }
@@ -187,9 +225,41 @@ export function ProfilePage() {
     }
   };
 
+  const subscribeBrowserWebPushIfSupported = async () => {
+    if (
+      typeof window === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window)
+    ) {
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.register('/push-sw.js');
+      const vapidKey = await fetchVapidPublicKeyApi();
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey) as BufferSource,
+      });
+      const json = sub.toJSON();
+      if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
+        await registerPushSubscriptionApi({
+          endpoint: json.endpoint,
+          p256dh: json.keys.p256dh,
+          auth: json.keys.auth,
+          userAgent: navigator.userAgent,
+        });
+      }
+    } catch {
+      // Mantiene l'impostazione salvata anche se il browser di test non supporta PushManager
+    }
+  };
+
   const handleReminderChange = (field: 'reminderPush' | 'reminderEmail', checked: boolean) => {
     if (field === 'reminderPush') {
       setPushReminder(checked);
+      if (checked && user) {
+        void subscribeBrowserWebPushIfSupported();
+      }
     } else {
       setEmailReminder(checked);
     }
@@ -197,6 +267,37 @@ export function ProfilePage() {
       void apiFetch('/api/v1/settings', {
         method: 'PUT',
         json: { [field]: checked },
+      }).catch(() => {});
+    }
+  };
+
+  const handleReminderTimeChange = (nextTime: string) => {
+    setReminderTime(nextTime);
+    if (user && /^\d{2}:\d{2}$/.test(nextTime)) {
+      void apiFetch('/api/v1/settings', {
+        method: 'PUT',
+        json: { reminderTime: `${nextTime}:00` },
+      }).catch(() => {});
+    }
+  };
+
+  const handleTimezoneChange = (nextZone: string) => {
+    setTimezone(nextZone);
+    if (user) {
+      void apiFetch('/api/v1/settings', {
+        method: 'PUT',
+        json: { timezone: nextZone },
+      }).catch(() => {});
+    }
+  };
+
+  const handleRetentionChange = (nextVal: string) => {
+    setDesiredRetention(nextVal);
+    const num = Number.parseFloat(nextVal);
+    if (user && Number.isFinite(num)) {
+      void apiFetch('/api/v1/settings', {
+        method: 'PUT',
+        json: { desiredRetention: num },
       }).catch(() => {});
     }
   };
@@ -584,7 +685,63 @@ export function ProfilePage() {
             label={t('profile.emailReminderLabel')}
             checked={emailReminder}
             onCheckedChange={(checked) => handleReminderChange('reminderEmail', checked)}
+            hasBottomDivider
           />
+
+          <div className="min-h-touch flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-divider">
+            <label htmlFor={reminderTimeInputId} className="text-base font-medium text-text">
+              {t('profile.reminderTimeLabel')}
+            </label>
+            <input
+              id={reminderTimeInputId}
+              data-testid="profile-reminder-time-input"
+              type="time"
+              value={reminderTime}
+              onChange={(e) => handleReminderTimeChange(e.target.value)}
+              className="min-h-touch min-w-[140px] px-3 rounded-md border border-border-strong bg-paper text-sm text-text"
+            />
+          </div>
+
+          <div className="min-h-touch flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-divider">
+            <label htmlFor={timezoneSelectId} className="text-base font-medium text-text">
+              {t('profile.timezoneLabel')}
+            </label>
+            <select
+              id={timezoneSelectId}
+              data-testid="profile-timezone-select"
+              value={timezone}
+              onChange={(e) => handleTimezoneChange(e.target.value)}
+              className="min-h-touch min-w-[150px] px-3 rounded-md border border-border-strong bg-paper text-sm text-text"
+            >
+              {(TIMEZONE_OPTIONS.includes(timezone)
+                ? TIMEZONE_OPTIONS
+                : [timezone, ...TIMEZONE_OPTIONS]
+              ).map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-h-touch flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
+            <label htmlFor={retentionSelectId} className="text-base font-medium text-text">
+              {t('profile.desiredRetentionLabel')}
+            </label>
+            <select
+              id={retentionSelectId}
+              data-testid="profile-desired-retention-select"
+              value={desiredRetention}
+              onChange={(e) => handleRetentionChange(e.target.value)}
+              className="min-h-touch min-w-[150px] px-3 rounded-md border border-border-strong bg-paper text-sm text-text"
+            >
+              {RETENTION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </section>
 

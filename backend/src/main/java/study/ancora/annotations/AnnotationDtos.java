@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import study.ancora.library.LibraryDtos;
+import study.ancora.study.StudyDtos;
 
 public final class AnnotationDtos {
 
@@ -81,7 +82,8 @@ public final class AnnotationDtos {
             boolean hasMore,
             List<HighlightResponse> highlights,
             List<NoteResponse> notes,
-            List<LibraryDtos.ReadingPositionResponse> positions
+            List<LibraryDtos.ReadingPositionResponse> positions,
+            List<StudyDtos.CardResponse> cards
     ) {
     }
 
@@ -106,7 +108,8 @@ public final class AnnotationDtos {
             List<String> appliedOpIds,
             List<HighlightResponse> highlights,
             List<NoteResponse> notes,
-            List<LibraryDtos.ReadingPositionResponse> positions
+            List<LibraryDtos.ReadingPositionResponse> positions,
+            List<StudyDtos.CardResponse> cards
     ) {
     }
 

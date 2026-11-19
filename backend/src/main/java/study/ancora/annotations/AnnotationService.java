@@ -27,6 +27,9 @@ import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.DocumentEntity;
 import study.ancora.library.DocumentRepository;
 import study.ancora.library.LibraryDtos;
+import study.ancora.study.CardService;
+import study.ancora.study.ReviewService;
+import study.ancora.study.StudyDtos;
 
 /**
  * Servizio per sottolineature (F-30..F-32), note libere (F-33), esportazione Markdown (F-34),
@@ -48,17 +51,23 @@ public class AnnotationService {
 
     private final JdbcTemplate jdbcTemplate;
     private final DocumentRepository documentRepository;
+    private final CardService cardService;
+    private final ReviewService reviewService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public AnnotationService(
             JdbcTemplate jdbcTemplate,
             DocumentRepository documentRepository,
+            CardService cardService,
+            ReviewService reviewService,
             ObjectMapper objectMapper,
             Clock clock
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.documentRepository = documentRepository;
+        this.cardService = cardService;
+        this.reviewService = reviewService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -524,12 +533,20 @@ public class AnnotationService {
                 limit
         );
 
+        List<StudyDtos.CardResponse> cards =
+                cardService.pullCardsDelta(userId, effectiveSince, includeDeleted, limit + 1);
+        boolean hasMoreCards = cards.size() > limit;
+        if (hasMoreCards) {
+            cards = cards.subList(0, limit);
+        }
+
         return new AnnotationDtos.SyncDeltaResponse(
                 serverTime,
-                hasMoreHighlights || hasMoreNotes,
+                hasMoreHighlights || hasMoreNotes || hasMoreCards,
                 highlights,
                 notes,
-                positions
+                positions,
+                cards
         );
     }
 
@@ -543,6 +560,7 @@ public class AnnotationService {
         List<AnnotationDtos.HighlightResponse> touchedHighlights = new ArrayList<>();
         List<AnnotationDtos.NoteResponse> touchedNotes = new ArrayList<>();
         List<LibraryDtos.ReadingPositionResponse> touchedPositions = new ArrayList<>();
+        List<StudyDtos.CardResponse> touchedCards = new ArrayList<>();
 
         for (AnnotationDtos.SyncOperation op : request.operations()) {
             String entity = op.entity().trim().toLowerCase(Locale.ROOT);
@@ -587,6 +605,31 @@ public class AnnotationService {
                         throw invalidSyncOperation("Azione non valida per position: " + action);
                     }
                 }
+                case "card" -> {
+                    if ("upsert".equals(action)) {
+                        StudyDtos.CardResponse saved = cardService.applySyncCardUpsert(userId, op, effectiveTs);
+                        if (saved != null) {
+                            touchedCards.add(saved);
+                        }
+                    } else if ("delete".equals(action)) {
+                        StudyDtos.CardResponse deleted = cardService.applySyncCardDelete(userId, op, effectiveTs);
+                        if (deleted != null) {
+                            touchedCards.add(deleted);
+                        }
+                    } else {
+                        throw invalidSyncOperation("Azione non valida per card: " + action);
+                    }
+                }
+                case "review" -> {
+                    if ("submit".equals(action) || "upsert".equals(action)) {
+                        StudyDtos.CardResponse reviewed = reviewService.applySyncReview(userId, op, effectiveTs);
+                        if (reviewed != null) {
+                            touchedCards.add(reviewed);
+                        }
+                    } else {
+                        throw invalidSyncOperation("Azione non valida per review: " + action);
+                    }
+                }
                 default -> throw invalidSyncOperation("Entità non supportata in sync: " + entity);
             }
 
@@ -598,7 +641,8 @@ public class AnnotationService {
                 appliedOpIds,
                 touchedHighlights,
                 touchedNotes,
-                touchedPositions
+                touchedPositions,
+                touchedCards
         );
     }
 

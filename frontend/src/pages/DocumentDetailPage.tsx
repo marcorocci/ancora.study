@@ -35,13 +35,18 @@ import {
   patchDocument,
   TAGS_QUERY_KEY,
 } from '../lib/libraryApi';
+import {
+  type CardItem,
+  formatCardDueBadge,
+  STUDY_STATS_QUERY_KEY,
+} from '../lib/studyApi';
 
 type DetailTab = 'highlights' | 'notes' | 'cards';
 
 export function DocumentDetailPage() {
   const { id = '' } = useParams();
   const [searchParams] = useSearchParams();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -72,6 +77,7 @@ export function DocumentDetailPage() {
 
   const [highlights, setHighlights] = useState<HighlightItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [cards, setCards] = useState<CardItem[]>([]);
   const [newFreeNote, setNewFreeNote] = useState('');
 
   const reloadAnnotations = useCallback(async () => {
@@ -79,12 +85,14 @@ export function DocumentDetailPage() {
       return;
     }
     const syncMod = await import('../lib/offlineSync');
-    const [loadedHighlights, loadedNotes] = await Promise.all([
+    const [loadedHighlights, loadedNotes, loadedCards] = await Promise.all([
       syncMod.loadHighlightsOfflineFirst(user.id, id),
       syncMod.loadNotesOfflineFirst(user.id, id),
+      syncMod.loadCardsOfflineFirst(user.id, id),
     ]);
     setHighlights(loadedHighlights);
     setNotes(loadedNotes);
+    setCards(loadedCards);
   }, [id, user?.id]);
 
   useEffect(() => {
@@ -222,6 +230,16 @@ export function DocumentDetailPage() {
     setNotes((prev) => prev.filter((n) => n.id !== noteId));
   };
 
+  const handleDeleteCard = async (cardId: string) => {
+    if (!user?.id) {
+      return;
+    }
+    const syncMod = await import('../lib/offlineSync');
+    await syncMod.deleteCardOfflineFirst(user.id, cardId);
+    setCards((prev) => prev.filter((c) => c.id !== cardId));
+    void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
+  };
+
   if (docQuery.isLoading) {
     return (
       <main className="px-5 py-6 max-w-[760px]">
@@ -262,7 +280,7 @@ export function DocumentDetailPage() {
       label: t('documentDetail.tabs.highlights', { count: highlights.length }),
     },
     { id: 'notes', label: t('documentDetail.tabs.notes', { count: notes.length }) },
-    { id: 'cards', label: t('documentDetail.tabs.cards', { count: 0 }) },
+    { id: 'cards', label: t('documentDetail.tabs.cards', { count: cards.length }) },
   ];
 
   return (
@@ -457,6 +475,15 @@ export function DocumentDetailPage() {
               const locLabel = describeHighlightLocation(hl.locator, (p) =>
                 t('reader.searchPageResult', { page: p })
               );
+              const linkedCardsCount = cards.filter((c) => c.highlightId === hl.id).length;
+              const metaLine =
+                linkedCardsCount > 0
+                  ? `${locLabel} · ${
+                      linkedCardsCount === 1
+                        ? t('documentDetail.oneLinkedCard')
+                        : t('documentDetail.manyLinkedCards', { count: String(linkedCardsCount) })
+                    }`
+                  : locLabel;
               return (
                 <Link
                   key={hl.id}
@@ -478,7 +505,7 @@ export function DocumentDetailPage() {
                         {hl.note}
                       </span>
                     )}
-                    <span className="text-xs text-text-muted">{locLabel}</span>
+                    <span className="text-xs text-text-muted">{metaLine}</span>
                   </span>
                 </Link>
               );
@@ -536,11 +563,52 @@ export function DocumentDetailPage() {
       )}
 
       {activeTab === 'cards' && (
-        <div
-          role="tabpanel"
-          className="p-5 rounded-lg bg-surface border border-border text-base-sm text-text-muted"
-        >
-          {t('documentDetail.tabs.emptyCards')}
+        <div role="tabpanel" className="flex flex-col gap-2.5">
+          {cards.length === 0 ? (
+            <div className="p-5 rounded-lg bg-surface border border-border text-base-sm text-text-muted">
+              {t('documentDetail.tabs.emptyCards')}
+            </div>
+          ) : (
+            cards.map((card) => {
+              const badge = formatCardDueBadge(card.due, locale);
+              return (
+                <div
+                  key={card.id}
+                  data-testid={`detail-card-${card.id}`}
+                  className="min-h-touch flex items-center gap-3 p-3.5 rounded-lg bg-surface border border-border"
+                >
+                  <Link
+                    to={`/review?document=${encodeURIComponent(doc.id)}`}
+                    className="flex-grow min-w-0 flex items-center gap-3 no-underline text-text hover:underline"
+                  >
+                    <span className="flex-grow text-base-sm leading-snug">{card.front}</span>
+                    <span
+                      className="text-xs px-2 py-0.5 rounded-pill whitespace-nowrap font-medium"
+                      style={
+                        badge.isDueNow
+                          ? { backgroundColor: '#FBEFD4', color: '#6B4A08' }
+                          : undefined
+                      }
+                    >
+                      {badge.isDueNow ? (
+                        badge.label
+                      ) : (
+                        <span className="text-text-muted">{badge.label}</span>
+                      )}
+                    </span>
+                  </Link>
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    aria-label={t('documentDetail.deleteCardAria')}
+                    onClick={() => void handleDeleteCard(card.id)}
+                  >
+                    <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                  </Button>
+                </div>
+              );
+            })
+          )}
         </div>
       )}
 
