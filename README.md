@@ -30,11 +30,60 @@ ancora.study/
 
 ---
 
-## Avvio in sviluppo locale
+## Avvio sul computer locale (due modalità indipendenti)
 
-Per risparmiare RAM e spazio disco sul PC, i container in locale avviano solo i servizi di supporto (**PostgreSQL 17 + pgvector**, **Garage S3**, **Mailpit** per intercettare le email in locale e **WireMock** per simulare le API esterne), mentre **backend** e **frontend** girano direttamente sulla macchina con ricaricamento automatico.
+Puoi avviare Ancora sul tuo PC in **due modi separati** (con porte e volumi isolati, così non vanno mai in conflitto):
+1. **Modalità Docker Compose isolata (`start-docker.cmd`):** tutta l'app gira dentro container Linux isolati (Frontend PWA + Nginx gateway, Backend API, Worker con `ffmpeg`/`pandoc`/`qpdf` già inclusi, PostgreSQL 17, Garage S3 auto-inizializzato e Mailpit). Serve **solo Docker Desktop**.
+2. **Modalità Sviluppatore con hot-reload (`start-dev.cmd`):** solo i servizi di supporto girano in Docker, mentre Backend (`mvn spring-boot:run`) e Frontend (`pnpm dev`) girano direttamente sul PC per modificare il codice con ricaricamento istantaneo.
 
-### Opzione A — Avvio rapido con un solo comando (Windows)
+---
+
+### Modalità 1 — Stack completo isolato in Docker Compose (`http://127.0.0.1:3000`)
+
+Avvia tutti i componenti applicativi isolati con volumi dedicati (`ancora_local_*`):
+
+```powershell
+# Avvia (e compila se necessario) l'intero stack isolato:
+.\infra\scripts\start-docker.cmd
+
+# Opzionale — include anche LibreTranslate self-hosted (~1,5 GB RAM):
+.\infra\scripts\start-docker.cmd -WithTranslate
+
+# Avvio rapido successivo senza ricompilare le immagini:
+.\infra\scripts\start-docker.cmd -NoBuild
+```
+
+Servizi esposti solo su `127.0.0.1`:
+- **App Web + PWA + Gateway API:** `http://127.0.0.1:3000`
+- **Mailpit (casella email locale):** `http://127.0.0.1:8026`
+- **Swagger UI / OpenAPI:** `http://127.0.0.1:3000/swagger-ui.html`
+- **Garage S3 (URL firmati):** `http://127.0.0.1:3910` · **PostgreSQL 17:** `127.0.0.1:5433`
+
+Per promuovere il tuo utente locale ad amministratore (così da provare anche `/admin`):
+
+```powershell
+docker compose -f infra/docker-compose.local.yml exec postgres psql -U ancora -d ancora -c "UPDATE users SET role='admin', email_verified_at=NOW() WHERE email='tua@email.local';"
+```
+
+Quando hai finito:
+
+```powershell
+# Ferma i container preservando libri e database dello stack Docker:
+.\infra\scripts\stop-docker.cmd
+
+# Oppure azzera completamente volumi e database dello stack Docker locale:
+.\infra\scripts\stop-docker.cmd -RemoveVolumes
+```
+
+*(Su Linux / macOS puoi usare direttamente `docker compose -f infra/docker-compose.local.yml up -d --build` e `docker compose -f infra/docker-compose.local.yml stop`.)*
+
+---
+
+### Modalità 2 — Sviluppatore con ricaricamento automatico (`http://127.0.0.1:5173`)
+
+Per risparmiare RAM durante lo sviluppo attivo, i container in `infra/docker-compose.dev.yml` avviano solo i servizi di supporto (**PostgreSQL 17 + pgvector**, **Garage S3**, **Mailpit** e **WireMock**), mentre **backend** e **frontend** girano direttamente sulla macchina con ricaricamento automatico.
+
+#### Opzione A — Avvio rapido con un solo comando (Windows)
 
 Dalla radice del repository (funziona sia da PowerShell che da Prompt dei comandi, senza problemi di `ExecutionPolicy`):
 
@@ -56,7 +105,7 @@ Quando hai finito:
 .\infra\scripts\stop-dev.cmd -RemoveVolumes
 ```
 
-### Opzione B — Avvio manuale passo-passo (Windows / Linux / macOS)
+#### Opzione B — Avvio manuale passo-passo (Windows / Linux / macOS)
 
 #### 1. Avvia i servizi di supporto e inizializza Garage S3 (idempotente)
 
