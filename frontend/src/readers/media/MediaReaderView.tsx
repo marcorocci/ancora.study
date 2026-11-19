@@ -1,0 +1,1114 @@
+import {
+  ChevronLeft,
+  FileUp,
+  Headphones,
+  Highlighter,
+  List as ListIcon,
+  Loader2,
+  Pause,
+  Play,
+  Sparkles,
+} from 'lucide-react';
+import {
+  type ChangeEvent,
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Link } from 'react-router';
+import { BottomSheet } from '../../components/ui/BottomSheet';
+import { Button } from '../../components/ui/Button';
+import { CheckboxField } from '../../components/ui/CheckboxField';
+import { useI18n } from '../../i18n/I18nProvider';
+import { ApiError } from '../../lib/api';
+import {
+  HIGHLIGHT_SWATCHES,
+  type HighlightItem,
+  type MediaHighlightLocator,
+} from '../../lib/annotationsApi';
+import type { DocumentItem } from '../../lib/libraryApi';
+import {
+  estimateMediaTranscriptionApi,
+  fetchMediaChaptersApi,
+  fetchTranscriptWindowApi,
+  formatTimestampMs,
+  isAudioOnlyFormat,
+  type MediaChapterDto,
+  saveManualTranscriptApi,
+  startMediaTranscriptionApi,
+  suggestMediaChaptersApi,
+  type TranscribeEstimateOrStartDto,
+  type TranscriptSegmentDto,
+} from '../../lib/mediaApi';
+import { type MediaPlaybackHandle, YouTubeEmbeddedPlayer } from './YouTubeEmbeddedPlayer';
+
+const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
+export interface MediaReaderHandle {
+  seekToMs: (ms: number) => void;
+}
+
+export interface MediaReaderViewProps {
+  doc: DocumentItem;
+  initialTimeMs: number;
+  hasOpenAiKey: boolean;
+  hasAnyAiKey: boolean;
+  highlights: HighlightItem[];
+  onOpenAnnotations: () => void;
+  onPositionChange: (locator: MediaHighlightLocator, progress: number) => void;
+  onSelectPassage: (selection: {
+    quote: string;
+    locator: MediaHighlightLocator;
+  }) => void;
+  onSelectExistingHighlight: (highlight: HighlightItem) => void;
+  onSummarizeChapter: (chapterTitle: string, chapterTranscript: string) => void;
+  onDocumentTranscriptReady?: () => void;
+}
+
+/**
+ * Lettore video e audio con trascrizione sincronizzata a blocchi, modalità Solo audio Opus,
+ * capitoli cliccabili, sottolineature/flashcard a minutaggio e avvio gpt-transcribe con stima costo
+ * (Video.dc.html, F-70..F-80, NF-13, NF-20, NF-24, NF-26, NF-27, NF-30..NF-33).
+ */
+const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(function MediaReaderView(
+  {
+    doc,
+    initialTimeMs,
+    hasOpenAiKey,
+    hasAnyAiKey,
+    highlights,
+    onOpenAnnotations,
+    onPositionChange,
+    onSelectPassage,
+    onSelectExistingHighlight,
+    onSummarizeChapter,
+    onDocumentTranscriptReady,
+  },
+  ref
+) {
+  const { t, locale } = useI18n();
+  const pasteTextareaId = useId();
+  const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaElRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+  const ytRef = useRef<MediaPlaybackHandle | null>(null);
+  const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
+  const initialSeekAppliedRef = useRef(false);
+  const lastSavedSecRef = useRef(-1);
+
+  const isYouTube = doc.mediaSource === 'youtube' && Boolean(doc.youtubeVideoId);
+  const nativeAudioFile = isAudioOnlyFormat(doc.originalFormat);
+
+  const [audioOnly, setAudioOnly] = useState<boolean>(nativeAudioFile);
+  const [preferOriginalQuality, setPreferOriginalQuality] = useState(false);
+  const [speedIdx, setSpeedIdx] = useState(2); // 1x
+  const playbackRate = PLAYBACK_SPEEDS[speedIdx] ?? 1;
+
+  const [playing, setPlaying] = useState(false);
+  const [currentTimeMs, setCurrentTimeMs] = useState(initialTimeMs);
+  const [durationMs, setDurationMs] = useState<number>(doc.durationMs ?? 0);
+
+  const [transcriptStatus, setTranscriptStatus] = useState<string>(doc.transcriptStatus ?? 'none');
+  const [transcriptSource, setTranscriptSource] = useState<string | null>(
+    doc.transcriptSource ?? null
+  );
+  const [segments, setSegments] = useState<TranscriptSegmentDto[]>([]);
+  const [nextFromMs, setNextFromMs] = useState<number | null>(null);
+  const [loadingMoreTranscript, setLoadingMoreTranscript] = useState(false);
+
+  const [chapters, setChapters] = useState<MediaChapterDto[]>([]);
+  const [chaptersSheetOpen, setChaptersSheetOpen] = useState(false);
+  const [suggestingChapters, setSuggestingChapters] = useState(false);
+
+  const [pasteSheetOpen, setPasteSheetOpen] = useState(false);
+  const [pastedText, setPastedText] = useState('');
+  const [savingTranscript, setSavingTranscript] = useState(false);
+  const [transcriptError, setTranscriptError] = useState<string | null>(null);
+
+  const [transcribeSheetOpen, setTranscribeSheetOpen] = useState(false);
+  const [estimate, setEstimate] = useState<TranscribeEstimateOrStartDto | null>(null);
+  const [loadingEstimate, setLoadingEstimate] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(false);
+  const [startingTranscribe, setStartingTranscribe] = useState(false);
+
+  const activeVariant: 'audio' | 'low' | 'original' =
+    audioOnly || nativeAudioFile ? 'audio' : preferOriginalQuality ? 'original' : 'low';
+
+  const mediaStreamUrl = !isYouTube
+    ? `/api/v1/media/${encodeURIComponent(doc.id)}/content?variant=${activeVariant}`
+    : '';
+
+  const seekToMs = useCallback(
+    (targetMs: number) => {
+      const clamped = Math.max(0, targetMs);
+      setCurrentTimeMs(clamped);
+      if (isYouTube) {
+        ytRef.current?.seekToMs(clamped);
+      } else if (mediaElRef.current) {
+        try {
+          mediaElRef.current.currentTime = clamped / 1000;
+        } catch {
+          // Il seek viene applicato anche su loadedmetadata se il buffer non è ancora pronto
+        }
+      }
+      const effDur = durationMs > 0 ? durationMs : (doc.durationMs ?? 0);
+      const prog = effDur > 0 ? Math.min(1, clamped / effDur) : 0;
+      onPositionChange({ kind: 'media', start_ms: clamped }, prog);
+    },
+    [doc.durationMs, durationMs, isYouTube, onPositionChange]
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      seekToMs,
+    }),
+    [seekToMs]
+  );
+
+  // Caricamento iniziale a blocchi di minutaggio (NF-24) e capitoli (F-79)
+  const loadInitialTranscriptAndChapters = useCallback(async () => {
+    try {
+      const [win, chList] = await Promise.all([
+        fetchTranscriptWindowApi(doc.id, 0, 1_800_000, 600),
+        fetchMediaChaptersApi(doc.id),
+      ]);
+      setTranscriptStatus(win.transcriptStatus);
+      setTranscriptSource(win.transcriptSource);
+      if (win.durationMs && win.durationMs > 0) {
+        setDurationMs(win.durationMs);
+      }
+      setSegments(win.segments);
+      setNextFromMs(win.nextFromMs);
+      setChapters(chList);
+    } catch {
+      // Mantiene stato documento iniziale
+    }
+  }, [doc.id]);
+
+  useEffect(() => {
+    void loadInitialTranscriptAndChapters();
+  }, [loadInitialTranscriptAndChapters]);
+
+  // Se ci sono ulteriori blocchi di minutaggio (es. lezione da 1-2 ore) carica il blocco che copre currentTimeMs
+  const loadNextTranscriptBlock = useCallback(
+    async (fromMs: number) => {
+      if (loadingMoreTranscript) {
+        return;
+      }
+      setLoadingMoreTranscript(true);
+      try {
+        const win = await fetchTranscriptWindowApi(doc.id, fromMs, fromMs + 1_800_000, 600);
+        setSegments((prev) => {
+          const existingIds = new Set(prev.map((s) => s.id));
+          const merged = [...prev];
+          for (const seg of win.segments) {
+            if (!existingIds.has(seg.id)) {
+              merged.push(seg);
+            }
+          }
+          merged.sort((a, b) => a.startMs - b.startMs || a.idx - b.idx);
+          return merged;
+        });
+        setNextFromMs(win.nextFromMs);
+      } finally {
+        setLoadingMoreTranscript(false);
+      }
+    },
+    [doc.id, loadingMoreTranscript]
+  );
+
+  useEffect(() => {
+    if (
+      nextFromMs !== null &&
+      !loadingMoreTranscript &&
+      currentTimeMs + 120_000 >= nextFromMs
+    ) {
+      void loadNextTranscriptBlock(nextFromMs);
+    }
+  }, [currentTimeMs, loadingMoreTranscript, loadNextTranscriptBlock, nextFromMs]);
+
+  // Polling automatico mentre gpt-transcribe elabora i pezzi audio (F-74)
+  useEffect(() => {
+    if (transcriptStatus !== 'pending') {
+      return;
+    }
+    const timer = setInterval(() => {
+      void fetchTranscriptWindowApi(doc.id, 0, 1_800_000, 600)
+        .then((win) => {
+          if (win.transcriptStatus !== 'pending') {
+            setTranscriptStatus(win.transcriptStatus);
+            setTranscriptSource(win.transcriptSource);
+            setSegments(win.segments);
+            setNextFromMs(win.nextFromMs);
+            onDocumentTranscriptReady?.();
+          }
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [doc.id, onDocumentTranscriptReady, transcriptStatus]);
+
+  useEffect(() => {
+    if (mediaElRef.current) {
+      mediaElRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, activeVariant]);
+
+  useEffect(() => {
+    if (!initialSeekAppliedRef.current && initialTimeMs > 0) {
+      initialSeekAppliedRef.current = true;
+      setCurrentTimeMs(initialTimeMs);
+      if (isYouTube) {
+        ytRef.current?.seekToMs(initialTimeMs);
+      } else if (mediaElRef.current) {
+        try {
+          mediaElRef.current.currentTime = initialTimeMs / 1000;
+        } catch {
+          // gestito in onLoadedMetadata
+        }
+      }
+    }
+  }, [initialTimeMs, isYouTube]);
+
+  const handleToggleAudioOnly = () => {
+    if (nativeAudioFile) {
+      return;
+    }
+    const resumeTimeSec = currentTimeMs / 1000;
+    const wasPlaying = playing;
+    setAudioOnly((prev) => !prev);
+    setTimeout(() => {
+      if (mediaElRef.current) {
+        try {
+          mediaElRef.current.currentTime = resumeTimeSec;
+          mediaElRef.current.playbackRate = playbackRate;
+          if (wasPlaying) {
+            void mediaElRef.current.play().catch(() => {});
+          }
+        } catch {
+          // ignora in jsdom
+        }
+      }
+    }, 0);
+  };
+
+  const handleTimeUpdateFromNative = () => {
+    const el = mediaElRef.current;
+    if (!el) {
+      return;
+    }
+    const ms = Math.max(0, Math.round(el.currentTime * 1000));
+    setCurrentTimeMs(ms);
+    const sec = Math.floor(ms / 1000);
+    if (sec !== lastSavedSecRef.current && sec % 3 === 0) {
+      lastSavedSecRef.current = sec;
+      const effDur = durationMs > 0 ? durationMs : Math.round((el.duration || 0) * 1000);
+      const prog = effDur > 0 ? Math.min(1, ms / effDur) : 0;
+      onPositionChange({ kind: 'media', start_ms: ms }, prog);
+    }
+  };
+
+  const activeSegmentId = useMemo(() => {
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const s = segments[i]!;
+      if (currentTimeMs >= s.startMs && currentTimeMs < Math.max(s.endMs, s.startMs + 500)) {
+        return s.id;
+      }
+    }
+    return null;
+  }, [currentTimeMs, segments]);
+
+  const activeChapter = useMemo(() => {
+    if (chapters.length === 0) {
+      return null;
+    }
+    let chosen = chapters[0]!;
+    for (const ch of chapters) {
+      if (currentTimeMs >= ch.startMs) {
+        chosen = ch;
+      } else {
+        break;
+      }
+    }
+    return chosen;
+  }, [chapters, currentTimeMs]);
+
+  const highlightsBySegmentId = useMemo(() => {
+    const map = new Map<string, HighlightItem>();
+    for (const hl of highlights) {
+      if (hl.locator.kind !== 'media') {
+        continue;
+      }
+      const startMs = hl.locator.start_ms;
+      for (const seg of segments) {
+        if (
+          (startMs >= seg.startMs && startMs < seg.endMs) ||
+          (hl.quote && seg.text.includes(hl.quote))
+        ) {
+          map.set(seg.id, hl);
+          break;
+        }
+      }
+    }
+    return map;
+  }, [highlights, segments]);
+
+  const handleTranscriptMouseUp = () => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const sel = window.getSelection();
+    const text = sel?.toString().trim() ?? '';
+    if (!sel || sel.isCollapsed || text.length < 2) {
+      return;
+    }
+    const anchorEl =
+      sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement;
+    const focusEl =
+      sel.focusNode instanceof Element ? sel.focusNode : sel.focusNode?.parentElement;
+    const startRow = anchorEl?.closest('[data-segment-start-ms]');
+    const endRow = focusEl?.closest('[data-segment-end-ms]');
+    if (!startRow && !endRow) {
+      return;
+    }
+
+    const s1 = Number(startRow?.getAttribute('data-segment-start-ms') ?? currentTimeMs);
+    const e1 = Number(startRow?.getAttribute('data-segment-end-ms') ?? s1 + 5000);
+    const s2 = Number(endRow?.getAttribute('data-segment-start-ms') ?? s1);
+    const e2 = Number(endRow?.getAttribute('data-segment-end-ms') ?? e1);
+
+    const startMs = Math.max(0, Math.min(s1, s2));
+    const endMs = Math.max(startMs + 500, Math.max(e1, e2));
+
+    onSelectPassage({
+      quote: text,
+      locator: {
+        kind: 'media',
+        start_ms: startMs,
+        end_ms: endMs,
+        quote: text,
+      },
+    });
+  };
+
+  const handleSubtitleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) {
+      return;
+    }
+    setSavingTranscript(true);
+    setTranscriptError(null);
+    try {
+      const content = await file.text();
+      const fmt = file.name.toLowerCase().endsWith('.vtt') ? 'vtt' : 'srt';
+      const win = await saveManualTranscriptApi(doc.id, fmt, content);
+      setTranscriptStatus(win.transcriptStatus);
+      setTranscriptSource(win.transcriptSource);
+      setSegments(win.segments);
+      setNextFromMs(win.nextFromMs);
+    } catch (err) {
+      setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setSavingTranscript(false);
+    }
+  };
+
+  const handleSavePastedTranscript = async () => {
+    if (!pastedText.trim()) {
+      return;
+    }
+    setSavingTranscript(true);
+    setTranscriptError(null);
+    try {
+      const win = await saveManualTranscriptApi(doc.id, 'pasted', pastedText);
+      setTranscriptStatus(win.transcriptStatus);
+      setTranscriptSource(win.transcriptSource);
+      setSegments(win.segments);
+      setNextFromMs(win.nextFromMs);
+      setPastedText('');
+      setPasteSheetOpen(false);
+    } catch (err) {
+      setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setSavingTranscript(false);
+    }
+  };
+
+  const openTranscribeEstimateSheet = async () => {
+    setTranscribeSheetOpen(true);
+    setLoadingEstimate(true);
+    setTranscriptError(null);
+    try {
+      const est = await estimateMediaTranscriptionApi(doc.id);
+      setEstimate(est);
+      setConsentChecked(est.consentGranted);
+    } catch (err) {
+      setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setLoadingEstimate(false);
+    }
+  };
+
+  const handleConfirmStartTranscribe = async () => {
+    if (!estimate) {
+      return;
+    }
+    setStartingTranscribe(true);
+    setTranscriptError(null);
+    try {
+      const started = await startMediaTranscriptionApi(
+        doc.id,
+        estimate.consentGranted || consentChecked
+      );
+      setTranscriptStatus(started.transcriptStatus);
+      setTranscribeSheetOpen(false);
+    } catch (err) {
+      setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setStartingTranscribe(false);
+    }
+  };
+
+  const handleSuggestChapters = async () => {
+    setSuggestingChapters(true);
+    try {
+      const generated = await suggestMediaChaptersApi(doc.id);
+      setChapters(generated);
+    } catch {
+      // Mantiene capitoli attuali
+    } finally {
+      setSuggestingChapters(false);
+    }
+  };
+
+  const handleSummarizeCurrentChapter = () => {
+    const start = activeChapter ? activeChapter.startMs : 0;
+    const end =
+      activeChapter?.endMs && activeChapter.endMs > start
+        ? activeChapter.endMs
+        : Number.MAX_SAFE_INTEGER;
+    const chapterSegs = segments.filter((s) => s.endMs > start && s.startMs < end);
+    const body = (chapterSegs.length > 0 ? chapterSegs : segments)
+      .map((s) => s.text)
+      .join(' ')
+      .trim();
+    const title = activeChapter ? activeChapter.title : doc.title;
+    onSummarizeChapter(title, body || doc.title);
+  };
+
+  const sourceSubtitle = useMemo(() => {
+    const mediaLabel = isYouTube
+      ? t('media.subtitleSource.youtube')
+      : nativeAudioFile
+        ? t('media.subtitleSource.uploadedAudio')
+        : t('media.subtitleSource.uploadedVideo');
+    const trLabel =
+      transcriptStatus === 'ready'
+        ? transcriptSource === 'gpt_transcribe'
+          ? t('media.subtitleSource.gptTranscribe')
+          : transcriptSource === 'youtube_oauth'
+            ? t('media.subtitleSource.youtubeOfficial')
+            : transcriptSource === 'subtitle_file'
+              ? t('media.subtitleSource.subtitleFile')
+              : t('media.subtitleSource.pasted')
+        : transcriptStatus === 'pending'
+          ? t('media.subtitleSource.transcribing')
+          : t('media.subtitleSource.noTranscript');
+    return `${mediaLabel} · ${trLabel}`;
+  }, [isYouTube, nativeAudioFile, t, transcriptSource, transcriptStatus]);
+
+  const speedLabel = `${String(playbackRate).replace('.', locale === 'it' ? ',' : '.')}×`;
+  const effectiveDurationMs = durationMs > 0 ? durationMs : (doc.durationMs ?? 0);
+  const progressPct =
+    effectiveDurationMs > 0
+      ? Math.min(100, Math.round((currentTimeMs / effectiveDurationMs) * 100))
+      : 0;
+
+  return (
+    <div
+      data-testid="media-reader-root"
+      className="min-h-screen flex flex-col bg-paper text-text"
+    >
+      {/* Intestazione superiore 56px (Video.dc.html righe 21-32) */}
+      <header className="h-[56px] shrink-0 flex items-center gap-1 px-2 bg-surface-muted border-b border-border">
+        <Link
+          to={`/documents/${encodeURIComponent(doc.id)}`}
+          aria-label={t('reader.backToLibrary')}
+          className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text hover:bg-surface no-underline shrink-0"
+        >
+          <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
+        </Link>
+
+        <div className="flex-grow min-w-0 flex flex-col">
+          <span className="text-base-sm font-semibold truncate">{doc.title}</span>
+          <span className="text-xs text-text-muted truncate">{sourceSubtitle}</span>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenAnnotations}
+          aria-label={t('reader.annotationsAria')}
+          className="w-touch h-touch inline-flex items-center justify-center rounded-lg bg-transparent border-0 text-text hover:bg-surface cursor-pointer shrink-0"
+        >
+          <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
+        </button>
+      </header>
+
+      {/* Corpo principale: colonna singola su telefono, player a sinistra + trascrizione a destra su desktop (SPEC riga 267) */}
+      <div className="flex-grow min-h-0 flex flex-col sidebar:grid sidebar:grid-cols-[minmax(340px,460px)_1fr]">
+        {/* Colonna Player + Barra controlli */}
+        <div className="shrink-0 flex flex-col sidebar:border-r sidebar:border-border bg-paper">
+          <section aria-label={t('media.playerRegionAria')} className="bg-[#121417]">
+            {isYouTube && doc.youtubeVideoId ? (
+              <YouTubeEmbeddedPlayer
+                ref={ytRef}
+                videoId={doc.youtubeVideoId}
+                title={doc.title}
+                initialTimeMs={initialTimeMs}
+                durationMs={effectiveDurationMs}
+                playbackRate={playbackRate}
+                audioOnly={audioOnly}
+                playAriaLabel={t('media.playAria')}
+                pauseAriaLabel={t('media.pauseAria')}
+                audioOnlyBadgeLabel={t('media.audioOnly')}
+                onTimeUpdateMs={(ms) => {
+                  setCurrentTimeMs(ms);
+                  const sec = Math.floor(ms / 1000);
+                  if (sec !== lastSavedSecRef.current && sec % 4 === 0) {
+                    lastSavedSecRef.current = sec;
+                    const prog = effectiveDurationMs > 0 ? Math.min(1, ms / effectiveDurationMs) : 0;
+                    onPositionChange({ kind: 'media', start_ms: ms }, prog);
+                  }
+                }}
+                onDurationMs={(d) => setDurationMs(d)}
+              />
+            ) : audioOnly || nativeAudioFile ? (
+              <div
+                data-testid="media-audio-only-stage"
+                className="relative h-[219px] bg-gradient-to-b from-[#1F3A5F]/45 to-[#121417] flex items-center justify-center p-4"
+              >
+                <audio
+                  ref={(el) => {
+                    mediaElRef.current = el;
+                  }}
+                  data-testid="html5-audio-element"
+                  src={mediaStreamUrl}
+                  preload="metadata"
+                  onLoadedMetadata={(e) => {
+                    const dur = e.currentTarget.duration;
+                    if (Number.isFinite(dur) && dur > 0) {
+                      setDurationMs(Math.round(dur * 1000));
+                    }
+                    if (currentTimeMs > 0 && Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800) {
+                      e.currentTarget.currentTime = currentTimeMs / 1000;
+                    }
+                    e.currentTarget.playbackRate = playbackRate;
+                  }}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  onTimeUpdate={handleTimeUpdateFromNative}
+                />
+
+                <div className="absolute left-5 top-4 right-5 text-xs text-on-ink-muted truncate">
+                  {activeChapter ? activeChapter.title : t('media.audioOnlyActiveBadge')}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="media-play-toggle"
+                  aria-label={playing ? t('media.pauseAria') : t('media.playAria')}
+                  onClick={() => {
+                    const el = mediaElRef.current;
+                    if (!el) {
+                      return;
+                    }
+                    if (playing) {
+                      el.pause();
+                    } else {
+                      void el.play().catch(() => {});
+                    }
+                  }}
+                  className="w-[56px] h-[56px] rounded-pill bg-surface/20 border-0 flex items-center justify-center text-on-ink cursor-pointer"
+                >
+                  {playing ? (
+                    <Pause size={26} strokeWidth={2.2} aria-hidden="true" />
+                  ) : (
+                    <Play size={26} strokeWidth={2.2} aria-hidden="true" />
+                  )}
+                </button>
+
+                <div className="absolute left-4 right-4 bottom-3 flex flex-col gap-1.5">
+                  <div className="h-1 rounded-pill bg-surface/25 overflow-hidden">
+                    <div className="h-1 bg-amber" style={{ width: `${progressPct}%` }} />
+                  </div>
+                  <div className="flex justify-between text-xs text-on-ink tabular-nums">
+                    <span data-testid="media-current-time">{formatTimestampMs(currentTimeMs)}</span>
+                    <span>{formatTimestampMs(effectiveDurationMs)}</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="relative bg-[#121417]">
+                <video
+                  ref={(el) => {
+                    mediaElRef.current = el;
+                  }}
+                  data-testid="html5-video-element"
+                  src={mediaStreamUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="w-full max-h-[240px] sidebar:max-h-[340px] bg-[#121417] block"
+                  onLoadedMetadata={(e) => {
+                    const dur = e.currentTarget.duration;
+                    if (Number.isFinite(dur) && dur > 0) {
+                      setDurationMs(Math.round(dur * 1000));
+                    }
+                    if (currentTimeMs > 0 && Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800) {
+                      e.currentTarget.currentTime = currentTimeMs / 1000;
+                    }
+                    e.currentTarget.playbackRate = playbackRate;
+                  }}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  onTimeUpdate={handleTimeUpdateFromNative}
+                />
+                <span
+                  data-testid="media-current-time"
+                  className="sr-only"
+                >
+                  {formatTimestampMs(currentTimeMs)}
+                </span>
+              </div>
+            )}
+          </section>
+
+          {/* Barra controlli: Capitoli · Velocità · Solo audio (Video.dc.html righe 46-52, target >= 44px NF-30) */}
+          <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border">
+            <button
+              type="button"
+              data-testid="media-chapters-button"
+              onClick={() => setChaptersSheetOpen(true)}
+              className="min-h-touch flex-grow min-w-0 flex items-center gap-1.5 px-3 bg-surface text-text border border-border rounded-lg text-sm font-medium cursor-pointer truncate"
+            >
+              <ListIcon size={16} strokeWidth={2} className="shrink-0 text-ink" aria-hidden="true" />
+              <span className="truncate">
+                {activeChapter
+                  ? `${t('media.chapterShort', { index: String(activeChapter.idx + 1) })} · ${activeChapter.title}`
+                  : t('media.chaptersButton')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="media-speed-button"
+              aria-label={t('media.speedAria', { speed: speedLabel })}
+              onClick={() => setSpeedIdx((idx) => (idx + 1) % PLAYBACK_SPEEDS.length)}
+              className="min-h-touch min-w-touch px-3 bg-surface text-text border border-border rounded-lg text-sm font-semibold cursor-pointer shrink-0 tabular-nums"
+            >
+              {speedLabel}
+            </button>
+
+            {!nativeAudioFile && (
+              <button
+                type="button"
+                data-testid="media-audio-only-button"
+                aria-pressed={audioOnly}
+                onClick={handleToggleAudioOnly}
+                className={`min-h-touch flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium cursor-pointer shrink-0 border ${
+                  audioOnly
+                    ? 'bg-ink-solid text-on-ink border-ink-solid'
+                    : 'bg-surface text-text border-border'
+                }`}
+              >
+                <Headphones size={16} strokeWidth={2} aria-hidden="true" />
+                <span>{t('media.audioOnly')}</span>
+              </button>
+            )}
+          </div>
+
+          {!isYouTube && !nativeAudioFile && !audioOnly && doc.hasLowVideo && (
+            <div className="px-4 py-1.5 border-b border-border flex items-center justify-between text-xs text-text-muted">
+              <span>
+                {preferOriginalQuality ? t('media.playingOriginalQuality') : t('media.playing480pQuality')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreferOriginalQuality((v) => !v)}
+                className="min-h-touch px-2.5 bg-transparent border-0 text-ink font-semibold text-xs cursor-pointer"
+              >
+                {preferOriginalQuality ? t('media.use480pSaver') : t('media.useOriginalQuality')}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Colonna Trascrizione sincronizzata + Barra inferiore Riassumi */}
+        <div className="flex-grow min-h-0 flex flex-col justify-between">
+          <main
+            ref={transcriptContainerRef}
+            aria-label={t('media.transcriptAria')}
+            onMouseUp={handleTranscriptMouseUp}
+            onTouchEnd={handleTranscriptMouseUp}
+            className="flex-grow overflow-y-auto px-2.5 py-2 pb-20 flex flex-col gap-0.5"
+          >
+            {transcriptError && (
+              <div
+                role="alert"
+                className="m-2 p-3 rounded-lg bg-danger/10 border border-danger text-danger text-sm"
+              >
+                {transcriptError}
+              </div>
+            )}
+
+            {transcriptStatus === 'pending' ? (
+              <div
+                data-testid="media-transcribing-state"
+                className="m-3 p-5 rounded-xl bg-surface border border-border flex flex-col items-center text-center gap-2.5"
+              >
+                <Loader2 size={24} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
+                <strong className="text-base font-semibold text-text">
+                  {t('media.transcribingTitle')}
+                </strong>
+                <p className="m-0 text-sm text-text-muted leading-relaxed">
+                  {t('media.transcribingDescription')}
+                </p>
+              </div>
+            ) : segments.length === 0 ? (
+              <section
+                data-testid="media-empty-transcript"
+                className="m-3 p-5 rounded-xl bg-surface border border-border flex flex-col gap-3.5"
+              >
+                <div className="flex flex-col gap-1">
+                  <h2 className="m-0 text-lg font-semibold text-text">
+                    {t('media.emptyTranscriptTitle')}
+                  </h2>
+                  <p className="m-0 text-sm text-text-muted leading-relaxed">
+                    {isYouTube
+                      ? t('media.emptyTranscriptYoutubeHint')
+                      : t('media.emptyTranscriptUploadHint')}
+                  </p>
+                </div>
+
+                <input
+                  ref={subtitleFileInputRef}
+                  type="file"
+                  accept=".srt,.vtt,text/vtt,application/x-subrip"
+                  aria-label={t('media.uploadSubtitleFile')}
+                  onChange={(e) => void handleSubtitleFileUpload(e)}
+                  className="sr-only"
+                  tabIndex={-1}
+                />
+
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    data-testid="media-upload-subtitles-btn"
+                    disabled={savingTranscript}
+                    onClick={() => subtitleFileInputRef.current?.click()}
+                  >
+                    <FileUp size={16} strokeWidth={2} aria-hidden="true" />
+                    <span>{t('media.uploadSubtitleFile')}</span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    data-testid="media-paste-transcript-btn"
+                    onClick={() => setPasteSheetOpen(true)}
+                  >
+                    <span>{t('media.pasteTranscriptButton')}</span>
+                  </Button>
+
+                  {!isYouTube && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      data-testid="media-auto-transcribe-btn"
+                      disabled={!hasOpenAiKey}
+                      onClick={() => void openTranscribeEstimateSheet()}
+                    >
+                      <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+                      <span>{t('media.transcribeWithAiButton')}</span>
+                    </Button>
+                  )}
+                </div>
+
+                {!isYouTube && !hasOpenAiKey && (
+                  <p
+                    data-testid="media-missing-openai-hint"
+                    className="m-0 p-3 rounded-lg bg-surface-muted text-xs text-text leading-relaxed"
+                  >
+                    {t('media.missingOpenAiKeyHint')}{' '}
+                    <Link to="/profile" className="text-ink font-semibold underline">
+                      {t('ai.noKeyAction')}
+                    </Link>
+                  </p>
+                )}
+              </section>
+            ) : (
+              <>
+                {segments.map((seg) => {
+                  const isActive = seg.id === activeSegmentId;
+                  const matchedHighlight = highlightsBySegmentId.get(seg.id);
+                  const hlBg = matchedHighlight
+                    ? HIGHLIGHT_SWATCHES[matchedHighlight.color]?.lightBg ??
+                      HIGHLIGHT_SWATCHES.yellow.lightBg
+                    : undefined;
+
+                  return (
+                    <div
+                      key={seg.id}
+                      data-testid={`transcript-segment-${seg.idx}`}
+                      data-segment-start-ms={seg.startMs}
+                      data-segment-end-ms={seg.endMs}
+                      aria-current={isActive ? 'true' : undefined}
+                      className={`flex items-start gap-2.5 px-2.5 py-2 rounded-md transition-colors ${
+                        isActive ? 'bg-ink-tint text-text' : 'text-text hover:bg-surface-muted/60'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        data-testid={`transcript-jump-${seg.idx}`}
+                        onClick={() => seekToMs(seg.startMs)}
+                        aria-label={t('media.jumpToTimestampAria', {
+                          time: formatTimestampMs(seg.startMs),
+                        })}
+                        className={`min-h-touch min-w-[52px] px-1.5 rounded-md bg-transparent border-0 text-left text-xs tabular-nums cursor-pointer shrink-0 flex items-center ${
+                          isActive ? 'font-bold text-ink' : 'font-medium text-text-muted'
+                        }`}
+                      >
+                        {formatTimestampMs(seg.startMs)}
+                      </button>
+
+                      <p
+                        onClick={() => {
+                          const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+                          if (sel && !sel.isCollapsed) {
+                            return;
+                          }
+                          if (matchedHighlight) {
+                            onSelectExistingHighlight(matchedHighlight);
+                          } else {
+                            seekToMs(seg.startMs);
+                          }
+                        }}
+                        className="m-0 py-2 font-reading text-lg leading-relaxed flex-grow cursor-pointer"
+                      >
+                        {matchedHighlight ? (
+                          <span className="rounded-xs px-0.5" style={{ backgroundColor: hlBg }}>
+                            {seg.text}
+                          </span>
+                        ) : (
+                          seg.text
+                        )}
+                      </p>
+                    </div>
+                  );
+                })}
+
+                {nextFromMs !== null && (
+                  <div className="p-3 flex justify-center">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      data-testid="media-load-more-transcript"
+                      disabled={loadingMoreTranscript}
+                      onClick={() => void loadNextTranscriptBlock(nextFromMs)}
+                    >
+                      {loadingMoreTranscript ? t('states.loading') : t('media.loadMoreTranscript')}
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </main>
+
+          {/* Barra inferiore: suggerimento selezione + pulsante Riassumi capitolo (Video.dc.html righe 81-85, F-79) */}
+          <footer className="sticky bottom-0 px-4 py-2.5 bg-surface-muted border-t border-border flex items-center gap-3">
+            <span className="flex-grow text-xs text-text-muted leading-snug">
+              {t('media.selectionFooterHint')}
+            </span>
+            <button
+              type="button"
+              data-testid="media-summarize-chapter-btn"
+              disabled={segments.length === 0}
+              onClick={handleSummarizeCurrentChapter}
+              className="min-h-touch px-3.5 rounded-lg bg-ink-solid text-on-ink border-0 text-base-sm font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('media.summarizeButton')}</span>
+            </button>
+          </footer>
+        </div>
+      </div>
+
+      {/* Foglio Capitoli cliccabili + Proposta AI (F-79) */}
+      <BottomSheet
+        open={chaptersSheetOpen}
+        onOpenChange={setChaptersSheetOpen}
+        title={t('media.chaptersSheetTitle')}
+        closeLabel={t('reader.close')}
+      >
+        <div className="flex flex-col gap-3">
+          {segments.length > 0 && hasAnyAiKey && (
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="media-suggest-chapters-btn"
+              disabled={suggestingChapters}
+              onClick={() => void handleSuggestChapters()}
+            >
+              <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+              <span>
+                {suggestingChapters
+                  ? t('media.suggestingChapters')
+                  : t('media.suggestChaptersWithAi')}
+              </span>
+            </Button>
+          )}
+
+          {chapters.length === 0 ? (
+            <p className="m-0 text-sm text-text-muted py-2">{t('media.noChaptersYet')}</p>
+          ) : (
+            <div className="flex flex-col gap-1.5 max-h-[340px] overflow-y-auto">
+              {chapters.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  data-testid={`media-chapter-item-${ch.idx}`}
+                  onClick={() => {
+                    seekToMs(ch.startMs);
+                    setChaptersSheetOpen(false);
+                  }}
+                  className="min-h-touch p-3 rounded-lg bg-surface border border-border text-left flex flex-col gap-1 cursor-pointer hover:bg-surface-muted"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-base-sm font-semibold text-text">{ch.title}</span>
+                    <span className="text-xs font-semibold text-ink tabular-nums">
+                      {formatTimestampMs(ch.startMs)}
+                    </span>
+                  </div>
+                  {ch.summary && (
+                    <span className="text-xs text-text-muted leading-snug">{ch.summary}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </BottomSheet>
+
+      {/* Foglio Incolla trascrizione con minutaggi (F-71) */}
+      <BottomSheet
+        open={pasteSheetOpen}
+        onOpenChange={setPasteSheetOpen}
+        title={t('media.pasteSheetTitle')}
+        closeLabel={t('reader.close')}
+      >
+        <div className="flex flex-col gap-3">
+          <label htmlFor={pasteTextareaId} className="text-xs text-text-muted leading-relaxed">
+            {t('media.pasteSheetInstructions')}
+          </label>
+          <textarea
+            id={pasteTextareaId}
+            data-testid="media-paste-textarea"
+            rows={7}
+            value={pastedText}
+            onChange={(e) => setPastedText(e.target.value)}
+            placeholder={'00:00\nIntroduzione alla lezione\n01:15\nSecondo concetto chiave'}
+            className="p-3 rounded-lg bg-surface border border-border-strong text-sm text-text font-sans"
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setPasteSheetOpen(false)}>
+              {t('annotations.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="media-save-pasted-btn"
+              disabled={savingTranscript || !pastedText.trim()}
+              onClick={() => void handleSavePastedTranscript()}
+            >
+              {t('media.saveTranscriptButton')}
+            </Button>
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Foglio Stima costo e consenso esplicito prima trascrizione gpt-transcribe (F-74, NF-13) */}
+      <BottomSheet
+        open={transcribeSheetOpen}
+        onOpenChange={setTranscribeSheetOpen}
+        title={t('media.transcribeSheetTitle')}
+        closeLabel={t('reader.close')}
+      >
+        {loadingEstimate ? (
+          <p className="m-0 py-4 text-sm text-text-muted">{t('states.loading')}</p>
+        ) : estimate ? (
+          <div className="flex flex-col gap-3.5">
+            <div
+              data-testid="media-transcribe-cost-box"
+              className="p-3.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5 text-sm"
+            >
+              <div className="flex justify-between">
+                <span className="text-text-muted">{t('media.estimateDurationLabel')}</span>
+                <strong className="text-text">{estimate.durationMinutes} min</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-muted">{t('media.estimateRateLabel')}</span>
+                <span className="text-text">${estimate.ratePerMinuteUsd} / min</span>
+              </div>
+              <div className="flex justify-between pt-1.5 border-t border-divider">
+                <span className="font-semibold text-text">{t('media.estimateTotalLabel')}</span>
+                <strong data-testid="media-estimated-cost-usd" className="text-ink">
+                  ${estimate.estimatedCostUsd.toFixed(4)} USD
+                </strong>
+              </div>
+            </div>
+
+            {!estimate.consentGranted && (
+              <div className="p-2.5 rounded-lg bg-surface-muted border border-border">
+                <CheckboxField
+                  checked={consentChecked}
+                  onCheckedChange={setConsentChecked}
+                  label={t('media.firstTimeConsentCheckbox')}
+                />
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setTranscribeSheetOpen(false)}
+              >
+                {t('annotations.cancel')}
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="media-confirm-transcribe-btn"
+                disabled={
+                  startingTranscribe || (!estimate.consentGranted && !consentChecked)
+                }
+                onClick={() => void handleConfirmStartTranscribe()}
+              >
+                {startingTranscribe ? t('states.loading') : t('media.confirmTranscribeButton')}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </BottomSheet>
+    </div>
+  );
+});
+
+export default MediaReaderView;

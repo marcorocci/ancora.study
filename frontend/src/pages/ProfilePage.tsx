@@ -20,6 +20,7 @@ import {
   saveAiKey,
 } from '../lib/aiApi';
 import { ApiError, apiFetch } from '../lib/api';
+import { disconnectYouTubeApi, startYouTubeConnectApi } from '../lib/mediaApi';
 import {
   fetchVapidPublicKeyApi,
   registerPushSubscriptionApi,
@@ -71,7 +72,7 @@ function formatGb(bytes: number): string {
 export function ProfilePage() {
   const { locale, setLocale, t } = useI18n();
   const { preference, setPreference } = useTheme();
-  const { user, logout, deleteAccount, exportData } = useAuth();
+  const { user, refreshUser, logout, deleteAccount, exportData } = useAuth();
   const navigate = useNavigate();
 
   const keyInputId = useId();
@@ -104,6 +105,8 @@ export function ProfilePage() {
   const [exporting, setExporting] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [youtubeBusy, setYoutubeBusy] = useState(false);
+  const [youtubeError, setYoutubeError] = useState<string | null>(null);
 
   const refreshAiState = useCallback(async () => {
     if (!user) {
@@ -352,6 +355,31 @@ export function ProfilePage() {
       await exportData();
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleConnectYouTube = async () => {
+    setYoutubeBusy(true);
+    setYoutubeError(null);
+    try {
+      const authUrl = await startYouTubeConnectApi();
+      window.location.assign(authUrl);
+    } catch (err) {
+      setYoutubeError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+      setYoutubeBusy(false);
+    }
+  };
+
+  const handleDisconnectYouTube = async () => {
+    setYoutubeBusy(true);
+    setYoutubeError(null);
+    try {
+      await disconnectYouTubeApi();
+      await refreshUser();
+    } catch (err) {
+      setYoutubeError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setYoutubeBusy(false);
     }
   };
 
@@ -615,9 +643,47 @@ export function ProfilePage() {
             </div>
           )}
 
-          <div className="min-h-touch flex items-center justify-between px-3.5 text-base">
-            <span>{t('profile.youtubeChannel')}</span>
-            <span className="text-base-sm text-text-muted">{t('profile.notConfigured')}</span>
+          <div className="min-h-touch flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 text-base">
+            <div className="flex flex-col">
+              <span>{t('profile.youtubeChannel')}</span>
+              {user?.youtubeLinked && user.youtubeChannelTitle && (
+                <span className="text-xs text-text-muted">{user.youtubeChannelTitle}</span>
+              )}
+              {youtubeError && (
+                <span role="alert" className="text-xs text-danger">
+                  {youtubeError}
+                </span>
+              )}
+            </div>
+
+            {user?.youtubeLinked ? (
+              <div className="flex items-center gap-2">
+                <span className="flex items-center gap-1.5 text-sm text-success font-medium">
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-success inline-block" />
+                  <span>{t('profile.connected')}</span>
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  data-testid="profile-disconnect-youtube-btn"
+                  disabled={youtubeBusy}
+                  onClick={() => void handleDisconnectYouTube()}
+                >
+                  {t('profile.disconnectYoutube')}
+                </Button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="profile-connect-youtube-btn"
+                disabled={!user || youtubeBusy}
+                onClick={() => void handleConnectYouTube()}
+                className="min-h-touch px-3 rounded-lg bg-transparent border-0 text-sm font-semibold text-ink cursor-pointer hover:bg-surface-muted disabled:opacity-50 inline-flex items-center gap-1"
+              >
+                <span>{t('profile.connectYoutube')}</span>
+                <ChevronRight size={16} strokeWidth={2} className="text-text-muted" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </section>

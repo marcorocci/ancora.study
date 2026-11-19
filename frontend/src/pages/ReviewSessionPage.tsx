@@ -277,7 +277,11 @@ export function ReviewSessionPage() {
                 className="self-start min-h-touch inline-flex items-center gap-1.5 text-ink text-base-sm font-semibold no-underline hover:underline"
               >
                 <BookOpen size={16} strokeWidth={2} aria-hidden="true" />
-                <span>{t('review.openInBook')}</span>
+                <span>
+                  {card.locator?.kind === 'media'
+                    ? t('review.openInVideo')
+                    : t('review.openInBook')}
+                </span>
               </Link>
             </div>
           )}

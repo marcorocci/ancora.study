@@ -46,6 +46,10 @@ export function PrivacyPage() {
   const { t } = useI18n();
   const sections = [
     { title: t('legal.privacy.dataHostedTitle'), body: t('legal.privacy.dataHostedBody') },
+    {
+      title: t('legal.privacy.audioTranscriptionTitle'),
+      body: t('legal.privacy.audioTranscriptionBody'),
+    },
     { title: t('legal.privacy.cookiesTitle'), body: t('legal.privacy.cookiesBody') },
     { title: t('legal.privacy.retentionTitle'), body: t('legal.privacy.retentionBody') },
     { title: t('legal.privacy.rightsTitle'), body: t('legal.privacy.rightsBody') },

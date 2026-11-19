@@ -29,6 +29,14 @@ export interface DocumentItem {
   cardCount?: number;
   status: 'uploaded' | 'processing' | 'ready' | 'failed' | string;
   error: string | null;
+  mediaSource?: 'youtube' | 'upload' | 'url' | string | null;
+  youtubeVideoId?: string | null;
+  sourceUrl?: string | null;
+  durationMs?: number | null;
+  hasAudioTrack?: boolean;
+  hasLowVideo?: boolean;
+  transcriptStatus?: 'none' | 'pending' | 'ready' | 'failed' | string;
+  transcriptSource?: string | null;
   tags: TagSummary[];
   lastOpenedAt: string | null;
   createdAt: string;
