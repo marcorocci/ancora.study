@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import {
+  describeHighlightLocation,
   fetchDocumentHighlightsApi,
   fetchDocumentNotesApi,
   type HighlightColor,
@@ -10,11 +11,17 @@ import {
   pushSyncOperationsApi,
   type SyncOperationPayload,
 } from './annotationsApi';
+import {
+  type CardItem,
+  type CardType,
+  fetchCardsApi,
+  submitReviewApi,
+} from './studyApi';
 
 /**
  * Coda di scrittura offline e cache locale in IndexedDB con Dexie (NF-24, NF-25):
- * sottolineature e note create, modificate o eliminate senza rete vengono salvate subito
- * in IndexedDB e inviate in blocco a `/api/v1/sync` appena torna la connessione.
+ * sottolineature, note, flashcard e ripassi fatti senza rete vengono salvati subito
+ * in IndexedDB e inviati in blocco a `/api/v1/sync` appena torna la connessione.
  */
 
 export interface StoredHighlight extends HighlightItem {
@@ -22,6 +29,10 @@ export interface StoredHighlight extends HighlightItem {
 }
 
 export interface StoredNote extends NoteItem {
+  userId: string;
+}
+
+export interface StoredCard extends CardItem {
   userId: string;
 }
 
@@ -38,6 +49,7 @@ export interface StoredSyncMeta {
 class AncoraOfflineDb extends Dexie {
   highlights!: Table<StoredHighlight, string>;
   notes!: Table<StoredNote, string>;
+  cards!: Table<StoredCard, string>;
   outbox!: Table<StoredOutboxItem, number>;
   syncMeta!: Table<StoredSyncMeta, string>;
 
@@ -49,12 +61,20 @@ class AncoraOfflineDb extends Dexie {
       outbox: '++seq, opId, userId',
       syncMeta: 'userId',
     });
+    this.version(2).stores({
+      highlights: 'id, [userId+documentId], userId, updatedAt',
+      notes: 'id, [userId+documentId], userId, updatedAt',
+      cards: 'id, [userId+documentId], userId, due, updatedAt',
+      outbox: '++seq, opId, userId',
+      syncMeta: 'userId',
+    });
   }
 }
 
 let dbInstance: AncoraOfflineDb | null = null;
 const memoryFallbackHighlights = new Map<string, StoredHighlight>();
 const memoryFallbackNotes = new Map<string, StoredNote>();
+const memoryFallbackCards = new Map<string, StoredCard>();
 const memoryFallbackOutbox: StoredOutboxItem[] = [];
 const memoryFallbackMeta = new Map<string, string>();
 
@@ -129,6 +149,21 @@ async function putLocalNote(item: StoredNote): Promise<void> {
     memoryFallbackNotes.delete(item.id);
   } else {
     memoryFallbackNotes.set(item.id, item);
+  }
+}
+
+async function putLocalCard(item: StoredCard): Promise<void> {
+  const db = getDb();
+  if (db) {
+    if (item.deletedAt) {
+      await db.cards.delete(item.id);
+    } else {
+      await db.cards.put(item);
+    }
+  } else if (item.deletedAt) {
+    memoryFallbackCards.delete(item.id);
+  } else {
+    memoryFallbackCards.set(item.id, item);
   }
 }
 
@@ -211,6 +246,9 @@ export async function syncNow(userId: string): Promise<boolean> {
         for (const n of pushRes.notes) {
           await putLocalNote({ ...n, userId });
         }
+        for (const c of pushRes.cards ?? []) {
+          await putLocalCard({ ...c, userId });
+        }
       }
 
       // Sincronizzazione incrementale leggera (< 1 KB se non ci sono novità, NF-24)
@@ -219,7 +257,8 @@ export async function syncNow(userId: string): Promise<boolean> {
         : memoryFallbackMeta.get(userId);
       const delta = await pullSyncDeltaApi(since);
 
-      if (delta.highlights.length > 0 || delta.notes.length > 0) {
+      const deltaCards = delta.cards ?? [];
+      if (delta.highlights.length > 0 || delta.notes.length > 0 || deltaCards.length > 0) {
         hasChanges = true;
       }
       for (const hl of delta.highlights) {
@@ -227,6 +266,9 @@ export async function syncNow(userId: string): Promise<boolean> {
       }
       for (const n of delta.notes) {
         await putLocalNote({ ...n, userId });
+      }
+      for (const c of deltaCards) {
+        await putLocalCard({ ...c, userId });
       }
 
       if (db) {
@@ -447,6 +489,189 @@ export async function deleteNoteOfflineFirst(userId: string, noteId: string): Pr
   void syncNow(userId);
 }
 
+export async function loadCardsOfflineFirst(
+  userId: string,
+  documentId: string
+): Promise<CardItem[]> {
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (isOnline) {
+    try {
+      const pending = await getPendingOutboxCount(userId);
+      if (pending > 0) {
+        await syncNow(userId);
+      }
+      const remote = await fetchCardsApi({ documentId });
+      for (const c of remote) {
+        await putLocalCard({ ...c, userId });
+      }
+      return remote;
+    } catch {
+      // Fallback locale IndexedDB
+    }
+  }
+
+  const db = getDb();
+  const local = db
+    ? await db.cards.where('[userId+documentId]').equals([userId, documentId]).toArray()
+    : Array.from(memoryFallbackCards.values()).filter(
+        (c) => c.userId === userId && c.documentId === documentId && !c.deletedAt
+      );
+
+  return local.sort((a, b) => a.due.localeCompare(b.due));
+}
+
+export async function saveCardOfflineFirst(params: {
+  userId: string;
+  id?: string;
+  documentId: string;
+  documentTitle?: string;
+  highlightId?: string | null;
+  type: CardType;
+  front: string;
+  back: string;
+  originQuote?: string | null;
+  locator: HighlightLocator;
+}): Promise<CardItem> {
+  const nowIso = new Date().toISOString();
+  const entityId = params.id ?? generateUuid();
+
+  const optimistic: StoredCard = {
+    id: entityId,
+    userId: params.userId,
+    documentId: params.documentId,
+    documentTitle: params.documentTitle ?? '',
+    highlightId: params.highlightId ?? null,
+    type: params.type,
+    front: params.front.trim(),
+    back: params.back.trim(),
+    originQuote: params.originQuote && params.originQuote.trim() ? params.originQuote.trim() : null,
+    locator: params.locator,
+    locationLabel: describeHighlightLocation(params.locator),
+    due: nowIso,
+    stability: null,
+    difficulty: null,
+    step: 0,
+    elapsedDays: 0,
+    scheduledDays: 0,
+    reps: 0,
+    lapses: 0,
+    state: 'new',
+    lastReview: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    deletedAt: null,
+  };
+
+  await putLocalCard(optimistic);
+  await enqueueOutbox({
+    opId: generateUuid(),
+    userId: params.userId,
+    entity: 'card',
+    action: 'upsert',
+    entityId,
+    documentId: params.documentId,
+    clientUpdatedAt: nowIso,
+    payload: {
+      highlightId: optimistic.highlightId,
+      type: optimistic.type,
+      front: optimistic.front,
+      back: optimistic.back,
+      originQuote: optimistic.originQuote,
+      locator: optimistic.locator,
+    },
+  });
+
+  notifySyncListeners();
+  void syncNow(params.userId);
+  return optimistic;
+}
+
+export async function deleteCardOfflineFirst(userId: string, cardId: string): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const db = getDb();
+  if (db) {
+    await db.cards.delete(cardId);
+  } else {
+    memoryFallbackCards.delete(cardId);
+  }
+
+  await enqueueOutbox({
+    opId: generateUuid(),
+    userId,
+    entity: 'card',
+    action: 'delete',
+    entityId: cardId,
+    clientUpdatedAt: nowIso,
+  });
+
+  notifySyncListeners();
+  void syncNow(userId);
+}
+
+/**
+ * Invia una risposta FSRS (1..4): online usa direttamente java-fsrs sul backend;
+ * senza rete accoda la risposta in IndexedDB per inviarla a `/api/v1/sync` al ritorno online (NF-25).
+ */
+export async function submitReviewOfflineFirst(params: {
+  userId: string;
+  card: CardItem;
+  rating: 1 | 2 | 3 | 4;
+  durationMs: number;
+  fallbackIntervalSeconds?: number;
+}): Promise<CardItem> {
+  const reviewLogId = generateUuid();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+
+  if (isOnline) {
+    try {
+      const res = await submitReviewApi(params.card.id, {
+        id: reviewLogId,
+        rating: params.rating,
+        durationMs: Math.max(0, Math.round(params.durationMs)),
+        reviewedAt: nowIso,
+      });
+      await putLocalCard({ ...res.card, userId: params.userId });
+      notifySyncListeners();
+      return res.card;
+    } catch {
+      // Se la connessione cade durante la sessione, salva nella coda offline IndexedDB
+    }
+  }
+
+  const fallbackSec =
+    params.fallbackIntervalSeconds ??
+    (params.rating === 1 ? 60 : params.rating === 2 ? 360 : params.rating === 3 ? 86400 : 345600);
+  const optimisticDue = new Date(nowMs + fallbackSec * 1000).toISOString();
+  const optimisticCard: StoredCard = {
+    ...params.card,
+    userId: params.userId,
+    due: optimisticDue,
+    reps: params.card.reps + 1,
+    lastReview: nowIso,
+    updatedAt: nowIso,
+  };
+
+  await putLocalCard(optimisticCard);
+  await enqueueOutbox({
+    opId: generateUuid(),
+    userId: params.userId,
+    entity: 'review',
+    action: 'submit',
+    entityId: params.card.id,
+    clientUpdatedAt: nowIso,
+    payload: {
+      reviewLogId,
+      rating: params.rating,
+      durationMs: Math.max(0, Math.round(params.durationMs)),
+    },
+  });
+
+  notifySyncListeners();
+  return optimisticCard;
+}
+
 let boundAutoSyncUserId: string | null = null;
 let cleanupOnlineListener: (() => void) | null = null;
 
@@ -490,6 +715,7 @@ export function startOfflineAutoSync(userId: string | null): () => void {
 export async function clearAllOfflineCachesForTest(): Promise<void> {
   memoryFallbackHighlights.clear();
   memoryFallbackNotes.clear();
+  memoryFallbackCards.clear();
   memoryFallbackOutbox.length = 0;
   memoryFallbackMeta.clear();
   const db = getDb();
@@ -497,6 +723,7 @@ export async function clearAllOfflineCachesForTest(): Promise<void> {
     await Promise.all([
       db.highlights.clear(),
       db.notes.clear(),
+      db.cards.clear(),
       db.outbox.clear(),
       db.syncMeta.clear(),
     ]);

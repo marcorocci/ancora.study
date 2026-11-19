@@ -26,6 +26,7 @@ export interface DocumentItem {
   readingLocator?: Record<string, unknown> | null;
   highlightCount?: number;
   noteCount?: number;
+  cardCount?: number;
   status: 'uploaded' | 'processing' | 'ready' | 'failed' | string;
   error: string | null;
   tags: TagSummary[];

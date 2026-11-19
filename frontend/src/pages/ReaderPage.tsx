@@ -51,10 +51,12 @@ import {
   deleteNoteOfflineFirst,
   loadHighlightsOfflineFirst,
   loadNotesOfflineFirst,
+  saveCardOfflineFirst,
   saveHighlightOfflineFirst,
   saveNoteOfflineFirst,
   subscribeToAnnotationSync,
 } from '../lib/offlineSync';
+import { type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
 import {
   DEFAULT_READER_PREFS,
   type EbookReadingLocator,
@@ -306,24 +308,46 @@ export function ReaderPage() {
 
   useEffect(() => {
     const deepHighlightId = searchParams.get('highlight');
-    if (
-      !deepHighlightId ||
-      loading ||
-      handledDeepLinkHighlightRef.current === deepHighlightId ||
-      highlights.length === 0
-    ) {
+    const deepPage = searchParams.get('page');
+    const deepCfi = searchParams.get('cfi');
+    const deepKey = deepHighlightId ?? (deepPage ? `p:${deepPage}` : deepCfi ? `c:${deepCfi}` : null);
+    if (!deepKey || loading || handledDeepLinkHighlightRef.current === deepKey) {
       return;
     }
-    const target = highlights.find((h) => h.id === deepHighlightId);
-    if (!target) {
-      return;
+
+    if (deepHighlightId) {
+      if (highlights.length === 0) {
+        return;
+      }
+      const target = highlights.find((h) => h.id === deepHighlightId);
+      if (!target) {
+        return;
+      }
+      handledDeepLinkHighlightRef.current = deepKey;
+      const timer = setTimeout(() => {
+        jumpToHighlightLocator(target);
+        const next = new URLSearchParams(searchParams);
+        next.delete('highlight');
+        setSearchParams(next, { replace: true });
+      }, 180);
+      return () => clearTimeout(timer);
     }
-    handledDeepLinkHighlightRef.current = deepHighlightId;
-    // Attende un ciclo di rendering del motore lazy prima del salto
+
+    handledDeepLinkHighlightRef.current = deepKey;
     const timer = setTimeout(() => {
-      jumpToHighlightLocator(target);
+      if (deepPage) {
+        const parsedPage = Number.parseInt(deepPage, 10);
+        if (Number.isFinite(parsedPage) && parsedPage >= 1) {
+          pdfRef.current?.goToPage(parsedPage);
+          setInitialLocator({ kind: 'pdf', page: parsedPage });
+        }
+      } else if (deepCfi) {
+        ebookRef.current?.jumpToCfi(deepCfi);
+        setInitialLocator({ kind: 'ebook', cfi: deepCfi });
+      }
       const next = new URLSearchParams(searchParams);
-      next.delete('highlight');
+      next.delete('page');
+      next.delete('cfi');
       setSearchParams(next, { replace: true });
     }, 180);
     return () => clearTimeout(timer);
@@ -563,6 +587,67 @@ export function ReaderPage() {
     setNotes((prev) => [freeNote, ...prev.filter((n) => n.id !== freeNote.id)]);
   };
 
+  const handleSaveQuickCardFromSelection = async (
+    cardType: CardType,
+    front: string,
+    back: string
+  ) => {
+    if (!userId || !id || !doc) {
+      return;
+    }
+    const sourceQuote = editingHighlight?.quote ?? pendingSelection?.quote ?? '';
+    const baseLocator = editingHighlight?.locator ?? pendingSelection?.locator;
+    if (!baseLocator) {
+      return;
+    }
+    const enrichedLocator =
+      baseLocator.kind === 'ebook' && locationLabel && !baseLocator.chapterTitle
+        ? { ...baseLocator, chapterTitle: locationLabel }
+        : baseLocator;
+
+    await saveCardOfflineFirst({
+      userId,
+      documentId: id,
+      documentTitle: doc.title,
+      highlightId: editingHighlight?.id ?? null,
+      type: cardType,
+      front,
+      back,
+      originQuote: sourceQuote,
+      locator: enrichedLocator,
+    });
+    setPendingSelection(null);
+    setEditingHighlight(null);
+    void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ['document', id] });
+  };
+
+  const handleConfirmAiCard = async (cardType: CardType, front: string, back: string) => {
+    if (!userId || !id || !doc || !aiSelectionContext) {
+      return;
+    }
+    const enrichedLocator =
+      aiSelectionContext.locator.kind === 'ebook' &&
+      locationLabel &&
+      !aiSelectionContext.locator.chapterTitle
+        ? { ...aiSelectionContext.locator, chapterTitle: locationLabel }
+        : aiSelectionContext.locator;
+
+    await saveCardOfflineFirst({
+      userId,
+      documentId: id,
+      documentTitle: doc.title,
+      highlightId: aiSelectionContext.existingHighlightId ?? null,
+      type: cardType,
+      front,
+      back,
+      originQuote: aiSelectionContext.quote,
+      locator: enrichedLocator,
+    });
+    void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ['document', id] });
+  };
+
   const handleAddFreeNote = async (e: FormEvent) => {
     e.preventDefault();
     if (!userId || !id || !freeNoteDraft.trim()) {
@@ -796,9 +881,11 @@ export function ReaderPage() {
               activeColor={editingHighlight?.color ?? null}
               existingNote={editingHighlight?.note ?? null}
               isExistingHighlight={Boolean(editingHighlight)}
+              selectedQuote={editingHighlight?.quote ?? pendingSelection?.quote ?? ''}
               showTranslateButton={isLanguageDifferent(doc.language, userTranslateTo || locale)}
               onSelectColor={(c) => void handleSelectHighlightColor(c)}
               onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
+              onSaveQuickCard={handleSaveQuickCardFromSelection}
               onDeleteHighlight={
                 editingHighlight ? () => void handleDeleteActiveHighlight() : undefined
               }
@@ -836,6 +923,7 @@ export function ReaderPage() {
               defaultResponseLanguage={userAiResponseLang}
               getActiveSectionText={getActiveSectionText}
               onSaveAsNote={handleSaveAiResponseAsNote}
+              onConfirmCard={handleConfirmAiCard}
               onClose={() => setAiPanelOpen(false)}
             />
           </aside>
@@ -861,6 +949,7 @@ export function ReaderPage() {
               defaultResponseLanguage={userAiResponseLang}
               getActiveSectionText={getActiveSectionText}
               onSaveAsNote={handleSaveAiResponseAsNote}
+              onConfirmCard={handleConfirmAiCard}
               onClose={() => setAiPanelOpen(false)}
             />
           </div>
