@@ -4,6 +4,16 @@ Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora*
 
 > **Stato del manuale (Fase 8 — Completo per l'MVP e la beta chiusa):** tutti i **12 capitoli** sono completi e operativi: prerequisiti, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, virtual host Apache con HTTPS/HSTS/CORS Range/SSE, primo avvio con Garage + Flyway `V1`–`V9` + LibreTranslate, verifiche su PC e telefono, sicurezza e staging (`staging.ancora.study`), backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e procedura di ripristino provata passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
 
+### Quale configurazione Docker Compose usare?
+
+Nel repository trovi **tre file Compose separati** dentro `infra/`, ognuno con volumi e porte dedicati così da non andare mai in conflitto:
+
+| File in `infra/` | Dove e quando si usa | Cosa avvia in Docker | Come si avvia / guida |
+| --- | --- | --- | --- |
+| **`docker-compose.yml`** | **Produzione e Staging sulla VPS** (questo manuale) | Stack completo (`postgres`, `garage`, `backend-api`, `backend-worker`, `frontend`, `redis`, `glitchtip`, `umami`, `libretranslate`) dietro Apache con HTTPS | Capitoli **4–6** di questo manuale |
+| **`docker-compose.local.yml`** | **PC locale — app intera isolata in Docker** (per usare o collaudare l'app senza Apache e senza dipendenze sul PC) | `frontend` PWA + gateway Nginx (`:3000`), `backend-api`, `backend-worker` (`ffmpeg`/`pandoc`/`qpdf` inclusi), `postgres` (`:5433`), `garage` + `garage-init` automatico (`:3910`), `mailpit` (`:8026`) e `libretranslate` opzionale (`--profile translate`) | `.\infra\scripts\start-docker.cmd` ([README.md](../README.md)) |
+| **`docker-compose.dev.yml`** | **PC locale — sviluppo con hot-reload** (quando modifichi codice Java/React) | Solo servizi di supporto (`postgres` `:5432`, `garage` `:3900`, `mailpit` `:8025`, `wiremock` `:8089`); Backend e Frontend girano sul PC | `.\infra\scripts\start-dev.cmd` ([README.md](../README.md)) |
+
 ---
 
 ## 1. Prerequisiti

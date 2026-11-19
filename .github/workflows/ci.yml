@@ -104,8 +104,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate docker-compose.dev.yml
-        run: docker compose -f infra/docker-compose.dev.yml config -q
+      - name: Validate docker-compose.dev.yml and docker-compose.local.yml
+        run: |
+          docker compose -f infra/docker-compose.dev.yml config -q
+          docker compose -f infra/docker-compose.local.yml config -q
+          docker compose -f infra/docker-compose.local.yml --profile translate config -q
+          node --check infra/scripts/init-garage-container.mjs
 
       - name: Generate test .env and validate production docker-compose.yml (NF-42)
         run: |
