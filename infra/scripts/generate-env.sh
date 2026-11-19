@@ -37,6 +37,7 @@ replace_if_placeholder "GARAGE_RPC_SECRET" "CHANGE_ME_WITH_OPENSSL_RAND_HEX_32" 
 replace_if_placeholder "GARAGE_ADMIN_TOKEN" "CHANGE_ME_WITH_OPENSSL_RAND_HEX_32" "$(openssl rand -hex 32)"
 replace_if_placeholder "GLITCHTIP_SECRET_KEY" "CHANGE_ME_WITH_OPENSSL_RAND_HEX_32" "$(openssl rand -hex 32)"
 replace_if_placeholder "UMAMI_APP_SECRET" "CHANGE_ME_WITH_OPENSSL_RAND_HEX_32" "$(openssl rand -hex 32)"
+replace_if_placeholder "RESTIC_PASSWORD" "CHANGE_ME_WITH_OPENSSL_RAND_HEX_32" "$(openssl rand -hex 32)"
 
 GARAGE_RPC="$(grep '^GARAGE_RPC_SECRET=' "${ENV_FILE}" | cut -d= -f2-)"
 GARAGE_ADMIN="$(grep '^GARAGE_ADMIN_TOKEN=' "${ENV_FILE}" | cut -d= -f2-)"

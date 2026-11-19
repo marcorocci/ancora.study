@@ -2,7 +2,7 @@
 
 Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
 
-> **Stato del manuale (Fase 7):** sono completi e operativi i capitoli **1, 2 (inclusi SPF, DKIM e DMARC Mailgun), 3 (GlitchTip, Umami, Mailgun UE, Google Cloud OAuth e YouTube Data API v3 con consenso incrementale), 4 (inclusi VAPID Web Push e parametri video/trascrizione), 5 (inclusi CORS Range Request per `files.ancora.study`, SSE senza buffering e timeout trascrizioni lunghe), 6 (pipeline `qpdf`/`pandoc`/`ffmpeg` con tetto di 2 lavori paralleli `NF-45`, LibreTranslate e migrazioni `V1`–`V8`) e 7 (verifiche salute, email, Google OAuth, pipeline libreria, lettori PDF/Ebook `206` e video/audio/trascrizione)**. I capitoli relativi a backup, aggiornamenti, monitoraggio e problemi frequenti (Fase 8) verranno completati nella Fase 8 come previsto da `docs/SPEC.md`.
+> **Stato del manuale (Fase 8 — Completo per l'MVP e la beta chiusa):** tutti i **12 capitoli** sono completi e operativi: prerequisiti, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, virtual host Apache con HTTPS/HSTS/CORS Range/SSE, primo avvio con Garage + Flyway `V1`–`V9` + LibreTranslate, verifiche su PC e telefono, sicurezza e staging (`staging.ancora.study`), backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e procedura di ripristino provata passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
 
 ---
 
@@ -416,30 +416,377 @@ Inoltre verifica dal tuo telefono su `https://ancora.study`:
 
 ---
 
-## 8. Sicurezza *(completamento in Fase 8)*
+## 8. Sicurezza e ambiente `staging.ancora.study`
 
-Regola immediata già attiva in Fase 0: nel file `infra/docker-compose.yml` **nessun container pubblica porte su `0.0.0.0`** (solo `127.0.0.1`). Verifica dall'esterno o con `sudo ss -tulpn | grep -v 127.0.0.1` che restino esposte solo `22`, `80`, `443` (e le eventuali porte preesistenti della tua VPS).
+### 8.1 Firewall (`ufw`) con convivenza dei servizi esistenti
+
+Esporre all'esterno solo `22` (SSH), `80` (HTTP redirect Let's Encrypt) e `443` (HTTPS Apache).
+
+> **Attenzione prima di attivare `ufw`:** se raggiungi Webmin (`10000`) o Calibre direttamente via IP pubblico invece che dietro tunnel SSH o Apache, autorizza anche quelle porte (meglio se limitate al tuo IP) **prima** di dare `ufw enable`.
+
+```bash
+sudo apt-get update && sudo apt-get install -y ufw
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow 22/tcp comment 'SSH'
+sudo ufw allow 80/tcp comment 'Apache HTTP'
+sudo ufw allow 443/tcp comment 'Apache HTTPS'
+# Opzionale se usi Webmin direttamente senza tunnel SSH:
+# sudo ufw allow from IL_TUO_IP to any port 10000 proto tcp comment 'Webmin'
+sudo ufw --force enable
+sudo ufw status verbose
+```
+
+**Risultato atteso:** `Status: active` con sole porte `22/tcp`, `80/tcp` e `443/tcp` aperte verso Internet.
+
+### 8.2 Protezione brute-force con `fail2ban`
+
+```bash
+sudo apt-get install -y fail2ban
+sudo tee /etc/fail2ban/jail.d/ancora.local >/dev/null <<'EOF'
+[DEFAULT]
+bantime = 1h
+findtime = 10m
+maxretry = 5
+
+[sshd]
+enabled = true
+
+[apache-auth]
+enabled = true
+port = http,https
+logpath = /var/log/apache2/*error.log
+EOF
+sudo systemctl enable --now fail2ban
+sudo fail2ban-client status
+```
+
+**Risultato atteso:** jail `sshd` e `apache-auth` attive.
+
+### 8.3 Aggiornamenti automatici di sicurezza del sistema operativo
+
+```bash
+sudo apt-get install -y unattended-upgrades apt-listchanges
+sudo dpkg-reconfigure -f noninteractive unattended-upgrades
+sudo unattended-upgrade --dry-run --debug | tail -n 10
+```
+
+### 8.4 Controllo che nessun container Docker sia esposto su `0.0.0.0`
+
+In `infra/docker-compose.yml` tutte le porte pubblicate usano esplicitamente il prefisso `127.0.0.1:` (così Docker non apre varchi nella catena `iptables` verso l'esterno). Verificalo con:
+
+```bash
+sudo ss -tulpn | grep -E 'docker-proxy'
+```
+
+**Risultato atteso:** ogni riga `docker-proxy` mostra `127.0.0.1:8080`, `127.0.0.1:3000`, `127.0.0.1:3900`, `127.0.0.1:3903`, `127.0.0.1:8000`, `127.0.0.1:3001` e **nessuna** voce `0.0.0.0:` o `[::]:`.
+
+### 8.5 Ambiente di prova `staging.ancora.study` sulla stessa VPS
+
+Per provare ogni rilascio con dati finti e chiavi di test senza toccare la produzione:
+
+1. Crea i record DNS `A`/`AAAA` per `staging.ancora.study` e `files-staging.ancora.study` verso la stessa VPS.
+2. Clona una seconda copia isolata in `/opt/ancora-staging`:
+   ```bash
+   sudo mkdir -p /opt/ancora-staging && sudo chown ancora:ancora /opt/ancora-staging
+   sudo -u ancora git clone https://github.com/TUO_UTENTE/ancora.study.git /opt/ancora-staging
+   cd /opt/ancora-staging
+   sudo -u ancora ./infra/scripts/generate-env.sh
+   ```
+3. Modifica `/opt/ancora-staging/infra/.env` impostando porte locali dedicate e dominio staging:
+   ```ini
+   APP_ENV=staging
+   APP_PUBLIC_URL=https://staging.ancora.study
+   APP_FILES_URL=https://files-staging.ancora.study
+   API_PORT=18080
+   FRONTEND_PORT=13000
+   GARAGE_S3_PORT=13900
+   GARAGE_ADMIN_PORT=13903
+   GLITCHTIP_PORT=18000
+   UMAMI_PORT=13001
+   ```
+4. Avvia lo stack con nome progetto Compose separato (`-p ancora-staging`) così volumi e rete restano completamente isolati dalla produzione:
+   ```bash
+   sudo -u ancora docker compose -p ancora-staging \
+     --env-file /opt/ancora-staging/infra/.env \
+     -f /opt/ancora-staging/infra/docker-compose.yml up -d --build
+   ```
+5. Duplica i due VirtualHost Apache del Capitolo 5 puntando a `127.0.0.1:13000`, `127.0.0.1:18080` e `127.0.0.1:13900`, proteggi opzionalmente `staging.ancora.study` o limita la registrazione ai tuoi indirizzi di test e genera il certificato con `sudo certbot --apache -d staging.ancora.study -d files-staging.ancora.study`.
 
 ---
 
-## 9. Backup e ripristino *(Fase 8 — `NF-40`)*
+## 9. Backup e ripristino cifrato con `restic` (`NF-40`)
 
-*(Verrà completato nella Fase 8 con `restic` locale 14 giorni + esterno UE 30 giorni e test di ripristino passo per passo.)*
+Ancora salva ogni notte una copia cifrata AES-256 (tramite `restic`) sia di **PostgreSQL** (`ancora`, `umami`, `glitchtip`) sia dei volumi **Garage** (`meta` + `data`):
+- **14 giorni** di storico in locale sulla VPS (`/var/backups/ancora-restic`);
+- **30 giorni** di storico su uno storage esterno nell'Unione Europea (`RESTIC_REPOSITORY_REMOTE`);
+- **ripristino automatico notturno di prova** in un container PostgreSQL 17 temporaneo isolato (`restore-verify-restic.sh`).
+
+### 9.1 Installazione di `restic` e preparazione cartella locale
+
+```bash
+sudo apt-get update && sudo apt-get install -y restic
+sudo mkdir -p /var/backups/ancora-restic
+sudo chown -R ancora:ancora /var/backups/ancora-restic
+sudo chmod 700 /var/backups/ancora-restic
+```
+
+### 9.2 Configurazione dello storage esterno in UE e custodia della password
+
+Scegli uno storage esterno situato nell'UE (ad esempio **Hetzner Storage Box** in Germania/Finlandia via SFTP oppure **Backblaze B2 EU Central `eu-central-003` / Scaleway Parigi** via S3):
+
+- **Opzione A — Hetzner Storage Box (SFTP in UE):**
+  1. Genera una chiave SSH dedicata per l'utente `ancora`:
+     ```bash
+     sudo -u ancora ssh-keygen -t ed25519 -N "" -f /home/ancora/.ssh/id_storagebox
+     sudo -u ancora ssh-copy-id -p 23 -s -i /home/ancora/.ssh/id_storagebox uXXXXXX@uXXXXXX.your-storagebox.de
+     ```
+  2. Imposta in `/opt/ancora/infra/.env`:
+     ```ini
+     RESTIC_REPOSITORY_REMOTE=sftp://uXXXXXX@uXXXXXX.your-storagebox.de:23/ancora-restic
+     ```
+
+- **Opzione B — Bucket S3 compatibile in UE (es. Backblaze B2 Francoforte/Amsterdam):**
+  Imposta in `/opt/ancora/infra/.env`:
+  ```ini
+  RESTIC_REPOSITORY_REMOTE=s3:https://s3.eu-central-003.backblazeb2.com/NOME-BUCKET-BACKUP/ancora-restic
+  AWS_ACCESS_KEY_ID=LA_TUA_KEY_ID_BACKUP
+  AWS_SECRET_ACCESS_KEY=LA_TUA_APPLICATION_KEY_BACKUP
+  ```
+
+> **Custodia obbligatoria dei segreti fuori dalla VPS:** copia subito in un gestore di password sicuro (1Password / Bitwarden / KeePass su disco esterno) due valori presenti in `/opt/ancora/infra/.env`:
+> 1. `RESTIC_PASSWORD` — senza questa password i backup esterni su SFTP/S3 sono matematicamente indecifrabili se la VPS andasse persa;
+> 2. `MASTER_ENCRYPTION_KEY` — necessaria dopo un ripristino per decifrare le chiavi API BYOK e i token OAuth degli utenti.
+
+### 9.3 Primo backup manuale, verifica di ripristino e pianificazione `cron`
+
+Esegui subito una prova manuale completa dei due script inclusi nel repository:
+
+```bash
+sudo -u ancora /opt/ancora/infra/scripts/backup-restic.sh
+sudo -u ancora /opt/ancora/infra/scripts/restore-verify-restic.sh
+```
+
+**Risultato atteso:**
+- `backup-restic.sh` stampa `[OK] Backup cifrato completato (...)` dopo aver creato lo snapshot locale (14 gg) e quello esterno UE (30 gg) ed eseguito `restic check`;
+- `restore-verify-restic.sh` estrae l'ultimo snapshot, avvia un container temporaneo `pgvector/pgvector:pg17`, esegue `pg_restore`, legge il conteggio righe di `system_info`, `users` e `documents`, rimuove il container temporaneo e stampa `[OK] Verifica ripristino completata`.
+
+Attiva ora la pianificazione giornaliera automatica (backup alle `03:15`, ripristino di prova alle `04:00` con avviso email via Mailgun UE in caso di errore):
+
+```bash
+sudo tee /etc/cron.d/ancora-backup >/dev/null <<'EOF'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+15 3 * * * ancora /opt/ancora/infra/scripts/backup-restic.sh >> /var/log/ancora-backup.log 2>&1
+0 4 * * * ancora /opt/ancora/infra/scripts/restore-verify-restic.sh >> /var/log/ancora-backup.log 2>&1 || echo "ERRORE verifica backup Ancora su $(hostname)" | logger -t ancora-backup-error
+EOF
+sudo chmod 644 /etc/cron.d/ancora-backup
+sudo touch /var/log/ancora-backup.log && sudo chown ancora:ancora /var/log/ancora-backup.log
+```
+
+### 9.4 Procedura completa di ripristino da zero su una nuova VPS (Disaster Recovery)
+
+Se la VPS dovesse rompersi e dovessi ripartire da una macchina Ubuntu 24.04 pulita:
+
+1. Esegui i Capitoli **1**, **2**, **5** (prerequisiti, DNS puntati al nuovo IP, Apache + Certbot) e clona il repository in `/opt/ancora`.
+2. Ricrea `/opt/ancora/infra/.env` inserendo i valori custoditi di `RESTIC_PASSWORD`, `RESTIC_REPOSITORY_REMOTE` e `MASTER_ENCRYPTION_KEY`, poi genera `garage.toml` con `./infra/scripts/generate-env.sh`.
+3. Estrai l'ultimo snapshot cifrato dallo storage esterno UE:
+   ```bash
+   sudo mkdir -p /tmp/ancora-dr && sudo chmod 700 /tmp/ancora-dr
+   set -a && source /opt/ancora/infra/.env && set +a
+   restic -r "${RESTIC_REPOSITORY_REMOTE}" snapshots
+   restic -r "${RESTIC_REPOSITORY_REMOTE}" restore latest --target /tmp/ancora-dr
+   SNAP_ROOT="$(dirname "$(find /tmp/ancora-dr -name 'backup-manifest.json' -print -quit)")"
+   ls -lh "${SNAP_ROOT}/postgres" "${SNAP_ROOT}/garage"
+   ```
+4. Avvia solo `postgres` e `garage`, ripristina database e blocchi oggetti:
+   ```bash
+   cd /opt/ancora
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d postgres garage
+   sleep 8
+   sudo -u ancora ./infra/scripts/init-db.sh
+
+   # Ripristino database principale ancora (e opzionalmente umami / glitchtip)
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec -T postgres \
+     psql -U "${DB_USER:-ancora}" -d postgres -c "DROP DATABASE IF EXISTS ancora; CREATE DATABASE ancora OWNER ${DB_USER:-ancora};"
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec -T postgres \
+     psql -U "${DB_USER:-ancora}" -d ancora -c "CREATE EXTENSION IF NOT EXISTS vector;"
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec -T postgres \
+     pg_restore -U "${DB_USER:-ancora}" -d ancora --no-owner --no-privileges --exit-on-error \
+     < "${SNAP_ROOT}/postgres/ancora.dump"
+
+   # Ripristino metadati e blocchi oggetti di Garage
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml stop garage
+   GARAGE_CID="$(sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml ps -aq garage)"
+   docker cp "${SNAP_ROOT}/garage/meta/." "${GARAGE_CID}:/var/lib/garage/meta/"
+   docker cp "${SNAP_ROOT}/garage/data/." "${GARAGE_CID}:/var/lib/garage/data/"
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml start garage
+   ```
+5. Avvia il resto dello stack, verifica la salute e rimuovi la cartella temporanea:
+   ```bash
+   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d
+   sudo -u ancora ./infra/scripts/check-health.sh
+   sudo rm -rf /tmp/ancora-dr
+   ```
+
+**Verifica:** apri `https://ancora.study`, accedi col tuo account e apri un PDF o una lezione già caricata prima del disastro.
 
 ---
 
-## 10. Aggiornamenti e rollback *(Fase 8)*
+## 10. Aggiornamenti e rollback
 
-*(Verrà completato nella Fase 8 con tag di versione immagini, migrazioni e procedura di rollback.)*
+### 10.1 Installare una nuova versione con tag esplicito
+
+Ogni rilascio usa un tag Git semantico (es. `v0.9.0`) salvato in `APP_VERSION` dentro `infra/.env`, così le immagini locali `ancora-backend:0.9.0` e `ancora-frontend:0.9.0` restano disponibili per tornare indietro in pochi secondi.
+
+```bash
+cd /opt/ancora
+
+# 1. Backup cifrato preventivo immediato prima dell'aggiornamento
+sudo -u ancora ./infra/scripts/backup-restic.sh
+
+# 2. Scarica il nuovo tag verificato su staging
+sudo -u ancora git fetch --tags origin
+sudo -u ancora git checkout v0.9.0
+
+# 3. Aggiorna APP_VERSION in infra/.env
+sudo -u ancora sed -i 's/^APP_VERSION=.*/APP_VERSION=0.9.0/' infra/.env
+
+# 4. Ricostruisci le immagini taggate e riavvia (Flyway applica in automatico eventuali nuove migrazioni)
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml build backend-api frontend
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d
+
+# 5. Verifica readiness e salute
+sudo -u ancora ./infra/scripts/check-health.sh
+```
+
+### 10.2 Come tornare alla versione precedente (Rollback)
+
+- **Caso A — Nessuna migrazione distruttiva del database:**
+  ```bash
+  cd /opt/ancora
+  sudo -u ancora git checkout v0.8.0
+  sudo -u ancora sed -i 's/^APP_VERSION=.*/APP_VERSION=0.8.0/' infra/.env
+  sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --no-build backend-api backend-worker frontend
+  sudo -u ancora ./infra/scripts/check-health.sh
+  ```
+- **Caso B — La nuova versione ha modificato lo schema DB in modo incompatibile:**
+  Ferma `backend-api` e `backend-worker` (`docker compose stop backend-api backend-worker`), ripristina lo snapshot `ancora.dump` creato al punto 1 seguendo i comandi del paragrafo **9.4**, riporta `APP_VERSION` al tag precedente e riavvia i due servizi.
 
 ---
 
-## 11. Monitoraggio *(Fase 8)*
+## 11. Monitoraggio
 
-*(Verrà completato nella Fase 8 con allarmi disco, rotazione log e coda lavori ffmpeg.)*
+### 11.1 Log strutturati JSON e rotazione automatica (`NF-12`)
+
+- **Container Docker:** in `infra/docker-compose.yml` tutti i servizi applicano `max-size: "10m"` e `max-file: "5"` (`x-logging`), quindi nessun container può saturare il disco coi log. Per consultarli:
+  ```bash
+  sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/infra/docker-compose.yml logs -f --tail=100 backend-api backend-worker
+  ```
+- **Log di Apache e backup (conservazione massima 30 giorni per `NF-12`):** verifica che `/etc/logrotate.d/apache2` ruoti giornalmente con `rotate 30` (oppure `weekly` con `rotate 4`) e aggiungi la rotazione di `/var/log/ancora-backup.log`:
+  ```bash
+  sudo tee /etc/logrotate.d/ancora >/dev/null <<'EOF'
+  /var/log/ancora-backup.log {
+      weekly
+      rotate 4
+      compress
+      missingok
+      notifempty
+      create 0640 ancora ancora
+  }
+  EOF
+  ```
+
+### 11.2 Spazio disco (2 TB) con allarme automatico via email
+
+Installa un controllo giornaliero che invia un'email tramite Mailgun UE a `ADMIN_ALERT_EMAIL` se l'uso del disco `/` supera l'**80%**:
+
+```bash
+sudo tee /usr/local/bin/ancora-disk-check.sh >/dev/null <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+source /opt/ancora/infra/.env
+USED_PCT="$(df --output=pcent / | tail -n 1 | tr -dc '0-9')"
+if [[ "${USED_PCT}" -ge 80 && -n "${MAILGUN_API_KEY:-}" ]]; then
+  curl -fsS --user "api:${MAILGUN_API_KEY}" \
+    "${MAILGUN_API_BASE_URL:-https://api.eu.mailgun.net}/v3/${MAILGUN_DOMAIN}/messages" \
+    -F from="Ancora Monitor <${MAIL_FROM}>" \
+    -F to="${ADMIN_ALERT_EMAIL:-admin@ancora.study}" \
+    -F subject="[Ancora] Allarme spazio disco al ${USED_PCT}%" \
+    -F text="Lo spazio occupato sulla partizione principale della VPS ha raggiunto il ${USED_PCT}%." >/dev/null
+fi
+EOF
+sudo chmod +x /usr/local/bin/ancora-disk-check.sh
+echo "30 * * * * root /usr/local/bin/ancora-disk-check.sh" | sudo tee /etc/cron.d/ancora-disk-alert >/dev/null
+```
+
+### 11.3 GlitchTip, Umami e pannello `/admin`
+
+- **Errori applicativi (`NF-43`):** apri `https://errors.ancora.study` (GlitchTip) e attiva nelle impostazioni del progetto gli avvisi email immediati per ogni nuova eccezione non gestita del backend o del frontend.
+- **Statistiche aggregate senza cookie (`NF-44`):** apri Umami per consultare visitatori e pagine viste senza tracciamento personale.
+- **Metriche della beta e salute operativa (`F-90`–`F-94`):** accedi con il tuo account amministratore su `https://ancora.study/admin` per controllare ritenzione a 7 giorni, carte al giorno, primo avvio completato, segnalazioni aperte e lavori falliti.
+
+### 11.4 Ispezione della coda lavori e dei processi `ffmpeg` (`NF-45`)
+
+Per vedere da terminale quanti lavori di conversione, codifica video `ffmpeg` (massimo 2 in parallelo a bassa priorità) o trascrizione sono in coda, in esecuzione o falliti:
+
+```bash
+sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/infra/docker-compose.yml \
+  exec -T postgres psql -U ancora -d ancora -c \
+  "SELECT type, status, COUNT(*), MAX(updated_at) AS ultimo_aggiornamento FROM jobs GROUP BY type, status ORDER BY status, type;"
+```
 
 ---
 
-## 12. Problemi frequenti *(Fase 8)*
+## 12. Problemi frequenti
 
-*(Verrà completato nella Fase 8.)*
+### 12.1 Le email di verifica o recupero finiscono nello spam (o non arrivano)
+1. Verifica che `MAILGUN_API_BASE_URL=https://api.eu.mailgun.net` in `infra/.env` corrisponda alla regione **EU** in cui è stato creato il dominio su Mailgun (usare `api.mailgun.net` US per un dominio EU restituisce `401`/`404`).
+2. Controlla i record DNS SPF, DKIM e DMARC:
+   ```bash
+   dig +short TXT ancora.study
+   dig +short TXT _dmarc.ancora.study
+   ```
+3. Controlla nei log di `backend-api` eventuali errori HTTP da Mailgun:
+   ```bash
+   sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/infra/docker-compose.yml logs --tail=80 backend-api | grep -i mail
+   ```
+
+### 12.2 Certificati Let's Encrypt scaduti o rinnovo `certbot` bloccato
+1. Assicurati che nei VirtualHost Apache sulla porta `80` sia presente `ProxyPass /.well-known/acme-challenge !` prima di qualsiasi `Redirect` o `ProxyPass` generico.
+2. Testa e forza il rinnovo con ricaricamento di Apache:
+   ```bash
+   sudo certbot renew --dry-run
+   sudo certbot renew && sudo systemctl reload apache2
+   ```
+
+### 12.3 Spazio disco pieno o in rapido esaurimento
+1. Individua subito cosa occupa spazio:
+   ```bash
+   df -h /
+   sudo du -xh --max-depth=2 /var/lib/docker /var/backups | sort -hr | head -n 15
+   ```
+2. Rimuovi vecchie immagini Docker non più referenziate e applica la pulizia `restic`:
+   ```bash
+   docker image prune -af --filter "until=168h"
+   set -a && source /opt/ancora/infra/.env && set +a
+   sudo -u ancora -E restic -r "${RESTIC_REPOSITORY_LOCAL}" forget --keep-daily 14 --prune
+   ```
+
+### 12.4 Quota giornaliera YouTube Data API v3 esaurita (`10.000` unità/giorno)
+- **Sintomo:** aggiungendo un nuovo link YouTube o importando sottotitoli del proprio canale compare errore di servizio temporaneo (`quotaExceeded` nei log).
+- **Soluzione immediata:** la quota gratuita Google si azzera ogni giorno a mezzanotte Pacific Time (`09:00` ora italiana). Nel frattempo i video YouTube già salvati continuano a funzionare regolarmente tramite l'embed ufficiale e gli utenti possono sempre incollare la trascrizione dal pannello *«Mostra trascrizione»* di YouTube o caricare un file `.srt`/`.vtt` (`F-71`). Se il volume cresce oltre la beta, richiedi l'aumento quota gratuito nella Google Cloud Console (*IAM & Admin → Quotas → YouTube Data API v3*).
+
+### 12.5 Trascrizione audio/video fallita
+1. Apri `https://ancora.study/admin` → **Lavori falliti** per leggere il motivo esatto senza mai esporre i contenuti dell'utente:
+   - **`401 Unauthorized` / `429 Insufficient Quota` OpenAI:** la chiave API personale (BYOK) dell'utente è stata revocata o ha esaurito il credito prepagato OpenAI; l'utente può aggiornarla in **Profilo → AI e collegamenti** e riavviare la trascrizione.
+   - **Timeout di processo (`WORKER_PROCESS_TIMEOUT`):** per lezioni molto lunghe su rete verso OpenAI rallentata, puoi alzare `WORKER_PROCESS_TIMEOUT=40m` in `infra/.env`, riavviare `backend-worker` e premere **Riprova** direttamente da `/admin` → **Lavori falliti** (`F-92`).
+
+### 12.6 Le risposte AI in streaming (SSE) arrivano tutte alla fine invece che parola per parola
+- **Causa:** Apache o `mod_deflate` sta bufferizzando le risposte `text/event-stream`.
+- **Soluzione:** verifica nel VirtualHost Apache di `ancora.study` (Capitolo 5) che siano presenti la direttiva `ProxyPass /api/ http://127.0.0.1:8080/api/ flushpackets=on` e l'esclusione dalla compressione gzip per gli stream SSE:
+  ```apache
+  SetEnvIfNoCase Request_URI "^/api/v1/ai/" no-gzip dont-vary
+  ```
+  Quindi ricarica Apache con `sudo apache2ctl configtest && sudo systemctl reload apache2`.
