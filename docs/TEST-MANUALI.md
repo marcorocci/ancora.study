@@ -289,7 +289,8 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 - [ ] Verifica nella colonna destra le **3 tab separate senza duplicazioni**:
   - [ ] **Studio** contiene solo i 4 generatori e i materiali generati (le carte salvate vivono esclusivamente in **Quaderno**, e cliccando **Quaderno** il footer in basso resta immobile senza allungarsi);
   - [ ] nel menu di selezione testo e nei filtri del **Quaderno** tutti i pallini colore sono perfettamente **circolari**.
-- [ ] Testa il **Tutor AI** e lo **Snipping Tool (`✂️ Ritaglia`)**:
+- [ ] Testa il **Tutor AI**, la **Pillola «Contesto»** e lo **Snipping Tool (`✂️ Ritaglia`)**:
+  - [ ] in **Tutor** clicca la pillola **`📍 Pagina X ▾`** in alto: verifica la scelta rapida tra **Pagina corrente**, **Capitolo attuale** (1 clic se presente l'indice), **Intervallo** (`Da pag. … A pag. …`, `+3` / `+5 pag.` e blocco `NF-46` oltre `25` pagine) e **Sottolineature**, oltre all'aggiornamento diretto cliccando `✨` su un capitolo nell'**Indice** a sinistra mentre sei in **Tutor**;
   - [ ] clicca **`✂️`** nella barra superiore (o **`Ritaglia area`** dentro **Tutor**) e traccia un rettangolo su una formula o figura del PDF: al rilascio si apre **Tutor** con la miniatura nitida `[p. X]` e i 3 chip (*Decifra formula passo-passo*, *Spiega figura / grafico*, *Spiega pseudocodice*) **tutti non preselezionati**;
   - [ ] clicca **Decifra formula passo-passo**: il testo entra nell'**input box** (`<textarea>` unificata) senza partire da solo; premi Invio o clicca la **freccia** a destra (che durante la risposta diventa il tasto **Stop `■`**) e verifica che anche formule come `$Q[1 : n]$` e `$Q.\text{size}$` dentro elenchi/grassetti siano tutte renderizzate da `KaTeX` e salvabili nel **Quaderno**.
 

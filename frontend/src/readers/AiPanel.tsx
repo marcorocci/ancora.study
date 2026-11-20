@@ -2,6 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   Crop,
   Layers,
   MapPin,
@@ -41,6 +43,30 @@ import { ApiError } from '../lib/api';
 import type { CardType } from '../lib/studyApi';
 import { MathMarkdownText } from './MathMarkdownText';
 
+export type TutorScopeMode = 'page' | 'chapter' | 'range' | 'highlights';
+
+export interface ActiveChapterRangeInfo {
+  title: string;
+  start: number;
+  end: number;
+}
+
+export interface TutorScopeControl {
+  renderKind: 'pdf' | 'ebook' | 'media';
+  mode: TutorScopeMode;
+  label: string;
+  wordCount: number;
+  extracting: boolean;
+  guardrailError: string | null;
+  rangeFrom: number;
+  rangeTo: number;
+  totalUnits: number;
+  highlightsCount: number;
+  activeChapterRange: ActiveChapterRangeInfo | null;
+  onSelectMode: (mode: TutorScopeMode) => void;
+  onChangeRange: (from: number, to: number) => void;
+}
+
 interface TutorTurn {
   id: string;
   prompt: string;
@@ -55,6 +81,7 @@ interface AiPanelProps {
   documentLanguage: string | null;
   chapterTitle: string;
   currentUnitLabel?: string;
+  tutorScope?: TutorScopeControl;
   selectedQuote: string | null;
   onClearSelection?: () => void;
   activeSnip?: VisualSnipCapture | null;
@@ -91,7 +118,8 @@ export function AiPanelContent({
   documentId,
   documentLanguage,
   chapterTitle,
-  currentUnitLabel,
+  currentUnitLabel: _currentUnitLabel,
+  tutorScope,
   selectedQuote,
   onClearSelection,
   activeSnip = null,
@@ -115,6 +143,10 @@ export function AiPanelContent({
   const { t, locale } = useI18n();
   const inlineQuestionInputId = useId();
   const modalQuestionInputId = useId();
+  const inlineRangeFromId = useId();
+  const inlineRangeToId = useId();
+  const modalRangeFromId = useId();
+  const modalRangeToId = useId();
   const modelSelectId = useId();
 
   const abortRef = useRef<AbortController | null>(null);
@@ -144,6 +176,7 @@ export function AiPanelContent({
   const [noteSavedFeedback, setNoteSavedFeedback] = useState(false);
   const [questionDraft, setQuestionDraft] = useState('');
   const [selectedPresetChip, setSelectedPresetChip] = useState<string | null>(null);
+  const [contextDrawerOpen, setContextDrawerOpen] = useState(false);
   const [expandedModalOpen, setExpandedModalOpen] = useState(false);
 
   const [pendingChapterRun, setPendingChapterRun] = useState<{
@@ -300,7 +333,7 @@ export function AiPanelContent({
             context: isChapter
               ? undefined
               : effectiveImage
-                ? activeSnip?.pageContextText || sectionText
+                ? sectionText || activeSnip?.pageContextText
                 : sectionText,
             chapterText: isChapter ? sectionText : undefined,
             chapterTitle: chapterTitle || undefined,
@@ -544,18 +577,7 @@ export function AiPanelContent({
 
   const submitQuestionDraft = () => {
     const q = questionDraft.trim();
-    if (!q || !hasAnyKey || streaming) {
-      return;
-    }
-    if (activeSnip) {
-      setQuestionDraft('');
-      setSelectedPresetChip(null);
-      void executeStreaming('ask', q, {
-        question: q,
-        imageDataUrl: activeSnip.imageDataUrl,
-        contextOverride: activeSnip.pageContextText,
-        citationBadge: activeSnip.citation,
-      });
+    if (!q || !hasAnyKey || streaming || tutorScope?.guardrailError) {
       return;
     }
     const fallbackRangeExcerpt = getActiveSectionText().slice(0, 12_000).trim();
@@ -566,6 +588,27 @@ export function AiPanelContent({
             .map((h) => `D: ${h.prompt}\nR: ${h.response.slice(0, 600)}`)
             .join('\n\n')}`
         : '';
+
+    if (activeSnip) {
+      const hasExpandedScope = Boolean(tutorScope && tutorScope.mode !== 'page' && fallbackRangeExcerpt);
+      const snipPageTxt = activeSnip.pageContextText.trim();
+      const baseSnipContext = hasExpandedScope
+        ? snipPageTxt && !fallbackRangeExcerpt.includes(snipPageTxt)
+          ? `${fallbackRangeExcerpt}\n\n${snipPageTxt}`
+          : fallbackRangeExcerpt
+        : snipPageTxt || fallbackRangeExcerpt;
+
+      setQuestionDraft('');
+      setSelectedPresetChip(null);
+      void executeStreaming('ask', q, {
+        question: q,
+        imageDataUrl: activeSnip.imageDataUrl,
+        contextOverride: `${baseSnipContext}${historyTail}`.trim(),
+        citationBadge: activeSnip.citation,
+      });
+      return;
+    }
+
     const effectiveSel =
       selectedQuote ?? (compactStudioMode ? fallbackRangeExcerpt || chapterTitle : '');
     if (!effectiveSel) {
@@ -625,64 +668,272 @@ export function AiPanelContent({
           ? t('ai.langIt')
           : t('ai.langEn');
 
+  const hasScopeGuardrail = Boolean(tutorScope?.guardrailError);
   const canComposeQuestion =
-    hasAnyKey && (compactStudioMode || Boolean(selectedQuote) || Boolean(activeSnip));
+    hasAnyKey &&
+    !hasScopeGuardrail &&
+    (compactStudioMode || Boolean(selectedQuote) || Boolean(activeSnip));
   const canRunQuickActions = canComposeQuestion && !streaming;
 
   const renderTutorBody = (isModalView: boolean) => {
     const qInputId = isModalView ? modalQuestionInputId : inlineQuestionInputId;
     const qRef = isModalView ? modalInputRef : inlineInputRef;
+    const rFromId = isModalView ? modalRangeFromId : inlineRangeFromId;
+    const rToId = isModalView ? modalRangeToId : inlineRangeToId;
+    const isContextOpen = contextDrawerOpen || Boolean(tutorScope?.guardrailError);
+
+    const scopeCurrentModeLabel =
+      tutorScope?.renderKind === 'ebook'
+        ? t('studio.modeCurrentSection')
+        : tutorScope?.renderKind === 'media'
+          ? t('studio.modeCurrentWindow')
+          : t('studio.modeCurrentPage');
+    const scopeFromLabel =
+      tutorScope?.renderKind === 'ebook'
+        ? t('studio.fromSectionLabel')
+        : tutorScope?.renderKind === 'media'
+          ? t('studio.fromMinuteLabel')
+          : t('studio.fromPageLabel');
+    const scopeToLabel =
+      tutorScope?.renderKind === 'ebook'
+        ? t('studio.toSectionLabel')
+        : tutorScope?.renderKind === 'media'
+          ? t('studio.toMinuteLabel')
+          : t('studio.toPageLabel');
 
     return (
       <div className="flex flex-col gap-3 flex-1 min-h-0">
-        {/* Barra strumenti superiore del Tutor (Ritaglia ✂️, Pulisci, Espandi ⤢) */}
+        {/* Barra strumenti superiore del Tutor: Pillola Contesto stile NotebookLM + Ritaglia ✂️ + Pulisci + Espandi ⤢ */}
         {compactStudioMode && (
-          <div className="flex flex-wrap items-center justify-between gap-1.5 shrink-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {onStartSnip && (
-                <button
-                  type="button"
-                  data-testid={isModalView ? undefined : 'tutor-start-snip-button'}
-                  onClick={() => {
-                    if (isModalView) {
-                      setExpandedModalOpen(false);
-                    }
-                    onStartSnip();
-                  }}
-                  className="min-h-touch px-3 rounded-pill border border-ink bg-surface hover:bg-surface-muted text-ink text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Crop size={14} strokeWidth={2} aria-hidden="true" />
-                  <span>{t('studio.snipButtonLabel')}</span>
-                </button>
-              )}
+          <div className="flex flex-col gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                {tutorScope && (
+                  <button
+                    type="button"
+                    data-testid={isModalView ? 'tutor-context-pill-modal' : 'tutor-context-pill'}
+                    title={t('studio.tutorContextPillTitle')}
+                    aria-expanded={isContextOpen}
+                    onClick={() => setContextDrawerOpen((v) => !v)}
+                    className={`min-h-touch px-2.5 rounded-pill border text-xs inline-flex items-center gap-1 cursor-pointer max-w-[200px] transition-colors ${
+                      tutorScope.guardrailError
+                        ? 'border-danger bg-surface text-danger font-semibold'
+                        : isContextOpen || tutorScope.mode !== 'page'
+                          ? 'border-ink bg-surface-muted text-ink font-semibold'
+                          : 'border-border bg-surface hover:bg-surface-muted text-text font-medium'
+                    }`}
+                  >
+                    <MapPin size={13} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{tutorScope.label}</span>
+                    {isContextOpen ? (
+                      <ChevronUp size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                    ) : (
+                      <ChevronDown size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                    )}
+                  </button>
+                )}
+
+                {onStartSnip && (
+                  <button
+                    type="button"
+                    data-testid={isModalView ? undefined : 'tutor-start-snip-button'}
+                    onClick={() => {
+                      if (isModalView) {
+                        setExpandedModalOpen(false);
+                      }
+                      onStartSnip();
+                    }}
+                    className="min-h-touch px-3 rounded-pill border border-ink bg-surface hover:bg-surface-muted text-ink text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Crop size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>{t('studio.snipButtonLabel')}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1">
+                {(history.length > 0 || responseText || errorText) && (
+                  <button
+                    type="button"
+                    aria-label={t('studio.tutorClearChatAria')}
+                    title={t('studio.tutorClearChatAria')}
+                    onClick={handleClearConversation}
+                    className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer"
+                  >
+                    <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                )}
+
+                {!isModalView && (
+                  <button
+                    type="button"
+                    data-testid="tutor-expand-modal-button"
+                    title={t('studio.tutorExpandAria')}
+                    onClick={() => setExpandedModalOpen(true)}
+                    className="min-h-touch px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer"
+                  >
+                    <Maximize2 size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>{t('studio.tutorExpandShort')}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="flex items-center gap-1">
-              {(history.length > 0 || responseText || errorText) && (
-                <button
-                  type="button"
-                  aria-label={t('studio.tutorClearChatAria')}
-                  title={t('studio.tutorClearChatAria')}
-                  onClick={handleClearConversation}
-                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer"
-                >
-                  <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
-                </button>
-              )}
+            {/* Selettore compatto del Contesto Tutor (chiuso di default, si apre al clic sulla pillola) */}
+            {tutorScope && isContextOpen && (
+              <section
+                aria-label={t('studio.tutorContextHeading')}
+                data-testid={isModalView ? 'tutor-context-drawer-modal' : 'tutor-context-drawer'}
+                className="p-3 rounded-xl bg-surface-muted border border-border flex flex-col gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-semibold text-text">
+                    {t('studio.tutorContextHeading')}
+                  </span>
+                  <span
+                    data-testid={isModalView ? undefined : 'tutor-context-words'}
+                    className="text-[11px] font-semibold text-ink tabular-nums"
+                  >
+                    {tutorScope.extracting
+                      ? t('studio.extractingRange')
+                      : `${tutorScope.label} · ${t('studio.wordsShort', {
+                          words: tutorScope.wordCount,
+                        })}`}
+                  </span>
+                </div>
 
-              {!isModalView && (
-                <button
-                  type="button"
-                  data-testid="tutor-expand-modal-button"
-                  title={t('studio.tutorExpandAria')}
-                  onClick={() => setExpandedModalOpen(true)}
-                  className="min-h-touch px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer"
-                >
-                  <Maximize2 size={14} strokeWidth={2} aria-hidden="true" />
-                  <span>{t('studio.tutorExpandShort')}</span>
-                </button>
-              )}
-            </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Chip
+                    data-testid={isModalView ? undefined : 'tutor-mode-page'}
+                    active={tutorScope.mode === 'page'}
+                    onClick={() => tutorScope.onSelectMode('page')}
+                  >
+                    {scopeCurrentModeLabel}
+                  </Chip>
+
+                  {(tutorScope.activeChapterRange !== null || tutorScope.mode === 'chapter') && (
+                    <Chip
+                      data-testid={isModalView ? undefined : 'tutor-mode-chapter'}
+                      active={tutorScope.mode === 'chapter'}
+                      onClick={() => tutorScope.onSelectMode('chapter')}
+                    >
+                      {t('studio.modeCurrentChapter')}
+                    </Chip>
+                  )}
+
+                  <Chip
+                    data-testid={isModalView ? undefined : 'tutor-mode-range'}
+                    active={tutorScope.mode === 'range'}
+                    onClick={() => tutorScope.onSelectMode('range')}
+                  >
+                    {t('studio.modeRange')}
+                  </Chip>
+
+                  <Chip
+                    data-testid={isModalView ? undefined : 'tutor-mode-highlights'}
+                    active={tutorScope.mode === 'highlights'}
+                    onClick={() => tutorScope.onSelectMode('highlights')}
+                  >
+                    {t('studio.modeHighlights', { count: tutorScope.highlightsCount })}
+                  </Chip>
+                </div>
+
+                {tutorScope.mode === 'range' && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <label htmlFor={rFromId} className="text-xs text-text-muted">
+                      {scopeFromLabel}
+                    </label>
+                    <input
+                      id={rFromId}
+                      data-testid={isModalView ? undefined : 'tutor-range-from'}
+                      type="number"
+                      min={tutorScope.renderKind === 'media' ? 0 : 1}
+                      max={
+                        tutorScope.totalUnits > 0 && tutorScope.renderKind !== 'media'
+                          ? tutorScope.totalUnits
+                          : undefined
+                      }
+                      value={tutorScope.rangeFrom}
+                      onChange={(e) => {
+                        const val = Number.parseInt(e.target.value || '1', 10);
+                        if (Number.isFinite(val)) {
+                          tutorScope.onChangeRange(val, Math.max(val, tutorScope.rangeTo));
+                        }
+                      }}
+                      className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                    />
+
+                    <label htmlFor={rToId} className="text-xs text-text-muted">
+                      {scopeToLabel}
+                    </label>
+                    <input
+                      id={rToId}
+                      data-testid={isModalView ? undefined : 'tutor-range-to'}
+                      type="number"
+                      min={tutorScope.renderKind === 'media' ? 0 : 1}
+                      max={
+                        tutorScope.totalUnits > 0 && tutorScope.renderKind !== 'media'
+                          ? tutorScope.totalUnits
+                          : undefined
+                      }
+                      value={tutorScope.rangeTo}
+                      onChange={(e) => {
+                        const val = Number.parseInt(e.target.value || '1', 10);
+                        if (Number.isFinite(val)) {
+                          tutorScope.onChangeRange(tutorScope.rangeFrom, val);
+                        }
+                      }}
+                      className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                    />
+
+                    {tutorScope.renderKind !== 'media' && (
+                      <>
+                        <button
+                          type="button"
+                          data-testid={isModalView ? undefined : 'tutor-preset-plus3'}
+                          onClick={() => {
+                            const start = Math.max(1, tutorScope.rangeFrom);
+                            const cap =
+                              tutorScope.totalUnits > 0
+                                ? Math.min(tutorScope.totalUnits, start + 2)
+                                : start + 2;
+                            tutorScope.onChangeRange(start, cap);
+                          }}
+                          className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-paper text-xs font-medium text-text cursor-pointer"
+                        >
+                          {t('studio.presetPlus3')}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={isModalView ? undefined : 'tutor-preset-plus5'}
+                          onClick={() => {
+                            const start = Math.max(1, tutorScope.rangeFrom);
+                            const cap =
+                              tutorScope.totalUnits > 0
+                                ? Math.min(tutorScope.totalUnits, start + 4)
+                                : start + 4;
+                            tutorScope.onChangeRange(start, cap);
+                          }}
+                          className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-paper text-xs font-medium text-text cursor-pointer"
+                        >
+                          {t('studio.presetPlus5')}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {tutorScope.guardrailError && (
+                  <div
+                    role="alert"
+                    data-testid={isModalView ? undefined : 'tutor-context-guardrail'}
+                    className="p-2.5 rounded-lg border border-danger-border bg-paper text-danger text-xs leading-relaxed"
+                  >
+                    {tutorScope.guardrailError}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
 
@@ -788,20 +1039,13 @@ export function AiPanelContent({
               )}
             </div>
           ) : compactStudioMode ? (
-            /* CONTESTO 3: Pagina corrente sempre pronta (mai bottoni grigi morti!) */
-            <div className="p-3 rounded-xl bg-surface-muted border border-border flex flex-col gap-1.5 shrink-0">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-                <MapPin size={13} strokeWidth={2} aria-hidden="true" />
-                <span>
-                  {t('studio.tutorActivePageBadge', {
-                    unit: currentUnitLabel || chapterTitle,
-                  })}
-                </span>
-              </span>
-              <p className="m-0 text-xs text-text-muted leading-relaxed">
-                {onStartSnip ? t('studio.tutorEmptyHintPdf') : t('studio.tutorEmptyHintText')}
-              </p>
-            </div>
+            history.length === 0 && !responseText && !streaming ? (
+              <div className="p-3 rounded-xl bg-surface-muted border border-border shrink-0">
+                <p className="m-0 text-xs text-text-muted leading-relaxed">
+                  {onStartSnip ? t('studio.tutorEmptyHintPdf') : t('studio.tutorEmptyHintText')}
+                </p>
+              </div>
+            ) : null
           ) : (
             <p className="m-0 text-xs text-text-muted leading-relaxed">{t('ai.noSelectionHint')}</p>
           )}

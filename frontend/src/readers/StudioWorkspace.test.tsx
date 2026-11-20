@@ -783,6 +783,11 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
             activeTab="tutor"
             onChangeTab={() => {}}
             externalRangePreset={null}
+            activeChapterRange={{
+              title: '4.5 Master method',
+              start: 12,
+              end: 15,
+            }}
             selectedQuote={null}
             activeSnip={{
               id: 'snip-15-1',
@@ -811,7 +816,9 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
             notes={[]}
             colorFilter="all"
             onChangeColorFilter={() => {}}
-            extractUnitRangeText={async () => '[p. 15] Master method'}
+            extractUnitRangeText={async (from, to) =>
+              `[p. ${from}..${to}] Definizioni preliminari della coda Q[1:n] e Master method`
+            }
             getActiveSectionText={() => '[p. 15] Master method'}
             onJumpCitation={() => {}}
             onJumpToHighlight={() => {}}
@@ -828,6 +835,28 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
         </I18nProvider>
       </MemoryRouter>
     );
+
+    // Pillola Contesto Tutor stile NotebookLM: chiusa di default su Pagina 15, apribile per scegliere Capitolo o Intervallo!
+    const ctxPill = screen.getByTestId('tutor-context-pill');
+    expect(ctxPill).toHaveTextContent('Pagina 15');
+    expect(ctxPill).toHaveAttribute('aria-expanded', 'false');
+    await user.click(ctxPill);
+    expect(screen.getByTestId('tutor-context-drawer')).toBeVisible();
+
+    // Verifica guardrail NF-46 nel contesto del Tutor (> 25 pagine)
+    await user.click(screen.getByTestId('tutor-mode-range'));
+    const tutorTo = screen.getByTestId('tutor-range-to');
+    await user.clear(tutorTo);
+    await user.type(tutorTo, '50');
+    expect(await screen.findByTestId('tutor-context-guardrail')).toBeVisible();
+
+    // Seleziona con 1 clic «Capitolo attuale» (p. 12–15): sblocca e arricchisce anche lo Snip con le definizioni precedenti!
+    await user.click(screen.getByTestId('tutor-mode-chapter'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('tutor-context-guardrail')).not.toBeInTheDocument();
+      expect(ctxPill).toHaveTextContent('4.5 Master method (Pag. 12–15)');
+    });
+    await user.click(ctxPill); // richiude il selettore compatto
 
     // Nessun chip preselezionato di default (aria-pressed="false" su tutti e 3)
     expect(screen.getByTestId('tutor-snip-preview')).toBeVisible();
@@ -861,6 +890,7 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     expect(screen.getByTestId('ai-stream-output').textContent).not.toContain('$Q[1 : n]$');
     expect(screen.getByTestId('ai-stream-output').textContent).not.toContain('$Q.\\text{size}$');
     expect(capturedBodies[0]?.imageDataUrl).toBe(sampleSnipPng);
+    expect(String(capturedBodies[0]?.context ?? '')).toContain('[p. 12..15]');
 
     // Decisione 1A: il pulsante «Espandi» apre la conversazione Tutor nella modale ampia centrata
     await user.click(screen.getByTestId('tutor-expand-modal-button'));

@@ -20,6 +20,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -1094,11 +1095,72 @@ export function ReaderPage() {
     }
   };
 
+  const activeChapterRange = useMemo(() => {
+    if (!doc || toc.length === 0 || doc.renderKind === 'media') {
+      return null;
+    }
+    const isPdfDoc = doc.renderKind === 'pdf' || doc.originalFormat === 'pdf';
+    if (isPdfDoc) {
+      let matchedIdx = -1;
+      for (let i = 0; i < toc.length; i++) {
+        const p = toc[i]?.pageNumber;
+        if (typeof p === 'number' && p <= currentPdfPage) {
+          matchedIdx = i;
+        }
+      }
+      if (matchedIdx < 0) {
+        return null;
+      }
+      const item = toc[matchedIdx]!;
+      const startPage = Math.max(1, item.pageNumber ?? 1);
+      const nextItem = toc[matchedIdx + 1];
+      const totalPagesCap = pdfTotalPages || (doc.pageCount ?? 0);
+      const rawEnd =
+        nextItem && typeof nextItem.pageNumber === 'number' && nextItem.pageNumber > startPage
+          ? nextItem.pageNumber - 1
+          : totalPagesCap > 0
+            ? Math.min(totalPagesCap, startPage + 9)
+            : startPage + 9;
+      return {
+        title: item.label,
+        start: startPage,
+        end: Math.max(startPage, Math.min(rawEnd, startPage + 24)),
+      };
+    }
+
+    let matchedIdx = -1;
+    for (let i = 0; i < toc.length; i++) {
+      const s = toc[i]?.sectionIndex;
+      if (typeof s === 'number' && s <= currentEbookSection) {
+        matchedIdx = i;
+      }
+    }
+    if (matchedIdx < 0) {
+      return null;
+    }
+    const item = toc[matchedIdx]!;
+    const startSecOneBased = (item.sectionIndex ?? 0) + 1;
+    const nextItem = toc[matchedIdx + 1];
+    const endSecOneBased =
+      nextItem &&
+      typeof nextItem.sectionIndex === 'number' &&
+      nextItem.sectionIndex > (item.sectionIndex ?? 0)
+        ? Math.min(nextItem.sectionIndex, startSecOneBased + 24)
+        : startSecOneBased;
+    return {
+      title: item.label,
+      start: startSecOneBased,
+      end: Math.max(startSecOneBased, endSecOneBased),
+    };
+  }, [currentEbookSection, currentPdfPage, doc, pdfTotalPages, toc]);
+
   const handleApplyTocRangeToStudio = (tocIndex: number) => {
     const item = toc[tocIndex];
     if (!item || !doc) {
       return;
     }
+    const targetTab: 'ai' | 'tutor' =
+      (rightPanelOpen || mobileAiSheetOpen) && rightPanelTab === 'tutor' ? 'tutor' : 'ai';
     const isPdfDoc = doc.renderKind === 'pdf' || doc.originalFormat === 'pdf';
     if (isPdfDoc && typeof item.pageNumber === 'number') {
       const startPage = Math.max(1, item.pageNumber);
@@ -1117,8 +1179,9 @@ export function ReaderPage() {
         start: startPage,
         end: Math.max(startPage, cappedEnd),
         chapterTitle: item.label,
+        targetTab,
       });
-      openStudioTab('ai');
+      openStudioTab(targetTab);
       return;
     }
     if (!isPdfDoc && typeof item.sectionIndex === 'number') {
@@ -1135,8 +1198,9 @@ export function ReaderPage() {
         start: startSecOneBased,
         end: Math.max(startSecOneBased, endSecOneBased),
         chapterTitle: item.label,
+        targetTab,
       });
-      openStudioTab('ai');
+      openStudioTab(targetTab);
     }
   };
 
@@ -1279,6 +1343,7 @@ export function ReaderPage() {
                   activeTab={rightPanelTab}
                   onChangeTab={setRightPanelTab}
                   externalRangePreset={externalRangePreset}
+                  activeChapterRange={activeChapterRange}
                   selectedQuote={
                     aiSelectionContext?.quote ??
                     editingHighlight?.quote ??
@@ -1338,6 +1403,7 @@ export function ReaderPage() {
                     activeTab={rightPanelTab}
                     onChangeTab={setRightPanelTab}
                     externalRangePreset={externalRangePreset}
+                    activeChapterRange={activeChapterRange}
                     selectedQuote={aiSelectionContext?.quote ?? null}
                     initialAction={aiInitialAction}
                     aiKeys={aiKeys}
@@ -2033,6 +2099,7 @@ export function ReaderPage() {
                 activeTab={rightPanelTab}
                 onChangeTab={setRightPanelTab}
                 externalRangePreset={externalRangePreset}
+                activeChapterRange={activeChapterRange}
                 selectedQuote={
                   aiSelectionContext?.quote ??
                   editingHighlight?.quote ??
@@ -2185,6 +2252,7 @@ export function ReaderPage() {
                     activeTab={rightPanelTab}
                     onChangeTab={setRightPanelTab}
                     externalRangePreset={externalRangePreset}
+                    activeChapterRange={activeChapterRange}
                     selectedQuote={
                       aiSelectionContext?.quote ??
                       editingHighlight?.quote ??

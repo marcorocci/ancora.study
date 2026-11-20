@@ -760,6 +760,26 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await page.mouse.up();
       }
       await expect(page.getByTestId('tutor-snip-preview')).toBeVisible();
+
+      // Pillola Contesto interattiva nel Tutor (stile NotebookLM) + ponte diretto dall'Indice su desktop
+      await expect(page.getByTestId('tutor-context-pill')).toBeVisible();
+      await page.getByTestId('tutor-context-pill').click();
+      await expect(page.getByTestId('tutor-context-drawer')).toBeVisible();
+      await assertTouchTargetsAndAxe(page);
+      await page.getByTestId('tutor-mode-range').click();
+      await page.getByTestId('tutor-range-from').fill('1');
+      await page.getByTestId('tutor-range-to').fill('2');
+      await expect(page.getByTestId('tutor-context-pill')).toContainText('Pag. 1–2');
+      await page.getByTestId('tutor-context-pill').click();
+      await expect(page.getByTestId('tutor-context-drawer')).toHaveCount(0);
+
+      if (isDesktop) {
+        // Cliccando ✨ sull'Indice mentre si è già in Tutor aggiorna direttamente il Contesto Tutor senza uscire dalla tab!
+        await page.getByTestId('toc-use-range-1').click();
+        await expect(page.getByTestId('studio-tab-tutor')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.getByTestId('tutor-context-pill')).toContainText('2. Divide et Impera');
+      }
+
       const mathActionBtn = page.getByTestId('tutor-snip-action-math');
       await expect(mathActionBtn).toBeVisible();
       await expect(mathActionBtn).toHaveAttribute('aria-pressed', 'false');

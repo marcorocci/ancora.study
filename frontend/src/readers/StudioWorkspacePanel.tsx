@@ -67,7 +67,12 @@ import {
   type SummaryStyleOption,
 } from '../lib/studioApi';
 import type { CardItem, CardType } from '../lib/studyApi';
-import { AiPanelContent } from './AiPanel';
+import {
+  type ActiveChapterRangeInfo,
+  AiPanelContent,
+  type TutorScopeControl,
+  type TutorScopeMode,
+} from './AiPanel';
 import { MathMarkdownText, preloadKatex } from './MathMarkdownText';
 import { StudioMindMap } from './StudioMindMap';
 
@@ -86,6 +91,7 @@ export interface ExternalRangePreset {
   start: number;
   end: number;
   chapterTitle?: string;
+  targetTab?: 'ai' | 'tutor';
 }
 
 type OpenStudioViewer =
@@ -161,6 +167,7 @@ interface StudioWorkspacePanelProps {
   activeTab: WorkspaceRightTab;
   onChangeTab: (tab: WorkspaceRightTab) => void;
   externalRangePreset: ExternalRangePreset | null;
+  activeChapterRange?: ActiveChapterRangeInfo | null;
   selectedQuote: string | null;
   onClearSelection?: () => void;
   activeSnip?: VisualSnipCapture | null;
@@ -218,6 +225,7 @@ export function StudioWorkspacePanel({
   activeTab,
   onChangeTab,
   externalRangePreset,
+  activeChapterRange = null,
   selectedQuote,
   onClearSelection,
   activeSnip = null,
@@ -278,6 +286,16 @@ export function StudioWorkspacePanel({
   const [extractingRange, setExtractingRange] = useState(false);
   const lastExtractedKeyRef = useRef<string>('');
   const hasExtractedTextRef = useRef<boolean>(false);
+  const sharedRangeCacheRef = useRef<Map<string, string>>(new Map());
+
+  // --- Stato Ambito dedicato al Tutor (Pillola Contesto stile NotebookLM, F-108, NF-46) ---
+  const [tutorRangeMode, setTutorRangeMode] = useState<TutorScopeMode>('page');
+  const [tutorRangeFrom, setTutorRangeFrom] = useState<number>(() => Math.max(1, currentUnit));
+  const [tutorRangeTo, setTutorRangeTo] = useState<number>(() => Math.max(1, currentUnit));
+  const [tutorChapterTitle, setTutorChapterTitle] = useState<string | null>(null);
+  const [tutorPinnedChapter, setTutorPinnedChapter] = useState(false);
+  const [tutorCustomText, setTutorCustomText] = useState<string>('');
+  const [tutorCustomExtracting, setTutorCustomExtracting] = useState(false);
 
   // --- Stato Studio AI, Generazione in background stile NotebookLM & Modale «Studio Viewer» ---
   const [toolPrefs, setToolPrefs] = useState<StoredStudioToolPrefs>(() =>
@@ -311,9 +329,20 @@ export function StudioWorkspacePanel({
   const [editingCardFront, setEditingCardFront] = useState('');
   const [editingCardBack, setEditingCardBack] = useState('');
 
+  // Precarica KaTeX solo dopo che la prima pagina è già visibile (preserva NF-26 Slow 3G < 8s) o entrando in Tutor
   useEffect(() => {
-    void preloadKatex();
-  }, []);
+    if (activeTab === 'tutor') {
+      void preloadKatex();
+      return;
+    }
+    if (readerReadyTick <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void preloadKatex();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [activeTab, readerReadyTick]);
 
   useEffect(() => {
     pendingJobsRef.current = pendingJobs;
@@ -359,9 +388,18 @@ export function StudioWorkspacePanel({
     };
   }, [activeProvider, aiKeys?.defaultModel, hasAnyKey]);
 
-  // Applica eventuale range pre-impostato dall'indice dei capitoli (colonna sinistra)
+  // Applica eventuale range pre-impostato dall'indice dei capitoli (colonna sinistra):
+  // se l'utente è già in Tutor aggiorna direttamente il Contesto Tutor, altrimenti Studio!
   useEffect(() => {
     if (!externalRangePreset) {
+      return;
+    }
+    if (externalRangePreset.targetTab === 'tutor') {
+      setTutorRangeMode('chapter');
+      setTutorRangeFrom(externalRangePreset.start);
+      setTutorRangeTo(externalRangePreset.end);
+      setTutorChapterTitle(externalRangePreset.chapterTitle ?? null);
+      setTutorPinnedChapter(true);
       return;
     }
     setRangeMode(externalRangePreset.mode);
@@ -380,6 +418,19 @@ export function StudioWorkspacePanel({
     }
   }, [currentUnit, rangeMode, renderKind]);
 
+  useEffect(() => {
+    if (tutorRangeMode === 'page') {
+      const safeUnit =
+        renderKind === 'media' ? Math.floor(currentUnit / 60) : Math.max(1, currentUnit);
+      setTutorRangeFrom(safeUnit);
+      setTutorRangeTo(renderKind === 'media' ? safeUnit + 5 : safeUnit);
+    } else if (tutorRangeMode === 'chapter' && !tutorPinnedChapter && activeChapterRange) {
+      setTutorRangeFrom(activeChapterRange.start);
+      setTutorRangeTo(activeChapterRange.end);
+      setTutorChapterTitle(activeChapterRange.title);
+    }
+  }, [activeChapterRange, currentUnit, renderKind, tutorPinnedChapter, tutorRangeMode]);
+
   // Caricamento iniziale non bloccante degli artefatti salvati (F-106, NF-26)
   useEffect(() => {
     if (!documentId) {
@@ -388,6 +439,7 @@ export function StudioWorkspacePanel({
     let cancelled = false;
     lastExtractedKeyRef.current = '';
     hasExtractedTextRef.current = false;
+    sharedRangeCacheRef.current.clear();
     fetchStudioArtifactsApi(documentId)
       .then((items) => {
         if (!cancelled) {
@@ -400,94 +452,108 @@ export function StudioWorkspacePanel({
     };
   }, [documentId]);
 
-  const computedRangeMeta = useMemo(() => {
-    if (rangeMode === 'highlights') {
-      return {
-        label: t('studio.modeHighlights', { count: highlights.length }),
-        apiStart: null as number | null,
-        apiEnd: null as number | null,
-        guardrailError: null as string | null,
-      };
-    }
-
-    if (renderKind === 'media') {
-      if (rangeMode === 'page') {
-        const startSec = Math.max(0, currentUnit - 60);
-        const endSec = startSec + 300;
-        const fmt = (s: number) =>
-          `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const computeScopeMeta = useCallback(
+    (
+      mode: StudioRangeMode,
+      fromVal: number,
+      toVal: number,
+      chTitle: string | null
+    ): {
+      label: string;
+      apiStart: number | null;
+      apiEnd: number | null;
+      guardrailError: string | null;
+    } => {
+      if (mode === 'highlights') {
         return {
-          label: `${fmt(startSec)}–${fmt(endSec)}`,
-          apiStart: startSec,
-          apiEnd: endSec,
+          label: t('studio.modeHighlights', { count: highlights.length }),
+          apiStart: null,
+          apiEnd: null,
           guardrailError: null,
         };
       }
-      const startMin = Math.max(0, Math.round(rangeFrom));
-      const endMin = Math.max(startMin, Math.round(rangeTo));
-      const spanMin = endMin - startMin;
-      const maxMinutes = Math.floor(MAX_STUDIO_RANGE_MEDIA_SECONDS / 60);
-      return {
-        label: `${startMin}:00–${endMin}:00`,
-        apiStart: startMin * 60,
-        apiEnd: endMin * 60,
-        guardrailError: spanMin > maxMinutes ? t('studio.guardrailTooManyMinutes') : null,
-      };
-    }
 
-    if (rangeMode === 'page') {
-      const unitNum = Math.max(1, currentUnit);
-      const label =
+      if (renderKind === 'media') {
+        if (mode === 'page') {
+          const startSec = Math.max(0, currentUnit - 60);
+          const endSec = startSec + 300;
+          const fmt = (s: number) =>
+            `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+          return {
+            label: `${fmt(startSec)}–${fmt(endSec)}`,
+            apiStart: startSec,
+            apiEnd: endSec,
+            guardrailError: null,
+          };
+        }
+        const startMin = Math.max(0, Math.round(fromVal));
+        const endMin = Math.max(startMin, Math.round(toVal));
+        const spanMin = endMin - startMin;
+        const maxMinutes = Math.floor(MAX_STUDIO_RANGE_MEDIA_SECONDS / 60);
+        return {
+          label: `${startMin}:00–${endMin}:00`,
+          apiStart: startMin * 60,
+          apiEnd: endMin * 60,
+          guardrailError: spanMin > maxMinutes ? t('studio.guardrailTooManyMinutes') : null,
+        };
+      }
+
+      if (mode === 'page') {
+        const unitNum = Math.max(1, currentUnit);
+        const label =
+          renderKind === 'pdf'
+            ? t('reader.searchPageResult', { page: unitNum })
+            : `§ ${unitNum}`;
+        const apiIdx = renderKind === 'ebook' ? unitNum - 1 : unitNum;
+        return {
+          label,
+          apiStart: apiIdx,
+          apiEnd: apiIdx,
+          guardrailError: null,
+        };
+      }
+
+      const safeStart = Math.max(1, Math.round(fromVal));
+      const safeEnd = Math.max(safeStart, Math.round(toVal));
+      const span = safeEnd - safeStart + 1;
+      const baseLabel =
         renderKind === 'pdf'
-          ? t('reader.searchPageResult', { page: unitNum })
-          : `§ ${unitNum}`;
-      const apiIdx = renderKind === 'ebook' ? unitNum - 1 : unitNum;
+          ? safeStart === safeEnd
+            ? `Pag. ${safeStart}`
+            : `Pag. ${safeStart}–${safeEnd}`
+          : safeStart === safeEnd
+            ? `§ ${safeStart}`
+            : `§ ${safeStart}–${safeEnd}`;
+      const fullLabel = chTitle ? `${chTitle} (${baseLabel})` : baseLabel;
+
       return {
-        label,
-        apiStart: apiIdx,
-        apiEnd: apiIdx,
-        guardrailError: null,
+        label: fullLabel,
+        apiStart: renderKind === 'ebook' ? safeStart - 1 : safeStart,
+        apiEnd: renderKind === 'ebook' ? safeEnd - 1 : safeEnd,
+        guardrailError:
+          span > MAX_STUDIO_RANGE_PAGES
+            ? t('studio.guardrailTooManyPages', {
+                max: MAX_STUDIO_RANGE_PAGES,
+                span,
+              })
+            : null,
       };
-    }
+    },
+    [currentUnit, highlights.length, renderKind, t]
+  );
 
-    const safeStart = Math.max(1, Math.round(rangeFrom));
-    const safeEnd = Math.max(safeStart, Math.round(rangeTo));
-    const span = safeEnd - safeStart + 1;
-    const baseLabel =
-      renderKind === 'pdf'
-        ? safeStart === safeEnd
-          ? `Pag. ${safeStart}`
-          : `Pag. ${safeStart}–${safeEnd}`
-        : safeStart === safeEnd
-          ? `§ ${safeStart}`
-          : `§ ${safeStart}–${safeEnd}`;
-    const fullLabel = chapterPresetTitle ? `${chapterPresetTitle} (${baseLabel})` : baseLabel;
+  const computedRangeMeta = useMemo(
+    () => computeScopeMeta(rangeMode, rangeFrom, rangeTo, chapterPresetTitle),
+    [chapterPresetTitle, computeScopeMeta, rangeFrom, rangeMode, rangeTo]
+  );
 
-    return {
-      label: fullLabel,
-      apiStart: renderKind === 'ebook' ? safeStart - 1 : safeStart,
-      apiEnd: renderKind === 'ebook' ? safeEnd - 1 : safeEnd,
-      guardrailError:
-        span > MAX_STUDIO_RANGE_PAGES
-          ? t('studio.guardrailTooManyPages', {
-              max: MAX_STUDIO_RANGE_PAGES,
-              span,
-            })
-          : null,
-    };
-  }, [
-    chapterPresetTitle,
-    currentUnit,
-    highlights.length,
-    rangeFrom,
-    rangeMode,
-    rangeTo,
-    renderKind,
-    t,
-  ]);
+  const tutorRangeMeta = useMemo(
+    () => computeScopeMeta(tutorRangeMode, tutorRangeFrom, tutorRangeTo, tutorChapterTitle),
+    [computeScopeMeta, tutorChapterTitle, tutorRangeFrom, tutorRangeMode, tutorRangeTo]
+  );
 
   // Estrazione reattiva del testo del solo range selezionato (NF-46):
-  // indipendente da activeTab e dotata di cache lastExtractedKeyRef per azzerare glitch al cambio scheda!
+  // indipendente da activeTab e dotata di cache per azzerare glitch al cambio scheda!
   useEffect(() => {
     if (computedRangeMeta.guardrailError) {
       lastExtractedKeyRef.current = '';
@@ -516,9 +582,19 @@ export function StudioWorkspacePanel({
     const startUnit =
       computedRangeMeta.apiStart ?? (renderKind === 'ebook' ? Math.max(0, currentUnit - 1) : 1);
     const endUnit = computedRangeMeta.apiEnd ?? startUnit;
-    const extractionKey = `${documentId}|${renderKind}|${rangeMode}|${startUnit}|${endUnit}`;
+    const unitCacheKey = `${documentId}|${renderKind}|${startUnit}|${endUnit}`;
+    const extractionKey = `${unitCacheKey}|${rangeMode}`;
 
     if (lastExtractedKeyRef.current === extractionKey && hasExtractedTextRef.current) {
+      setExtractingRange(false);
+      return;
+    }
+
+    const cachedTxt = sharedRangeCacheRef.current.get(unitCacheKey);
+    if (cachedTxt) {
+      lastExtractedKeyRef.current = extractionKey;
+      hasExtractedTextRef.current = true;
+      setExtractedRangeText(cachedTxt);
       setExtractingRange(false);
       return;
     }
@@ -548,6 +624,7 @@ export function StudioWorkspacePanel({
             loadingBadgeTimer = null;
           }
           if (txt.trim()) {
+            sharedRangeCacheRef.current.set(unitCacheKey, txt);
             lastExtractedKeyRef.current = extractionKey;
             hasExtractedTextRef.current = true;
             setExtractedRangeText(txt);
@@ -562,9 +639,11 @@ export function StudioWorkspacePanel({
                 : renderKind === 'ebook'
                   ? `[§ ${Math.max(1, currentUnit)}] `
                   : '[00:00] ';
+            const marked = `${marker}${activeDom}`;
+            sharedRangeCacheRef.current.set(unitCacheKey, marked);
             lastExtractedKeyRef.current = extractionKey;
             hasExtractedTextRef.current = true;
-            setExtractedRangeText(`${marker}${activeDom}`);
+            setExtractedRangeText(marked);
             setExtractingRange(false);
             return;
           }
@@ -616,6 +695,89 @@ export function StudioWorkspacePanel({
     totalUnits,
   ]);
 
+  const tutorSharesStudioExtraction =
+    tutorRangeMode !== 'highlights' &&
+    rangeMode !== 'highlights' &&
+    !tutorRangeMeta.guardrailError &&
+    !computedRangeMeta.guardrailError &&
+    tutorRangeMeta.apiStart === computedRangeMeta.apiStart &&
+    tutorRangeMeta.apiEnd === computedRangeMeta.apiEnd;
+
+  // Estrazione dedicata per il Tutor solo quando l'utente ha scelto un ambito diverso da Studio (es. Capitolo / Intervallo / Sottolineature)
+  useEffect(() => {
+    if (tutorSharesStudioExtraction) {
+      setTutorCustomExtracting(false);
+      return;
+    }
+    if (tutorRangeMeta.guardrailError) {
+      setTutorCustomText('');
+      setTutorCustomExtracting(false);
+      return;
+    }
+    if (tutorRangeMode === 'highlights') {
+      const joined = highlights
+        .map((hl) => {
+          const loc = describeHighlightLocation(hl.locator, (p) => `p. ${p}`);
+          const prefix = loc ? `[${loc}] ` : '';
+          const noteSuffix = hl.note?.trim() ? ` (${hl.note.trim()})` : '';
+          return `${prefix}${hl.quote}${noteSuffix}`;
+        })
+        .join('\n\n');
+      setTutorCustomText(joined);
+      setTutorCustomExtracting(false);
+      return;
+    }
+
+    const startUnit =
+      tutorRangeMeta.apiStart ?? (renderKind === 'ebook' ? Math.max(0, currentUnit - 1) : 1);
+    const endUnit = tutorRangeMeta.apiEnd ?? startUnit;
+    const unitCacheKey = `${documentId}|${renderKind}|${startUnit}|${endUnit}`;
+    const cached = sharedRangeCacheRef.current.get(unitCacheKey);
+    if (cached) {
+      setTutorCustomText(cached);
+      setTutorCustomExtracting(false);
+      return;
+    }
+
+    let cancelled = false;
+    setTutorCustomExtracting(true);
+    extractUnitRangeText(startUnit, endUnit)
+      .then((txt) => {
+        if (cancelled) {
+          return;
+        }
+        if (txt.trim()) {
+          sharedRangeCacheRef.current.set(unitCacheKey, txt);
+          setTutorCustomText(txt);
+        } else {
+          setTutorCustomText(getActiveSectionText());
+        }
+        setTutorCustomExtracting(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTutorCustomText(getActiveSectionText());
+          setTutorCustomExtracting(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    currentUnit,
+    documentId,
+    extractUnitRangeText,
+    getActiveSectionText,
+    highlights,
+    renderKind,
+    tutorRangeMeta.apiEnd,
+    tutorRangeMeta.apiStart,
+    tutorRangeMeta.guardrailError,
+    tutorRangeMode,
+    tutorSharesStudioExtraction,
+  ]);
+
   const rangeWordCount = useMemo(
     () => countStudioWords(extractedRangeText),
     [extractedRangeText]
@@ -630,6 +792,108 @@ export function StudioWorkspacePanel({
       : null;
 
   const activeGuardrailError = computedRangeMeta.guardrailError ?? wordGuardrailError;
+
+  const effectiveTutorText = tutorSharesStudioExtraction ? extractedRangeText : tutorCustomText;
+  const effectiveTutorExtracting = tutorSharesStudioExtraction
+    ? extractingRange
+    : tutorCustomExtracting;
+  const tutorWordCount = useMemo(
+    () => countStudioWords(effectiveTutorText),
+    [effectiveTutorText]
+  );
+  const tutorWordGuardrail =
+    tutorWordCount > MAX_STUDIO_RANGE_WORDS
+      ? t('studio.guardrailTooManyWords', {
+          words: tutorWordCount,
+          max: MAX_STUDIO_RANGE_WORDS,
+        })
+      : null;
+  const activeTutorGuardrailError = tutorRangeMeta.guardrailError ?? tutorWordGuardrail;
+
+  const handleSelectTutorMode = useCallback(
+    (nextMode: TutorScopeMode) => {
+      if (nextMode === 'page') {
+        setTutorPinnedChapter(false);
+        setTutorChapterTitle(null);
+        setTutorRangeMode('page');
+        return;
+      }
+      if (nextMode === 'chapter') {
+        if (activeChapterRange) {
+          setTutorPinnedChapter(false);
+          setTutorChapterTitle(activeChapterRange.title);
+          setTutorRangeFrom(activeChapterRange.start);
+          setTutorRangeTo(activeChapterRange.end);
+          setTutorRangeMode('chapter');
+        }
+        return;
+      }
+      if (nextMode === 'highlights') {
+        setTutorPinnedChapter(false);
+        setTutorChapterTitle(null);
+        setTutorRangeMode('highlights');
+        return;
+      }
+      if (tutorRangeMode !== 'range') {
+        const start =
+          renderKind === 'media' ? Math.floor(currentUnit / 60) : Math.max(1, currentUnit);
+        const maxCap =
+          renderKind === 'media'
+            ? start + 10
+            : totalUnits > 0
+              ? Math.min(totalUnits, start + 4)
+              : start + 4;
+        setTutorPinnedChapter(false);
+        setTutorChapterTitle(null);
+        setTutorRangeFrom(start);
+        setTutorRangeTo(maxCap);
+        setTutorRangeMode('range');
+      }
+    },
+    [activeChapterRange, currentUnit, renderKind, totalUnits, tutorRangeMode]
+  );
+
+  const handleChangeTutorRange = useCallback((nextFrom: number, nextTo: number) => {
+    setTutorPinnedChapter(false);
+    setTutorChapterTitle(null);
+    setTutorRangeMode('range');
+    setTutorRangeFrom(nextFrom);
+    setTutorRangeTo(nextTo);
+  }, []);
+
+  const tutorScopeControl = useMemo<TutorScopeControl>(
+    () => ({
+      renderKind,
+      mode: tutorRangeMode,
+      label: tutorRangeMeta.label,
+      wordCount: tutorWordCount,
+      extracting: effectiveTutorExtracting,
+      guardrailError: activeTutorGuardrailError,
+      rangeFrom: tutorRangeFrom,
+      rangeTo: tutorRangeTo,
+      totalUnits,
+      highlightsCount: highlights.length,
+      activeChapterRange,
+      onSelectMode: handleSelectTutorMode,
+      onChangeRange: handleChangeTutorRange,
+    }),
+    [
+      activeChapterRange,
+      activeTutorGuardrailError,
+      effectiveTutorExtracting,
+      handleChangeTutorRange,
+      handleSelectTutorMode,
+      highlights.length,
+      renderKind,
+      totalUnits,
+      tutorRangeFrom,
+      tutorRangeMeta.label,
+      tutorRangeMode,
+      tutorRangeTo,
+      tutorWordCount,
+    ]
+  );
+
   const effectiveModel = overrideModel || aiKeys?.defaultModel || '';
   const estimatedCost = useMemo(
     () => estimateStudioCostUsd(rangeWordCount, activeProvider, effectiveModel),
@@ -1412,7 +1676,8 @@ export function StudioWorkspacePanel({
           documentId={documentId}
           documentLanguage={documentLanguage}
           chapterTitle={chapterTitle}
-          currentUnitLabel={computedRangeMeta.label}
+          currentUnitLabel={tutorRangeMeta.label}
+          tutorScope={tutorScopeControl}
           selectedQuote={selectedQuote}
           onClearSelection={onClearSelection}
           activeSnip={activeSnip}
@@ -1427,7 +1692,7 @@ export function StudioWorkspacePanel({
           defaultResponseLanguage={overrideReplyLang}
           externalModel={effectiveModel}
           externalReplyLang={overrideReplyLang}
-          getActiveSectionText={() => extractedRangeText || getActiveSectionText()}
+          getActiveSectionText={() => effectiveTutorText || getActiveSectionText()}
           onSaveAsNote={onSaveAsNote}
           onConfirmCard={onConfirmCard}
           onClose={onClose}
