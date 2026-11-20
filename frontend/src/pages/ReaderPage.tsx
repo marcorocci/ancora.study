@@ -47,8 +47,10 @@ import {
 } from '../lib/annotationsApi';
 import { type DocumentItem, fetchDocument, LIBRARY_QUERY_KEY } from '../lib/libraryApi';
 import {
+  deleteCardOfflineFirst,
   deleteHighlightOfflineFirst,
   deleteNoteOfflineFirst,
+  loadCardsOfflineFirst,
   loadHighlightsOfflineFirst,
   loadNotesOfflineFirst,
   saveCardOfflineFirst,
@@ -74,7 +76,7 @@ import {
   type TocItem,
 } from '../lib/readerApi';
 import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi';
-import { type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
+import { type CardItem, type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
 import type { MediaReaderHandle } from '../readers/media/MediaReaderView';
 import type { PdfReaderHandle, PdfSearchMatch } from '../readers/pdf/PdfReaderView';
@@ -131,6 +133,8 @@ export function ReaderPage() {
   const ebookRef = useRef<EbookReaderHandle | null>(null);
   const mediaRef = useRef<MediaReaderHandle | null>(null);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const aaPopoverRef = useRef<HTMLElement | null>(null);
+  const aaToggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const mediaChapterTextRef = useRef<string>('');
   const pendingSaveRef = useRef<{ locator: ReadingLocator; progress: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -177,6 +181,7 @@ export function ReaderPage() {
 
   const [highlights, setHighlights] = useState<HighlightItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [cards, setCards] = useState<CardItem[]>([]);
   const [freeNoteDraft, setFreeNoteDraft] = useState('');
 
   const [pendingSelection, setPendingSelection] = useState<{
@@ -212,12 +217,14 @@ export function ReaderPage() {
     if (!id || !userId) {
       return;
     }
-    const [hlList, noteList] = await Promise.all([
+    const [hlList, noteList, cardList] = await Promise.all([
       loadHighlightsOfflineFirst(userId, id),
       loadNotesOfflineFirst(userId, id),
+      loadCardsOfflineFirst(userId, id),
     ]);
     setHighlights(hlList);
     setNotes(noteList);
+    setCards(cardList);
   }, [id, userId]);
 
   useEffect(() => {
@@ -237,6 +244,28 @@ export function ReaderPage() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  // Chiude il popover leggero Aa su desktop cliccando ovunque fuori dal popover stesso
+  useEffect(() => {
+    if (!settingsOpen || !isThreeColumnDesktop) {
+      return;
+    }
+    const onPointerDownOutside = (ev: PointerEvent) => {
+      const target = ev.target as Node | null;
+      if (!target) {
+        return;
+      }
+      if (
+        aaPopoverRef.current?.contains(target) ||
+        aaToggleBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setSettingsOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDownOutside);
+    return () => document.removeEventListener('pointerdown', onPointerDownOutside);
+  }, [isThreeColumnDesktop, settingsOpen]);
 
   useEffect(() => {
     if (!userId || loading) {
@@ -778,7 +807,7 @@ export function ReaderPage() {
         ? { ...baseLocator, chapterTitle: locationLabel }
         : baseLocator;
 
-    await saveCardOfflineFirst({
+    const saved = await saveCardOfflineFirst({
       userId,
       documentId: id,
       documentTitle: doc.title,
@@ -789,6 +818,7 @@ export function ReaderPage() {
       originQuote: sourceQuote,
       locator: enrichedLocator,
     });
+    setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
     setPendingSelection(null);
     setEditingHighlight(null);
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
@@ -806,7 +836,7 @@ export function ReaderPage() {
         ? { ...aiSelectionContext.locator, chapterTitle: locationLabel }
         : aiSelectionContext.locator;
 
-    await saveCardOfflineFirst({
+    const saved = await saveCardOfflineFirst({
       userId,
       documentId: id,
       documentTitle: doc.title,
@@ -817,6 +847,7 @@ export function ReaderPage() {
       originQuote: aiSelectionContext.quote,
       locator: enrichedLocator,
     });
+    setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ['document', id] });
   };
@@ -859,7 +890,7 @@ export function ReaderPage() {
       };
     }
 
-    await saveCardOfflineFirst({
+    const saved = await saveCardOfflineFirst({
       userId,
       documentId: id,
       documentTitle: doc.title,
@@ -870,9 +901,62 @@ export function ReaderPage() {
       originQuote: params.citation ? `${params.front} ${params.citation}` : params.front,
       locator,
     });
+    setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ['document', id] });
   };
+
+  const handleUpdateBookCard = async (card: CardItem, nextFront: string, nextBack: string) => {
+    if (!userId || !id || !doc) {
+      return;
+    }
+    const updated = await saveCardOfflineFirst({
+      userId,
+      id: card.id,
+      documentId: id,
+      documentTitle: doc.title,
+      highlightId: card.highlightId ?? null,
+      type: card.type,
+      front: nextFront,
+      back: nextBack,
+      originQuote: card.originQuote ?? null,
+      locator: card.locator,
+    });
+    setCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
+  };
+
+  const handleDeleteBookCard = (cardId: string) => {
+    if (!userId) {
+      return;
+    }
+    setCards((prev) => prev.filter((c) => c.id !== cardId));
+    void deleteCardOfflineFirst(userId, cardId);
+    void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
+  };
+
+  const jumpToBookCard = useCallback((card: CardItem) => {
+    if (card.locator.kind === 'pdf') {
+      pdfRef.current?.goToPage(card.locator.page);
+      setInitialLocator({ kind: 'pdf', page: card.locator.page });
+    } else if (card.locator.kind === 'ebook') {
+      ebookRef.current?.jumpToCfi(card.locator.cfi);
+      setInitialLocator({
+        kind: 'ebook',
+        cfi: card.locator.cfi,
+        section: card.locator.section,
+      });
+    } else if (card.locator.kind === 'media') {
+      mediaRef.current?.seekToMs(card.locator.start_ms);
+      setInitialLocator({ kind: 'media', start_ms: card.locator.start_ms });
+    }
+  }, []);
+
+  const handleDismissReaderOverlays = useCallback(() => {
+    setPendingSelection(null);
+    setEditingHighlight(null);
+    setSettingsOpen(false);
+  }, []);
 
   const handleCreateFreeNote = async (body: string) => {
     if (!userId || !id || !body.trim()) {
@@ -1140,15 +1224,19 @@ export function ReaderPage() {
                   defaultResponseLanguage={userAiResponseLang}
                   highlights={highlights}
                   notes={notes}
+                  cards={cards}
                   colorFilter={colorFilter}
                   onChangeColorFilter={setColorFilter}
                   extractUnitRangeText={extractUnitRangeText}
                   getActiveSectionText={getActiveSectionText}
                   onJumpCitation={handleJumpStudioCitation}
                   onJumpToHighlight={jumpToHighlightLocator}
+                  onJumpToCard={jumpToBookCard}
                   onSaveAsNote={handleSaveAiResponseAsNote}
                   onConfirmCard={handleConfirmAiCard}
                   onSaveStudioCard={handleSaveStudioCard}
+                  onUpdateCard={handleUpdateBookCard}
+                  onDeleteCard={handleDeleteBookCard}
                   onAddFreeNote={handleCreateFreeNote}
                   onUpdateFreeNote={handleUpdateFreeNote}
                   onDeleteFreeNote={handleDeleteFreeNote}
@@ -1188,15 +1276,22 @@ export function ReaderPage() {
                     defaultResponseLanguage={userAiResponseLang}
                     highlights={highlights}
                     notes={notes}
+                    cards={cards}
                     colorFilter={colorFilter}
                     onChangeColorFilter={setColorFilter}
                     extractUnitRangeText={extractUnitRangeText}
                     getActiveSectionText={getActiveSectionText}
                     onJumpCitation={handleJumpStudioCitation}
                     onJumpToHighlight={jumpToHighlightLocator}
+                    onJumpToCard={(c) => {
+                      jumpToBookCard(c);
+                      setMobileAiSheetOpen(false);
+                    }}
                     onSaveAsNote={handleSaveAiResponseAsNote}
                     onConfirmCard={handleConfirmAiCard}
                     onSaveStudioCard={handleSaveStudioCard}
+                    onUpdateCard={handleUpdateBookCard}
+                    onDeleteCard={handleDeleteBookCard}
                     onAddFreeNote={handleCreateFreeNote}
                     onUpdateFreeNote={handleUpdateFreeNote}
                     onDeleteFreeNote={handleDeleteFreeNote}
@@ -1535,6 +1630,7 @@ export function ReaderPage() {
           </button>
 
           <button
+            ref={aaToggleBtnRef}
             type="button"
             aria-label={t('reader.textSettingsAria')}
             aria-expanded={settingsOpen}
@@ -1736,6 +1832,8 @@ export function ReaderPage() {
                 onTocReady={setToc}
                 onContentReady={bumpReaderReady}
                 onToggleChrome={() => setChromeVisible((v) => !v)}
+                hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
+                onDismissActiveOverlay={handleDismissReaderOverlays}
                 onSelectionCapture={handleSelectionCapture}
                 onHighlightClick={handleHighlightClick}
                 pageLabelTemplate={pageLabelTemplate}
@@ -1755,6 +1853,8 @@ export function ReaderPage() {
                 onTocReady={setToc}
                 onContentReady={bumpReaderReady}
                 onToggleChrome={() => setChromeVisible((v) => !v)}
+                hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
+                onDismissActiveOverlay={handleDismissReaderOverlays}
                 onSelectionCapture={handleSelectionCapture}
                 onHighlightClick={handleHighlightClick}
                 errorLabel={t('reader.loadError')}
@@ -1765,6 +1865,7 @@ export function ReaderPage() {
           {/* Popover leggero ancorato Aa su desktop (zero velo modale, F-100) */}
           {settingsOpen && isThreeColumnDesktop && (
             <section
+              ref={aaPopoverRef}
               aria-label={t('reader.settingsTitle')}
               data-testid="reader-aa-popover"
               className="fixed top-[60px] right-4 z-30 w-[340px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-80px)] overflow-y-auto rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5"
@@ -1840,15 +1941,19 @@ export function ReaderPage() {
                 defaultResponseLanguage={userAiResponseLang}
                 highlights={highlights}
                 notes={notes}
+                cards={cards}
                 colorFilter={colorFilter}
                 onChangeColorFilter={setColorFilter}
                 extractUnitRangeText={extractUnitRangeText}
                 getActiveSectionText={getActiveSectionText}
                 onJumpCitation={handleJumpStudioCitation}
                 onJumpToHighlight={jumpToHighlightLocator}
+                onJumpToCard={jumpToBookCard}
                 onSaveAsNote={handleSaveAiResponseAsNote}
                 onConfirmCard={handleConfirmAiCard}
                 onSaveStudioCard={handleSaveStudioCard}
+                onUpdateCard={handleUpdateBookCard}
+                onDeleteCard={handleDeleteBookCard}
                 onAddFreeNote={handleCreateFreeNote}
                 onUpdateFreeNote={handleUpdateFreeNote}
                 onDeleteFreeNote={handleDeleteFreeNote}
@@ -1977,6 +2082,7 @@ export function ReaderPage() {
                     defaultResponseLanguage={userAiResponseLang}
                     highlights={highlights}
                     notes={notes}
+                    cards={cards}
                     colorFilter={colorFilter}
                     onChangeColorFilter={setColorFilter}
                     extractUnitRangeText={extractUnitRangeText}
@@ -1986,9 +2092,15 @@ export function ReaderPage() {
                       jumpToHighlightLocator(hl);
                       setMobileAiSheetOpen(false);
                     }}
+                    onJumpToCard={(c) => {
+                      jumpToBookCard(c);
+                      setMobileAiSheetOpen(false);
+                    }}
                     onSaveAsNote={handleSaveAiResponseAsNote}
                     onConfirmCard={handleConfirmAiCard}
                     onSaveStudioCard={handleSaveStudioCard}
+                    onUpdateCard={handleUpdateBookCard}
+                    onDeleteCard={handleDeleteBookCard}
                     onAddFreeNote={handleCreateFreeNote}
                     onUpdateFreeNote={handleUpdateFreeNote}
                     onDeleteFreeNote={handleDeleteFreeNote}

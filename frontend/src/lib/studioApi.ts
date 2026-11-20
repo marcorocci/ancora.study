@@ -1,4 +1,5 @@
 import type { AiProviderId } from './aiApi';
+import type { HighlightLocator } from './annotationsApi';
 import { apiFetch } from './api';
 
 /**
@@ -253,4 +254,120 @@ export function formatSummaryAsMarkdown(payload: SummaryPayload, rangeLabel: str
     }
   }
   return lines.join('\n');
+}
+
+export function formatCurrentUnitCitation(
+  renderKind: 'pdf' | 'ebook' | 'media',
+  currentUnit: number
+): { bracketTag: string; shortLabel: string; target: ParsedStudioCitation } {
+  if (renderKind === 'media') {
+    const sec = Math.max(0, Math.floor(currentUnit));
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    const label = `${mm}:${ss}`;
+    return {
+      bracketTag: `[${label}]`,
+      shortLabel: label,
+      target: { kind: 'media', seconds: sec, label },
+    };
+  }
+  if (renderKind === 'ebook') {
+    const secNum = Math.max(1, Math.round(currentUnit));
+    const label = `§ ${secNum}`;
+    return {
+      bracketTag: `[${label}]`,
+      shortLabel: label,
+      target: { kind: 'section', sectionIndex: secNum - 1, label },
+    };
+  }
+  const page = Math.max(1, Math.round(currentUnit));
+  const label = `p. ${page}`;
+  return {
+    bracketTag: `[${label}]`,
+    shortLabel: label,
+    target: { kind: 'page', page, label },
+  };
+}
+
+/**
+ * Riconosce un riferimento contestuale `[p. 15]`, `[§ 3]` o `[12:30]` all'inizio o nel corpo
+ * di una nota libera, restituendo il bersaglio cliccabile e il testo pulito per la lettura.
+ */
+export function extractNoteContextCitation(body: string): {
+  citation: ParsedStudioCitation | null;
+  cleanBody: string;
+} {
+  const trimmed = body ?? '';
+  const leadingMatch = /^\[((?:p\.|pag\.|page|§)\s*\d+|\d{1,2}:\d{2}(?::\d{2})?)\]\s*/i.exec(
+    trimmed
+  );
+  if (leadingMatch?.[1]) {
+    const parsed = parseStudioCitation(leadingMatch[1]);
+    if (parsed) {
+      const rest = trimmed.slice(leadingMatch[0].length).trim();
+      return {
+        citation: parsed,
+        cleanBody: rest || trimmed,
+      };
+    }
+  }
+
+  const inlineBracket = /\[((?:p\.|pag\.|page|§)\s*\d+|\d{1,2}:\d{2}(?::\d{2})?)\]/i.exec(trimmed);
+  if (inlineBracket?.[1]) {
+    const parsed = parseStudioCitation(inlineBracket[1]);
+    if (parsed) {
+      return { citation: parsed, cleanBody: trimmed };
+    }
+  }
+
+  const headerRange = /\((?:Pag\.|p\.)\s*(\d+)(?:[–-]\d+)?\)/i.exec(trimmed);
+  if (headerRange?.[1]) {
+    const p = Number.parseInt(headerRange[1], 10);
+    if (Number.isFinite(p) && p >= 1) {
+      return {
+        citation: { kind: 'page', page: p, label: `p. ${p}` },
+        cleanBody: trimmed,
+      };
+    }
+  }
+
+  return { citation: null, cleanBody: trimmed };
+}
+
+export function doesLocatorMatchCurrentUnit(
+  locator: HighlightLocator,
+  renderKind: 'pdf' | 'ebook' | 'media',
+  currentUnit: number
+): boolean {
+  if (renderKind === 'pdf' && locator.kind === 'pdf') {
+    return locator.page === Math.max(1, Math.round(currentUnit));
+  }
+  if (renderKind === 'ebook' && locator.kind === 'ebook') {
+    return (locator.section ?? 0) === Math.max(0, Math.round(currentUnit) - 1);
+  }
+  if (renderKind === 'media' && locator.kind === 'media') {
+    const locSec = Math.floor(locator.start_ms / 1000);
+    return Math.abs(locSec - currentUnit) <= 120;
+  }
+  return false;
+}
+
+export function doesCitationMatchCurrentUnit(
+  citation: ParsedStudioCitation | null,
+  renderKind: 'pdf' | 'ebook' | 'media',
+  currentUnit: number
+): boolean {
+  if (!citation) {
+    return false;
+  }
+  if (renderKind === 'pdf' && citation.kind === 'page') {
+    return citation.page === Math.max(1, Math.round(currentUnit));
+  }
+  if (renderKind === 'ebook' && citation.kind === 'section') {
+    return citation.sectionIndex === Math.max(0, Math.round(currentUnit) - 1);
+  }
+  if (renderKind === 'media' && citation.kind === 'media') {
+    return Math.abs(citation.seconds - currentUnit) <= 120;
+  }
+  return false;
 }

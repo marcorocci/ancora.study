@@ -295,6 +295,33 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
           });
           return;
         }
+        if (path === '/api/v1/cards' && method === 'GET') {
+          const mappedCards = syncedCards.map((c, idx) => ({
+            id: `synced-card-${idx + 1}`,
+            documentId: 'doc-clrs-f9',
+            documentTitle: 'Introduction to Algorithms',
+            type: c.type ?? 'qa',
+            front: c.front ?? '',
+            back: c.back ?? '',
+            originQuote: c.originQuote ?? null,
+            locator: c.locator ?? { kind: 'pdf', page: 2, quote: { prefix: '', exact: '', suffix: '' }, rects: [] },
+            locationLabel: 'Pag. 2',
+            due: '2026-11-21T08:00:00Z',
+            elapsedDays: 0,
+            scheduledDays: 1,
+            reps: 0,
+            lapses: 0,
+            state: 'new',
+            createdAt: '2026-11-20T09:00:00Z',
+            updatedAt: '2026-11-20T09:00:00Z',
+          }));
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(mappedCards),
+          });
+          return;
+        }
         if (path === '/api/v1/sync' && method === 'POST') {
           const payload = JSON.parse(req.postData() ?? '{"operations":[]}') as {
             operations: Array<{
@@ -312,6 +339,15 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
               const existing = notesStore.find((n) => n.id === op.entityId);
               if (existing) {
                 existing.body = String(op.payload.body ?? '');
+              } else {
+                notesStore.unshift({
+                  id: op.entityId,
+                  documentId: 'doc-clrs-f9',
+                  body: String(op.payload.body ?? ''),
+                  createdAt: '2026-11-20T09:05:00Z',
+                  updatedAt: '2026-11-20T09:05:00Z',
+                  deletedAt: null,
+                });
               }
             }
           }
@@ -527,13 +563,13 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await page.getByTestId('reader-ai-button').click();
         await expect(page.getByTestId('ai-desktop-sidebar')).toBeVisible();
 
-        // Opzioni AI (modello e lingua risposta) raccolte dietro l'icona ingranaggio ⚙️
-        await expect(page.getByTestId('studio-ai-settings-drawer')).toHaveCount(0);
+        // Popup centrato ⚙️ Impostazioni Studio AI (modello, provider e lingua risposta)
+        await expect(page.getByTestId('studio-ai-settings-modal')).toHaveCount(0);
         await page.getByTestId('studio-ai-settings-toggle').click();
-        await expect(page.getByTestId('studio-ai-settings-drawer')).toBeVisible();
+        await expect(page.getByTestId('studio-ai-settings-modal')).toBeVisible();
         await assertTouchTargetsAndAxe(page);
-        await page.getByTestId('studio-ai-settings-toggle').click();
-        await expect(page.getByTestId('studio-ai-settings-drawer')).toHaveCount(0);
+        await page.getByRole('button', { name: 'Fatto' }).click();
+        await expect(page.getByTestId('studio-ai-settings-modal')).toHaveCount(0);
 
         // Popover Aa leggero ancorato senza velo modale
         await page.getByRole('button', { name: 'Impostazioni del testo' }).click();
@@ -594,12 +630,13 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await page.getByRole('button', { name: 'Chiudi vista Studio' }).click();
       await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
 
-      // F-104: genera Mazzo Carte nella modale e salva nel mazzo FSRS con Salva tutte
+      // F-104: genera Mazzo Carte nella modale, salva con Salva tutte e verifica visibilità immediata nel lettore!
       await page.getByTestId('studio-gen-flashcards').click();
       await expect(page.getByTestId('studio-proposed-deck')).toBeVisible();
       await page.getByTestId('studio-save-all-cards').click();
       await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
       await expect.poll(() => syncedCards.length).toBe(1);
+      await expect(page.getByTestId('studio-saved-cards-row')).toBeVisible();
 
       // F-105: genera Mini-Quiz nella modale, risponde sbagliando e trasforma l'errore in flashcard
       await page.getByTestId('studio-gen-quiz').click();
@@ -613,9 +650,11 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await page.getByRole('button', { name: 'Chiudi vista Studio' }).click();
       await expect(page.getByTestId('studio-deck-summary-row')).toBeVisible();
 
-      // F-107: modifica inline di una nota nel Quaderno senza popup
+      // F-107: nel Quaderno vede la flashcard salvata, crea una nota contestuale a Pagina 2 e modifica inline una nota
       await page.getByTestId('studio-tab-notebook').click();
       await expect(page.getByTestId('studio-notebook-view')).toBeVisible();
+      await expect(page.getByTestId('notebook-card-item')).toBeVisible();
+
       await page.getByTestId('notebook-edit-note-button').click();
       await page
         .getByTestId('notebook-edit-note-textarea')
@@ -624,6 +663,10 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await expect(page.getByTestId('studio-notebook-view')).toContainText(
         'Nota aggiornata inline su Divide et Impera'
       );
+
+      await page.getByTestId('notebook-free-note-input').fill('Appunto legato a pagina 2');
+      await page.getByRole('button', { name: 'Aggiungi nota' }).click();
+      await expect(page.getByTestId('notebook-note-page-badge')).toContainText('p. 2');
 
       await assertTouchTargetsAndAxe(page);
     } finally {

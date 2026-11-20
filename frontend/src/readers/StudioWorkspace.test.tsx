@@ -299,6 +299,10 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       return new Response(null, { status: 204 });
     });
 
+    const addedFreeNotes: string[] = [];
+    const updatedBookCards: Array<{ id: string; front: string; back: string }> = [];
+    let extractCalls = 0;
+
     function Wrapper() {
       const [tab, setTab] = React.useState<WorkspaceRightTab>('ai');
       return (
@@ -357,11 +361,37 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
                   deletedAt: null,
                 },
               ]}
+              cards={[
+                {
+                  id: 'card-saved-1',
+                  documentId: 'doc-clrs',
+                  documentTitle: 'Introduction to Algorithms',
+                  type: 'qa',
+                  front: 'Invariante di ciclo in Insertion Sort?',
+                  back: 'Il sottoarray A[1..j-1] è già ordinato.',
+                  locator: {
+                    kind: 'pdf',
+                    page: 2,
+                    quote: { prefix: '', exact: 'Insertion Sort', suffix: '' },
+                    rects: [],
+                  },
+                  locationLabel: 'Pag. 2',
+                  due: '2026-11-21T08:00:00Z',
+                  elapsedDays: 0,
+                  scheduledDays: 1,
+                  reps: 0,
+                  lapses: 0,
+                  state: 'new',
+                  createdAt: '2026-11-20T08:10:00Z',
+                  updatedAt: '2026-11-20T08:10:00Z',
+                },
+              ]}
               colorFilter="all"
               onChangeColorFilter={() => {}}
-              extractUnitRangeText={async (from, to) =>
-                `[p. ${from}] Testo estratto dalle pagine ${from} fino a ${to} con formule algoritmiche.`
-              }
+              extractUnitRangeText={async (from, to) => {
+                extractCalls += 1;
+                return `[p. ${from}] Testo estratto dalle pagine ${from} fino a ${to} con formule algoritmiche.`;
+              }}
               getActiveSectionText={() => '[p. 2] Pagina attiva'}
               onJumpCitation={(t) => jumpedTargets.push(t)}
               onJumpToHighlight={() => {}}
@@ -372,7 +402,12 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
               onSaveStudioCard={async (c) => {
                 savedStudioCards.push(c);
               }}
-              onAddFreeNote={async () => {}}
+              onUpdateCard={async (c, front, back) => {
+                updatedBookCards.push({ id: c.id, front, back });
+              }}
+              onAddFreeNote={async (body) => {
+                addedFreeNotes.push(body);
+              }}
               onUpdateFreeNote={async (n, body) => {
                 updatedNotes.push({ id: n.id, body });
               }}
@@ -389,14 +424,36 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     const React = await import('react');
     render(<Wrapper />);
 
-    // 0. Verifica pulizia colonna destra: opzioni modello/lingua raccolte nel pulsante ⚙️
-    expect(screen.queryByTestId('studio-ai-settings-drawer')).not.toBeInTheDocument();
+    // 0. Verifica popup centrato ⚙️ Impostazioni Studio AI (Modello + Lingua risposta)
+    expect(screen.queryByTestId('studio-ai-settings-modal')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('studio-ai-settings-toggle'));
-    expect(await screen.findByTestId('studio-ai-settings-drawer')).toBeVisible();
-    await user.click(screen.getByTestId('studio-ai-settings-toggle'));
-    expect(screen.queryByTestId('studio-ai-settings-drawer')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('studio-ai-settings-modal')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Fatto' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('studio-ai-settings-modal')).not.toBeInTheDocument();
+    });
 
-    // 1. Verifica Range Pill compatta su 1 riga, apertura cassetto e guardrail > 25 pagine (NF-46)
+    // 1. Verifica assenza di glitch/riestrazione cambiando tab Studio AI -> Quaderno -> Studio AI
+    await waitFor(() => {
+      expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/parole/);
+    });
+    const callsBeforeTabSwitch = extractCalls;
+    await user.click(screen.getByTestId('studio-tab-notebook'));
+    await user.click(screen.getByTestId('studio-tab-ai'));
+    await new Promise((r) => setTimeout(r, 120));
+    expect(extractCalls).toBe(callsBeforeTabSwitch);
+
+    // Verifica apertura vista Flashcard salvate del libro nel lettore (con copri/mostra retro)
+    expect(screen.getByTestId('studio-saved-cards-row')).toBeVisible();
+    await user.click(screen.getByTestId('studio-saved-cards-row'));
+    expect(await screen.findByTestId('studio-saved-cards-modal-view')).toHaveTextContent(
+      'Invariante di ciclo in Insertion Sort?'
+    );
+    await user.click(screen.getByTestId('studio-toggle-card-backs'));
+    expect(screen.getByText('Tocca per scoprire la risposta')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Chiudi vista Studio' }));
+
+    // 1b. Verifica Range Pill compatta su 1 riga, apertura cassetto e guardrail > 25 pagine (NF-46)
     await waitFor(() => {
       expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/parole/);
     });
@@ -466,9 +523,33 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     await user.click(screen.getByRole('button', { name: 'Chiudi vista Studio' }));
     expect(await screen.findByTestId('studio-deck-summary-row')).toBeVisible();
 
-    // 6. Passa a Quaderno e modifica una nota inline senza popup (F-107)
+    // 6. Passa a Quaderno: verifica carte salvate, nota contestuale [p. 2] e modifica inline nota (F-107)
     await user.click(screen.getByTestId('studio-tab-notebook'));
     expect(await screen.findByTestId('studio-notebook-view')).toBeVisible();
+    expect(screen.getByTestId('notebook-card-item')).toHaveTextContent(
+      'Invariante di ciclo in Insertion Sort?'
+    );
+    await user.click(screen.getByTestId('notebook-edit-card-button'));
+    const cardFrontInput = screen.getByTestId('notebook-edit-card-front');
+    await user.clear(cardFrontInput);
+    await user.type(cardFrontInput, 'Invariante aggiornato Insertion Sort?');
+    await user.click(screen.getByTestId('notebook-save-card-edit'));
+    expect(updatedBookCards[0]?.front).toBe('Invariante aggiornato Insertion Sort?');
+
+    // Nota libera legata alla pagina corrente [p. 2]
+    expect(screen.getByTestId('notebook-note-context-toggle')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await user.type(
+      screen.getByTestId('notebook-free-note-input'),
+      'Dimostrazione per induzione'
+    );
+    await user.click(screen.getByRole('button', { name: 'Aggiungi nota' }));
+    await waitFor(() => {
+      expect(addedFreeNotes).toEqual(['[p. 2] Dimostrazione per induzione']);
+    });
+
     await user.click(screen.getByTestId('notebook-edit-note-button'));
     const editArea = screen.getByTestId('notebook-edit-note-textarea');
     await user.clear(editArea);

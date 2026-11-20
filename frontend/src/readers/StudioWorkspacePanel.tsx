@@ -3,23 +3,32 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
   FileDown,
   FileText,
   GitBranch,
   HelpCircle,
   Layers,
   Loader2,
+  MapPin,
   Maximize2,
   Pencil,
   Settings2,
   Trash2,
   X,
 } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { useI18n } from '../i18n/I18nProvider';
-import type { AiKeysListDto, AiProviderId } from '../lib/aiApi';
+import {
+  type AiKeysListDto,
+  type AiModelOption,
+  type AiProviderId,
+  fetchAiModels,
+} from '../lib/aiApi';
 import { ApiError } from '../lib/api';
 import {
   buildDocumentMarkdownExportUrl,
@@ -32,8 +41,12 @@ import {
 import {
   countStudioWords,
   deleteStudioArtifactApi,
+  doesCitationMatchCurrentUnit,
+  doesLocatorMatchCurrentUnit,
   estimateStudioCostUsd,
+  extractNoteContextCitation,
   fetchStudioArtifactsApi,
+  formatCurrentUnitCitation,
   formatSummaryAsMarkdown,
   generateStudioArtifactApi,
   MAX_STUDIO_RANGE_MEDIA_SECONDS,
@@ -49,7 +62,7 @@ import {
   type StudioToolKind,
   type SummaryPayload,
 } from '../lib/studioApi';
-import type { CardType } from '../lib/studyApi';
+import type { CardItem, CardType } from '../lib/studyApi';
 import { AiPanelContent } from './AiPanel';
 import { StudioMindMap } from './StudioMindMap';
 
@@ -66,7 +79,16 @@ export interface ExternalRangePreset {
 type OpenStudioViewer =
   | { type: 'artifact'; artifactId: string }
   | { type: 'deck' }
+  | { type: 'saved_cards' }
   | null;
+
+type NotebookSectionFilter = 'all' | 'highlights' | 'cards' | 'notes';
+
+const PROVIDER_DISPLAY: Record<AiProviderId, string> = {
+  openrouter: 'OpenRouter',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+};
 
 interface StudioWorkspacePanelProps {
   documentId: string;
@@ -85,12 +107,14 @@ interface StudioWorkspacePanelProps {
   defaultResponseLanguage: string;
   highlights: HighlightItem[];
   notes: NoteItem[];
+  cards?: CardItem[];
   colorFilter: HighlightColor | 'all';
   onChangeColorFilter: (color: HighlightColor | 'all') => void;
   extractUnitRangeText: (fromUnit: number, toUnit: number) => Promise<string>;
   getActiveSectionText: () => string;
   onJumpCitation: (target: ParsedStudioCitation) => void;
   onJumpToHighlight: (hl: HighlightItem) => void;
+  onJumpToCard?: (card: CardItem) => void;
   onSaveAsNote: (noteBody: string, attachToSelection: boolean) => Promise<void>;
   onConfirmCard: (type: CardType, front: string, back: string) => Promise<void>;
   onSaveStudioCard: (params: {
@@ -99,6 +123,8 @@ interface StudioWorkspacePanelProps {
     back: string;
     citation: string;
   }) => Promise<void>;
+  onUpdateCard?: (card: CardItem, front: string, back: string) => Promise<void>;
+  onDeleteCard?: (cardId: string) => void;
   onAddFreeNote: (body: string) => Promise<void>;
   onUpdateFreeNote: (note: NoteItem, nextBody: string) => Promise<void>;
   onDeleteFreeNote: (noteId: string) => void;
@@ -109,11 +135,12 @@ interface StudioWorkspacePanelProps {
 }
 
 /**
- * Colonna destra snella + Modale ampia centrata «Studio Viewer» in stile NotebookLM (ADR 0002, F-100..F-107, NF-46):
- * - Impostazioni modello/lingua raccolte dietro l'icona ingranaggio `⚙️`
- * - Pillola dell'Ambito compatta su 1 riga (`Pagina 15 · 280 parole · Cambia ▾`) espandibile a fisarmonica
- * - Lista compatta dei materiali generati + apertura automatica/al clic nella modale ampia centrata
- * - Tab `Quaderno` inline senza popup
+ * Colonna destra snella + Modali centrate in stile NotebookLM (ADR 0002, F-100..F-107, NF-46):
+ * - Tab `Studio AI` e `Quaderno` sempre montati in memoria (cambio scheda in 0 ms senza glitch o refresh)
+ * - Popup modale centrato per `⚙️` Impostazioni Studio AI (Modello, Provider, Lingua risposta)
+ * - Pillola dell'Ambito compatta su 1 riga espandibile al clic + cache dell'ambito estratto
+ * - Flashcard salvate del libro sempre consultabili/modificabili nel lettore (Quaderno + Vista Mazzo)
+ * - Note libere contestuali alla pagina corrente (`[p. X]` attivabile/disattivabile con badge cliccabile)
  */
 export function StudioWorkspacePanel({
   documentId,
@@ -132,15 +159,19 @@ export function StudioWorkspacePanel({
   defaultResponseLanguage,
   highlights,
   notes,
+  cards = [],
   colorFilter,
   onChangeColorFilter,
   extractUnitRangeText,
   getActiveSectionText,
   onJumpCitation,
   onJumpToHighlight,
+  onJumpToCard,
   onSaveAsNote,
   onConfirmCard,
   onSaveStudioCard,
+  onUpdateCard,
+  onDeleteCard,
   onAddFreeNote,
   onUpdateFreeNote,
   onDeleteFreeNote,
@@ -149,23 +180,25 @@ export function StudioWorkspacePanel({
   onClose,
   hideCloseButton = false,
 }: StudioWorkspacePanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const rangeFromId = useId();
   const rangeToId = useId();
   const freeNoteInputId = useId();
+  const settingsModelSelectId = useId();
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
   const hasAnyKey = keyList.length > 0;
   const activeProvider: AiProviderId | null =
     aiKeys?.defaultProvider ?? keyList[0]?.provider ?? null;
 
+  const [availableModels, setAvailableModels] = useState<AiModelOption[]>([]);
   const [overrideModel, setOverrideModel] = useState<string>(aiKeys?.defaultModel ?? '');
   const [overrideReplyLang, setOverrideReplyLang] = useState<string>(
     defaultResponseLanguage || 'ui'
   );
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
 
-  // --- Stato Pillola Range Espandibile (F-101, NF-46) ---
+  // --- Stato Pillola Range Espandibile + Cache anti-refresh (F-101, NF-46) ---
   const [rangeExpanded, setRangeExpanded] = useState(false);
   const [rangeMode, setRangeMode] = useState<StudioRangeMode>('page');
   const [rangeFrom, setRangeFrom] = useState<number>(() => Math.max(1, currentUnit));
@@ -173,6 +206,8 @@ export function StudioWorkspacePanel({
   const [chapterPresetTitle, setChapterPresetTitle] = useState<string | null>(null);
   const [extractedRangeText, setExtractedRangeText] = useState<string>('');
   const [extractingRange, setExtractingRange] = useState(false);
+  const lastExtractedKeyRef = useRef<string>('');
+  const hasExtractedTextRef = useRef<boolean>(false);
 
   // --- Stato Studio AI & Modale Ampia «Studio Viewer» ---
   const [artifacts, setArtifacts] = useState<StudioArtifactItem[]>([]);
@@ -184,12 +219,18 @@ export function StudioWorkspacePanel({
   const [summarySavedIds, setSummarySavedIds] = useState<Record<string, boolean>>({});
   const [quizAnswers, setQuizAnswers] = useState<Record<string, Record<string, number>>>({});
 
-  // --- Stato Quaderno Inline (F-107) ---
+  // --- Stato Quaderno Inline: Filtri, Carte e Note contestuali (F-107) ---
+  const [notebookSectionFilter, setNotebookSectionFilter] = useState<NotebookSectionFilter>('all');
+  const [onlyCurrentPage, setOnlyCurrentPage] = useState(false);
+  const [attachNoteToCurrentUnit, setAttachNoteToCurrentUnit] = useState(true);
   const [freeNoteDraft, setFreeNoteDraft] = useState('');
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingNoteBody, setEditingNoteBody] = useState('');
   const [editingHlId, setEditingHlId] = useState<string | null>(null);
   const [editingHlNote, setEditingHlNote] = useState('');
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editingCardFront, setEditingCardFront] = useState('');
+  const [editingCardBack, setEditingCardBack] = useState('');
 
   useEffect(() => {
     if (aiKeys?.defaultModel && !overrideModel) {
@@ -200,6 +241,28 @@ export function StudioWorkspacePanel({
   useEffect(() => {
     setOverrideReplyLang(defaultResponseLanguage || 'ui');
   }, [defaultResponseLanguage]);
+
+  // Carica una sola volta i modelli del provider attivo per il popup ⚙️ e la chat contestuale
+  useEffect(() => {
+    if (!hasAnyKey || !activeProvider) {
+      setAvailableModels([]);
+      return;
+    }
+    let cancelled = false;
+    fetchAiModels(activeProvider)
+      .then((res) => {
+        if (cancelled) {
+          return;
+        }
+        setAvailableModels(res.models);
+        const first = res.models[0];
+        setOverrideModel((prev) => prev || aiKeys?.defaultModel || first?.id || '');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProvider, aiKeys?.defaultModel, hasAnyKey]);
 
   // Applica eventuale range pre-impostato dall'indice dei capitoli (colonna sinistra)
   useEffect(() => {
@@ -228,6 +291,8 @@ export function StudioWorkspacePanel({
       return;
     }
     let cancelled = false;
+    lastExtractedKeyRef.current = '';
+    hasExtractedTextRef.current = false;
     fetchStudioArtifactsApi(documentId)
       .then((items) => {
         if (!cancelled) {
@@ -326,12 +391,12 @@ export function StudioWorkspacePanel({
     t,
   ]);
 
-  // Estrazione reattiva del testo del solo range selezionato (NF-46: mai l'intero libro!)
+  // Estrazione reattiva del testo del solo range selezionato (NF-46):
+  // indipendente da activeTab e dotata di cache lastExtractedKeyRef per azzerare glitch al cambio scheda!
   useEffect(() => {
-    if (activeTab !== 'ai') {
-      return;
-    }
     if (computedRangeMeta.guardrailError) {
+      lastExtractedKeyRef.current = '';
+      hasExtractedTextRef.current = false;
       setExtractedRangeText('');
       setExtractingRange(false);
       return;
@@ -346,25 +411,50 @@ export function StudioWorkspacePanel({
           return `${prefix}${hl.quote}${noteSuffix}`;
         })
         .join('\n\n');
+      lastExtractedKeyRef.current = `hl:${highlights.length}:${joined.length}`;
+      hasExtractedTextRef.current = joined.trim().length > 0;
       setExtractedRangeText(joined);
+      setExtractingRange(false);
+      return;
+    }
+
+    const startUnit =
+      computedRangeMeta.apiStart ?? (renderKind === 'ebook' ? Math.max(0, currentUnit - 1) : 1);
+    const endUnit = computedRangeMeta.apiEnd ?? startUnit;
+    const extractionKey = `${documentId}|${renderKind}|${rangeMode}|${startUnit}|${endUnit}`;
+
+    if (lastExtractedKeyRef.current === extractionKey && hasExtractedTextRef.current) {
       setExtractingRange(false);
       return;
     }
 
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let loadingBadgeTimer: ReturnType<typeof setTimeout> | null = null;
 
     const runExtraction = (attempt: number) => {
-      setExtractingRange(true);
-      const startUnit =
-        computedRangeMeta.apiStart ?? (renderKind === 'ebook' ? Math.max(0, currentUnit - 1) : 1);
-      const endUnit = computedRangeMeta.apiEnd ?? startUnit;
+      if (!hasExtractedTextRef.current) {
+        setExtractingRange(true);
+      } else {
+        loadingBadgeTimer = setTimeout(() => {
+          if (!cancelled) {
+            setExtractingRange(true);
+          }
+        }, 180);
+      }
+
       extractUnitRangeText(startUnit, endUnit)
         .then((txt) => {
           if (cancelled) {
             return;
           }
+          if (loadingBadgeTimer) {
+            clearTimeout(loadingBadgeTimer);
+            loadingBadgeTimer = null;
+          }
           if (txt.trim()) {
+            lastExtractedKeyRef.current = extractionKey;
+            hasExtractedTextRef.current = true;
             setExtractedRangeText(txt);
             setExtractingRange(false);
             return;
@@ -377,26 +467,34 @@ export function StudioWorkspacePanel({
                 : renderKind === 'ebook'
                   ? `[§ ${Math.max(1, currentUnit)}] `
                   : '[00:00] ';
+            lastExtractedKeyRef.current = extractionKey;
+            hasExtractedTextRef.current = true;
             setExtractedRangeText(`${marker}${activeDom}`);
             setExtractingRange(false);
             return;
           }
+          hasExtractedTextRef.current = false;
           setExtractedRangeText('');
           if (attempt < 5 && (totalUnits === 0 || readerReadyTick === 0 || attempt < 2)) {
-            retryTimer = setTimeout(() => runExtraction(attempt + 1), 300);
+            retryTimer = setTimeout(() => runExtraction(attempt + 1), 280);
           } else {
             setExtractingRange(false);
           }
         })
         .catch(() => {
           if (!cancelled) {
-            setExtractedRangeText(getActiveSectionText());
+            if (loadingBadgeTimer) {
+              clearTimeout(loadingBadgeTimer);
+            }
+            const fallback = getActiveSectionText();
+            hasExtractedTextRef.current = fallback.trim().length > 0;
+            setExtractedRangeText(fallback);
             setExtractingRange(false);
           }
         });
     };
 
-    const timer = setTimeout(() => runExtraction(0), 80);
+    const timer = setTimeout(() => runExtraction(0), 60);
 
     return () => {
       cancelled = true;
@@ -404,13 +502,16 @@ export function StudioWorkspacePanel({
       if (retryTimer) {
         clearTimeout(retryTimer);
       }
+      if (loadingBadgeTimer) {
+        clearTimeout(loadingBadgeTimer);
+      }
     };
   }, [
-    activeTab,
     computedRangeMeta.apiEnd,
     computedRangeMeta.apiStart,
     computedRangeMeta.guardrailError,
     currentUnit,
+    documentId,
     extractUnitRangeText,
     getActiveSectionText,
     highlights,
@@ -439,6 +540,17 @@ export function StudioWorkspacePanel({
     () => estimateStudioCostUsd(rangeWordCount, activeProvider, effectiveModel),
     [activeProvider, effectiveModel, rangeWordCount]
   );
+
+  const activeLangDisplay =
+    overrideReplyLang === 'ui'
+      ? locale === 'it'
+        ? t('ai.langIt')
+        : t('ai.langEn')
+      : overrideReplyLang === 'content'
+        ? documentLanguage || locale
+        : overrideReplyLang === 'it'
+          ? t('ai.langIt')
+          : t('ai.langEn');
 
   const handleGenerateStudioTool = useCallback(
     async (kind: StudioToolKind) => {
@@ -549,6 +661,11 @@ export function StudioWorkspacePanel({
     onJumpCitation(target);
   };
 
+  const currentUnitContext = useMemo(
+    () => formatCurrentUnitCitation(renderKind, currentUnit),
+    [currentUnit, renderKind]
+  );
+
   const handleNotebookFreeNoteSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = freeNoteDraft.trim();
@@ -556,12 +673,59 @@ export function StudioWorkspacePanel({
       return;
     }
     setFreeNoteDraft('');
-    await onAddFreeNote(trimmed);
+    const alreadyPrefixed = /^\[(?:p\.|pag\.|page|§|\d{1,2}:\d{2})/i.test(trimmed);
+    const finalBody =
+      attachNoteToCurrentUnit && !alreadyPrefixed
+        ? `${currentUnitContext.bracketTag} ${trimmed}`
+        : trimmed;
+    await onAddFreeNote(finalBody);
   };
 
-  const filteredHighlights =
-    colorFilter === 'all' ? highlights : highlights.filter((h) => h.color === colorFilter);
-  const totalNotebookCount = highlights.length + notes.length;
+  const activeBookCards = useMemo(
+    () => cards.filter((c) => !c.deletedAt),
+    [cards]
+  );
+
+  const filteredHighlights = useMemo(() => {
+    return highlights.filter((h) => {
+      if (colorFilter !== 'all' && h.color !== colorFilter) {
+        return false;
+      }
+      if (onlyCurrentPage && !doesLocatorMatchCurrentUnit(h.locator, renderKind, currentUnit)) {
+        return false;
+      }
+      return true;
+    });
+  }, [colorFilter, currentUnit, highlights, onlyCurrentPage, renderKind]);
+
+  const filteredCards = useMemo(() => {
+    if (!onlyCurrentPage) {
+      return activeBookCards;
+    }
+    return activeBookCards.filter((c) =>
+      doesLocatorMatchCurrentUnit(c.locator, renderKind, currentUnit)
+    );
+  }, [activeBookCards, currentUnit, onlyCurrentPage, renderKind]);
+
+  const enrichedNotes = useMemo(
+    () =>
+      notes.map((n) => ({
+        note: n,
+        ...extractNoteContextCitation(n.body),
+      })),
+    [notes]
+  );
+
+  const filteredNotes = useMemo(() => {
+    if (!onlyCurrentPage) {
+      return enrichedNotes;
+    }
+    return enrichedNotes.filter((item) =>
+      doesCitationMatchCurrentUnit(item.citation, renderKind, currentUnit)
+    );
+  }, [currentUnit, enrichedNotes, onlyCurrentPage, renderKind]);
+
+  const totalNotebookCount = highlights.length + activeBookCards.length + notes.length;
 
   const currentModeLabel =
     renderKind === 'pdf'
@@ -599,11 +763,33 @@ export function StudioWorkspacePanel({
   const viewerModalTitle =
     openViewer?.type === 'deck'
       ? t('studio.proposedDeckTitle', { count: proposedDeck.length })
-      : activeModalArtifact?.title ?? '';
+      : openViewer?.type === 'saved_cards'
+        ? t('studio.savedCardsModalTitle', { count: activeBookCards.length })
+        : activeModalArtifact?.title ?? '';
+
+  const viewerModalSubtitle =
+    openViewer?.type === 'deck'
+      ? computedRangeMeta.label
+      : openViewer?.type === 'saved_cards'
+        ? chapterTitle
+        : activeModalArtifact?.rangeLabel ?? '';
+
+  const isViewerModalOpen =
+    openViewer !== null &&
+    (openViewer.type === 'deck' ||
+      openViewer.type === 'saved_cards' ||
+      activeModalArtifact !== null);
+
+  const showHighlightsSection =
+    notebookSectionFilter === 'all' || notebookSectionFilter === 'highlights';
+  const showCardsSection =
+    notebookSectionFilter === 'all' || notebookSectionFilter === 'cards';
+  const showNotesSection =
+    notebookSectionFilter === 'all' || notebookSectionFilter === 'notes';
 
   return (
     <div className="flex flex-col gap-3 h-full text-text">
-      {/* Barra superiore compatta: Studio AI | Quaderno + ⚙️ Opzioni + Chiudi */}
+      {/* Barra superiore compatta: Studio AI | Quaderno + ⚙️ Popup Impostazioni + Chiudi */}
       <div className="flex items-center gap-1 pb-2 border-b border-border shrink-0">
         <div
           role="tablist"
@@ -640,20 +826,21 @@ export function StudioWorkspacePanel({
           </button>
         </div>
 
-        {activeTab === 'ai' && (
-          <button
-            type="button"
-            data-testid="studio-ai-settings-toggle"
-            aria-label={t('studio.aiOptionsAria')}
-            aria-expanded={aiSettingsOpen}
-            onClick={() => setAiSettingsOpen((v) => !v)}
-            className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer shrink-0 ${
-              aiSettingsOpen ? 'bg-surface-muted text-ink' : 'bg-transparent text-text-muted hover:text-text'
-            }`}
-          >
-            <Settings2 size={17} strokeWidth={2} aria-hidden="true" />
-          </button>
-        )}
+        <button
+          type="button"
+          data-testid="studio-ai-settings-toggle"
+          aria-label={t('studio.aiOptionsAria')}
+          aria-haspopup="dialog"
+          aria-expanded={aiSettingsOpen}
+          onClick={() => setAiSettingsOpen(true)}
+          className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer shrink-0 ${
+            aiSettingsOpen
+              ? 'bg-surface-muted text-ink'
+              : 'bg-transparent text-text-muted hover:text-text'
+          }`}
+        >
+          <Settings2 size={17} strokeWidth={2} aria-hidden="true" />
+        </button>
 
         {!hideCloseButton && (
           <button
@@ -667,426 +854,506 @@ export function StudioWorkspacePanel({
         )}
       </div>
 
-      {activeTab === 'ai' ? (
-        <div className="flex flex-col gap-3 overflow-y-auto pr-0.5 flex-grow">
-          {/* 1. Pillola compatta su 1 riga per l'Ambito AI, espandibile al clic (F-101, NF-46) */}
-          <section
-            aria-label={t('studio.rangeTitle')}
-            data-testid="studio-range-selector"
-            className="rounded-xl bg-surface-muted border border-border overflow-hidden flex flex-col"
+      {/* --- TAB 1: STUDIO AI (mantenuto montato in memoria per cambio tab istantaneo 0 ms) --- */}
+      <div
+        className={
+          activeTab === 'ai'
+            ? 'flex flex-col gap-3 overflow-y-auto pr-0.5 flex-grow'
+            : 'hidden'
+        }
+      >
+        {/* 1. Pillola compatta su 1 riga per l'Ambito AI, espandibile al clic (F-101, NF-46) */}
+        <section
+          aria-label={t('studio.rangeTitle')}
+          data-testid="studio-range-selector"
+          className="rounded-xl bg-surface-muted border border-border overflow-hidden flex flex-col shrink-0"
+        >
+          <button
+            type="button"
+            data-testid="studio-range-pill"
+            aria-expanded={isRangeDrawerOpen}
+            onClick={() => setRangeExpanded((v) => !v)}
+            className="min-h-touch w-full px-3 py-2 bg-transparent border-0 flex items-center justify-between gap-2 text-left cursor-pointer text-text"
+          >
+            <span
+              data-testid="studio-range-preview"
+              className="min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-1.5"
+            >
+              <span className="text-xs font-semibold text-ink truncate">
+                {computedRangeMeta.label}
+              </span>
+              <span className="text-[11px] text-text-muted tabular-nums truncate">
+                {extractingRange
+                  ? t('studio.extractingRange')
+                  : t('studio.wordsAndCost', {
+                      words: rangeWordCount,
+                      cost: estimatedCost,
+                    })}
+              </span>
+            </span>
+
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-ink shrink-0">
+              <span>
+                {isRangeDrawerOpen ? t('studio.collapseRange') : t('studio.changeRange')}
+              </span>
+              {isRangeDrawerOpen ? (
+                <ChevronUp size={15} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
+              )}
+            </span>
+          </button>
+
+          {isRangeDrawerOpen && (
+            <div className="px-3 pb-3 pt-2 border-t border-border flex flex-col gap-2.5">
+              <span className="text-[11px] text-text-muted">{t('studio.rangeSubtitle')}</span>
+
+              <div className="flex flex-wrap gap-1.5">
+                <Chip
+                  active={rangeMode === 'page'}
+                  onClick={() => {
+                    setChapterPresetTitle(null);
+                    setRangeMode('page');
+                  }}
+                >
+                  {currentModeLabel}
+                </Chip>
+                <Chip
+                  active={rangeMode === 'range' || rangeMode === 'chapter'}
+                  onClick={() => {
+                    if (rangeMode !== 'range' && rangeMode !== 'chapter') {
+                      const start =
+                        renderKind === 'media'
+                          ? Math.floor(currentUnit / 60)
+                          : Math.max(1, currentUnit);
+                      const maxCap =
+                        renderKind === 'media'
+                          ? start + 10
+                          : totalUnits > 0
+                            ? Math.min(totalUnits, start + 4)
+                            : start + 4;
+                      setRangeFrom(start);
+                      setRangeTo(maxCap);
+                      setRangeMode('range');
+                    }
+                  }}
+                >
+                  {t('studio.modeRange')}
+                </Chip>
+                <Chip
+                  active={rangeMode === 'highlights'}
+                  onClick={() => {
+                    setChapterPresetTitle(null);
+                    setRangeMode('highlights');
+                  }}
+                >
+                  {t('studio.modeHighlights', { count: highlights.length })}
+                </Chip>
+              </div>
+
+              {(rangeMode === 'range' || rangeMode === 'chapter') && (
+                <div className="flex flex-col gap-2">
+                  {chapterPresetTitle && (
+                    <span className="text-xs font-medium text-ink">
+                      {t('studio.chapterBadge', { title: chapterPresetTitle })}
+                    </span>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor={rangeFromId} className="text-xs text-text-muted">
+                      {fromFieldLabel}
+                    </label>
+                    <input
+                      id={rangeFromId}
+                      data-testid="studio-range-from"
+                      type="number"
+                      min={renderKind === 'media' ? 0 : 1}
+                      max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
+                      value={rangeFrom}
+                      onChange={(e) => {
+                        const val = Number.parseInt(e.target.value || '1', 10);
+                        setChapterPresetTitle(null);
+                        setRangeMode('range');
+                        if (Number.isFinite(val)) {
+                          setRangeFrom(val);
+                          if (val > rangeTo) {
+                            setRangeTo(val);
+                          }
+                        }
+                      }}
+                      className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-surface text-xs font-semibold text-text"
+                    />
+
+                    <label htmlFor={rangeToId} className="text-xs text-text-muted">
+                      {toFieldLabel}
+                    </label>
+                    <input
+                      id={rangeToId}
+                      data-testid="studio-range-to"
+                      type="number"
+                      min={renderKind === 'media' ? 0 : 1}
+                      max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
+                      value={rangeTo}
+                      onChange={(e) => {
+                        const val = Number.parseInt(e.target.value || '1', 10);
+                        setChapterPresetTitle(null);
+                        setRangeMode('range');
+                        if (Number.isFinite(val)) {
+                          setRangeTo(val);
+                        }
+                      }}
+                      className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-surface text-xs font-semibold text-text"
+                    />
+
+                    {renderKind !== 'media' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const start = Math.max(1, rangeFrom);
+                            const cap =
+                              totalUnits > 0 ? Math.min(totalUnits, start + 4) : start + 4;
+                            setRangeTo(cap);
+                          }}
+                          className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-surface text-xs font-medium text-text cursor-pointer"
+                        >
+                          {t('studio.presetPlus5')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const start = Math.max(1, rangeFrom);
+                            const cap =
+                              totalUnits > 0 ? Math.min(totalUnits, start + 9) : start + 9;
+                            setRangeTo(cap);
+                          }}
+                          className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-surface text-xs font-medium text-text cursor-pointer"
+                        >
+                          {t('studio.presetPlus10')}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {activeGuardrailError && (
+                <div
+                  role="alert"
+                  data-testid="studio-range-guardrail"
+                  className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs leading-relaxed"
+                >
+                  {activeGuardrailError}
+                </div>
+              )}
+            </div>
+          )}
+
+          {!activeGuardrailError && !extractingRange && rangeWordCount === 0 && (
+            <p className="m-0 px-3 pb-2.5 text-xs text-text-muted leading-relaxed">
+              {t('studio.emptyRangeHint')}
+            </p>
+          )}
+        </section>
+
+        {/* 2. Griglia compatta 2x2 dei Generatori Studio (F-102..F-105) */}
+        <section aria-label={t('studio.toolsHeading')} className="flex flex-col gap-2 shrink-0">
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                {
+                  kind: 'summary' as const,
+                  icon: FileText,
+                  title: t('studio.toolSummary'),
+                  sub: t('studio.toolSummarySub'),
+                },
+                {
+                  kind: 'mindmap' as const,
+                  icon: GitBranch,
+                  title: t('studio.toolMindmap'),
+                  sub: t('studio.toolMindmapSub'),
+                },
+                {
+                  kind: 'flashcards' as const,
+                  icon: Layers,
+                  title: t('studio.toolFlashcards'),
+                  sub: t('studio.toolFlashcardsSub'),
+                },
+                {
+                  kind: 'quiz' as const,
+                  icon: HelpCircle,
+                  title: t('studio.toolQuiz'),
+                  sub: t('studio.toolQuizSub'),
+                },
+              ] as const
+            ).map((tool) => {
+              const Icon = tool.icon;
+              const isRunning = generatingKind === tool.kind;
+              return (
+                <button
+                  key={tool.kind}
+                  type="button"
+                  data-testid={`studio-gen-${tool.kind}`}
+                  disabled={toolDisabled}
+                  onClick={() => void handleGenerateStudioTool(tool.kind)}
+                  className="min-h-touch p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-left flex flex-col gap-0.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-text">
+                    {isRunning ? (
+                      <Loader2 size={15} className="animate-spin text-ink shrink-0" />
+                    ) : (
+                      <Icon size={15} strokeWidth={2} className="text-ink shrink-0" />
+                    )}
+                    <span className="truncate">{tool.title}</span>
+                  </span>
+                  <span className="text-[11px] text-text-muted leading-snug line-clamp-1">
+                    {tool.sub}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {studioError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs"
+            >
+              {studioError}
+            </div>
+          )}
+
+          {savedAllCount !== null && (
+            <div
+              role="status"
+              data-testid="studio-saved-all-banner"
+              className="p-2.5 rounded-lg border border-border bg-surface-muted text-xs font-semibold text-ink flex items-center gap-1.5"
+            >
+              <Check size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('studio.savedAllFeedback', { count: savedAllCount })}</span>
+            </div>
+          )}
+        </section>
+
+        {/* 3. Riga compatta Mazzo Flashcard appena proposto in attesa di revisione */}
+        {proposedDeck.length > 0 && (
+          <div
+            data-testid="studio-deck-summary-row"
+            className="p-2.5 rounded-xl border border-amber bg-surface flex items-center justify-between gap-2 shrink-0"
           >
             <button
               type="button"
-              data-testid="studio-range-pill"
-              aria-expanded={isRangeDrawerOpen}
-              onClick={() => setRangeExpanded((v) => !v)}
-              className="min-h-touch w-full px-3 py-2 bg-transparent border-0 flex items-center justify-between gap-2 text-left cursor-pointer text-text"
+              data-testid="studio-open-deck-modal"
+              onClick={() => setOpenViewer({ type: 'deck' })}
+              className="min-h-touch flex-grow min-w-0 flex items-center gap-2 bg-transparent border-0 text-left cursor-pointer text-text p-1"
             >
-              <span
-                data-testid="studio-range-preview"
-                className="min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-1.5"
-              >
-                <span className="text-xs font-semibold text-ink truncate">
-                  {computedRangeMeta.label}
+              <Layers size={16} className="text-ink shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex flex-col">
+                <span className="text-xs font-semibold truncate">
+                  {t('studio.proposedDeckTitle', { count: proposedDeck.length })}
                 </span>
-                <span className="text-[11px] text-text-muted tabular-nums truncate">
-                  {extractingRange
-                    ? t('studio.extractingRange')
-                    : t('studio.wordsAndCost', {
-                        words: rangeWordCount,
-                        cost: estimatedCost,
-                      })}
+                <span className="text-[11px] text-ink font-medium">
+                  {t('studio.reviewDeckButton')}
                 </span>
-              </span>
-
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-ink shrink-0">
-                <span>
-                  {isRangeDrawerOpen ? t('studio.collapseRange') : t('studio.changeRange')}
-                </span>
-                {isRangeDrawerOpen ? (
-                  <ChevronUp size={15} strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
-                )}
               </span>
             </button>
 
-            {isRangeDrawerOpen && (
-              <div className="px-3 pb-3 pt-2 border-t border-border flex flex-col gap-2.5">
-                <span className="text-[11px] text-text-muted">{t('studio.rangeSubtitle')}</span>
-
-                <div className="flex flex-wrap gap-1.5">
-                  <Chip
-                    active={rangeMode === 'page'}
-                    onClick={() => {
-                      setChapterPresetTitle(null);
-                      setRangeMode('page');
-                    }}
-                  >
-                    {currentModeLabel}
-                  </Chip>
-                  <Chip
-                    active={rangeMode === 'range' || rangeMode === 'chapter'}
-                    onClick={() => {
-                      if (rangeMode !== 'range' && rangeMode !== 'chapter') {
-                        const start =
-                          renderKind === 'media'
-                            ? Math.floor(currentUnit / 60)
-                            : Math.max(1, currentUnit);
-                        const maxCap =
-                          renderKind === 'media'
-                            ? start + 10
-                            : totalUnits > 0
-                              ? Math.min(totalUnits, start + 4)
-                              : start + 4;
-                        setRangeFrom(start);
-                        setRangeTo(maxCap);
-                        setRangeMode('range');
-                      }
-                    }}
-                  >
-                    {t('studio.modeRange')}
-                  </Chip>
-                  <Chip
-                    active={rangeMode === 'highlights'}
-                    onClick={() => {
-                      setChapterPresetTitle(null);
-                      setRangeMode('highlights');
-                    }}
-                  >
-                    {t('studio.modeHighlights', { count: highlights.length })}
-                  </Chip>
-                </div>
-
-                {(rangeMode === 'range' || rangeMode === 'chapter') && (
-                  <div className="flex flex-col gap-2">
-                    {chapterPresetTitle && (
-                      <span className="text-xs font-medium text-ink">
-                        {t('studio.chapterBadge', { title: chapterPresetTitle })}
-                      </span>
-                    )}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label htmlFor={rangeFromId} className="text-xs text-text-muted">
-                        {fromFieldLabel}
-                      </label>
-                      <input
-                        id={rangeFromId}
-                        data-testid="studio-range-from"
-                        type="number"
-                        min={renderKind === 'media' ? 0 : 1}
-                        max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
-                        value={rangeFrom}
-                        onChange={(e) => {
-                          const val = Number.parseInt(e.target.value || '1', 10);
-                          setChapterPresetTitle(null);
-                          setRangeMode('range');
-                          if (Number.isFinite(val)) {
-                            setRangeFrom(val);
-                            if (val > rangeTo) {
-                              setRangeTo(val);
-                            }
-                          }
-                        }}
-                        className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-surface text-xs font-semibold text-text"
-                      />
-
-                      <label htmlFor={rangeToId} className="text-xs text-text-muted">
-                        {toFieldLabel}
-                      </label>
-                      <input
-                        id={rangeToId}
-                        data-testid="studio-range-to"
-                        type="number"
-                        min={renderKind === 'media' ? 0 : 1}
-                        max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
-                        value={rangeTo}
-                        onChange={(e) => {
-                          const val = Number.parseInt(e.target.value || '1', 10);
-                          setChapterPresetTitle(null);
-                          setRangeMode('range');
-                          if (Number.isFinite(val)) {
-                            setRangeTo(val);
-                          }
-                        }}
-                        className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-surface text-xs font-semibold text-text"
-                      />
-
-                      {renderKind !== 'media' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const start = Math.max(1, rangeFrom);
-                              const cap =
-                                totalUnits > 0 ? Math.min(totalUnits, start + 4) : start + 4;
-                              setRangeTo(cap);
-                            }}
-                            className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-surface text-xs font-medium text-text cursor-pointer"
-                          >
-                            {t('studio.presetPlus5')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const start = Math.max(1, rangeFrom);
-                              const cap =
-                                totalUnits > 0 ? Math.min(totalUnits, start + 9) : start + 9;
-                              setRangeTo(cap);
-                            }}
-                            className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-surface text-xs font-medium text-text cursor-pointer"
-                          >
-                            {t('studio.presetPlus10')}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {activeGuardrailError && (
-                  <div
-                    role="alert"
-                    data-testid="studio-range-guardrail"
-                    className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs leading-relaxed"
-                  >
-                    {activeGuardrailError}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {!activeGuardrailError && !extractingRange && rangeWordCount === 0 && (
-              <p className="m-0 px-3 pb-2.5 text-xs text-text-muted leading-relaxed">
-                {t('studio.emptyRangeHint')}
-              </p>
-            )}
-          </section>
-
-          {/* 2. Griglia compatta 2x2 dei Generatori Studio (F-102..F-105) */}
-          <section aria-label={t('studio.toolsHeading')} className="flex flex-col gap-2">
-            <div className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  {
-                    kind: 'summary' as const,
-                    icon: FileText,
-                    title: t('studio.toolSummary'),
-                    sub: t('studio.toolSummarySub'),
-                  },
-                  {
-                    kind: 'mindmap' as const,
-                    icon: GitBranch,
-                    title: t('studio.toolMindmap'),
-                    sub: t('studio.toolMindmapSub'),
-                  },
-                  {
-                    kind: 'flashcards' as const,
-                    icon: Layers,
-                    title: t('studio.toolFlashcards'),
-                    sub: t('studio.toolFlashcardsSub'),
-                  },
-                  {
-                    kind: 'quiz' as const,
-                    icon: HelpCircle,
-                    title: t('studio.toolQuiz'),
-                    sub: t('studio.toolQuizSub'),
-                  },
-                ] as const
-              ).map((tool) => {
-                const Icon = tool.icon;
-                const isRunning = generatingKind === tool.kind;
-                return (
-                  <button
-                    key={tool.kind}
-                    type="button"
-                    data-testid={`studio-gen-${tool.kind}`}
-                    disabled={toolDisabled}
-                    onClick={() => void handleGenerateStudioTool(tool.kind)}
-                    className="min-h-touch p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-left flex flex-col gap-0.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <span className="flex items-center gap-1.5 text-xs font-semibold text-text">
-                      {isRunning ? (
-                        <Loader2 size={15} className="animate-spin text-ink shrink-0" />
-                      ) : (
-                        <Icon size={15} strokeWidth={2} className="text-ink shrink-0" />
-                      )}
-                      <span className="truncate">{tool.title}</span>
-                    </span>
-                    <span className="text-[11px] text-text-muted leading-snug line-clamp-1">
-                      {tool.sub}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {studioError && (
-              <div
-                role="alert"
-                className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs"
-              >
-                {studioError}
-              </div>
-            )}
-
-            {savedAllCount !== null && (
-              <div
-                role="status"
-                data-testid="studio-saved-all-banner"
-                className="p-2.5 rounded-lg border border-border bg-surface-muted text-xs font-semibold text-ink flex items-center gap-1.5"
-              >
-                <Check size={15} strokeWidth={2} aria-hidden="true" />
-                <span>{t('studio.savedAllFeedback', { count: savedAllCount })}</span>
-              </div>
-            )}
-          </section>
-
-          {/* 3. Riga compatta Mazzo Flashcard in attesa di revisione */}
-          {proposedDeck.length > 0 && (
-            <div
-              data-testid="studio-deck-summary-row"
-              className="p-2.5 rounded-xl border border-amber bg-surface flex items-center justify-between gap-2"
+            <button
+              type="button"
+              onClick={() => void handleSaveAllProposedCards()}
+              className="min-h-touch px-3 rounded-md border-0 text-xs font-semibold cursor-pointer shrink-0"
+              style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
             >
-              <button
-                type="button"
-                data-testid="studio-open-deck-modal"
-                onClick={() => setOpenViewer({ type: 'deck' })}
-                className="min-h-touch flex-grow min-w-0 flex items-center gap-2 bg-transparent border-0 text-left cursor-pointer text-text p-1"
-              >
-                <Layers size={16} className="text-ink shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex flex-col">
-                  <span className="text-xs font-semibold truncate">
-                    {t('studio.proposedDeckTitle', { count: proposedDeck.length })}
-                  </span>
-                  <span className="text-[11px] text-ink font-medium">
-                    {t('studio.reviewDeckButton')}
-                  </span>
+              {t('studio.saveAllCards', { count: proposedDeck.length })}
+            </button>
+          </div>
+        )}
+
+        {/* 4. Accesso permanente alle Flashcard già salvate di questo libro (mai nascoste solo in /study!) */}
+        {activeBookCards.length > 0 && (
+          <button
+            type="button"
+            data-testid="studio-saved-cards-row"
+            onClick={() => setOpenViewer({ type: 'saved_cards' })}
+            className="min-h-touch p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-muted flex items-center justify-between gap-2 text-left cursor-pointer text-text shrink-0"
+          >
+            <span className="min-w-0 flex items-center gap-2.5">
+              <Layers size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex flex-col">
+                <span className="text-xs font-semibold truncate">
+                  {t('studio.savedCardsRowTitle', { count: activeBookCards.length })}
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleSaveAllProposedCards()}
-                className="min-h-touch px-3 rounded-md border-0 text-xs font-semibold cursor-pointer shrink-0"
-                style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
-              >
-                {t('studio.saveAllCards', { count: proposedDeck.length })}
-              </button>
-            </div>
-          )}
-
-          {/* 4. Elenco compatto dei materiali Studio generati (clic = apre Modale ampia NotebookLM) */}
-          {artifacts.length > 0 && (
-            <section className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-text-muted">
-                {t('studio.artifactsHeading', { count: artifacts.length })}
+                <span className="text-[11px] text-text-muted truncate">
+                  {t('studio.savedCardsRowSub')}
+                </span>
               </span>
-
-              {artifacts.map((art) => {
-                const KindIcon =
-                  art.kind === 'mindmap'
-                    ? GitBranch
-                    : art.kind === 'quiz'
-                      ? HelpCircle
-                      : FileText;
-                return (
-                  <div
-                    key={art.id}
-                    data-testid="studio-artifact-card"
-                    className="rounded-xl border border-border bg-surface hover:bg-surface-muted flex items-center gap-1 px-2 py-1"
-                  >
-                    <button
-                      type="button"
-                      data-testid="studio-open-artifact-modal"
-                      aria-label={t('studio.openViewerAria', { title: art.title })}
-                      onClick={() => setOpenViewer({ type: 'artifact', artifactId: art.id })}
-                      className="min-h-touch flex-grow min-w-0 flex items-center gap-2.5 text-left bg-transparent border-0 cursor-pointer text-text px-1"
-                    >
-                      <KindIcon size={16} strokeWidth={2} className="text-ink shrink-0" />
-                      <span className="min-w-0 flex-grow flex flex-col">
-                        <span className="text-xs font-semibold truncate">{art.title}</span>
-                        <span className="text-[11px] text-text-muted truncate">
-                          {art.rangeLabel}
-                        </span>
-                      </span>
-                      <Maximize2
-                        size={14}
-                        strokeWidth={2}
-                        className="text-text-muted shrink-0"
-                        aria-hidden="true"
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid="studio-delete-artifact"
-                      aria-label={t('studio.deleteArtifactAria', { title: art.title })}
-                      onClick={() => void handleDeleteArtifact(art.id)}
-                      className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-danger cursor-pointer shrink-0"
-                    >
-                      <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-            </section>
-          )}
-
-          {/* 5. Cassetto ⚙️ (se aperto) + Streaming selezione e barra domanda pulita in fondo */}
-          <div className="mt-auto pt-2 border-t border-border">
-            <AiPanelContent
-              documentId={documentId}
-              documentLanguage={documentLanguage}
-              chapterTitle={chapterTitle}
-              selectedQuote={selectedQuote}
-              initialAction={initialAction}
-              aiKeys={aiKeys}
-              defaultResponseLanguage={overrideReplyLang}
-              getActiveSectionText={() => extractedRangeText || getActiveSectionText()}
-              onSaveAsNote={onSaveAsNote}
-              onConfirmCard={onConfirmCard}
-              onClose={onClose}
-              hideHeader
-              compactStudioMode
-              settingsOpen={aiSettingsOpen}
-              onModelChange={setOverrideModel}
-              onReplyLanguageChange={setOverrideReplyLang}
+            </span>
+            <Maximize2
+              size={14}
+              strokeWidth={2}
+              className="text-text-muted shrink-0"
+              aria-hidden="true"
             />
-          </div>
-        </div>
-      ) : (
-        /* --- TAB QUADERNO INLINE SENZA POPUP (F-32..F-34, F-107) --- */
-        <div
-          data-testid="studio-notebook-view"
-          className="flex flex-col gap-3.5 overflow-y-auto pr-0.5 flex-grow"
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Chip active={colorFilter === 'all'} onClick={() => onChangeColorFilter('all')}>
-              {t('annotations.filterAll')}
-            </Chip>
-            {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
-              <Chip
-                key={col}
-                active={colorFilter === col}
-                onClick={() => onChangeColorFilter(col)}
-              >
-                <span
-                  aria-hidden="true"
-                  className="w-2.5 h-2.5 rounded-full inline-block"
-                  style={{ backgroundColor: HIGHLIGHT_SWATCHES[col].solid }}
-                />
-                <span>{t(`annotations.colors.${col}`)}</span>
-              </Chip>
-            ))}
-          </div>
+          </button>
+        )}
 
+        {/* 5. Elenco compatto dei materiali Studio generati (clic = apre Modale ampia NotebookLM) */}
+        {artifacts.length > 0 && (
+          <section className="flex flex-col gap-1.5 shrink-0">
+            <span className="text-xs font-semibold text-text-muted">
+              {t('studio.artifactsHeading', { count: artifacts.length })}
+            </span>
+
+            {artifacts.map((art) => {
+              const KindIcon =
+                art.kind === 'mindmap'
+                  ? GitBranch
+                  : art.kind === 'quiz'
+                    ? HelpCircle
+                    : FileText;
+              return (
+                <div
+                  key={art.id}
+                  data-testid="studio-artifact-card"
+                  className="rounded-xl border border-border bg-surface hover:bg-surface-muted flex items-center gap-1 px-2 py-1"
+                >
+                  <button
+                    type="button"
+                    data-testid="studio-open-artifact-modal"
+                    aria-label={t('studio.openViewerAria', { title: art.title })}
+                    onClick={() => setOpenViewer({ type: 'artifact', artifactId: art.id })}
+                    className="min-h-touch flex-grow min-w-0 flex items-center gap-2.5 text-left bg-transparent border-0 cursor-pointer text-text px-1"
+                  >
+                    <KindIcon size={16} strokeWidth={2} className="text-ink shrink-0" />
+                    <span className="min-w-0 flex-grow flex flex-col">
+                      <span className="text-xs font-semibold truncate">{art.title}</span>
+                      <span className="text-[11px] text-text-muted truncate">
+                        {art.rangeLabel}
+                      </span>
+                    </span>
+                    <Maximize2
+                      size={14}
+                      strokeWidth={2}
+                      className="text-text-muted shrink-0"
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="studio-delete-artifact"
+                    aria-label={t('studio.deleteArtifactAria', { title: art.title })}
+                    onClick={() => void handleDeleteArtifact(art.id)}
+                    className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-danger cursor-pointer shrink-0"
+                  >
+                    <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+        )}
+
+        {/* 6. Streaming selezione e barra domanda pulita in fondo */}
+        <div className="mt-auto pt-2 border-t border-border">
+          <AiPanelContent
+            documentId={documentId}
+            documentLanguage={documentLanguage}
+            chapterTitle={chapterTitle}
+            selectedQuote={selectedQuote}
+            initialAction={initialAction}
+            aiKeys={aiKeys}
+            defaultResponseLanguage={overrideReplyLang}
+            externalModel={effectiveModel}
+            externalReplyLang={overrideReplyLang}
+            getActiveSectionText={() => extractedRangeText || getActiveSectionText()}
+            onSaveAsNote={onSaveAsNote}
+            onConfirmCard={onConfirmCard}
+            onClose={onClose}
+            hideHeader
+            compactStudioMode
+          />
+        </div>
+      </div>
+
+      {/* --- TAB 2: QUADERNO INLINE (Sottolineature + Carte + Note contestuali, mantenuto montato) --- */}
+      <div
+        data-testid="studio-notebook-view"
+        className={
+          activeTab === 'notebook'
+            ? 'flex flex-col gap-3.5 overflow-y-auto pr-0.5 flex-grow'
+            : 'hidden'
+        }
+      >
+        {/* Filtri categoria + filtro rapido Pagina corrente */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Chip
+            active={notebookSectionFilter === 'all'}
+            onClick={() => setNotebookSectionFilter('all')}
+          >
+            {t('studio.filterAllItems')}
+          </Chip>
+          <Chip
+            active={notebookSectionFilter === 'highlights'}
+            data-testid="notebook-filter-highlights"
+            onClick={() => setNotebookSectionFilter('highlights')}
+          >
+            {t('studio.filterHighlightsChip', { count: highlights.length })}
+          </Chip>
+          <Chip
+            active={notebookSectionFilter === 'cards'}
+            data-testid="notebook-filter-cards"
+            onClick={() => setNotebookSectionFilter('cards')}
+          >
+            {t('studio.filterCardsChip', { count: activeBookCards.length })}
+          </Chip>
+          <Chip
+            active={notebookSectionFilter === 'notes'}
+            data-testid="notebook-filter-notes"
+            onClick={() => setNotebookSectionFilter('notes')}
+          >
+            {t('studio.filterNotesChip', { count: notes.length })}
+          </Chip>
+          <Chip
+            active={onlyCurrentPage}
+            data-testid="notebook-filter-current-page"
+            onClick={() => setOnlyCurrentPage((v) => !v)}
+          >
+            <MapPin size={12} strokeWidth={2} aria-hidden="true" />
+            <span>
+              {t('studio.filterCurrentPageOnly', { unit: currentUnitContext.shortLabel })}
+            </span>
+          </Chip>
+        </div>
+
+        {/* Sottolineature */}
+        {showHighlightsSection && (
           <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Chip active={colorFilter === 'all'} onClick={() => onChangeColorFilter('all')}>
+                {t('annotations.filterAll')}
+              </Chip>
+              {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
+                <Chip
+                  key={col}
+                  active={colorFilter === col}
+                  onClick={() => onChangeColorFilter(col)}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-2.5 h-2.5 rounded-full inline-block"
+                    style={{ backgroundColor: HIGHLIGHT_SWATCHES[col].solid }}
+                  />
+                  <span>{t(`annotations.colors.${col}`)}</span>
+                </Chip>
+              ))}
+            </div>
+
             <span className="text-xs font-semibold text-text-muted">
               {t('annotations.tabHighlights', { count: filteredHighlights.length })}
             </span>
 
             {filteredHighlights.length === 0 ? (
-              <p className="m-0 text-xs text-text-muted py-2">
+              <p className="m-0 text-xs text-text-muted py-1.5">
                 {highlights.length === 0
                   ? t('annotations.emptyHighlights')
                   : t('annotations.emptyColorHighlights')}
@@ -1184,16 +1451,176 @@ export function StudioWorkspacePanel({
               })
             )}
           </div>
+        )}
 
+        {/* Flashcard salvate del libro (sempre consultabili e modificabili nel lettore!) */}
+        {showCardsSection && (notebookSectionFilter === 'cards' || activeBookCards.length > 0) && (
+          <div className="pt-2 border-t border-border flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-text-muted">
+                {t('studio.filterCardsChip', { count: filteredCards.length })}
+              </span>
+              {activeBookCards.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOpenViewer({ type: 'saved_cards' })}
+                  className="min-h-touch px-2.5 rounded-md bg-transparent border-0 text-xs font-semibold text-ink cursor-pointer inline-flex items-center gap-1"
+                >
+                  <Maximize2 size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>{t('studio.reviewDeckButton')}</span>
+                </button>
+              )}
+            </div>
+
+            {filteredCards.length === 0 ? (
+              <p className="m-0 text-xs text-text-muted py-1">{t('studio.emptyBookCards')}</p>
+            ) : (
+              filteredCards.map((card, cardIdx) => {
+                const isEditingC = editingCardId === card.id;
+                const cardLocLabel =
+                  card.locationLabel ||
+                  describeHighlightLocation(card.locator, (p) =>
+                    t('reader.searchPageResult', { page: p })
+                  );
+
+                return (
+                  <div
+                    key={card.id}
+                    data-testid="notebook-card-item"
+                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-2"
+                  >
+                    {isEditingC ? (
+                      <div className="flex flex-col gap-2">
+                        <input
+                          type="text"
+                          data-testid="notebook-edit-card-front"
+                          aria-label={`${t('ai.cardFrontLabel')} ${cardIdx + 1}`}
+                          value={editingCardFront}
+                          onChange={(e) => setEditingCardFront(e.target.value)}
+                          className="min-h-touch px-2.5 rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                        />
+                        <textarea
+                          rows={2}
+                          data-testid="notebook-edit-card-back"
+                          aria-label={`${t('ai.cardBackLabel')} ${cardIdx + 1}`}
+                          value={editingCardBack}
+                          onChange={(e) => setEditingCardBack(e.target.value)}
+                          className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingCardId(null)}
+                            className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                          >
+                            {t('studio.cancelInlineEdit')}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="notebook-save-card-edit"
+                            disabled={!editingCardFront.trim() || !editingCardBack.trim()}
+                            onClick={() => {
+                              void onUpdateCard?.(
+                                card,
+                                editingCardFront.trim(),
+                                editingCardBack.trim()
+                              );
+                              setEditingCardId(null);
+                            }}
+                            className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {t('studio.saveInlineEdit')}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onJumpToCard?.(card)}
+                          className="min-h-touch flex-grow min-w-0 flex flex-col gap-1 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
+                        >
+                          <span className="text-xs font-semibold text-text leading-snug">
+                            {card.front}
+                          </span>
+                          <span className="text-xs text-text-muted leading-relaxed line-clamp-3">
+                            {card.back}
+                          </span>
+                          {cardLocLabel && (
+                            <span className="text-[11px] font-semibold text-ink">
+                              {cardLocLabel} ↗
+                            </span>
+                          )}
+                        </button>
+
+                        {onUpdateCard && (
+                          <button
+                            type="button"
+                            data-testid="notebook-edit-card-button"
+                            aria-label={`${t('studio.editCardAria')} ${cardIdx + 1}`}
+                            onClick={() => {
+                              setEditingCardId(card.id);
+                              setEditingCardFront(card.front);
+                              setEditingCardBack(card.back);
+                            }}
+                            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                          >
+                            <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                          </button>
+                        )}
+
+                        {onDeleteCard && (
+                          <Button
+                            variant="ghost"
+                            iconOnly
+                            aria-label={`${t('studio.deleteCardAria')} ${cardIdx + 1}`}
+                            onClick={() => onDeleteCard(card.id)}
+                          >
+                            <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Note libere con contesto pagina leggero attivabile/disattivabile */}
+        {showNotesSection && (
           <div className="pt-2 border-t border-border flex flex-col gap-2.5">
             <span className="text-xs font-semibold text-text-muted">
-              {t('annotations.tabNotes', { count: notes.length })}
+              {t('annotations.tabNotes', { count: filteredNotes.length })}
             </span>
 
             <form
               onSubmit={(e) => void handleNotebookFreeNoteSubmit(e)}
               className="flex flex-col gap-2"
             >
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="notebook-note-context-toggle"
+                  title={t('studio.noteContextToggleAria')}
+                  aria-pressed={attachNoteToCurrentUnit}
+                  onClick={() => setAttachNoteToCurrentUnit((v) => !v)}
+                  className={`min-h-touch px-2.5 rounded-pill border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                    attachNoteToCurrentUnit
+                      ? 'bg-surface-muted border-ink text-ink font-semibold'
+                      : 'bg-surface border-border text-text-muted'
+                  }`}
+                >
+                  <MapPin size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    {attachNoteToCurrentUnit
+                      ? t('studio.noteContextActive', { unit: currentUnitContext.shortLabel })
+                      : t('studio.noteContextDetached')}
+                  </span>
+                </button>
+              </div>
+
               <label htmlFor={freeNoteInputId} className="sr-only">
                 {t('annotations.freeNotePlaceholder')}
               </label>
@@ -1213,12 +1640,12 @@ export function StudioWorkspacePanel({
               </div>
             </form>
 
-            {notes.length === 0 ? (
+            {filteredNotes.length === 0 ? (
               <p className="m-0 text-xs text-text-muted py-1">
                 {t('documentDetail.tabs.emptyNotes')}
               </p>
             ) : (
-              notes.map((n, noteIdx) => {
+              filteredNotes.map(({ note: n, citation, cleanBody }, noteIdx) => {
                 const isEditing = editingNoteId === n.id;
                 return (
                   <div
@@ -1260,9 +1687,24 @@ export function StudioWorkspacePanel({
                       </>
                     ) : (
                       <div className="flex items-start justify-between gap-1.5">
-                        <p className="m-0 text-xs text-text whitespace-pre-wrap leading-relaxed py-1 flex-grow min-w-0">
-                          {n.body}
-                        </p>
+                        <div className="flex-grow min-w-0 flex flex-col gap-1.5 py-0.5">
+                          {citation && (
+                            <div>
+                              <button
+                                type="button"
+                                data-testid="notebook-note-page-badge"
+                                onClick={() => onJumpCitation(citation)}
+                                className="min-h-touch min-w-touch px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
+                              >
+                                <MapPin size={12} strokeWidth={2} aria-hidden="true" />
+                                <span>{citation.label} ↗</span>
+                              </button>
+                            </div>
+                          )}
+                          <p className="m-0 text-xs text-text whitespace-pre-wrap leading-relaxed">
+                            {cleanBody}
+                          </p>
+                        </div>
                         <button
                           type="button"
                           data-testid="notebook-edit-note-button"
@@ -1290,23 +1732,126 @@ export function StudioWorkspacePanel({
               })
             )}
           </div>
+        )}
 
-          <div className="mt-auto pt-2 border-t border-border flex justify-end">
-            <a
-              href={buildDocumentMarkdownExportUrl(documentId)}
-              download
-              className="min-h-touch px-3.5 rounded-lg bg-surface text-text border border-border-strong no-underline text-xs font-semibold inline-flex items-center gap-2 hover:bg-surface-muted"
-            >
-              <FileDown size={15} strokeWidth={2} aria-hidden="true" />
-              <span>{t('annotations.exportMarkdown')}</span>
-            </a>
-          </div>
+        <div className="mt-auto pt-2 border-t border-border flex justify-end">
+          <a
+            href={buildDocumentMarkdownExportUrl(documentId)}
+            download
+            className="min-h-touch px-3.5 rounded-lg bg-surface text-text border border-border-strong no-underline text-xs font-semibold inline-flex items-center gap-2 hover:bg-surface-muted"
+          >
+            <FileDown size={15} strokeWidth={2} aria-hidden="true" />
+            <span>{t('annotations.exportMarkdown')}</span>
+          </a>
         </div>
-      )}
+      </div>
+
+      {/* --- POPUP MODALE CENTRATO «IMPOSTAZIONI STUDIO AI» (⚙️) --- */}
+      <Dialog.Root open={aiSettingsOpen} onOpenChange={setAiSettingsOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-overlay z-[60]" />
+          <Dialog.Content
+            data-testid="studio-ai-settings-modal"
+            className="fixed z-[70] left-3 right-3 bottom-3 top-auto sidebar:left-1/2 sidebar:right-auto sidebar:bottom-auto sidebar:top-1/2 sidebar:w-[min(92vw,440px)] sidebar:-translate-x-1/2 sidebar:-translate-y-1/2 bg-paper text-text border border-border-strong rounded-2xl shadow-floating p-5 flex flex-col gap-4 focus:outline-none"
+          >
+            <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-border">
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <Dialog.Title className="m-0 text-lg font-bold text-text">
+                  {t('studio.aiSettingsTitle')}
+                </Dialog.Title>
+                <Dialog.Description className="m-0 text-xs text-text-muted leading-snug">
+                  {t('studio.aiSettingsDescription')}
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <Button variant="ghost" iconOnly aria-label={t('reader.close')}>
+                  <X size={19} strokeWidth={2} aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-surface border border-border">
+              <span
+                data-testid="ai-provider-badge"
+                className="text-xs font-semibold text-text px-2.5 py-1 rounded-pill bg-surface-muted border border-border"
+              >
+                {activeProvider
+                  ? t('ai.providerBadge', { provider: PROVIDER_DISPLAY[activeProvider] })
+                  : t('ai.noKeyBadge')}
+              </span>
+              <Link
+                to="/profile"
+                onClick={() => setAiSettingsOpen(false)}
+                className="min-h-touch px-2.5 inline-flex items-center text-xs font-semibold text-ink underline"
+              >
+                {t('studio.manageApiKeysLink')}
+              </Link>
+            </div>
+
+            {hasAnyKey && availableModels.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor={settingsModelSelectId}
+                  className="text-xs font-semibold text-text"
+                >
+                  {t('profile.defaultModelLabel')}
+                </label>
+                <select
+                  id={settingsModelSelectId}
+                  data-testid="ai-panel-model-select"
+                  value={effectiveModel}
+                  onChange={(e) => setOverrideModel(e.target.value)}
+                  className="min-h-touch w-full px-3 rounded-lg border border-border-strong bg-surface text-sm text-text"
+                >
+                  {availableModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold text-text">
+                {t('ai.responseLanguageLabel')}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { value: 'ui', label: t('ai.langUi') },
+                    { value: 'content', label: t('ai.langContent') },
+                    { value: 'it', label: t('ai.langIt') },
+                    { value: 'en', label: t('ai.langEn') },
+                  ] as const
+                ).map((opt) => (
+                  <Chip
+                    key={opt.value}
+                    active={overrideReplyLang === opt.value}
+                    onClick={() => setOverrideReplyLang(opt.value)}
+                  >
+                    {opt.label}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <p className="m-0 text-xs text-text-muted leading-relaxed">
+              {t('ai.privacyFooter', { lang: activeLangDisplay })}
+            </p>
+
+            <div className="flex justify-end pt-1">
+              <Button variant="primary" onClick={() => setAiSettingsOpen(false)}>
+                {t('studio.doneButton')}
+              </Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {/* --- MODALE AMPIA CENTRATA «STUDIO VIEWER» IN STILE NOTEBOOKLM --- */}
       <Dialog.Root
-        open={openViewer !== null && (openViewer.type === 'deck' || activeModalArtifact !== null)}
+        open={isViewerModalOpen}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             setOpenViewer(null);
@@ -1325,11 +1870,7 @@ export function StudioWorkspacePanel({
                 <Dialog.Title className="m-0 text-lg sidebar:text-xl font-bold text-text truncate">
                   {viewerModalTitle}
                 </Dialog.Title>
-                <span className="text-xs text-text-muted">
-                  {openViewer?.type === 'deck'
-                    ? computedRangeMeta.label
-                    : activeModalArtifact?.rangeLabel}
-                </span>
+                <span className="text-xs text-text-muted">{viewerModalSubtitle}</span>
               </div>
 
               <Dialog.Close asChild>
@@ -1341,10 +1882,7 @@ export function StudioWorkspacePanel({
 
             <div className="overflow-y-auto pr-1 flex flex-col gap-4">
               {openViewer?.type === 'deck' && (
-                <section
-                  data-testid="studio-proposed-deck"
-                  className="flex flex-col gap-3.5"
-                >
+                <section data-testid="studio-proposed-deck" className="flex flex-col gap-3.5">
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     <button
                       type="button"
@@ -1460,6 +1998,21 @@ export function StudioWorkspacePanel({
                 </section>
               )}
 
+              {openViewer?.type === 'saved_cards' && (
+                <SavedBookCardsModalBody
+                  cards={activeBookCards}
+                  renderKind={renderKind}
+                  currentUnit={currentUnit}
+                  currentUnitLabel={currentUnitContext.shortLabel}
+                  onJumpToCard={(card) => {
+                    setOpenViewer(null);
+                    onJumpToCard?.(card);
+                  }}
+                  onUpdateCard={onUpdateCard}
+                  onDeleteCard={onDeleteCard}
+                />
+              )}
+
               {activeModalArtifact?.kind === 'summary' && (
                 <SummaryArtifactBody
                   payload={activeModalArtifact.payload as SummaryPayload}
@@ -1512,6 +2065,203 @@ export function StudioWorkspacePanel({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+    </div>
+  );
+}
+
+function SavedBookCardsModalBody({
+  cards,
+  renderKind,
+  currentUnit,
+  currentUnitLabel,
+  onJumpToCard,
+  onUpdateCard,
+  onDeleteCard,
+}: {
+  cards: CardItem[];
+  renderKind: 'pdf' | 'ebook' | 'media';
+  currentUnit: number;
+  currentUnitLabel: string;
+  onJumpToCard: (card: CardItem) => void;
+  onUpdateCard?: (card: CardItem, front: string, back: string) => Promise<void>;
+  onDeleteCard?: (cardId: string) => void;
+}) {
+  const { t } = useI18n();
+  const [pageOnly, setPageOnly] = useState(false);
+  const [hideBacks, setHideBacks] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [frontDraft, setFrontDraft] = useState('');
+  const [backDraft, setBackDraft] = useState('');
+
+  const visibleCards = useMemo(() => {
+    if (!pageOnly) {
+      return cards;
+    }
+    return cards.filter((c) => doesLocatorMatchCurrentUnit(c.locator, renderKind, currentUnit));
+  }, [cards, currentUnit, pageOnly, renderKind]);
+
+  return (
+    <div data-testid="studio-saved-cards-modal-view" className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Chip active={!pageOnly} onClick={() => setPageOnly(false)}>
+            {t('studio.filterAllItems')} ({cards.length})
+          </Chip>
+          <Chip active={pageOnly} onClick={() => setPageOnly((v) => !v)}>
+            {t('studio.filterCurrentPageOnly', { unit: currentUnitLabel })}
+          </Chip>
+        </div>
+
+        <button
+          type="button"
+          data-testid="studio-toggle-card-backs"
+          onClick={() => {
+            setHideBacks((v) => !v);
+            setRevealedIds({});
+          }}
+          className="min-h-touch px-3 rounded-lg border border-border bg-surface text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          {hideBacks ? (
+            <>
+              <Eye size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('studio.showCardBacks')}</span>
+            </>
+          ) : (
+            <>
+              <EyeOff size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('studio.hideCardBacks')}</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {visibleCards.length === 0 ? (
+        <p className="m-0 text-sm text-text-muted py-4 text-center">{t('studio.emptyBookCards')}</p>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {visibleCards.map((card, idx) => {
+            const locLabel =
+              card.locationLabel ||
+              describeHighlightLocation(card.locator, (p) =>
+                t('reader.searchPageResult', { page: p })
+              );
+            const isEditing = editingId === card.id;
+            const isBackVisible = !hideBacks || Boolean(revealedIds[card.id]);
+
+            return (
+              <div
+                key={card.id}
+                className="p-3.5 rounded-xl bg-surface border border-border flex flex-col gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    {card.type === 'cloze'
+                      ? t('annotations.cardTypeCloze')
+                      : t('annotations.cardTypeQa')}
+                  </span>
+
+                  <div className="flex items-center gap-1">
+                    {locLabel && (
+                      <button
+                        type="button"
+                        onClick={() => onJumpToCard(card)}
+                        className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer"
+                      >
+                        {locLabel} ↗
+                      </button>
+                    )}
+                    {onUpdateCard && !isEditing && (
+                      <button
+                        type="button"
+                        aria-label={`${t('studio.editCardAria')} ${idx + 1}`}
+                        onClick={() => {
+                          setEditingId(card.id);
+                          setFrontDraft(card.front);
+                          setBackDraft(card.back);
+                        }}
+                        className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer"
+                      >
+                        <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    )}
+                    {onDeleteCard && (
+                      <Button
+                        variant="ghost"
+                        iconOnly
+                        aria-label={`${t('studio.deleteCardAria')} ${idx + 1}`}
+                        onClick={() => onDeleteCard(card.id)}
+                      >
+                        <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {isEditing ? (
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="text"
+                      aria-label={`${t('ai.cardFrontLabel')} ${idx + 1}`}
+                      value={frontDraft}
+                      onChange={(e) => setFrontDraft(e.target.value)}
+                      className="min-h-touch px-3 rounded-md border border-border-strong bg-paper text-sm font-medium text-text"
+                    />
+                    <textarea
+                      rows={3}
+                      aria-label={`${t('ai.cardBackLabel')} ${idx + 1}`}
+                      value={backDraft}
+                      onChange={(e) => setBackDraft(e.target.value)}
+                      className="p-2.5 rounded-md border border-border-strong bg-paper text-sm text-text resize-none"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                      >
+                        {t('studio.cancelInlineEdit')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!frontDraft.trim() || !backDraft.trim()}
+                        onClick={() => {
+                          void onUpdateCard?.(card, frontDraft.trim(), backDraft.trim());
+                          setEditingId(null);
+                        }}
+                        className="min-h-touch px-3.5 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('studio.saveInlineEdit')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <strong className="text-sm font-semibold text-text leading-snug">
+                      {card.front}
+                    </strong>
+                    {isBackVisible ? (
+                      <p className="m-0 p-2.5 rounded-lg bg-paper border border-border text-xs text-text leading-relaxed whitespace-pre-wrap">
+                        {card.back}
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRevealedIds((prev) => ({ ...prev, [card.id]: true }))
+                        }
+                        className="min-h-touch px-3 rounded-lg border border-dashed border-border-strong bg-surface-muted text-xs font-medium text-ink cursor-pointer"
+                      >
+                        {t('studio.revealBackHint')}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

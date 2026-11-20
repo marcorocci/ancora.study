@@ -268,9 +268,10 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 ### A. Layout a 3 colonne + Modale ampia «Studio Viewer» stile NotebookLM (`F-100`, `F-107`)
 - [ ] Apri un libro multipagina (es. *Introduction to Algorithms*) su PC (`>= 1024 px`):
   - [ ] verifica le **3 colonne affiancate**: **Indice + Ricerca** a sinistra, **Libro** al centro, **Studio AI + Quaderno** snello a destra;
-  - [ ] verifica che sia il pulsante **Indice** sia il pulsante **AI** nella barra superiore funzionino come **toggle apri/chiudi** per le rispettive colonne laterali, e che il doppio clic su una parola al centro selezioni solo la parola senza attivare il full screen;
-  - [ ] nello Studio AI clicca l'icona ingranaggio **`⚙️`** per verificare che modello AI e lingua di risposta siano raccolti lì senza appesantire il pannello;
-  - [ ] clicca **`Aa`** in alto per cambiare tema e zoom dal popover ancorato, e verifica nella scheda **Quaderno** la modifica inline delle note (`F-107`).
+  - [ ] verifica che i pulsanti **Indice**, **Sottolineature e note** e **AI** funzionino come **toggle apri/chiudi** delle rispettive colonne e che il cambio scheda **Studio AI ↔ Quaderno** sia istantaneo senza sfarfallii o ricalcoli;
+  - [ ] fai doppio clic su una parola anche vicina al margine destro della riga: la parola viene selezionata senza cambiare pagina; poi fai **1 clic** sul foglio: la selezione e il menu di traduzione scompaiono senza attivare il full screen, mentre un **2° clic** successivo nasconde/mostra le barre;
+  - [ ] clicca l'icona ingranaggio **`⚙️`** per aprire il **popup centrato Impostazioni Studio AI** (Modello, Provider, Lingua risposta);
+  - [ ] nel **Quaderno** verifica i filtri (`Tutto`, `Sottolineature`, `Carte`, `Note`, `Solo p. X`), le **flashcard salvate del libro** consultabili anche nel lettore e la creazione di una **nota libera legata alla pagina corrente** (`📍 Legata a p. X` con badge cliccabile `p. X ↗`, `F-107`).
 - [ ] Apri lo stesso libro su smartphone (`390 px`): verifica che indice, `Aa`, sottolineature e Studio AI restino comodi fogli dal basso (`BottomSheet`) usabili con il pollice (`NF-30`).
 
 ### B. Pillola compatta dell'Ambito AI e Guardrail contro l'invio dell'intero libro (`F-101`, `NF-46`)

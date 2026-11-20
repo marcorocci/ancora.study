@@ -8,6 +8,7 @@ import {
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   forwardRef,
+  memo,
   type MouseEvent,
   type TouchEvent,
   useCallback,
@@ -53,18 +54,26 @@ export interface PdfReaderHandle {
 }
 
 const RANGE_CHUNK_SIZE = 65536;
+const EMPTY_HIGHLIGHTS: HighlightItem[] = [];
 
 /**
  * Trasporto Range diretto verso URL firmati S3 / Garage (NF-21, NF-26):
- * evita la GET iniziale non-ranged da 200 MB e invia esclusivamente richieste HTTP Range da 64 KB.
+ * evita la GET iniziale non-ranged da 200 MB, invia esclusivamente richieste HTTP Range da 64 KB
+ * e consente di aggiornare in-place l'URL firmato ogni 4 minuti senza mai ricaricare il documento.
  */
 class S3PdfRangeTransport extends PDFDataRangeTransport {
-  private readonly url: string;
+  private url: string;
   private readonly controllers = new Set<AbortController>();
 
   constructor(length: number, url: string) {
     super(length, null, false);
     this.url = url;
+  }
+
+  updateUrl(nextUrl: string): void {
+    if (nextUrl) {
+      this.url = nextUrl;
+    }
   }
 
   override requestDataRange(begin: number, end: number): void {
@@ -122,6 +131,8 @@ interface PdfReaderViewProps {
   onTocReady: (toc: TocItem[]) => void;
   onContentReady?: () => void;
   onToggleChrome: () => void;
+  hasActiveOverlay?: boolean;
+  onDismissActiveOverlay?: () => void;
   onSelectionCapture?: (selection: {
     quote: string;
     locator: PdfHighlightLocator;
@@ -160,6 +171,8 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       onTocReady,
       onContentReady,
       onToggleChrome,
+      hasActiveOverlay = false,
+      onDismissActiveOverlay,
       onSelectionCapture,
       onHighlightClick,
       pageLabelTemplate,
@@ -168,6 +181,9 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
     ref
   ) {
     const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
+    const rangeTransportRef = useRef<S3PdfRangeTransport | null>(null);
+    const signedUrlRef = useRef(signedUrl);
+    signedUrlRef.current = signedUrl;
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const touchStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -176,16 +192,25 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
     const [firstPageRendered, setFirstPageRendered] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
 
+    const docSourceKey = useMemo(() => signedUrl.split('?')[0] || signedUrl, [signedUrl]);
+
+    // Aggiorna l'URL firmato S3 in-place al rinnovo periodico senza ricaricare pdfDoc né cambiare pagina
+    useEffect(() => {
+      rangeTransportRef.current?.updateUrl(signedUrl);
+    }, [signedUrl]);
+
     // NF-21 & NF-26: carica il PDF via Range Request (chunk da 64 KB) senza scaricare tutto il file!
     useEffect(() => {
       let cancelled = false;
       setLoadError(null);
       setFirstPageRendered(false);
 
+      const activeUrl = signedUrlRef.current;
       const rangeTransport =
         sizeBytes > RANGE_CHUNK_SIZE * 2
-          ? new S3PdfRangeTransport(sizeBytes, signedUrl)
+          ? new S3PdfRangeTransport(sizeBytes, activeUrl)
           : undefined;
+      rangeTransportRef.current = rangeTransport ?? null;
 
       const loadingTask = getDocument(
         rangeTransport
@@ -197,7 +222,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
               disableStream: true,
             }
           : {
-              url: signedUrl,
+              url: activeUrl,
               rangeChunkSize: RANGE_CHUNK_SIZE,
               disableAutoFetch: true,
               disableStream: true,
@@ -261,6 +286,9 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       return () => {
         cancelled = true;
         rangeTransport?.abort();
+        if (rangeTransportRef.current === rangeTransport) {
+          rangeTransportRef.current = null;
+        }
         void loadingTask.destroy();
         const prev = pdfDocRef.current;
         pdfDocRef.current = null;
@@ -269,7 +297,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         }
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [signedUrl, sizeBytes]);
+    }, [docSourceKey, sizeBytes]);
 
     // Emette posizione pagina e percentuale verso il componente padre (F-22, F-23)
     useEffect(() => {
@@ -422,57 +450,107 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       onContentReadyRef.current?.();
     }, []);
 
-    const chromeClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const hasActiveOverlayRef = useRef(hasActiveOverlay);
+    hasActiveOverlayRef.current = hasActiveOverlay;
+    const onDismissActiveOverlayRef = useRef(onDismissActiveOverlay);
+    onDismissActiveOverlayRef.current = onDismissActiveOverlay;
+
+    const pointerDownRef = useRef<{
+      x: number;
+      y: number;
+      hadOverlayOrSelection: boolean;
+    }>({ x: 0, y: 0, hadOverlayOrSelection: false });
+
+    const singleClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     useEffect(() => {
       return () => {
-        if (chromeClickTimerRef.current) {
-          clearTimeout(chromeClickTimerRef.current);
+        if (singleClickTimerRef.current) {
+          clearTimeout(singleClickTimerRef.current);
         }
       };
     }, []);
 
-    const cancelPendingChromeToggle = () => {
-      if (chromeClickTimerRef.current) {
-        clearTimeout(chromeClickTimerRef.current);
-        chromeClickTimerRef.current = null;
+    const cancelPendingSingleClick = () => {
+      if (singleClickTimerRef.current) {
+        clearTimeout(singleClickTimerRef.current);
+        singleClickTimerRef.current = null;
       }
+    };
+
+    const handleSurfaceMouseDown = (e: MouseEvent<HTMLDivElement>) => {
+      const sel = window.getSelection();
+      const hadNativeSelection = Boolean(
+        sel && !sel.isCollapsed && sel.toString().trim().length > 0
+      );
+      pointerDownRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        hadOverlayOrSelection: Boolean(hasActiveOverlayRef.current || hadNativeSelection),
+      };
     };
 
     const handleSurfaceClick = (e: MouseEvent<HTMLDivElement>) => {
       if (e.detail > 1) {
-        cancelPendingChromeToggle();
+        cancelPendingSingleClick();
+        return;
+      }
+      const moved = Math.hypot(
+        e.clientX - pointerDownRef.current.x,
+        e.clientY - pointerDownRef.current.y
+      );
+      if (moved > 5) {
+        cancelPendingSingleClick();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target?.dataset.highlightId || target?.closest('a')) {
+        return;
+      }
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+        cancelPendingSingleClick();
+        return;
+      }
+      // Regola «1° clic pulisce, 2° clic agisce»: se c'era una selezione o menu/popover aperto,
+      // il primo clic deseleziona e chiude il menu senza fare fullscreen né cambiare pagina.
+      if (pointerDownRef.current.hadOverlayOrSelection || hasActiveOverlayRef.current) {
+        cancelPendingSingleClick();
+        window.getSelection()?.removeAllRanges();
+        onDismissActiveOverlayRef.current?.();
         return;
       }
       if (layout !== 'paginated') {
         return;
       }
-      const sel = window.getSelection();
-      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
-        cancelPendingChromeToggle();
-        return;
-      }
-      const target = e.target as HTMLElement | null;
-      if (target?.dataset.highlightId) {
-        return;
-      }
+      const clickedOnTextSpan = Boolean(target?.closest('[data-char-start]'));
       const rect = e.currentTarget.getBoundingClientRect();
       const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
-      if (ratio <= 0.25) {
-        prevPage();
-      } else if (ratio >= 0.75) {
-        nextPage();
-      } else {
-        cancelPendingChromeToggle();
-        chromeClickTimerRef.current = setTimeout(() => {
-          chromeClickTimerRef.current = null;
-          const activeSel = window.getSelection();
-          if (activeSel && !activeSel.isCollapsed && activeSel.toString().trim().length > 0) {
-            return;
-          }
+      const action: 'prev' | 'next' | 'chrome' =
+        !clickedOnTextSpan && ratio <= 0.1
+          ? 'prev'
+          : !clickedOnTextSpan && ratio >= 0.9
+            ? 'next'
+            : 'chrome';
+
+      cancelPendingSingleClick();
+      singleClickTimerRef.current = setTimeout(() => {
+        singleClickTimerRef.current = null;
+        const activeSel = window.getSelection();
+        if (
+          (activeSel && !activeSel.isCollapsed && activeSel.toString().trim().length > 0) ||
+          hasActiveOverlayRef.current
+        ) {
+          return;
+        }
+        if (action === 'prev') {
+          prevPage();
+        } else if (action === 'next') {
+          nextPage();
+        } else {
           onToggleChrome();
-        }, 250);
-      }
+        }
+      }, 240);
     };
 
     const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
@@ -538,8 +616,9 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         tabIndex={0}
         data-testid="pdf-reader-viewport"
         data-first-page-ready={firstPageRendered ? 'true' : 'false'}
+        onMouseDown={handleSurfaceMouseDown}
         onClick={handleSurfaceClick}
-        onDoubleClick={cancelPendingChromeToggle}
+        onDoubleClick={cancelPendingSingleClick}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         className="w-full h-full flex-grow overflow-auto flex flex-col items-center py-4 px-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
@@ -547,7 +626,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       >
         {layout === 'paginated' && numPages > 0 ? (
           <PdfPageSurface
-            key={`paginated-${currentPage}`}
+            key="paginated-surface"
             pdfDoc={pdfDocRef.current}
             pageNumber={currentPage}
             zoomScale={zoomScale}
@@ -555,7 +634,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
             isPrimaryCanvas
             eagerLoad
             containerRef={scrollContainerRef}
-            pageHighlights={highlightsByPage.get(currentPage) ?? []}
+            pageHighlights={highlightsByPage.get(currentPage) ?? EMPTY_HIGHLIGHTS}
             onFirstRendered={handleFirstPageRendered}
             onSelectionCapture={onSelectionCapture}
             onHighlightClick={onHighlightClick}
@@ -572,7 +651,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                 isPrimaryCanvas={pageNumber === 1}
                 eagerLoad={pageNumber <= 2}
                 containerRef={scrollContainerRef}
-                pageHighlights={highlightsByPage.get(pageNumber) ?? []}
+                pageHighlights={highlightsByPage.get(pageNumber) ?? EMPTY_HIGHLIGHTS}
                 onFirstRendered={pageNumber === 1 ? handleFirstPageRendered : undefined}
                 onBecomeVisible={() => setCurrentPage(pageNumber)}
                 onSelectionCapture={onSelectionCapture}
@@ -586,7 +665,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
   }
 );
 
-function PdfPageSurface({
+const PdfPageSurface = memo(function PdfPageSurface({
   pdfDoc,
   pageNumber,
   zoomScale,
@@ -621,6 +700,9 @@ function PdfPageSurface({
   const textLayerRef = useRef<HTMLDivElement | null>(null);
 
   const [inView, setInView] = useState(eagerLoad);
+  const [containerWidth, setContainerWidth] = useState<number>(() =>
+    Math.max(280, (containerRef.current?.clientWidth ?? window.innerWidth) - 32)
+  );
   const [cssSize, setCssSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -636,6 +718,41 @@ function PdfPageSurface({
       setInView(true);
     }
   }, [eagerLoad]);
+
+  // Adatta la larghezza del foglio quando l'utente apre o chiude le colonne laterali (debounce 150ms)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) {
+      return;
+    }
+    const initialW = Math.max(280, el.clientWidth - 32);
+    setContainerWidth((prev) => (Math.abs(prev - initialW) >= 4 ? initialW : prev));
+
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (!w || w <= 0) {
+        return;
+      }
+      if (resizeTimer) {
+        clearTimeout(resizeTimer);
+      }
+      resizeTimer = setTimeout(() => {
+        const nextW = Math.max(280, Math.floor(w) - 32);
+        setContainerWidth((prev) => (Math.abs(prev - nextW) >= 4 ? nextW : prev));
+      }, 150);
+    });
+    observer.observe(el);
+    return () => {
+      if (resizeTimer) {
+        clearTimeout(resizeTimer);
+      }
+      observer.disconnect();
+    };
+  }, [containerRef]);
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -659,7 +776,7 @@ function PdfPageSurface({
     return () => observer.disconnect();
   }, [onBecomeVisible]);
 
-  // Rendering canvas + estrazione testo posizionata per selezione e TextQuoteSelector (F-30, F-31)
+  // Rendering canvas double-buffered (zero-flash al cambio pagina) + estrazione testo posizionata
   useEffect(() => {
     if (!inView || !pdfDoc || !canvasRef.current) {
       return;
@@ -674,12 +791,11 @@ function PdfPageSurface({
         if (cancelled) {
           return;
         }
-        const containerW = Math.max(
-          280,
-          (containerRef.current?.clientWidth ?? window.innerWidth) - 32
-        );
+        const liveW = containerRef.current?.clientWidth
+          ? Math.max(280, containerRef.current.clientWidth - 32)
+          : containerWidth;
         const unscaledViewport = page.getViewport({ scale: 1 });
-        const fitScale = Math.min(1.6, containerW / Math.max(1, unscaledViewport.width));
+        const fitScale = Math.min(1.6, liveW / Math.max(1, unscaledViewport.width));
         const effectiveScale = fitScale * zoomScale;
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
@@ -688,18 +804,48 @@ function PdfPageSurface({
 
         const cssW = Math.floor(cssViewport.width);
         const cssH = Math.floor(cssViewport.height);
-        canvas.width = Math.floor(renderViewport.width);
-        canvas.height = Math.floor(renderViewport.height);
-        canvas.style.width = `${cssW}px`;
-        canvas.style.height = `${cssH}px`;
-        setCssSize({ width: cssW, height: cssH });
+        const renderW = Math.floor(renderViewport.width);
+        const renderH = Math.floor(renderViewport.height);
 
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          renderTask = page.render({ canvasContext: ctx, viewport: renderViewport });
-          await renderTask.promise;
-          if (!cancelled) {
+        const visibleCtx = canvas.getContext('2d');
+        const canDoubleBuffer =
+          Boolean(visibleCtx) && typeof visibleCtx?.drawImage === 'function';
+
+        if (canDoubleBuffer && visibleCtx) {
+          const offscreen = document.createElement('canvas');
+          offscreen.width = renderW;
+          offscreen.height = renderH;
+          const offCtx = offscreen.getContext('2d');
+          if (offCtx) {
+            renderTask = page.render({ canvasContext: offCtx, viewport: renderViewport });
+            await renderTask.promise;
+            if (cancelled) {
+              return;
+            }
+            canvas.width = renderW;
+            canvas.height = renderH;
+            canvas.style.width = `${cssW}px`;
+            canvas.style.height = `${cssH}px`;
+            visibleCtx.drawImage(offscreen, 0, 0);
+            setCssSize((prev) =>
+              prev.width === cssW && prev.height === cssH ? prev : { width: cssW, height: cssH }
+            );
             onFirstRendered?.();
+          }
+        } else {
+          canvas.width = renderW;
+          canvas.height = renderH;
+          canvas.style.width = `${cssW}px`;
+          canvas.style.height = `${cssH}px`;
+          setCssSize((prev) =>
+            prev.width === cssW && prev.height === cssH ? prev : { width: cssW, height: cssH }
+          );
+          if (visibleCtx) {
+            renderTask = page.render({ canvasContext: visibleCtx, viewport: renderViewport });
+            await renderTask.promise;
+            if (!cancelled) {
+              onFirstRendered?.();
+            }
           }
         }
 
@@ -749,10 +895,14 @@ function PdfPageSurface({
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [inView, pdfDoc, pageNumber, zoomScale, containerRef, onFirstRendered]);
+  }, [inView, pdfDoc, pageNumber, zoomScale, containerWidth, containerRef, onFirstRendered]);
 
   // F-31: ricostruisce le coordinate delle sottolineature dal W3C TextQuoteSelector a ogni zoom/apertura!
   useEffect(() => {
+    if (pageHighlights.length === 0) {
+      setReconstructedRects((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      return;
+    }
     const layer = textLayerRef.current;
     if (!layer || !fullPageText || cssSize.width <= 0 || cssSize.height <= 0) {
       return;
@@ -1003,6 +1153,6 @@ function PdfPageSurface({
       )}
     </div>
   );
-}
+});
 
 export default PdfReaderView;

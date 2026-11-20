@@ -33,9 +33,8 @@ interface AiPanelProps {
   onClose: () => void;
   hideHeader?: boolean;
   compactStudioMode?: boolean;
-  settingsOpen?: boolean;
-  onModelChange?: (modelId: string) => void;
-  onReplyLanguageChange?: (langMode: string) => void;
+  externalModel?: string;
+  externalReplyLang?: string;
 }
 
 const PROVIDER_NAMES: Record<AiProviderId, string> = {
@@ -62,9 +61,8 @@ export function AiPanelContent({
   onClose,
   hideHeader = false,
   compactStudioMode = false,
-  settingsOpen = false,
-  onModelChange,
-  onReplyLanguageChange,
+  externalModel,
+  externalReplyLang,
 }: AiPanelProps) {
   const { t, locale } = useI18n();
   const questionInputId = useId();
@@ -107,11 +105,17 @@ export function AiPanelContent({
   }, [selectedQuote]);
 
   useEffect(() => {
-    setReplyLangMode(defaultResponseLanguage || 'ui');
-  }, [defaultResponseLanguage]);
+    setReplyLangMode(externalReplyLang || defaultResponseLanguage || 'ui');
+  }, [defaultResponseLanguage, externalReplyLang]);
 
   useEffect(() => {
-    if (!hasAnyKey || !activeProvider) {
+    if (externalModel !== undefined && externalModel !== '') {
+      setSelectedModel(externalModel);
+    }
+  }, [externalModel]);
+
+  useEffect(() => {
+    if (compactStudioMode || !hasAnyKey || !activeProvider) {
       setModels([]);
       return;
     }
@@ -126,14 +130,13 @@ export function AiPanelContent({
         if (!selectedModel && firstModel) {
           const next = aiKeys?.defaultModel ?? firstModel.id;
           setSelectedModel(next);
-          onModelChange?.(next);
         }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [activeProvider, aiKeys?.defaultModel, hasAnyKey, onModelChange, selectedModel]);
+  }, [activeProvider, aiKeys?.defaultModel, compactStudioMode, hasAnyKey, selectedModel]);
 
   useEffect(() => {
     return () => {
@@ -377,83 +380,25 @@ export function AiPanelContent({
         </div>
       )}
 
-      {/* Opzioni modello e lingua risposta: sempre visibili in modalità classica, oppure raccolte nel cassetto ⚙️ in compactStudioMode */}
-      {(!compactStudioMode || settingsOpen) && (
-        <div
-          data-testid={compactStudioMode ? 'studio-ai-settings-drawer' : undefined}
-          className={
-            compactStudioMode
-              ? 'p-3 rounded-xl bg-surface-muted border border-border flex flex-col gap-2.5'
-              : 'flex flex-col gap-2.5'
-          }
-        >
-          {compactStudioMode && (
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-text">{t('studio.aiOptionsAria')}</span>
-              <span
-                data-testid="ai-provider-badge"
-                className="text-[11px] text-text-muted px-2 py-0.5 border border-border rounded-pill bg-surface"
-              >
-                {activeProvider
-                  ? t('ai.providerBadge', { provider: PROVIDER_NAMES[activeProvider] })
-                  : t('ai.noKeyBadge')}
-              </span>
-            </div>
-          )}
-
-          {hasAnyKey && models.length > 0 && (
-            <div className="flex items-center gap-2">
-              <label htmlFor={modelSelectId} className="text-xs font-medium text-text-muted shrink-0">
-                {t('profile.defaultModelLabel')}
-              </label>
-              <select
-                id={modelSelectId}
-                data-testid="ai-panel-model-select"
-                value={selectedModel}
-                onChange={(e) => {
-                  setSelectedModel(e.target.value);
-                  onModelChange?.(e.target.value);
-                }}
-                className="min-h-touch flex-grow min-w-0 px-2.5 rounded-md border border-border-strong bg-surface text-xs text-text"
-              >
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {compactStudioMode && (
-            <>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-text-muted mr-1">{t('ai.responseLanguageLabel')}:</span>
-                {(
-                  [
-                    { value: 'ui', label: t('ai.langUi') },
-                    { value: 'content', label: t('ai.langContent') },
-                    { value: 'it', label: t('ai.langIt') },
-                    { value: 'en', label: t('ai.langEn') },
-                  ] as const
-                ).map((opt) => (
-                  <Chip
-                    key={opt.value}
-                    active={replyLangMode === opt.value}
-                    onClick={() => {
-                      setReplyLangMode(opt.value);
-                      onReplyLanguageChange?.(opt.value);
-                    }}
-                  >
-                    {opt.label}
-                  </Chip>
-                ))}
-              </div>
-              <span className="text-[11px] text-text-muted leading-snug">
-                {t('ai.privacyFooter', { lang: activeLangDisplay })}
-              </span>
-            </>
-          )}
+      {/* Selettore modello visibile qui solo nella modalità classica (in Studio è nel popup ⚙️) */}
+      {!compactStudioMode && hasAnyKey && models.length > 0 && (
+        <div className="flex items-center gap-2">
+          <label htmlFor={modelSelectId} className="text-xs font-medium text-text-muted shrink-0">
+            {t('profile.defaultModelLabel')}
+          </label>
+          <select
+            id={modelSelectId}
+            data-testid="ai-panel-model-select"
+            value={selectedModel}
+            onChange={(e) => setSelectedModel(e.target.value)}
+            className="min-h-touch flex-grow min-w-0 px-2.5 rounded-md border border-border-strong bg-surface text-xs text-text"
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
         </div>
       )}
 
