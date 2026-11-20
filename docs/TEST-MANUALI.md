@@ -258,3 +258,32 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
   - [ ] in **Richieste di rimozione** prova la procedura formale su un documento di test (*Registra e nascondi* → avviso email → *Ripristina contenuto* oppure *Rimuovi definitivamente*, `F-93`).
 - [ ] Fai rivedere i testi definitivi di `/privacy` e `/terms` prima dell'apertura esterna e verifica sulla VPS che `/var/log/ancora-backup.log` riporti ogni notte `[OK]` sia per `backup-restic.sh` (locale 14gg + storage esterno UE 30gg) sia per `restore-verify-restic.sh` (`NF-10`, `NF-40`).
 - [ ] Invita **5–10 beta tester reali** (amici e studenti) e monitora l'utilizzo reale per **2 settimane** consecutive azzerando ogni eventuale segnalazione bloccante prima del lancio pubblico.
+
+---
+
+## Fase 9 — Workspace di lettura a 3 colonne e Studio AI (`F-100`–`F-107`, `NF-46`, `ADR 0002`)
+
+**Obiettivo ("Fatto quando"):** su un libro multipagina l'utente seleziona un intervallo di pagine nello Studio AI senza aprire popup modali, genera riassunto, mappa concettuale interattiva, mazzo flashcard e mini-quiz con citazioni `[p. X]` cliccabili che portano alla pagina giusta, salva le carte confermate nello Studio FSRS, e i guardrail impediscono sempre l'invio dell'intero libro oltre soglia.
+
+### A. Layout a 3 colonne senza popup su Desktop (`>= 1024 px`) e continuità Mobile (`< 1024 px`) (`F-100`, `F-107`)
+- [ ] Apri un libro multipagina (es. *Introduction to Algorithms*) su PC (`>= 1024 px`):
+  - [ ] verifica le **3 colonne affiancate** senza alcuno sfondo modale oscurato: **Indice + Ricerca** a sinistra, **Libro** al centro, **Studio AI + Quaderno** a destra;
+  - [ ] clicca **Indice** o la `X` del pannello sinistro per collassare/riaprire la colonna sinistra; clicca la lente **Cerca nel documento** e verifica che il cursore vada direttamente nel campo di ricerca inline;
+  - [ ] clicca **`Aa`** in alto: si apre un popover leggero ancorato sotto la barra superiore (senza velo modale) da cui cambiare tema (*Chiaro*, *Seppia*, *Scuro*) e zoom;
+  - [ ] passa alla scheda **Quaderno** nella colonna destra: filtra per colore, aggiungi una nota libera e clicca l'icona matita per **modificare inline** una nota esistente senza aprire finestre popup (`F-107`).
+- [ ] Apri lo stesso libro su smartphone (`390 px`): verifica che indice, `Aa`, sottolineature e Studio AI restino comodi fogli dal basso (`BottomSheet`) usabili con il pollice (`NF-30`).
+
+### B. Selettore del Range AI e Guardrail contro l'invio dell'intero libro (`F-101`, `NF-46`)
+- [ ] Nella scheda **Studio AI** verifica il riquadro **Ambito inviato all'AI**:
+  - [ ] di default è selezionata **Pagina corrente** (es. `Pagina 1`), con conteggio parole e stima preventiva del costo (`~$0.00X USD`);
+  - [ ] tocca l'icona scintilla accanto a un capitolo nell'**Indice** a sinistra (`Usa nello Studio`) oppure scegli **Intervallo** (`Da pag.` / `A pag.` o `+5 pag.` / `+10 pag.`): etichetta, parole e costo stimato si aggiornano subito;
+  - [ ] imposta un intervallo superiore a **25 pagine** (es. `Da pag. 1` `A pag. 40`): compare subito l'avviso rosso di blocco e i pulsanti di generazione restano disattivati così da non inviare mai l'intero volume per errore (`NF-46`).
+
+### C. Riassunto strutturato, Mappa concettuale interattiva, Mazzo Flashcard e Mini-Quiz (`F-102`–`F-106`, `F-46`, `F-05`)
+- [ ] Con un intervallo valido (es. `Pag. 12–18`) e chiave BYOK attiva:
+  - [ ] premi **Riassunto** (`F-102`): verifica sintesi, punti chiave e termini essenziali; clicca un badge `[p. X]` e controlla che il PDF al centro salti subito a quella pagina;
+  - [ ] premi **Mappa** (`F-103`): esplora i rami espandibili/collassabili della mappa concettuale, clicca un riferimento `[p. X]` e prova **Salva mappa come nota**;
+  - [ ] premi **Mazzo Carte** (`F-104`, `F-46`): modifica inline il fronte o il retro di una carta proposta e premi **Salva tutte**: verifica in `/study` che le carte siano state aggiunte al mazzo FSRS con collegamento alla pagina di origine;
+  - [ ] premi **Mettimi alla prova** (`F-105`): rispondi alle domande a scelta multipla, leggi la spiegazione immediata e, su almeno una risposta errata, premi **Trasforma errori in flashcard**;
+  - [ ] ricarica la pagina (`F5`): il riassunto, la mappa e il quiz restano salvati nella colonna destra per quel libro (`F-106`), possono essere eliminati con l'icona cestino e compaiono in `studio_artifacts.json` scaricando **Esporta i miei dati (ZIP)** dal Profilo (`F-05`).
+
