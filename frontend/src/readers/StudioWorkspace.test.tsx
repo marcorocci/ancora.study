@@ -433,25 +433,29 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       expect(screen.queryByTestId('studio-ai-settings-modal')).not.toBeInTheDocument();
     });
 
-    // 1. Verifica assenza di glitch/riestrazione cambiando tab Studio AI -> Quaderno -> Studio AI
+    // 1. Verifica assenza di glitch/riestrazione cambiando tra le 3 tab Studio -> Tutor -> Quaderno -> Studio
     await waitFor(() => {
       expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/parole/);
     });
     const callsBeforeTabSwitch = extractCalls;
+    await user.click(screen.getByTestId('studio-tab-tutor'));
     await user.click(screen.getByTestId('studio-tab-notebook'));
     await user.click(screen.getByTestId('studio-tab-ai'));
     await new Promise((r) => setTimeout(r, 120));
     expect(extractCalls).toBe(callsBeforeTabSwitch);
 
-    // Verifica apertura vista Flashcard salvate del libro nel lettore (con copri/mostra retro)
-    expect(screen.getByTestId('studio-saved-cards-row')).toBeVisible();
-    await user.click(screen.getByTestId('studio-saved-cards-row'));
+    // Zero duplicazioni (1A): in Studio NON compaiono le carte già salvate, che vivono solo in Quaderno!
+    expect(screen.queryByTestId('studio-saved-cards-row')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('studio-tab-notebook'));
+    expect(screen.getByTestId('notebook-open-saved-cards-modal')).toBeVisible();
+    await user.click(screen.getByTestId('notebook-open-saved-cards-modal'));
     expect(await screen.findByTestId('studio-saved-cards-modal-view')).toHaveTextContent(
       'Invariante di ciclo in Insertion Sort?'
     );
     await user.click(screen.getByTestId('studio-toggle-card-backs'));
     expect(screen.getByText('Tocca per scoprire la risposta')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Chiudi vista Studio' }));
+    await user.click(screen.getByTestId('studio-tab-ai'));
 
     // 1b. Verifica Range Pill compatta su 1 riga, apertura cassetto e guardrail > 25 pagine (NF-46)
     await waitFor(() => {
@@ -692,5 +696,124 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     );
     expect(screen.getByTestId('studio-range-preview')).toHaveTextContent('Pagina 12');
     expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/11 parole/);
+  });
+
+  it('F_108_tutorDisplaysSnipPreviewFocusesInputStreamsVisionMathWithKatexAndOpensExpandedModal', async () => {
+    const user = userEvent.setup({ delay: null });
+    const capturedBodies: Array<Record<string, unknown>> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/v1/ai/models')) {
+        return new Response(
+          JSON.stringify({
+            provider: 'openrouter',
+            models: [{ id: 'google/gemini-2.0-flash-001', name: 'Gemini Flash', provider: 'openrouter' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/studio/artifacts')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/ai/actions')) {
+        capturedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        const sse = [
+          'event:meta\ndata:{"requestId":"r-snip-1","action":"ask","provider":"openrouter","providerLabel":"OpenRouter","model":"google/gemini-2.0-flash-001","responseLanguage":"it","passageUsed":"[Ritaglio visivo [p. 15]]","chunkCount":1}\n\n',
+          'event:delta\ndata:{"delta":"La relazione di ricorrenza\\n\\n$$T(n) = 2T(n/2) + \\\\Theta(n)$$\\n\\nha complessità asintotica $O(n \\\\log n)$."}\n\n',
+          'event:done\ndata:{"requestId":"r-snip-1","inputTokens":820,"outputTokens":38,"status":"succeeded"}\n\n',
+        ].join('');
+        return new Response(sse, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const sampleSnipPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <StudioWorkspacePanel
+            documentId="doc-clrs-snip"
+            documentLanguage="en"
+            renderKind="pdf"
+            currentUnit={15}
+            totalUnits={1312}
+            readerReadyTick={1}
+            chapterTitle="Cap. 4 · Divide-and-Conquer"
+            activeTab="tutor"
+            onChangeTab={() => {}}
+            externalRangePreset={null}
+            selectedQuote={null}
+            activeSnip={{
+              id: 'snip-15-1',
+              imageDataUrl: sampleSnipPng,
+              pageNumber: 15,
+              citation: '[p. 15]',
+              pageContextText: '[p. 15] Master method for recurrences.',
+            }}
+            onClearSnip={() => {}}
+            onStartSnip={() => {}}
+            initialAction={null}
+            aiKeys={{
+              keys: [
+                {
+                  provider: 'openrouter',
+                  last4: '9a1b',
+                  verifiedAt: '2026-11-20T08:00:00Z',
+                  updatedAt: '2026-11-20T08:00:00Z',
+                },
+              ],
+              defaultProvider: 'openrouter',
+              defaultModel: 'google/gemini-2.0-flash-001',
+            }}
+            defaultResponseLanguage="ui"
+            highlights={[]}
+            notes={[]}
+            colorFilter="all"
+            onChangeColorFilter={() => {}}
+            extractUnitRangeText={async () => '[p. 15] Master method'}
+            getActiveSectionText={() => '[p. 15] Master method'}
+            onJumpCitation={() => {}}
+            onJumpToHighlight={() => {}}
+            onSaveAsNote={async () => {}}
+            onConfirmCard={async () => {}}
+            onSaveStudioCard={async () => {}}
+            onAddFreeNote={async () => {}}
+            onUpdateFreeNote={async () => {}}
+            onDeleteFreeNote={() => {}}
+            onUpdateHighlightNote={async () => {}}
+            onDeleteHighlight={() => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    // Decisione 2A: non parte da solo, mostra miniatura + i 3 bottoni rapidi per matematica/figura/pseudocodice
+    expect(screen.getByTestId('tutor-snip-preview')).toBeVisible();
+    expect(screen.getByTestId('tutor-snip-action-math')).toBeEnabled();
+    expect(screen.getByTestId('tutor-snip-action-figure')).toBeEnabled();
+    expect(screen.getByTestId('tutor-snip-action-code')).toBeEnabled();
+    expect(capturedBodies).toHaveLength(0);
+
+    // Clicca «Decifra formula passo-passo» -> invia imageDataUrl e renderizza KaTeX!
+    await user.click(screen.getByTestId('tutor-snip-action-math'));
+
+    expect(await screen.findByTestId('rendered-math-block')).toBeInTheDocument();
+    expect(await screen.findByTestId('rendered-math-inline')).toBeInTheDocument();
+    expect(capturedBodies[0]?.imageDataUrl).toBe(sampleSnipPng);
+
+    // Decisione 1A: il pulsante «Espandi» apre la conversazione Tutor nella modale ampia centrata
+    await user.click(screen.getByTestId('tutor-expand-modal-button'));
+    expect(await screen.findByTestId('tutor-expanded-modal')).toBeVisible();
+    expect(screen.getByTestId('ai-stream-output-modal')).toBeVisible();
   });
 });

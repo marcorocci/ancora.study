@@ -7,9 +7,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.qos.logback.classic.Logger;
@@ -496,6 +498,112 @@ class StudioWorkspaceAiIntegrationTest {
                         ))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("document-not-found"));
+    }
+
+    @Test
+    void F_108_NF_12_streamsMultimodalSnipVisionMathAndHandlesInvalidOrUnsupportedModelsWithoutLeakingImage() throws Exception {
+        Logger rootLogger = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> logCapture = new ListAppender<>();
+        logCapture.start();
+        rootLogger.addAppender(logCapture);
+
+        try {
+            AuthSession marco = createAndLogin("marco-snip@esempio.it", "it");
+            DocumentEntity clrs = createDoc(
+                    marco.userId(),
+                    "Introduction to Algorithms",
+                    "en",
+                    "pdf",
+                    "Full book text"
+            );
+
+            stubOpenRouterKeyCheck();
+            mockMvc.perform(withSession(put("/api/v1/ai/keys/openrouter"), marco)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("apiKey", OR_SECRET_KEY))))
+                    .andExpect(status().isOk());
+
+            // 1. Rifiuta data URL non immagine (400 invalid-image-snip)
+            mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/ai/actions"), marco)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "documentId", clrs.getId(),
+                                    "action", "explain",
+                                    "imageDataUrl", "data:text/html;base64,SGVsbG8="
+                            ))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("invalid-image-snip"));
+
+            // 2. Streaming multimodale Vision valido su ritaglio formula -> invia image_url e riceve LaTeX (F-108)
+            String uniqueBase64Marker = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+            String validPngSnip = "data:image/png;base64," + uniqueBase64Marker;
+
+            stubOpenRouterCompletion("La ricorrenza $$T(n) = 2T(n/2) + \\Theta(n)$$ ha soluzione $\\Theta(n \\lg n)$.", 810, 42);
+
+            MvcResult snipInit = mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/ai/actions"), marco)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "documentId", clrs.getId(),
+                                    "action", "ask",
+                                    "selection", "[Ritaglio visivo · Pagina 15]",
+                                    "question", "Decifra passo-passo questa formula",
+                                    "context", "[p. 15] Master Theorem recurrence analysis.",
+                                    "imageDataUrl", validPngSnip
+                            ))))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+
+            String sseOut = mockMvc.perform(asyncDispatch(snipInit))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+            assertThat(sseOut)
+                    .contains("event:meta")
+                    .contains("T(n) = 2T(n/2)")
+                    .contains("event:done");
+
+            String upstreamVisionReq = WIREMOCK.findAll(postRequestedFor(urlEqualTo("/openrouter/chat/completions")))
+                    .getFirst().getBodyAsString();
+            assertThat(upstreamVisionReq)
+                    .contains("\"type\":\"image_url\"")
+                    .contains(uniqueBase64Marker)
+                    .contains("\"max_tokens\":4096");
+
+            // 3. Modello non-Vision che restituisce 400 -> evento error chiaro model-vision-unsupported
+            WIREMOCK.stubFor(post(urlEqualTo("/openrouter/chat/completions"))
+                    .withHeader("Authorization", equalTo("Bearer " + OR_SECRET_KEY))
+                    .willReturn(aResponse()
+                            .withStatus(400)
+                            .withHeader("Content-Type", "application/json")
+                            .withBody("{\"error\":{\"message\":\"No endpoints found that support image input\"}}")));
+
+            MvcResult noVisionInit = mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/ai/actions"), marco)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "documentId", clrs.getId(),
+                                    "action", "explain",
+                                    "imageDataUrl", validPngSnip
+                            ))))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+
+            String noVisionSse = mockMvc.perform(asyncDispatch(noVisionInit))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+            assertThat(noVisionSse)
+                    .contains("event:error")
+                    .contains("model-vision-unsupported");
+
+            // NF-12: mai loggare l'immagine base64 o la chiave API
+            for (ILoggingEvent ev : logCapture.list) {
+                assertThat(ev.getFormattedMessage())
+                        .doesNotContain(uniqueBase64Marker)
+                        .doesNotContain(OR_SECRET_KEY);
+            }
+        } finally {
+            rootLogger.detachAppender(logCapture);
+        }
     }
 
     private void stubOpenRouterKeyCheck() {

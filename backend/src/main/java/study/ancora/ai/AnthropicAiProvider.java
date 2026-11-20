@@ -118,7 +118,34 @@ public class AnthropicAiProvider implements AiProvider {
         if (prompt.systemPrompt() != null && !prompt.systemPrompt().isBlank()) {
             bodyMap.put("system", prompt.systemPrompt());
         }
-        bodyMap.put("messages", List.of(Map.of("role", "user", "content", prompt.userPrompt())));
+        boolean hasImage = prompt.imageDataUrl() != null && !prompt.imageDataUrl().isBlank();
+        if (hasImage) {
+            int commaIdx = prompt.imageDataUrl().indexOf(',');
+            int semiIdx = prompt.imageDataUrl().indexOf(';');
+            String mediaType = (prompt.imageDataUrl().startsWith("data:") && semiIdx > 5)
+                    ? prompt.imageDataUrl().substring(5, semiIdx)
+                    : "image/png";
+            if ("image/jpg".equalsIgnoreCase(mediaType)) {
+                mediaType = "image/jpeg";
+            }
+            String base64Payload = commaIdx >= 0
+                    ? prompt.imageDataUrl().substring(commaIdx + 1).replaceAll("\\s+", "")
+                    : prompt.imageDataUrl();
+            List<Map<String, Object>> parts = List.of(
+                    Map.of(
+                            "type", "image",
+                            "source", Map.of(
+                                    "type", "base64",
+                                    "media_type", mediaType,
+                                    "data", base64Payload
+                            )
+                    ),
+                    Map.of("type", "text", "text", prompt.userPrompt())
+            );
+            bodyMap.put("messages", List.of(Map.of("role", "user", "content", parts)));
+        } else {
+            bodyMap.put("messages", List.of(Map.of("role", "user", "content", prompt.userPrompt())));
+        }
 
         String requestJson;
         try {
@@ -151,6 +178,10 @@ public class AnthropicAiProvider implements AiProvider {
         if (status == 401 || status == 403) {
             closeQuietly(response.body());
             throw OpenAiCompatibleSupport.invalidKeyProblem(displayName());
+        }
+        if (hasImage && (status == 400 || status == 422)) {
+            closeQuietly(response.body());
+            throw OpenAiCompatibleSupport.visionUnsupportedProblem(displayName());
         }
         if (status < 200 || status >= 300) {
             closeQuietly(response.body());

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
+  Crop,
   FileDown,
   Highlighter,
   List as ListIcon,
@@ -34,6 +35,7 @@ import {
   fetchAiKeys,
   isLanguageDifferent,
   translateSelectionText,
+  type VisualSnipCapture,
 } from '../lib/aiApi';
 import { apiFetch } from '../lib/api';
 import {
@@ -199,6 +201,9 @@ export function ReaderPage() {
   const [aiInitialAction, setAiInitialAction] = useState<
     'explain' | 'suggest_cards' | 'chapter_summary' | null
   >(null);
+  const [aiActionTriggerId, setAiActionTriggerId] = useState(0);
+  const [snipMode, setSnipMode] = useState(false);
+  const [activeSnip, setActiveSnip] = useState<VisualSnipCapture | null>(null);
   const [aiKeys, setAiKeys] = useState<AiKeysListDto | null>(null);
   const [userTranslateTo, setUserTranslateTo] = useState<string>(locale);
   const [userAiResponseLang, setUserAiResponseLang] = useState<string>('ui');
@@ -232,11 +237,15 @@ export function ReaderPage() {
 
       if (immediateSecondary) {
         await loadNotesAndCards();
-      } else {
-        setTimeout(() => {
-          void loadNotesAndCards();
-        }, doc?.renderKind === 'media' ? 900 : 120);
+        return undefined;
       }
+      const timer = setTimeout(
+        () => {
+          void loadNotesAndCards();
+        },
+        doc?.renderKind === 'media' ? 2800 : 120
+      );
+      return () => clearTimeout(timer);
     },
     [doc?.renderKind, id, userId]
   );
@@ -245,10 +254,17 @@ export function ReaderPage() {
     if (loading) {
       return;
     }
-    void refreshAnnotations(false);
-    return subscribeToAnnotationSync(() => {
+    let cleanupTimer: (() => void) | undefined;
+    void refreshAnnotations(false).then((fn) => {
+      cleanupTimer = fn;
+    });
+    const unsub = subscribeToAnnotationSync(() => {
       void refreshAnnotations(true);
     });
+    return () => {
+      cleanupTimer?.();
+      unsub();
+    };
   }, [loading, refreshAnnotations]);
 
   useEffect(() => {
@@ -503,6 +519,7 @@ export function ReaderPage() {
         return;
       }
       if (e.key === 'Escape') {
+        setSnipMode(false);
         setPendingSelection(null);
         setEditingHighlight(null);
         setSettingsOpen(false);
@@ -705,7 +722,7 @@ export function ReaderPage() {
       setRightPanelTab(tab);
       if (isThreeColumnDesktop) {
         setRightPanelOpen(true);
-      } else if (tab === 'ai') {
+      } else if (tab === 'ai' || tab === 'tutor') {
         setMobileAiSheetOpen(true);
       } else {
         setAnnotationsOpen(true);
@@ -723,8 +740,8 @@ export function ReaderPage() {
           setRightPanelTab(tab);
           setRightPanelOpen(true);
         }
-      } else if (tab === 'ai') {
-        setRightPanelTab('ai');
+      } else if (tab === 'ai' || tab === 'tutor') {
+        setRightPanelTab(tab);
         setMobileAiSheetOpen((v) => !v);
       } else {
         setAnnotationsOpen((v) => !v);
@@ -741,6 +758,33 @@ export function ReaderPage() {
     }
   }, [isThreeColumnDesktop]);
 
+  const handleStartSnipMode = useCallback(() => {
+    setSettingsOpen(false);
+    setPendingSelection(null);
+    setEditingHighlight(null);
+    if (!isThreeColumnDesktop) {
+      setMobileAiSheetOpen(false);
+    }
+    setSnipMode(true);
+  }, [isThreeColumnDesktop]);
+
+  const handleSnipCapture = useCallback(
+    (snip: VisualSnipCapture) => {
+      setSnipMode(false);
+      setPendingSelection(null);
+      setEditingHighlight(null);
+      setAiInitialAction(null);
+      setActiveSnip(snip);
+      setRightPanelTab('tutor');
+      if (isThreeColumnDesktop) {
+        setRightPanelOpen(true);
+      } else {
+        setMobileAiSheetOpen(true);
+      }
+    },
+    [isThreeColumnDesktop]
+  );
+
   const openAiFromSelection = (mode: 'explain' | 'suggest_cards') => {
     const active = editingHighlight
       ? {
@@ -754,11 +798,13 @@ export function ReaderPage() {
             locator: pendingSelection.locator,
           }
         : null;
+    setActiveSnip(null);
     setAiSelectionContext(active);
     setAiInitialAction(mode);
+    setAiActionTriggerId((n) => n + 1);
     setPendingSelection(null);
     setEditingHighlight(null);
-    setRightPanelTab('ai');
+    setRightPanelTab('tutor');
     if (isThreeColumnDesktop) {
       setRightPanelOpen(true);
     } else {
@@ -1173,7 +1219,8 @@ export function ReaderPage() {
                   mediaChapterTextRef.current = chapText;
                   setAiSelectionContext(null);
                   setAiInitialAction('chapter_summary');
-                  openStudioTab('ai');
+                  setAiActionTriggerId((n) => n + 1);
+                  openStudioTab('tutor');
                 }}
                 onDocumentTranscriptReady={() => {
                   void fetchDocument(id)
@@ -1232,8 +1279,15 @@ export function ReaderPage() {
                   activeTab={rightPanelTab}
                   onChangeTab={setRightPanelTab}
                   externalRangePreset={externalRangePreset}
-                  selectedQuote={aiSelectionContext?.quote ?? null}
+                  selectedQuote={
+                    aiSelectionContext?.quote ??
+                    editingHighlight?.quote ??
+                    pendingSelection?.quote ??
+                    null
+                  }
+                  onClearSelection={() => setAiSelectionContext(null)}
                   initialAction={aiInitialAction}
+                  actionTriggerId={aiActionTriggerId}
                   aiKeys={aiKeys}
                   defaultResponseLanguage={userAiResponseLang}
                   highlights={highlights}
@@ -1544,7 +1598,7 @@ export function ReaderPage() {
     <div
       data-testid="reader-shell"
       data-reader-theme={prefs.theme}
-      className="h-screen w-full flex flex-col overflow-hidden"
+      className="h-screen h-dvh max-h-screen max-h-dvh w-full flex flex-col overflow-hidden relative"
       style={{ backgroundColor: palette.bg, color: palette.text }}
     >
       {/* Barra superiore del lettore */}
@@ -1606,24 +1660,47 @@ export function ReaderPage() {
           )}
 
           {isPdf && (
-            <button
-              type="button"
-              aria-label={t('reader.searchInBookAria')}
-              onClick={() => {
-                if (isThreeColumnDesktop) {
-                  setLeftPanelOpen(true);
-                  requestAnimationFrame(() => {
-                    desktopSearchInputRef.current?.focus();
-                  });
-                } else {
-                  setSearchOpen(true);
-                }
-              }}
-              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
-              style={{ color: palette.text }}
-            >
-              <Search size={20} strokeWidth={2} aria-hidden="true" />
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="reader-snip-button"
+                aria-label={t('studio.snipHeaderAria')}
+                title={t('studio.snipHeaderAria')}
+                aria-pressed={snipMode}
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setPendingSelection(null);
+                  setEditingHighlight(null);
+                  setSnipMode((v) => !v);
+                }}
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer"
+                style={{
+                  backgroundColor: snipMode ? '#F2B544' : 'transparent',
+                  color: snipMode ? '#1E2228' : palette.text,
+                }}
+              >
+                <Crop size={20} strokeWidth={2} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                aria-label={t('reader.searchInBookAria')}
+                onClick={() => {
+                  if (isThreeColumnDesktop) {
+                    setLeftPanelOpen(true);
+                    requestAnimationFrame(() => {
+                      desktopSearchInputRef.current?.focus();
+                    });
+                  } else {
+                    setSearchOpen(true);
+                  }
+                }}
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
+                style={{ color: palette.text }}
+              >
+                <Search size={20} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </>
           )}
 
           <button
@@ -1685,12 +1762,14 @@ export function ReaderPage() {
             type="button"
             data-testid="reader-ai-button"
             aria-expanded={
-              isThreeColumnDesktop ? rightPanelOpen && rightPanelTab === 'ai' : mobileAiSheetOpen
+              isThreeColumnDesktop
+                ? rightPanelOpen && (rightPanelTab === 'ai' || rightPanelTab === 'tutor')
+                : mobileAiSheetOpen
             }
             onClick={() => {
               setAiInitialAction(null);
               if (isThreeColumnDesktop) {
-                if (rightPanelOpen && rightPanelTab === 'ai') {
+                if (rightPanelOpen && (rightPanelTab === 'ai' || rightPanelTab === 'tutor')) {
                   setRightPanelOpen(false);
                 } else {
                   setRightPanelTab('ai');
@@ -1850,6 +1929,11 @@ export function ReaderPage() {
                 onDismissActiveOverlay={handleDismissReaderOverlays}
                 onSelectionCapture={handleSelectionCapture}
                 onHighlightClick={handleHighlightClick}
+                snipMode={snipMode}
+                snipHintLabel={t('studio.snipOverlayHint')}
+                snipCancelLabel={t('annotations.cancel')}
+                onCancelSnip={() => setSnipMode(false)}
+                onSnipCapture={handleSnipCapture}
                 pageLabelTemplate={pageLabelTemplate}
                 errorLabel={t('reader.loadError')}
               />
@@ -1930,12 +2014,12 @@ export function ReaderPage() {
           )}
         </main>
 
-        {/* COLONNA 3 (Destra: Studio AI + Quaderno inline senza popup) */}
+        {/* COLONNA 3 (Destra: Studio | Tutor | Quaderno inline senza duplicazioni) */}
         {isThreeColumnDesktop && rightPanelOpen && (
           <aside
             aria-label={t('ai.panelAria')}
             data-testid="ai-desktop-sidebar"
-            className="w-[376px] xl:w-[420px] shrink-0 bg-surface text-text border-l border-border p-4 overflow-hidden flex flex-col"
+            className="w-[384px] xl:w-[424px] min-h-0 relative shrink-0 bg-surface text-text border-l border-border p-4 overflow-hidden flex flex-col"
           >
             <Suspense fallback={<LoadingState />}>
               <LazyStudioWorkspacePanel
@@ -1949,8 +2033,18 @@ export function ReaderPage() {
                 activeTab={rightPanelTab}
                 onChangeTab={setRightPanelTab}
                 externalRangePreset={externalRangePreset}
-                selectedQuote={aiSelectionContext?.quote ?? null}
+                selectedQuote={
+                  aiSelectionContext?.quote ??
+                  editingHighlight?.quote ??
+                  pendingSelection?.quote ??
+                  null
+                }
+                onClearSelection={() => setAiSelectionContext(null)}
+                activeSnip={activeSnip}
+                onClearSnip={() => setActiveSnip(null)}
+                onStartSnip={isPdf ? handleStartSnipMode : undefined}
                 initialAction={aiInitialAction}
+                actionTriggerId={aiActionTriggerId}
                 aiKeys={aiKeys}
                 defaultResponseLanguage={userAiResponseLang}
                 highlights={highlights}
@@ -1981,10 +2075,11 @@ export function ReaderPage() {
         )}
       </div>
 
-      {/* Barra inferiore con avanzamento e salto pagina */}
+      {/* Barra inferiore con avanzamento e salto pagina (altezza bloccata h-[64px], zero oscillazioni) */}
       {chromeVisible && (
         <footer
-          className="px-3 sidebar:px-5 py-2 border-t flex flex-col gap-1.5 shrink-0"
+          data-testid="reader-footer"
+          className="h-[64px] px-3 sidebar:px-5 py-1.5 border-t flex flex-col justify-center gap-1 shrink-0"
           style={{ backgroundColor: palette.bar, borderColor: palette.border }}
         >
           <div
@@ -2077,7 +2172,7 @@ export function ReaderPage() {
             closeLabel={t('ai.closePanelAria')}
           >
             {mobileAiSheetOpen && (
-              <div className="max-h-[75vh] overflow-y-auto pr-1">
+              <div className="h-[72vh] max-h-[75vh] flex flex-col overflow-hidden pr-0.5 relative">
                 <Suspense fallback={<LoadingState />}>
                   <LazyStudioWorkspacePanel
                     documentId={id}
@@ -2090,8 +2185,18 @@ export function ReaderPage() {
                     activeTab={rightPanelTab}
                     onChangeTab={setRightPanelTab}
                     externalRangePreset={externalRangePreset}
-                    selectedQuote={aiSelectionContext?.quote ?? null}
+                    selectedQuote={
+                      aiSelectionContext?.quote ??
+                      editingHighlight?.quote ??
+                      pendingSelection?.quote ??
+                      null
+                    }
+                    onClearSelection={() => setAiSelectionContext(null)}
+                    activeSnip={activeSnip}
+                    onClearSnip={() => setActiveSnip(null)}
+                    onStartSnip={isPdf ? handleStartSnipMode : undefined}
                     initialAction={aiInitialAction}
+                    actionTriggerId={aiActionTriggerId}
                     aiKeys={aiKeys}
                     defaultResponseLanguage={userAiResponseLang}
                     highlights={highlights}
@@ -2174,8 +2279,11 @@ export function ReaderPage() {
                       >
                         <span
                           aria-hidden="true"
-                          className="w-2.5 h-2.5 rounded-full inline-block"
-                          style={{ backgroundColor: HIGHLIGHT_SWATCHES[col].solid }}
+                          className="w-3 h-3 rounded-full inline-block shrink-0"
+                          style={{
+                            borderRadius: '9999px',
+                            backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
+                          }}
                         />
                         <span>{t(`annotations.colors.${col}`)}</span>
                       </Chip>
@@ -2211,8 +2319,8 @@ export function ReaderPage() {
                             >
                               <span
                                 aria-hidden="true"
-                                className="w-1 shrink-0 rounded-xs"
-                                style={{ backgroundColor: swatch }}
+                                className="w-3 h-3 rounded-full shrink-0 mt-1"
+                                style={{ borderRadius: '9999px', backgroundColor: swatch }}
                               />
                               <span className="flex flex-col gap-1 min-w-0">
                                 <span className="font-serif text-base-sm leading-snug">

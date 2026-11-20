@@ -28,6 +28,7 @@ import {
   type AiModelOption,
   type AiProviderId,
   fetchAiModels,
+  type VisualSnipCapture,
 } from '../lib/aiApi';
 import { ApiError } from '../lib/api';
 import {
@@ -68,9 +69,10 @@ import {
 } from '../lib/studioApi';
 import type { CardItem, CardType } from '../lib/studyApi';
 import { AiPanelContent } from './AiPanel';
+import { MathMarkdownText } from './MathMarkdownText';
 import { StudioMindMap } from './StudioMindMap';
 
-export type WorkspaceRightTab = 'ai' | 'notebook';
+export type WorkspaceRightTab = 'ai' | 'tutor' | 'notebook';
 
 export interface ExternalRangePreset {
   token: string;
@@ -154,7 +156,12 @@ interface StudioWorkspacePanelProps {
   onChangeTab: (tab: WorkspaceRightTab) => void;
   externalRangePreset: ExternalRangePreset | null;
   selectedQuote: string | null;
+  onClearSelection?: () => void;
+  activeSnip?: VisualSnipCapture | null;
+  onClearSnip?: () => void;
+  onStartSnip?: () => void;
   initialAction?: 'explain' | 'suggest_cards' | 'chapter_summary' | null;
+  actionTriggerId?: number;
   aiKeys: AiKeysListDto | null;
   defaultResponseLanguage: string;
   highlights: HighlightItem[];
@@ -206,7 +213,12 @@ export function StudioWorkspacePanel({
   onChangeTab,
   externalRangePreset,
   selectedQuote,
+  onClearSelection,
+  activeSnip = null,
+  onClearSnip,
+  onStartSnip,
   initialAction,
+  actionTriggerId = 0,
   aiKeys,
   defaultResponseLanguage,
   highlights,
@@ -874,13 +886,13 @@ export function StudioWorkspacePanel({
     notebookSectionFilter === 'all' || notebookSectionFilter === 'notes';
 
   return (
-    <div className="flex flex-col gap-3 h-full text-text">
-      {/* Barra superiore compatta: Studio AI | Quaderno + ⚙️ Popup Impostazioni + Chiudi */}
+    <div className="flex flex-col gap-3 flex-1 min-h-0 h-full overflow-hidden relative text-text">
+      {/* Barra superiore a 3 tab senza duplicazioni: Studio | Tutor | Quaderno + ⚙️ + Chiudi */}
       <div className="flex items-center gap-1 pb-2 border-b border-border shrink-0">
         <div
           role="tablist"
           aria-label={t('ai.panelAria')}
-          className="flex-grow grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-muted"
+          className="flex-grow min-w-0 grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-muted"
         >
           <button
             type="button"
@@ -888,27 +900,52 @@ export function StudioWorkspacePanel({
             data-testid="studio-tab-ai"
             aria-selected={activeTab === 'ai'}
             onClick={() => onChangeTab('ai')}
-            className={`min-h-touch px-2 rounded-md border-0 text-xs cursor-pointer ${
+            className={`min-h-touch px-1.5 rounded-md border-0 text-xs truncate cursor-pointer ${
               activeTab === 'ai'
                 ? 'bg-surface text-text font-semibold shadow-raised'
                 : 'bg-transparent text-text-muted font-medium'
             }`}
           >
-            {t('studio.tabStudioAi')}
+            {t('studio.tabStudioShort')}
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-testid="studio-tab-tutor"
+            aria-selected={activeTab === 'tutor'}
+            onClick={() => onChangeTab('tutor')}
+            className={`min-h-touch px-1.5 rounded-md border-0 text-xs inline-flex items-center justify-center gap-1 truncate cursor-pointer ${
+              activeTab === 'tutor'
+                ? 'bg-surface text-text font-semibold shadow-raised'
+                : 'bg-transparent text-text-muted font-medium'
+            }`}
+          >
+            <span className="truncate">{t('studio.tabTutor')}</span>
+            {activeSnip && (
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ borderRadius: '9999px', backgroundColor: '#F2B544' }}
+              />
+            )}
+          </button>
+
           <button
             type="button"
             role="tab"
             data-testid="studio-tab-notebook"
             aria-selected={activeTab === 'notebook'}
             onClick={() => onChangeTab('notebook')}
-            className={`min-h-touch px-2 rounded-md border-0 text-xs cursor-pointer ${
+            className={`min-h-touch px-1.5 rounded-md border-0 text-xs truncate cursor-pointer ${
               activeTab === 'notebook'
                 ? 'bg-surface text-text font-semibold shadow-raised'
                 : 'bg-transparent text-text-muted font-medium'
             }`}
           >
-            {t('studio.tabNotebook', { count: totalNotebookCount })}
+            {totalNotebookCount > 0
+              ? `${t('studio.tabNotebookShort')} (${totalNotebookCount})`
+              : t('studio.tabNotebookShort')}
           </button>
         </div>
 
@@ -940,14 +977,32 @@ export function StudioWorkspacePanel({
         )}
       </div>
 
-      {/* --- TAB 1: STUDIO AI (mantenuto montato in memoria per cambio tab istantaneo 0 ms) --- */}
+      {/* --- TAB 1: STUDIO (Solo generatori e materiali generati, zero duplicazioni) --- */}
       <div
         className={
           activeTab === 'ai'
-            ? 'flex flex-col gap-3 overflow-y-auto pr-0.5 flex-grow'
+            ? 'flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-0.5 relative'
             : 'hidden'
         }
       >
+        {/* Stato senza chiave BYOK visibile subito anche in Studio (F-48) */}
+        {!hasAnyKey && activeTab === 'ai' && (
+          <div
+            data-testid="ai-no-key-banner"
+            className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
+          >
+            <strong className="text-sm font-semibold text-text">{t('ai.noKeyTitle')}</strong>
+            <p className="m-0 text-xs leading-relaxed text-text-muted">
+              {t('ai.noKeyDescription')}
+            </p>
+            <Button variant="primary" asChild className="self-start text-sm">
+              <Link to="/profile" className="no-underline">
+                {t('ai.noKeyAction')}
+              </Link>
+            </Button>
+          </div>
+        )}
+
         {/* 1. Pillola compatta su 1 riga per l'Ambito AI, espandibile al clic (F-101, NF-46) */}
         <section
           aria-label={t('studio.rangeTitle')}
@@ -1234,10 +1289,19 @@ export function StudioWorkspacePanel({
             <div
               role="status"
               data-testid="studio-saved-all-banner"
-              className="p-2.5 rounded-lg border border-border bg-surface-muted text-xs font-semibold text-ink flex items-center gap-1.5"
+              className="p-2.5 rounded-lg border border-border bg-surface-muted text-xs font-semibold text-ink flex items-center justify-between gap-2"
             >
-              <Check size={15} strokeWidth={2} aria-hidden="true" />
-              <span>{t('studio.savedAllFeedback', { count: savedAllCount })}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Check size={15} strokeWidth={2} aria-hidden="true" />
+                <span>{t('studio.savedAllFeedback', { count: savedAllCount })}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onChangeTab('notebook')}
+                className="min-h-touch px-2.5 rounded-md bg-surface border border-border text-xs font-semibold text-ink cursor-pointer shrink-0"
+              >
+                {t('studio.openInNotebookLink')}
+              </button>
             </div>
           )}
         </section>
@@ -1276,36 +1340,8 @@ export function StudioWorkspacePanel({
           </div>
         )}
 
-        {/* 4. Accesso permanente alle Flashcard già salvate di questo libro (mai nascoste solo in /study!) */}
-        {activeBookCards.length > 0 && (
-          <button
-            type="button"
-            data-testid="studio-saved-cards-row"
-            onClick={() => setOpenViewer({ type: 'saved_cards' })}
-            className="min-h-touch p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-muted flex items-center justify-between gap-2 text-left cursor-pointer text-text shrink-0"
-          >
-            <span className="min-w-0 flex items-center gap-2.5">
-              <Layers size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
-              <span className="min-w-0 flex flex-col">
-                <span className="text-xs font-semibold truncate">
-                  {t('studio.savedCardsRowTitle', { count: activeBookCards.length })}
-                </span>
-                <span className="text-[11px] text-text-muted truncate">
-                  {t('studio.savedCardsRowSub')}
-                </span>
-              </span>
-            </span>
-            <Maximize2
-              size={14}
-              strokeWidth={2}
-              className="text-text-muted shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-        )}
-
-        {/* 5. Elenco compatto dei materiali Studio generati (clic = apre Modale ampia NotebookLM) */}
-        {artifacts.length > 0 && (
+        {/* 4. Elenco compatto dei materiali Studio generati (clic = apre Modale ampia NotebookLM) */}
+        {artifacts.length > 0 ? (
           <section className="flex flex-col gap-1.5 shrink-0">
             <span className="text-xs font-semibold text-text-muted">
               {t('studio.artifactsHeading', { count: artifacts.length })}
@@ -1359,39 +1395,63 @@ export function StudioWorkspacePanel({
               );
             })}
           </section>
+        ) : (
+          hasAnyKey && (
+            <div className="p-3 rounded-xl border border-border bg-surface-muted text-xs text-text-muted leading-relaxed shrink-0">
+              {t('studio.emptyArtifactsHint')}
+            </div>
+          )
         )}
-
-        {/* 6. Streaming selezione e barra domanda pulita in fondo */}
-        <div className="mt-auto pt-2 border-t border-border">
-          <AiPanelContent
-            documentId={documentId}
-            documentLanguage={documentLanguage}
-            chapterTitle={chapterTitle}
-            selectedQuote={selectedQuote}
-            initialAction={initialAction}
-            aiKeys={aiKeys}
-            defaultResponseLanguage={overrideReplyLang}
-            externalModel={effectiveModel}
-            externalReplyLang={overrideReplyLang}
-            getActiveSectionText={() => extractedRangeText || getActiveSectionText()}
-            onSaveAsNote={onSaveAsNote}
-            onConfirmCard={onConfirmCard}
-            onClose={onClose}
-            hideHeader
-            compactStudioMode
-          />
-        </div>
       </div>
 
-      {/* --- TAB 2: QUADERNO INLINE (Sottolineature + Carte + Note contestuali, mantenuto montato) --- */}
+      {/* --- TAB 2: TUTOR CONTESTUALE & SNIPPING TOOL MATEMATICO/VISIVO (Decisioni 1A & 2A, F-108) --- */}
+      <div
+        data-testid="studio-tutor-view"
+        className={
+          activeTab === 'tutor'
+            ? 'flex flex-col flex-1 min-h-0 overflow-hidden relative'
+            : 'hidden'
+        }
+      >
+        <AiPanelContent
+          documentId={documentId}
+          documentLanguage={documentLanguage}
+          chapterTitle={chapterTitle}
+          currentUnitLabel={computedRangeMeta.label}
+          selectedQuote={selectedQuote}
+          onClearSelection={onClearSelection}
+          activeSnip={activeSnip}
+          onClearSnip={onClearSnip}
+          onStartSnip={renderKind === 'pdf' ? onStartSnip : undefined}
+          onJumpToSnipPage={(pageNum) =>
+            onJumpCitation({ kind: 'page', page: pageNum, label: `p. ${pageNum}` })
+          }
+          initialAction={initialAction}
+          actionTriggerId={actionTriggerId}
+          aiKeys={aiKeys}
+          defaultResponseLanguage={overrideReplyLang}
+          externalModel={effectiveModel}
+          externalReplyLang={overrideReplyLang}
+          getActiveSectionText={() => extractedRangeText || getActiveSectionText()}
+          onSaveAsNote={onSaveAsNote}
+          onConfirmCard={onConfirmCard}
+          onClose={onClose}
+          hideHeader
+          compactStudioMode
+          isTabActive={activeTab === 'tutor'}
+        />
+      </div>
+
+      {/* --- TAB 3: QUADERNO INLINE (Unica casa di Sottolineature, Carte salvate e Note, zero duplicazioni) --- */}
       <div
         data-testid="studio-notebook-view"
         className={
           activeTab === 'notebook'
-            ? 'flex flex-col gap-3.5 overflow-y-auto pr-0.5 flex-grow'
+            ? 'flex flex-col gap-2.5 flex-1 min-h-0 overflow-hidden relative'
             : 'hidden'
         }
       >
+        <div className="flex flex-col gap-3.5 flex-1 min-h-0 overflow-y-auto pr-0.5 relative">
         {/* Filtri categoria + filtro rapido Pagina corrente */}
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip
@@ -1448,8 +1508,11 @@ export function StudioWorkspacePanel({
                 >
                   <span
                     aria-hidden="true"
-                    className="w-2.5 h-2.5 rounded-full inline-block"
-                    style={{ backgroundColor: HIGHLIGHT_SWATCHES[col].solid }}
+                    className="w-3 h-3 rounded-full inline-block shrink-0"
+                    style={{
+                      borderRadius: '9999px',
+                      backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
+                    }}
                   />
                   <span>{t(`annotations.colors.${col}`)}</span>
                 </Chip>
@@ -1484,12 +1547,12 @@ export function StudioWorkspacePanel({
                       <button
                         type="button"
                         onClick={() => onJumpToHighlight(hl)}
-                        className="min-h-touch flex-grow flex gap-2 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
+                        className="min-h-touch flex-grow flex items-start gap-2.5 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
                       >
                         <span
                           aria-hidden="true"
-                          className="w-1 shrink-0 rounded-xs self-stretch"
-                          style={{ backgroundColor: swatch }}
+                          className="w-3 h-3 rounded-full shrink-0 mt-1"
+                          style={{ borderRadius: '9999px', backgroundColor: swatch }}
                         />
                         <span className="flex flex-col gap-1 min-w-0">
                           <span className="font-serif text-xs leading-relaxed">«{hl.quote}»</span>
@@ -1571,6 +1634,7 @@ export function StudioWorkspacePanel({
               {activeBookCards.length > 0 && (
                 <button
                   type="button"
+                  data-testid="notebook-open-saved-cards-modal"
                   onClick={() => setOpenViewer({ type: 'saved_cards' })}
                   className="min-h-touch px-2.5 rounded-md bg-transparent border-0 text-xs font-semibold text-ink cursor-pointer inline-flex items-center gap-1"
                 >
@@ -1705,7 +1769,7 @@ export function StudioWorkspacePanel({
 
             <form
               onSubmit={(e) => void handleNotebookFreeNoteSubmit(e)}
-              className="flex flex-col gap-2"
+              className="flex flex-col gap-2 relative"
             >
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -1809,9 +1873,7 @@ export function StudioWorkspacePanel({
                               </button>
                             </div>
                           )}
-                          <p className="m-0 text-xs text-text whitespace-pre-wrap leading-relaxed">
-                            {cleanBody}
-                          </p>
+                          <MathMarkdownText text={cleanBody} className="text-xs" />
                         </div>
                         <button
                           type="button"
@@ -1841,8 +1903,9 @@ export function StudioWorkspacePanel({
             )}
           </div>
         )}
+        </div>
 
-        <div className="mt-auto pt-2 border-t border-border flex justify-end">
+        <div className="pt-2 border-t border-border flex justify-end shrink-0">
           <a
             href={buildDocumentMarkdownExportUrl(documentId)}
             download

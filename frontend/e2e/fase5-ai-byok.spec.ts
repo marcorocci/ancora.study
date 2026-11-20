@@ -474,6 +474,8 @@ test.describe('Fase 5 — AI con chiave propria (BYOK), Streaming SSE + Stop, No
         await page.getByTestId('reader-ai-button').click();
       }
       await expect(page.getByTestId('ai-no-key-banner')).toBeVisible();
+      await expect(page.getByTestId('studio-gen-summary')).toBeDisabled();
+      await page.getByTestId('studio-tab-tutor').click();
       await expect(page.getByTestId('ai-action-explain')).toBeDisabled();
       await assertAxeWcagAA(page);
 

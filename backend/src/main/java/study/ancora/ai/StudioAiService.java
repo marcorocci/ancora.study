@@ -550,7 +550,7 @@ public class StudioAiService {
         String userPrompt = "Contenuto: " + docTitle + "\nIntervallo selezionato: " + rangeLabel
                 + focusLine
                 + "\n\nTesto dell'intervallo:\n" + rangeText;
-        return new AiProvider.AiPromptSpec(model, baseRules + "\n\n" + schemaInstruction, userPrompt, 2400, 0.2);
+        return new AiProvider.AiPromptSpec(model, baseRules + "\n\n" + schemaInstruction, userPrompt, 4096, 0.2);
     }
 
     private StudioDtos.SummaryPayloadDto parseSummaryPayload(

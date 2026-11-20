@@ -547,13 +547,36 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
           return;
         }
 
+        if (path === '/api/v1/ai/actions' && method === 'POST') {
+          const reqBody = JSON.parse(req.postData() ?? '{}') as {
+            imageDataUrl?: string;
+            question?: string;
+          };
+          const sse = [
+            'event:meta\ndata:{"requestId":"e2e-snip-1","action":"ask","provider":"openrouter","providerLabel":"OpenRouter","model":"openai/gpt-4o-mini","responseLanguage":"it","passageUsed":"[Ritaglio visivo [p. 2]]","chunkCount":1}\n\n',
+            `event:delta\ndata:${JSON.stringify({
+              delta: reqBody.imageDataUrl
+                ? 'Formula decifrata passo-passo:\n\n$$T(n) = 2T(n/2) + \\Theta(n)$$\n\ncon complessità $O(n \\log n)$.'
+                : 'Risposta contestuale del Tutor.',
+            })}\n\n`,
+            'event:done\ndata:{"requestId":"e2e-snip-1","inputTokens":800,"outputTokens":40,"status":"succeeded"}\n\n',
+          ].join('');
+          await route.fulfill({
+            status: 200,
+            contentType: 'text/event-stream',
+            body: sse,
+          });
+          return;
+        }
+
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
       });
 
       await page.goto('/read/doc-clrs-f9');
       await expect(page.getByTestId('pdf-reader-viewport')).toHaveAttribute(
         'data-first-page-ready',
-        'true'
+        'true',
+        { timeout: 10_000 }
       );
 
       const isDesktop = (page.viewportSize()?.width ?? 1280) >= 1024;
@@ -670,7 +693,8 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await page.getByTestId('studio-save-all-cards').click();
       await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
       await expect.poll(() => syncedCards.length).toBe(1);
-      await expect(page.getByTestId('studio-saved-cards-row')).toBeVisible();
+      // 1A: zero duplicazioni -> in Studio NON c'è più studio-saved-cards-row, le carte salvate vivono in Quaderno
+      await expect(page.getByTestId('studio-saved-cards-row')).toHaveCount(0);
 
       // F-105: clicca Mini-Quiz -> apre Modale Configurazione, genera, risponde sbagliando e trasforma l'errore in flashcard
       await page.getByTestId('studio-gen-quiz').click();
@@ -687,9 +711,40 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await page.getByRole('button', { name: 'Chiudi vista Studio' }).click();
       await expect(page.getByTestId('studio-deck-summary-row')).toBeVisible();
 
-      // F-107: nel Quaderno vede la flashcard salvata, crea una nota contestuale a Pagina 2 e modifica inline una nota
+      // Verifica che l'altezza del footer resti identica al pixel passando da Studio a Tutor e a Quaderno!
+      const footerBefore = await page
+        .getByTestId('reader-footer')
+        .evaluate((el) => Math.round(el.getBoundingClientRect().height));
+
+      // F-108: Snipping Tool rettangolare (✂️ Ritaglia) -> apre Tutor con miniatura + 3 bottoni matematici/visivi + KaTeX!
+      if (!isDesktop) {
+        await page.getByRole('button', { name: 'Chiudi il pannello AI' }).click();
+      }
+      await page.getByTestId('reader-snip-button').click();
+      await expect(page.getByTestId('pdf-snipping-overlay')).toBeVisible();
+      const overlayBox = await page.getByTestId('pdf-snipping-overlay').boundingBox();
+      expect(overlayBox).not.toBeNull();
+      if (overlayBox) {
+        const sx = Math.round(overlayBox.x + overlayBox.width * 0.25);
+        const sy = Math.round(overlayBox.y + overlayBox.height * 0.22);
+        await page.mouse.move(sx, sy);
+        await page.mouse.down();
+        await page.mouse.move(sx + 120, sy + 70, { steps: 4 });
+        await page.mouse.up();
+      }
+      await expect(page.getByTestId('tutor-snip-preview')).toBeVisible();
+      await expect(page.getByTestId('tutor-snip-action-math')).toBeVisible();
+      await assertTouchTargetsAndAxe(page);
+      await page.getByTestId('tutor-snip-action-math').click();
+      await expect(page.getByTestId('rendered-math-block')).toBeVisible();
+
+      // F-107: nel Quaderno vede la flashcard salvata, crea una nota contestuale a Pagina 2, modifica inline e footer invariato
       await page.getByTestId('studio-tab-notebook').click();
       await expect(page.getByTestId('studio-notebook-view')).toBeVisible();
+      const footerOnNotebook = await page
+        .getByTestId('reader-footer')
+        .evaluate((el) => Math.round(el.getBoundingClientRect().height));
+      expect(footerOnNotebook).toBe(footerBefore);
       await expect(page.getByTestId('notebook-card-item')).toBeVisible();
 
       await page.getByTestId('notebook-edit-note-button').click();

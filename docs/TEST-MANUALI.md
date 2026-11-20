@@ -285,3 +285,13 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
   - [ ] si apre prima il **modale dedicato di configurazione** dello strumento scelto dove puoi controllare/ritoccare l'intervallo di pagine e il costo stimato, scegliere le opzioni didattiche specifiche (taglio riassunto, profondità mappa, numero/formato carte, numero/difficoltà quiz) e inserire opzionalmente un **focus su misura** senza mai dover cambiare il `⚙️` generale;
   - [ ] premendo **Genera**, il risultato (**Riassunto** `F-102`, **Mappa** `F-103`, **Mazzo Carte** `F-104`/`F-46`, **Quiz** `F-105`) si apre subito nella **modale ampia centrata «Studio Viewer»**; cliccando un riferimento `[p. X]` la modale si chiude portando subito il lettore alla pagina citata, e l'elemento resta sempre riapribile dall'elenco compatto nella colonna destra (`F-106`).
 
+### D. Separazione `Studio | Tutor | Quaderno` senza duplicazioni e Snipping Tool Matematico/Visivo (`F-107`, `F-108`)
+- [ ] Verifica nella colonna destra le **3 tab separate senza duplicazioni**:
+  - [ ] **Studio** contiene solo ambito, i 4 generatori e i materiali generati (le carte salvate vivono esclusivamente in **Quaderno**, e cliccando **Quaderno** il footer in basso resta immobile senza allungarsi);
+  - [ ] nel menu di selezione testo e nei filtri del **Quaderno** tutti i pallini colore sono perfettamente **circolari**.
+- [ ] Testa il **Tutor AI** e lo **Snipping Tool (`✂️ Ritaglia`)**:
+  - [ ] seleziona una frase nel libro e clicca **Chiedi**: si apre subito la tab **Tutor** e arriva in streaming la spiegazione (espandibile con **`⤢ Espandi`** in modale ampia e salvabile nel **Quaderno**);
+  - [ ] clicca **`✂️ Ritaglia`** nella barra superiore (o dentro **Tutor**), traccia un rettangolo su una formula matematica o su una figura del PDF: al rilascio si apre **Tutor** con la miniatura nitida del ritaglio `[p. X]`, il campo domanda a fuoco e i 3 pulsanti rapidi (*Decifra formula passo-passo*, *Spiega figura/grafico*, *Spiega pseudocodice*);
+  - [ ] clicca **Decifra formula passo-passo**: verifica che la spiegazione arrivi in streaming con le formule matematiche renderizzate tipograficamente (`KaTeX`) e salvala nel **Quaderno**.
+
+

@@ -13,7 +13,7 @@ export function Chip({ active = false, className = '', type = 'button', ...props
     <button
       type={type}
       aria-pressed={active}
-      className={`min-h-touch px-3.5 rounded-pill text-base-sm whitespace-nowrap inline-flex items-center justify-center cursor-pointer ${stateClasses} ${className}`.trim()}
+      className={`min-h-touch px-3.5 rounded-pill text-base-sm whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer ${stateClasses} ${className}`.trim()}
       {...props}
     />
   );

@@ -10,6 +10,7 @@ import {
   forwardRef,
   memo,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type TouchEvent,
   useCallback,
   useEffect,
@@ -18,6 +19,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { VisualSnipCapture } from '../../lib/aiApi';
 import {
   HIGHLIGHT_SWATCHES,
   type HighlightItem,
@@ -55,6 +57,229 @@ export interface PdfReaderHandle {
 
 const RANGE_CHUNK_SIZE = 65536;
 const EMPTY_HIGHLIGHTS: HighlightItem[] = [];
+const FALLBACK_SNIP_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+
+function PdfSnippingOverlay({
+  scrollContainerRef,
+  fallbackPage,
+  hintLabel,
+  cancelLabel,
+  onCancel,
+  onCapture,
+}: {
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  fallbackPage: number;
+  hintLabel: string;
+  cancelLabel: string;
+  onCancel?: () => void;
+  onCapture?: (snip: VisualSnipCapture) => void;
+}) {
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const [dragBox, setDragBox] = useState<{
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+  } | null>(null);
+
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement | null)?.closest('button')) {
+      return;
+    }
+    const overlay = overlayRef.current;
+    if (!overlay) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    overlay.setPointerCapture?.(e.pointerId);
+    const rect = overlay.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    setDragBox({ startX: x, startY: y, curX: x, curY: y });
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragBox || !overlayRef.current) {
+      return;
+    }
+    e.preventDefault();
+    const rect = overlayRef.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    setDragBox((prev) => (prev ? { ...prev, curX: x, curY: y } : null));
+  };
+
+  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragBox || !overlayRef.current) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    overlayRef.current.releasePointerCapture?.(e.pointerId);
+
+    const overlayRect = overlayRef.current.getBoundingClientRect();
+    const left = Math.min(dragBox.startX, dragBox.curX);
+    const top = Math.min(dragBox.startY, dragBox.curY);
+    const width = Math.abs(dragBox.curX - dragBox.startX);
+    const height = Math.abs(dragBox.curY - dragBox.startY);
+    setDragBox(null);
+
+    if (width < 14 || height < 14) {
+      return;
+    }
+
+    const clientLeft = overlayRect.left + left;
+    const clientTop = overlayRect.top + top;
+    const clientRight = clientLeft + width;
+    const clientBottom = clientTop + height;
+
+    const container = scrollContainerRef.current;
+    const pageEls = container
+      ? Array.from(container.querySelectorAll<HTMLDivElement>('[data-pdf-page]'))
+      : [];
+
+    let bestPageEl: HTMLDivElement | null = null;
+    let bestArea = 0;
+    for (const el of pageEls) {
+      const r = el.getBoundingClientRect();
+      const ixW = Math.max(0, Math.min(clientRight, r.right) - Math.max(clientLeft, r.left));
+      const ixH = Math.max(0, Math.min(clientBottom, r.bottom) - Math.max(clientTop, r.top));
+      const area = ixW * ixH;
+      if (area > bestArea) {
+        bestArea = area;
+        bestPageEl = el;
+      }
+    }
+    if (!bestPageEl && pageEls[0]) {
+      bestPageEl = pageEls[0];
+    }
+
+    const pageNum = Math.max(
+      1,
+      Number.parseInt(bestPageEl?.getAttribute('data-pdf-page') ?? String(fallbackPage), 10) ||
+        fallbackPage
+    );
+
+    let imageDataUrl = FALLBACK_SNIP_PNG;
+    const sourceCanvas = bestPageEl?.querySelector('canvas') ?? null;
+    if (sourceCanvas) {
+      const cRect = sourceCanvas.getBoundingClientRect();
+      const ixLeft = Math.max(clientLeft, cRect.left);
+      const ixTop = Math.max(clientTop, cRect.top);
+      const ixRight = Math.min(clientRight, cRect.right);
+      const ixBottom = Math.min(clientBottom, cRect.bottom);
+      const ixW = ixRight - ixLeft;
+      const ixH = ixBottom - ixTop;
+
+      if (ixW >= 8 && ixH >= 8 && cRect.width > 0 && cRect.height > 0 && sourceCanvas.width > 0 && sourceCanvas.height > 0) {
+        const scaleX = sourceCanvas.width / cRect.width;
+        const scaleY = sourceCanvas.height / cRect.height;
+        const sx = Math.max(0, Math.round((ixLeft - cRect.left) * scaleX));
+        const sy = Math.max(0, Math.round((ixTop - cRect.top) * scaleY));
+        const sw = Math.max(1, Math.min(sourceCanvas.width - sx, Math.round(ixW * scaleX)));
+        const sh = Math.max(1, Math.min(sourceCanvas.height - sy, Math.round(ixH * scaleY)));
+
+        const maxOutSide = 1400;
+        const downscale = Math.min(1, maxOutSide / Math.max(sw, sh));
+        const outW = Math.max(1, Math.round(sw * downscale));
+        const outH = Math.max(1, Math.round(sh * downscale));
+
+        try {
+          const cropCanvas = document.createElement('canvas');
+          cropCanvas.width = outW;
+          cropCanvas.height = outH;
+          const cropCtx = cropCanvas.getContext('2d');
+          if (cropCtx && typeof cropCtx.drawImage === 'function') {
+            cropCtx.fillStyle = '#FFFFFF';
+            cropCtx.fillRect(0, 0, outW, outH);
+            cropCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
+            const encoded = cropCanvas.toDataURL('image/png');
+            if (encoded && encoded.startsWith('data:image/')) {
+              imageDataUrl = encoded;
+            }
+          }
+        } catch {
+          imageDataUrl = FALLBACK_SNIP_PNG;
+        }
+      }
+    }
+
+    const textLayer = container?.querySelector(`[data-testid="pdf-text-layer-${pageNum}"]`);
+    const rawPageText = (textLayer?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const pageContextText = rawPageText
+      ? `[p. ${pageNum}] ${rawPageText.slice(0, 2600)}`
+      : `[p. ${pageNum}]`;
+
+    onCapture?.({
+      id: `snip-${pageNum}-${Date.now()}`,
+      imageDataUrl,
+      pageNumber: pageNum,
+      citation: `[p. ${pageNum}]`,
+      pageContextText,
+    });
+  };
+
+  const selLeft = dragBox ? Math.min(dragBox.startX, dragBox.curX) : 0;
+  const selTop = dragBox ? Math.min(dragBox.startY, dragBox.curY) : 0;
+  const selWidth = dragBox ? Math.abs(dragBox.curX - dragBox.startX) : 0;
+  const selHeight = dragBox ? Math.abs(dragBox.curY - dragBox.startY) : 0;
+  const hasVisibleRect = Boolean(dragBox && (selWidth >= 4 || selHeight >= 4));
+
+  return (
+    <div
+      ref={overlayRef}
+      data-testid="pdf-snipping-overlay"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => setDragBox(null)}
+      className="absolute inset-0 z-20 select-none touch-none cursor-crosshair overflow-hidden"
+      style={{
+        backgroundColor: hasVisibleRect ? 'transparent' : 'rgba(18, 20, 23, 0.30)',
+      }}
+    >
+      {/* Barra istruzioni fluttuante stile Snipping Tool */}
+      <div
+        className="absolute top-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-24px)] px-3.5 py-1.5 rounded-pill shadow-floating flex items-center gap-2.5"
+        style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
+      >
+        <span className="text-xs font-medium leading-snug">{hintLabel}</span>
+        <button
+          type="button"
+          data-testid="pdf-snip-cancel"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            onCancel?.();
+          }}
+          className="min-h-touch min-w-touch px-3 rounded-pill border-0 text-xs font-semibold cursor-pointer shrink-0"
+          style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+        >
+          {cancelLabel}
+        </button>
+      </div>
+
+      {/* Finestra luminosa rettangolare (spotlight cutout) durante il trascinamento */}
+      {hasVisibleRect && (
+        <div
+          data-testid="pdf-snip-selection-box"
+          className="pointer-events-none"
+          style={{
+            position: 'absolute',
+            left: `${selLeft}px`,
+            top: `${selTop}px`,
+            width: `${selWidth}px`,
+            height: `${selHeight}px`,
+            border: '2px solid #F2B544',
+            borderRadius: '6px',
+            boxShadow: '0 0 0 9999px rgba(18, 20, 23, 0.42)',
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
 /**
  * Trasporto Range diretto verso URL firmati S3 / Garage (NF-21, NF-26):
@@ -138,6 +363,11 @@ interface PdfReaderViewProps {
     locator: PdfHighlightLocator;
   }) => void;
   onHighlightClick?: (highlight: HighlightItem) => void;
+  snipMode?: boolean;
+  snipHintLabel?: string;
+  snipCancelLabel?: string;
+  onCancelSnip?: () => void;
+  onSnipCapture?: (snip: VisualSnipCapture) => void;
   pageLabelTemplate: (page: number, total: number) => string;
   errorLabel: string;
 }
@@ -175,6 +405,11 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       onDismissActiveOverlay,
       onSelectionCapture,
       onHighlightClick,
+      snipMode = false,
+      snipHintLabel = 'Trascina un rettangolo sulla formula o figura da spiegare',
+      snipCancelLabel = 'Annulla',
+      onCancelSnip,
+      onSnipCapture,
       pageLabelTemplate,
       errorLabel,
     },
@@ -609,56 +844,69 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         : [];
 
     return (
-      <div
-        ref={scrollContainerRef}
-        role="region"
-        aria-label={numPages > 0 ? pageLabelTemplate(currentPage, numPages) : 'PDF'}
-        tabIndex={0}
-        data-testid="pdf-reader-viewport"
-        data-first-page-ready={firstPageRendered ? 'true' : 'false'}
-        onMouseDown={handleSurfaceMouseDown}
-        onClick={handleSurfaceClick}
-        onDoubleClick={cancelPendingSingleClick}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        className="w-full h-full flex-grow overflow-auto flex flex-col items-center py-4 px-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
-        style={{ backgroundColor: PDF_THEME_BG[theme] }}
-      >
-        {layout === 'paginated' && numPages > 0 ? (
-          <PdfPageSurface
-            key="paginated-surface"
-            pdfDoc={pdfDocRef.current}
-            pageNumber={currentPage}
-            zoomScale={zoomScale}
-            theme={theme}
-            isPrimaryCanvas
-            eagerLoad
-            containerRef={scrollContainerRef}
-            pageHighlights={highlightsByPage.get(currentPage) ?? EMPTY_HIGHLIGHTS}
-            onFirstRendered={handleFirstPageRendered}
-            onSelectionCapture={onSelectionCapture}
-            onHighlightClick={onHighlightClick}
+      <div className="relative w-full h-full flex-grow min-h-0 flex flex-col">
+        <div
+          ref={scrollContainerRef}
+          role="region"
+          aria-label={numPages > 0 ? pageLabelTemplate(currentPage, numPages) : 'PDF'}
+          tabIndex={0}
+          data-testid="pdf-reader-viewport"
+          data-first-page-ready={firstPageRendered ? 'true' : 'false'}
+          onMouseDown={handleSurfaceMouseDown}
+          onClick={handleSurfaceClick}
+          onDoubleClick={cancelPendingSingleClick}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          className="w-full h-full flex-grow overflow-auto flex flex-col items-center py-4 px-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+          style={{ backgroundColor: PDF_THEME_BG[theme] }}
+        >
+          {layout === 'paginated' && numPages > 0 ? (
+            <PdfPageSurface
+              key="paginated-surface"
+              pdfDoc={pdfDocRef.current}
+              pageNumber={currentPage}
+              zoomScale={zoomScale}
+              theme={theme}
+              isPrimaryCanvas
+              eagerLoad
+              containerRef={scrollContainerRef}
+              pageHighlights={highlightsByPage.get(currentPage) ?? EMPTY_HIGHLIGHTS}
+              onFirstRendered={handleFirstPageRendered}
+              onSelectionCapture={onSelectionCapture}
+              onHighlightClick={onHighlightClick}
+            />
+          ) : (
+            <div className="flex flex-col items-center gap-4">
+              {visibleScrollPages.map((pageNumber) => (
+                <PdfPageSurface
+                  key={`scroll-${pageNumber}`}
+                  pdfDoc={pdfDocRef.current}
+                  pageNumber={pageNumber}
+                  zoomScale={zoomScale}
+                  theme={theme}
+                  isPrimaryCanvas={pageNumber === 1}
+                  eagerLoad={pageNumber <= 2}
+                  containerRef={scrollContainerRef}
+                  pageHighlights={highlightsByPage.get(pageNumber) ?? EMPTY_HIGHLIGHTS}
+                  onFirstRendered={pageNumber === 1 ? handleFirstPageRendered : undefined}
+                  onBecomeVisible={() => setCurrentPage(pageNumber)}
+                  onSelectionCapture={onSelectionCapture}
+                  onHighlightClick={onHighlightClick}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {snipMode && (
+          <PdfSnippingOverlay
+            scrollContainerRef={scrollContainerRef}
+            fallbackPage={currentPage}
+            hintLabel={snipHintLabel}
+            cancelLabel={snipCancelLabel}
+            onCancel={onCancelSnip}
+            onCapture={onSnipCapture}
           />
-        ) : (
-          <div className="flex flex-col items-center gap-4">
-            {visibleScrollPages.map((pageNumber) => (
-              <PdfPageSurface
-                key={`scroll-${pageNumber}`}
-                pdfDoc={pdfDocRef.current}
-                pageNumber={pageNumber}
-                zoomScale={zoomScale}
-                theme={theme}
-                isPrimaryCanvas={pageNumber === 1}
-                eagerLoad={pageNumber <= 2}
-                containerRef={scrollContainerRef}
-                pageHighlights={highlightsByPage.get(pageNumber) ?? EMPTY_HIGHLIGHTS}
-                onFirstRendered={pageNumber === 1 ? handleFirstPageRendered : undefined}
-                onBecomeVisible={() => setCurrentPage(pageNumber)}
-                onSelectionCapture={onSelectionCapture}
-                onHighlightClick={onHighlightClick}
-              />
-            ))}
-          </div>
         )}
       </div>
     );

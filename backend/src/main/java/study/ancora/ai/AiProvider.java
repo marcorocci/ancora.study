@@ -39,9 +39,26 @@ public interface AiProvider {
             String model,
             String systemPrompt,
             String userPrompt,
+            String imageDataUrl,
             int maxOutputTokens,
             double temperature
     ) {
+        public AiPromptSpec(
+                String model,
+                String systemPrompt,
+                String userPrompt,
+                int maxOutputTokens,
+                double temperature
+        ) {
+            this(model, systemPrompt, userPrompt, null, maxOutputTokens, temperature);
+        }
+
+        @Override
+        public String toString() {
+            return "AiPromptSpec[model=" + model
+                    + ", userPrompt=[REDACTED], imageDataUrl=[REDACTED]"
+                    + ", maxOutputTokens=" + maxOutputTokens + "]";
+        }
     }
 
     record AiStreamResult(

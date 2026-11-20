@@ -90,11 +90,20 @@ final class OpenAiCompatibleSupport {
         bodyMap.put("max_tokens", prompt.maxOutputTokens());
         bodyMap.put("stream_options", Map.of("include_usage", true));
 
-        List<Map<String, String>> messages = new ArrayList<>(2);
+        List<Map<String, Object>> messages = new ArrayList<>(2);
         if (prompt.systemPrompt() != null && !prompt.systemPrompt().isBlank()) {
             messages.add(Map.of("role", "system", "content", prompt.systemPrompt()));
         }
-        messages.add(Map.of("role", "user", "content", prompt.userPrompt()));
+        boolean hasImage = prompt.imageDataUrl() != null && !prompt.imageDataUrl().isBlank();
+        if (hasImage) {
+            List<Map<String, Object>> multimodalParts = List.of(
+                    Map.of("type", "text", "text", prompt.userPrompt()),
+                    Map.of("type", "image_url", "image_url", Map.of("url", prompt.imageDataUrl()))
+            );
+            messages.add(Map.of("role", "user", "content", multimodalParts));
+        } else {
+            messages.add(Map.of("role", "user", "content", prompt.userPrompt()));
+        }
         bodyMap.put("messages", messages);
 
         String requestJson;
@@ -128,6 +137,10 @@ final class OpenAiCompatibleSupport {
             closeQuietly(response.body());
             throw invalidKeyProblem(providerName);
         }
+        if (hasImage && (status == 400 || status == 422)) {
+            closeQuietly(response.body());
+            throw visionUnsupportedProblem(providerName);
+        }
         if (status < 200 || status >= 300) {
             closeQuietly(response.body());
             throw upstreamProblem(providerName, status);
@@ -158,6 +171,16 @@ final class OpenAiCompatibleSupport {
                     break;
                 }
                 JsonNode eventNode = objectMapper.readTree(payload);
+                JsonNode errNode = eventNode.get("error");
+                if (errNode != null && !errNode.isNull()) {
+                    throw new ApiProblemException(
+                            HttpStatus.BAD_GATEWAY,
+                            "ai-provider-error",
+                            "Errore dal provider AI",
+                            "Il modello selezionato su " + providerName
+                                    + " ha interrotto la risposta con un errore. Riprova o cambia modello in ⚙️."
+                    );
+                }
                 JsonNode usage = eventNode.get("usage");
                 if (usage != null && usage.isObject()) {
                     reportedInputTokens = Math.max(reportedInputTokens, usage.path("prompt_tokens").asInt(0));
@@ -179,6 +202,8 @@ final class OpenAiCompatibleSupport {
             }
         } catch (AiStreamCancelledException cancelledEx) {
             stopped = true;
+        } catch (ApiProblemException apiEx) {
+            throw apiEx;
         } catch (IOException ex) {
             if (isCancelled.getAsBoolean()) {
                 stopped = true;
@@ -189,7 +214,7 @@ final class OpenAiCompatibleSupport {
 
         int estInput = estimateTokens(
                 (prompt.systemPrompt() == null ? 0 : prompt.systemPrompt().length()) + prompt.userPrompt().length()
-        );
+        ) + (hasImage ? 765 : 0);
         int estOutput = streamedChars > 0 ? estimateTokens(streamedChars) : 0;
 
         int finalInput = reportedInputTokens > 0 ? reportedInputTokens : estInput;
@@ -229,6 +254,16 @@ final class OpenAiCompatibleSupport {
                 "invalid-ai-key",
                 "Chiave API non valida",
                 "La chiave fornita per " + providerName + " è stata rifiutata dal provider. Controlla di averla incollata per intero."
+        );
+    }
+
+    static ApiProblemException visionUnsupportedProblem(String providerName) {
+        return new ApiProblemException(
+                HttpStatus.BAD_REQUEST,
+                "model-vision-unsupported",
+                "Modello senza supporto immagini",
+                "Il modello selezionato su " + providerName
+                        + " non supporta l'analisi di immagini o formule ritagliate. Apri ⚙️ Impostazioni AI e scegli un modello Vision (es. Gemini Flash/Pro, GPT-4o o Claude Sonnet)."
         );
     }
 

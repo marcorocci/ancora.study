@@ -117,12 +117,14 @@ const config: Config = {
     spacing: spaceMap,
     borderRadius: {
       none: '0px',
+      xs: '4px',
       sm: tokens.radius.sm,
       md: tokens.radius.md,
       lg: tokens.radius.lg,
       xl: tokens.radius.xl,
       sheet: tokens.radius.sheet,
       pill: tokens.radius.pill,
+      full: '9999px',
     },
     boxShadow: {
       none: 'none',

@@ -243,11 +243,12 @@ export function SelectionToolbar({
                 setInfoBanner(null);
                 onSelectColor(color);
               }}
-              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-transparent border-0 cursor-pointer"
             >
               <span
-                className="w-6 h-6 rounded-full block transition-transform"
+                className="w-6 h-6 rounded-full block transition-transform shrink-0"
                 style={{
+                  borderRadius: '9999px',
                   backgroundColor: HIGHLIGHT_SWATCHES[color].solid,
                   boxShadow: isSelected ? '0 0 0 2px #FFFFFF' : 'none',
                   transform: isSelected ? 'scale(1.08)' : 'scale(1)',
