@@ -32,6 +32,10 @@ interface AiPanelProps {
   onConfirmCard?: (type: CardType, front: string, back: string) => Promise<void>;
   onClose: () => void;
   hideHeader?: boolean;
+  compactStudioMode?: boolean;
+  settingsOpen?: boolean;
+  onModelChange?: (modelId: string) => void;
+  onReplyLanguageChange?: (langMode: string) => void;
 }
 
 const PROVIDER_NAMES: Record<AiProviderId, string> = {
@@ -57,6 +61,10 @@ export function AiPanelContent({
   onConfirmCard,
   onClose,
   hideHeader = false,
+  compactStudioMode = false,
+  settingsOpen = false,
+  onModelChange,
+  onReplyLanguageChange,
 }: AiPanelProps) {
   const { t, locale } = useI18n();
   const questionInputId = useId();
@@ -116,14 +124,16 @@ export function AiPanelContent({
         setModels(res.models);
         const firstModel = res.models[0];
         if (!selectedModel && firstModel) {
-          setSelectedModel(aiKeys?.defaultModel ?? firstModel.id);
+          const next = aiKeys?.defaultModel ?? firstModel.id;
+          setSelectedModel(next);
+          onModelChange?.(next);
         }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [activeProvider, aiKeys?.defaultModel, hasAnyKey, selectedModel]);
+  }, [activeProvider, aiKeys?.defaultModel, hasAnyKey, onModelChange, selectedModel]);
 
   useEffect(() => {
     return () => {
@@ -135,7 +145,7 @@ export function AiPanelContent({
     async (
       action: AiActionType,
       bubbleLabel: string,
-      opts: { question?: string; chapterText?: string } = {}
+      opts: { question?: string; chapterText?: string; selectionOverride?: string } = {}
     ) => {
       if (!hasAnyKey || !activeProvider) {
         return;
@@ -153,13 +163,14 @@ export function AiPanelContent({
 
       const sectionText = opts.chapterText ?? getActiveSectionText();
       const isChapter = action === 'chapter_summary' || action === 'chapter_questions';
+      const effectiveSelection = opts.selectionOverride ?? selectedQuote ?? undefined;
 
       try {
         await streamAiAction(
           {
             documentId,
             action,
-            selection: isChapter ? undefined : (selectedQuote ?? undefined),
+            selection: isChapter ? undefined : effectiveSelection,
             context: isChapter ? undefined : sectionText,
             chapterText: isChapter ? sectionText : undefined,
             chapterTitle: chapterTitle || undefined,
@@ -308,11 +319,18 @@ export function AiPanelContent({
   const handleAskSubmit = (e: FormEvent) => {
     e.preventDefault();
     const q = questionDraft.trim();
-    if (!q || !selectedQuote || !hasAnyKey) {
+    if (!q || !hasAnyKey) {
+      return;
+    }
+    const fallbackRangeExcerpt = getActiveSectionText().slice(0, 12_000).trim();
+    if (!selectedQuote && !fallbackRangeExcerpt) {
       return;
     }
     setQuestionDraft('');
-    void executeStreaming('ask', q, { question: q });
+    void executeStreaming('ask', q, {
+      question: q,
+      selectionOverride: selectedQuote ?? fallbackRangeExcerpt,
+    });
   };
 
   const handleSaveReplyAsNote = async () => {
@@ -359,25 +377,83 @@ export function AiPanelContent({
         </div>
       )}
 
-      {/* Scelta rapida del modello se la chiave è attiva (F-41) */}
-      {hasAnyKey && models.length > 0 && (
-        <div className="flex items-center gap-2">
-          <label htmlFor={modelSelectId} className="text-xs font-medium text-text-muted shrink-0">
-            {t('profile.defaultModelLabel')}
-          </label>
-          <select
-            id={modelSelectId}
-            data-testid="ai-panel-model-select"
-            value={selectedModel}
-            onChange={(e) => setSelectedModel(e.target.value)}
-            className="min-h-touch flex-grow min-w-0 px-2.5 rounded-md border border-border-strong bg-surface text-xs text-text"
-          >
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+      {/* Opzioni modello e lingua risposta: sempre visibili in modalità classica, oppure raccolte nel cassetto ⚙️ in compactStudioMode */}
+      {(!compactStudioMode || settingsOpen) && (
+        <div
+          data-testid={compactStudioMode ? 'studio-ai-settings-drawer' : undefined}
+          className={
+            compactStudioMode
+              ? 'p-3 rounded-xl bg-surface-muted border border-border flex flex-col gap-2.5'
+              : 'flex flex-col gap-2.5'
+          }
+        >
+          {compactStudioMode && (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-text">{t('studio.aiOptionsAria')}</span>
+              <span
+                data-testid="ai-provider-badge"
+                className="text-[11px] text-text-muted px-2 py-0.5 border border-border rounded-pill bg-surface"
+              >
+                {activeProvider
+                  ? t('ai.providerBadge', { provider: PROVIDER_NAMES[activeProvider] })
+                  : t('ai.noKeyBadge')}
+              </span>
+            </div>
+          )}
+
+          {hasAnyKey && models.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor={modelSelectId} className="text-xs font-medium text-text-muted shrink-0">
+                {t('profile.defaultModelLabel')}
+              </label>
+              <select
+                id={modelSelectId}
+                data-testid="ai-panel-model-select"
+                value={selectedModel}
+                onChange={(e) => {
+                  setSelectedModel(e.target.value);
+                  onModelChange?.(e.target.value);
+                }}
+                className="min-h-touch flex-grow min-w-0 px-2.5 rounded-md border border-border-strong bg-surface text-xs text-text"
+              >
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {compactStudioMode && (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-text-muted mr-1">{t('ai.responseLanguageLabel')}:</span>
+                {(
+                  [
+                    { value: 'ui', label: t('ai.langUi') },
+                    { value: 'content', label: t('ai.langContent') },
+                    { value: 'it', label: t('ai.langIt') },
+                    { value: 'en', label: t('ai.langEn') },
+                  ] as const
+                ).map((opt) => (
+                  <Chip
+                    key={opt.value}
+                    active={replyLangMode === opt.value}
+                    onClick={() => {
+                      setReplyLangMode(opt.value);
+                      onReplyLanguageChange?.(opt.value);
+                    }}
+                  >
+                    {opt.label}
+                  </Chip>
+                ))}
+              </div>
+              <span className="text-[11px] text-text-muted leading-snug">
+                {t('ai.privacyFooter', { lang: activeLangDisplay })}
+              </span>
+            </>
+          )}
         </div>
       )}
 
@@ -397,7 +473,7 @@ export function AiPanelContent({
         </div>
       )}
 
-      {/* Passaggio inviato visibile all'utente (NF-11, Desktop.dc.html righe 66-69) */}
+      {/* Passaggio inviato visibile all'utente (NF-11) */}
       {passageUsed ? (
         <div
           data-testid="ai-passage-used"
@@ -409,7 +485,9 @@ export function AiPanelContent({
           </span>
         </div>
       ) : (
-        <p className="m-0 text-xs text-text-muted leading-relaxed">{t('ai.noSelectionHint')}</p>
+        !compactStudioMode && (
+          <p className="m-0 text-xs text-text-muted leading-relaxed">{t('ai.noSelectionHint')}</p>
+        )
       )}
 
       {/* Avviso costo stimato per capitolo lungo (F-43) */}
@@ -631,18 +709,19 @@ export function AiPanelContent({
               {t(`ai.actions.${act}`)}
             </button>
           ))}
-          {(['chapter_summary', 'chapter_questions'] as const).map((act) => (
-            <button
-              key={act}
-              type="button"
-              data-testid={`ai-action-${act}`}
-              disabled={!hasAnyKey || streaming}
-              onClick={() => void handleChapterActionClick(act)}
-              className="min-h-touch px-3 rounded-pill border border-border bg-surface-muted text-xs font-medium text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {t(`ai.actions.${act}`)}
-            </button>
-          ))}
+          {!compactStudioMode &&
+            (['chapter_summary', 'chapter_questions'] as const).map((act) => (
+              <button
+                key={act}
+                type="button"
+                data-testid={`ai-action-${act}`}
+                disabled={!hasAnyKey || streaming}
+                onClick={() => void handleChapterActionClick(act)}
+                className="min-h-touch px-3 rounded-pill border border-border bg-surface-muted text-xs font-medium text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {t(`ai.actions.${act}`)}
+              </button>
+            ))}
         </div>
 
         <form onSubmit={handleAskSubmit} className="flex items-center gap-2">
@@ -653,7 +732,7 @@ export function AiPanelContent({
             id={questionInputId}
             data-testid="ai-question-input"
             type="text"
-            disabled={!hasAnyKey || !selectedQuote || streaming}
+            disabled={!hasAnyKey || (!selectedQuote && !compactStudioMode) || streaming}
             value={questionDraft}
             onChange={(e) => setQuestionDraft(e.target.value)}
             placeholder={t('ai.askPlaceholder')}
@@ -663,37 +742,46 @@ export function AiPanelContent({
             type="submit"
             data-testid="ai-send-question"
             aria-label={t('ai.sendQuestionAria')}
-            disabled={!hasAnyKey || !selectedQuote || streaming || !questionDraft.trim()}
+            disabled={
+              !hasAnyKey ||
+              (!selectedQuote && !compactStudioMode) ||
+              streaming ||
+              !questionDraft.trim()
+            }
             className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-ink-solid text-on-ink border-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
           </button>
         </form>
 
-        {/* Selettore per singola richiesta della lingua di risposta (F-49) */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-text-muted mr-1">{t('ai.responseLanguageLabel')}:</span>
-          {(
-            [
-              { value: 'ui', label: t('ai.langUi') },
-              { value: 'content', label: t('ai.langContent') },
-              { value: 'it', label: t('ai.langIt') },
-              { value: 'en', label: t('ai.langEn') },
-            ] as const
-          ).map((opt) => (
-            <Chip
-              key={opt.value}
-              active={replyLangMode === opt.value}
-              onClick={() => setReplyLangMode(opt.value)}
-            >
-              {opt.label}
-            </Chip>
-          ))}
-        </div>
+        {/* Selettore lingua e privacy footer visibili qui solo in modalità classica (in Studio sono dentro ⚙️) */}
+        {!compactStudioMode && (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-text-muted mr-1">{t('ai.responseLanguageLabel')}:</span>
+              {(
+                [
+                  { value: 'ui', label: t('ai.langUi') },
+                  { value: 'content', label: t('ai.langContent') },
+                  { value: 'it', label: t('ai.langIt') },
+                  { value: 'en', label: t('ai.langEn') },
+                ] as const
+              ).map((opt) => (
+                <Chip
+                  key={opt.value}
+                  active={replyLangMode === opt.value}
+                  onClick={() => setReplyLangMode(opt.value)}
+                >
+                  {opt.label}
+                </Chip>
+              ))}
+            </div>
 
-        <span className="text-xs text-text-muted leading-snug">
-          {t('ai.privacyFooter', { lang: activeLangDisplay })}
-        </span>
+            <span className="text-xs text-text-muted leading-snug">
+              {t('ai.privacyFooter', { lang: activeLangDisplay })}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

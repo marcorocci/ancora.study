@@ -671,6 +671,25 @@ export function ReaderPage() {
     [isThreeColumnDesktop]
   );
 
+  const toggleStudioTab = useCallback(
+    (tab: WorkspaceRightTab) => {
+      if (isThreeColumnDesktop) {
+        if (rightPanelOpen && rightPanelTab === tab) {
+          setRightPanelOpen(false);
+        } else {
+          setRightPanelTab(tab);
+          setRightPanelOpen(true);
+        }
+      } else if (tab === 'ai') {
+        setRightPanelTab('ai');
+        setMobileAiSheetOpen((v) => !v);
+      } else {
+        setAnnotationsOpen((v) => !v);
+      }
+    },
+    [isThreeColumnDesktop, rightPanelOpen, rightPanelTab]
+  );
+
   const closeStudioPanel = useCallback(() => {
     if (isThreeColumnDesktop) {
       setRightPanelOpen(false);
@@ -1038,10 +1057,10 @@ export function ReaderPage() {
                 hasOpenAiKey={hasOpenAiKey}
                 hasAnyAiKey={hasAnyAiKey}
                 highlights={highlights}
-                onOpenAnnotations={() => openStudioTab('notebook')}
+                onOpenAnnotations={() => toggleStudioTab('notebook')}
                 onOpenStudio={() => {
                   setAiInitialAction(null);
-                  openStudioTab('ai');
+                  toggleStudioTab('ai');
                 }}
                 onContentReady={bumpReaderReady}
                 onPositionChange={(loc, nextProg) => {
@@ -1158,6 +1177,7 @@ export function ReaderPage() {
                     renderKind="media"
                     currentUnit={currentStudioUnit}
                     totalUnits={totalStudioUnits}
+                    readerReadyTick={readerReadyTick}
                     chapterTitle={locationLabel || doc.title}
                     activeTab={rightPanelTab}
                     onChangeTab={setRightPanelTab}
@@ -1183,6 +1203,7 @@ export function ReaderPage() {
                     onUpdateHighlightNote={handleUpdateInlineHighlightNote}
                     onDeleteHighlight={handleDeleteHighlightById}
                     onClose={closeStudioPanel}
+                    hideCloseButton
                   />
                 </Suspense>
               </div>
@@ -1527,7 +1548,23 @@ export function ReaderPage() {
           <button
             type="button"
             aria-label={t('reader.annotationsAria')}
-            onClick={() => openStudioTab('notebook')}
+            aria-expanded={
+              isThreeColumnDesktop
+                ? rightPanelOpen && rightPanelTab === 'notebook'
+                : annotationsOpen
+            }
+            onClick={() => {
+              if (isThreeColumnDesktop) {
+                if (rightPanelOpen && rightPanelTab === 'notebook') {
+                  setRightPanelOpen(false);
+                } else {
+                  setRightPanelTab('notebook');
+                  setRightPanelOpen(true);
+                }
+              } else {
+                setAnnotationsOpen(true);
+              }
+            }}
             className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
             style={{ color: palette.text }}
           >
@@ -1537,9 +1574,22 @@ export function ReaderPage() {
           <button
             type="button"
             data-testid="reader-ai-button"
+            aria-expanded={
+              isThreeColumnDesktop ? rightPanelOpen && rightPanelTab === 'ai' : mobileAiSheetOpen
+            }
             onClick={() => {
               setAiInitialAction(null);
-              openStudioTab('ai');
+              if (isThreeColumnDesktop) {
+                if (rightPanelOpen && rightPanelTab === 'ai') {
+                  setRightPanelOpen(false);
+                } else {
+                  setRightPanelTab('ai');
+                  setRightPanelOpen(true);
+                }
+              } else {
+                setRightPanelTab('ai');
+                setMobileAiSheetOpen((v) => !v);
+              }
             }}
             className="min-h-touch px-3 inline-flex items-center justify-center gap-1.5 rounded-md border-0 text-sm font-medium cursor-pointer"
             style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
@@ -1916,6 +1966,7 @@ export function ReaderPage() {
                     renderKind={activeRenderKind}
                     currentUnit={currentStudioUnit}
                     totalUnits={totalStudioUnits}
+                    readerReadyTick={readerReadyTick}
                     chapterTitle={locationLabel || doc.title}
                     activeTab={rightPanelTab}
                     onChangeTab={setRightPanelTab}
@@ -1944,6 +1995,7 @@ export function ReaderPage() {
                     onUpdateHighlightNote={handleUpdateInlineHighlightNote}
                     onDeleteHighlight={handleDeleteHighlightById}
                     onClose={closeStudioPanel}
+                    hideCloseButton
                   />
                 </Suspense>
               </div>

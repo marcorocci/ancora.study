@@ -107,7 +107,7 @@ export function StudioMindMap({
               </div>
 
               {!isCollapsed && children.length > 0 && (
-                <div className="flex flex-col gap-1.5 pl-3 ml-3 border-l border-border-strong">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-3 ml-3 border-l border-border-strong">
                   {children.map((child) => {
                     const childTarget = parseStudioCitation(child.citation);
                     return (

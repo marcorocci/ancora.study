@@ -265,25 +265,21 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 
 **Obiettivo ("Fatto quando"):** su un libro multipagina l'utente seleziona un intervallo di pagine nello Studio AI senza aprire popup modali, genera riassunto, mappa concettuale interattiva, mazzo flashcard e mini-quiz con citazioni `[p. X]` cliccabili che portano alla pagina giusta, salva le carte confermate nello Studio FSRS, e i guardrail impediscono sempre l'invio dell'intero libro oltre soglia.
 
-### A. Layout a 3 colonne senza popup su Desktop (`>= 1024 px`) e continuità Mobile (`< 1024 px`) (`F-100`, `F-107`)
+### A. Layout a 3 colonne + Modale ampia «Studio Viewer» stile NotebookLM (`F-100`, `F-107`)
 - [ ] Apri un libro multipagina (es. *Introduction to Algorithms*) su PC (`>= 1024 px`):
-  - [ ] verifica le **3 colonne affiancate** senza alcuno sfondo modale oscurato: **Indice + Ricerca** a sinistra, **Libro** al centro, **Studio AI + Quaderno** a destra;
-  - [ ] clicca **Indice** o la `X` del pannello sinistro per collassare/riaprire la colonna sinistra; clicca la lente **Cerca nel documento** e verifica che il cursore vada direttamente nel campo di ricerca inline;
-  - [ ] clicca **`Aa`** in alto: si apre un popover leggero ancorato sotto la barra superiore (senza velo modale) da cui cambiare tema (*Chiaro*, *Seppia*, *Scuro*) e zoom;
-  - [ ] passa alla scheda **Quaderno** nella colonna destra: filtra per colore, aggiungi una nota libera e clicca l'icona matita per **modificare inline** una nota esistente senza aprire finestre popup (`F-107`).
+  - [ ] verifica le **3 colonne affiancate**: **Indice + Ricerca** a sinistra, **Libro** al centro, **Studio AI + Quaderno** snello a destra;
+  - [ ] verifica che sia il pulsante **Indice** sia il pulsante **AI** nella barra superiore funzionino come **toggle apri/chiudi** per le rispettive colonne laterali, e che il doppio clic su una parola al centro selezioni solo la parola senza attivare il full screen;
+  - [ ] nello Studio AI clicca l'icona ingranaggio **`⚙️`** per verificare che modello AI e lingua di risposta siano raccolti lì senza appesantire il pannello;
+  - [ ] clicca **`Aa`** in alto per cambiare tema e zoom dal popover ancorato, e verifica nella scheda **Quaderno** la modifica inline delle note (`F-107`).
 - [ ] Apri lo stesso libro su smartphone (`390 px`): verifica che indice, `Aa`, sottolineature e Studio AI restino comodi fogli dal basso (`BottomSheet`) usabili con il pollice (`NF-30`).
 
-### B. Selettore del Range AI e Guardrail contro l'invio dell'intero libro (`F-101`, `NF-46`)
-- [ ] Nella scheda **Studio AI** verifica il riquadro **Ambito inviato all'AI**:
-  - [ ] di default è selezionata **Pagina corrente** (es. `Pagina 1`), con conteggio parole e stima preventiva del costo (`~$0.00X USD`);
-  - [ ] tocca l'icona scintilla accanto a un capitolo nell'**Indice** a sinistra (`Usa nello Studio`) oppure scegli **Intervallo** (`Da pag.` / `A pag.` o `+5 pag.` / `+10 pag.`): etichetta, parole e costo stimato si aggiornano subito;
-  - [ ] imposta un intervallo superiore a **25 pagine** (es. `Da pag. 1` `A pag. 40`): compare subito l'avviso rosso di blocco e i pulsanti di generazione restano disattivati così da non inviare mai l'intero volume per errore (`NF-46`).
+### B. Pillola compatta dell'Ambito AI e Guardrail contro l'invio dell'intero libro (`F-101`, `NF-46`)
+- [ ] Nella scheda **Studio AI** verifica la pillola compatta su 1 riga (es. `Pagina 15 · 280 parole · Cambia`):
+  - [ ] al primo avvio o refresh i 4 pulsanti di generazione sono subito attivi sulla **Pagina corrente**;
+  - [ ] clicca la pillola dell'ambito per espandere le opzioni (`Pagina corrente`, `Intervallo`, `Sottolineature`) oppure clicca la scintilla accanto a un capitolo nell'**Indice** a sinistra (`Usa nello Studio`);
+  - [ ] imposta un intervallo superiore a **25 pagine** (es. `Da pag. 1` `A pag. 40`): il selettore resta espanso mostrando l'avviso rosso di blocco e disattivando i pulsanti di generazione (`NF-46`).
 
-### C. Riassunto strutturato, Mappa concettuale interattiva, Mazzo Flashcard e Mini-Quiz (`F-102`–`F-106`, `F-46`, `F-05`)
-- [ ] Con un intervallo valido (es. `Pag. 12–18`) e chiave BYOK attiva:
-  - [ ] premi **Riassunto** (`F-102`): verifica sintesi, punti chiave e termini essenziali; clicca un badge `[p. X]` e controlla che il PDF al centro salti subito a quella pagina;
-  - [ ] premi **Mappa** (`F-103`): esplora i rami espandibili/collassabili della mappa concettuale, clicca un riferimento `[p. X]` e prova **Salva mappa come nota**;
-  - [ ] premi **Mazzo Carte** (`F-104`, `F-46`): modifica inline il fronte o il retro di una carta proposta e premi **Salva tutte**: verifica in `/study` che le carte siano state aggiunte al mazzo FSRS con collegamento alla pagina di origine;
-  - [ ] premi **Mettimi alla prova** (`F-105`): rispondi alle domande a scelta multipla, leggi la spiegazione immediata e, su almeno una risposta errata, premi **Trasforma errori in flashcard**;
-  - [ ] ricarica la pagina (`F5`): il riassunto, la mappa e il quiz restano salvati nella colonna destra per quel libro (`F-106`), possono essere eliminati con l'icona cestino e compaiono in `studio_artifacts.json` scaricando **Esporta i miei dati (ZIP)** dal Profilo (`F-05`).
+### C. Modale ampia «Studio Viewer» per Riassunto, Mappa, Mazzo Flashcard e Mini-Quiz (`F-102`–`F-106`, `F-46`, `F-05`)
+- [ ] Con un intervallo valido e chiave BYOK attiva, genera o apri dalla lista compatta:
+  - [ ] **Riassunto** (`F-102`), **Mappa** (`F-103`), **Mazzo Carte** (`F-104`, `F-46`) e **Mettimi alla prova** (`F-105`): ciascuno si apre nella **modale ampia centrata «Studio Viewer»**; cliccando un riferimento `[p. X]` la modale si chiude portando subito il lettore alla pagina citata, e l'elemento resta sempre riapribile con un clic dall'elenco compatto nella colonna destra (`F-106`).
 

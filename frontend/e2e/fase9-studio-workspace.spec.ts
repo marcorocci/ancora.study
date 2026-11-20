@@ -516,11 +516,24 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await expect(page.getByTestId('studio-gen-summary')).toBeEnabled();
         await expect(page.getByTestId('studio-range-preview')).toContainText('Pagina 1');
 
-        // Il pulsante Indice in alto funziona sia per chiudere sia per riaprire il pannello sinistro
+        // Il pulsante Indice e il pulsante AI in alto funzionano entrambi come veri toggle apri/chiudi
         await page.getByRole('button', { name: 'Indice', exact: true }).click();
         await expect(page.getByTestId('reader-left-column')).toHaveCount(0);
         await page.getByRole('button', { name: 'Indice', exact: true }).click();
         await expect(page.getByTestId('reader-left-column')).toBeVisible();
+
+        await page.getByTestId('reader-ai-button').click();
+        await expect(page.getByTestId('ai-desktop-sidebar')).toHaveCount(0);
+        await page.getByTestId('reader-ai-button').click();
+        await expect(page.getByTestId('ai-desktop-sidebar')).toBeVisible();
+
+        // Opzioni AI (modello e lingua risposta) raccolte dietro l'icona ingranaggio ⚙️
+        await expect(page.getByTestId('studio-ai-settings-drawer')).toHaveCount(0);
+        await page.getByTestId('studio-ai-settings-toggle').click();
+        await expect(page.getByTestId('studio-ai-settings-drawer')).toBeVisible();
+        await assertTouchTargetsAndAxe(page);
+        await page.getByTestId('studio-ai-settings-toggle').click();
+        await expect(page.getByTestId('studio-ai-settings-drawer')).toHaveCount(0);
 
         // Popover Aa leggero ancorato senza velo modale
         await page.getByRole('button', { name: 'Impostazioni del testo' }).click();
@@ -539,24 +552,29 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await page.getByTestId('reader-ai-button').click();
       }
 
-      // F-101 & NF-46: verifica blocco guardrail oltre 25 pagine (es. 1..40)
+      // F-101 & NF-46: espande la pillola compatta Ambito AI e verifica blocco guardrail oltre 25 pagine (es. 1..40)
+      await page.getByTestId('studio-range-pill').click();
       await page.getByRole('button', { name: 'Intervallo' }).click();
       await page.getByTestId('studio-range-to').fill('40');
       await expect(page.getByTestId('studio-range-guardrail')).toBeVisible();
       await expect(page.getByTestId('studio-gen-summary')).toBeDisabled();
 
-      // Imposta intervallo valido Pag. 1–2
+      // Imposta intervallo valido Pag. 1–2 e richiude la pillola ambito
       await page.getByTestId('studio-range-from').fill('1');
       await page.getByTestId('studio-range-to').fill('2');
       await expect(page.getByTestId('studio-gen-summary')).toBeEnabled();
+      await page.getByTestId('studio-range-pill').click();
 
-      // F-102: genera Riassunto e verifica che il clic su [p. 2] porti davvero il PDF a Pagina 2!
+      // F-102: genera Riassunto nella modale ampia «Studio Viewer» e verifica che il clic su [p. 2] chiuda la modale e porti a Pagina 2!
       await page.getByTestId('studio-gen-summary').click();
+      await expect(page.getByTestId('studio-viewer-modal')).toBeVisible();
       await expect(page.getByTestId('studio-summary-view')).toContainText('Merge Sort ricorsivo');
+      await assertTouchTargetsAndAxe(page);
       expect(generatePayloads[0]?.rangeText).toContain('[p. 1]');
       expect(generatePayloads[0]?.rangeText).toContain('[p. 2]');
 
       await page.getByTestId('studio-citation-jump').first().click();
+      await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
       await expect(page.getByTestId('pdf-reader-viewport')).toHaveAttribute(
         'aria-label',
         /Pagina 2 di 2/
@@ -566,19 +584,24 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await page.getByTestId('reader-ai-button').click();
       }
 
-      // F-103: genera Mappa concettuale interattiva
+      // F-103: genera Mappa concettuale interattiva nella modale ampia e la richiude
       await page.getByTestId('studio-gen-mindmap').click();
+      await expect(page.getByTestId('studio-viewer-modal')).toBeVisible();
       await expect(page.getByTestId('studio-mindmap-view')).toContainText(
         'Algoritmi di Ordinamento'
       );
+      await assertTouchTargetsAndAxe(page);
+      await page.getByRole('button', { name: 'Chiudi vista Studio' }).click();
+      await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
 
-      // F-104: genera Mazzo Carte e salva nel mazzo FSRS con Salva tutte
+      // F-104: genera Mazzo Carte nella modale e salva nel mazzo FSRS con Salva tutte
       await page.getByTestId('studio-gen-flashcards').click();
       await expect(page.getByTestId('studio-proposed-deck')).toBeVisible();
       await page.getByTestId('studio-save-all-cards').click();
+      await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
       await expect.poll(() => syncedCards.length).toBe(1);
 
-      // F-105: genera Mini-Quiz, risponde sbagliando e trasforma l'errore in flashcard
+      // F-105: genera Mini-Quiz nella modale, risponde sbagliando e trasforma l'errore in flashcard
       await page.getByTestId('studio-gen-quiz').click();
       await expect(page.getByTestId('studio-quiz-view')).toBeVisible();
       await page.getByTestId('quiz-option-0-0').click();
@@ -587,6 +610,8 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await expect(page.getByLabel('Fronte 1')).toHaveValue(
         'Quale algoritmo usa Divide et Impera?'
       );
+      await page.getByRole('button', { name: 'Chiudi vista Studio' }).click();
+      await expect(page.getByTestId('studio-deck-summary-row')).toBeVisible();
 
       // F-107: modifica inline di una nota nel Quaderno senza popup
       await page.getByTestId('studio-tab-notebook').click();

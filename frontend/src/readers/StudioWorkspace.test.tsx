@@ -389,11 +389,19 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     const React = await import('react');
     render(<Wrapper />);
 
-    // 1. Verifica Range Selector e guardrail > 25 pagine (NF-46)
+    // 0. Verifica pulizia colonna destra: opzioni modello/lingua raccolte nel pulsante ⚙️
+    expect(screen.queryByTestId('studio-ai-settings-drawer')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('studio-ai-settings-toggle'));
+    expect(await screen.findByTestId('studio-ai-settings-drawer')).toBeVisible();
+    await user.click(screen.getByTestId('studio-ai-settings-toggle'));
+    expect(screen.queryByTestId('studio-ai-settings-drawer')).not.toBeInTheDocument();
+
+    // 1. Verifica Range Pill compatta su 1 riga, apertura cassetto e guardrail > 25 pagine (NF-46)
     await waitFor(() => {
       expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/parole/);
     });
 
+    await user.click(screen.getByTestId('studio-range-pill'));
     await user.click(screen.getByRole('button', { name: 'Intervallo' }));
     const toInput = screen.getByTestId('studio-range-to');
     await user.clear(toInput);
@@ -402,39 +410,50 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     expect(await screen.findByTestId('studio-range-guardrail')).toBeVisible();
     expect(screen.getByTestId('studio-gen-summary')).toBeDisabled();
 
-    // Riporta entro il limite valido (Pag. 2–4)
+    // Riporta entro il limite valido (Pag. 2–4) e richiude la pillola ambito
     await user.clear(toInput);
     await user.type(toInput, '4');
     await waitFor(() => {
       expect(screen.queryByTestId('studio-range-guardrail')).not.toBeInTheDocument();
       expect(screen.getByTestId('studio-gen-summary')).toBeEnabled();
     });
+    await user.click(screen.getByTestId('studio-range-pill'));
 
-    // 2. Genera Riassunto e salta a [p. 4] (F-102)
+    // 2. Genera Riassunto nella modale ampia «Studio Viewer» e salta a [p. 4] chiudendola (F-102)
     await user.click(screen.getByTestId('studio-gen-summary'));
+    expect(await screen.findByTestId('studio-viewer-modal')).toBeVisible();
     expect(await screen.findByTestId('studio-summary-view')).toHaveTextContent(
       'Complessità ottima'
     );
     await user.click(screen.getAllByTestId('studio-citation-jump')[0]!);
     expect(jumpedTargets[0]).toEqual({ kind: 'page', page: 4, label: 'p. 4' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('studio-artifact-card')).toBeVisible();
 
-    // 3. Genera Mappa concettuale interattiva e salva come nota Markdown (F-103)
+    // 3. Genera Mappa concettuale interattiva nella modale, salva come nota Markdown e chiude (F-103)
     await user.click(screen.getByTestId('studio-gen-mindmap'));
     expect(await screen.findByTestId('studio-mindmap-view')).toHaveTextContent(
       'Albero Divide et Impera'
     );
     await user.click(screen.getByTestId('mindmap-save-note-button'));
     expect(savedNotes.some((n) => n.includes('Albero Divide et Impera'))).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Chiudi vista Studio' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
+    });
 
-    // 4. Genera Mazzo Carte e usa Salva tutte (F-104, F-46)
+    // 4. Genera Mazzo Carte nella modale e usa Salva tutte (F-104, F-46)
     await user.click(screen.getByTestId('studio-gen-flashcards'));
     expect(await screen.findByTestId('studio-proposed-deck')).toBeVisible();
     await user.click(screen.getByTestId('studio-save-all-cards'));
     await waitFor(() => {
       expect(savedStudioCards).toHaveLength(2);
+      expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
     });
 
-    // 5. Genera Quiz attivo, sbaglia una risposta e trasforma l'errore in flashcard (F-105)
+    // 5. Genera Quiz attivo nella modale, sbaglia una risposta e trasforma l'errore in flashcard (F-105)
     await user.click(screen.getByTestId('studio-gen-quiz'));
     expect(await screen.findByTestId('studio-quiz-view')).toBeVisible();
     await user.click(screen.getByTestId('quiz-option-0-0')); // O(1) è errata (corretta = 1 -> O(n))
@@ -444,6 +463,8 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     expect(screen.getByLabelText('Fronte 1')).toHaveValue(
       'Qual è la complessità spaziale ausiliaria di Merge Sort standard?'
     );
+    await user.click(screen.getByRole('button', { name: 'Chiudi vista Studio' }));
+    expect(await screen.findByTestId('studio-deck-summary-row')).toBeVisible();
 
     // 6. Passa a Quaderno e modifica una nota inline senza popup (F-107)
     await user.click(screen.getByTestId('studio-tab-notebook'));

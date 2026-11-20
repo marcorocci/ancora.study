@@ -823,6 +823,12 @@
     "quizWrongBadge": "Review needed",
     "quizTurnMistakesIntoCards": "Turn mistakes into flashcards ({count})",
     "contextualAskHeading": "Selection & quick questions",
+    "aiOptionsAria": "AI model and language options",
+    "changeRange": "Change",
+    "collapseRange": "Done",
+    "openViewerAria": "Open {title} in expanded view",
+    "reviewDeckButton": "Review & save",
+    "closeViewerAria": "Close Studio viewer",
     "editHighlightNote": "Note",
     "saveInlineEdit": "Save",
     "cancelInlineEdit": "Cancel"

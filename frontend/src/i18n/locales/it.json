@@ -823,6 +823,12 @@
     "quizWrongBadge": "Da ripassare",
     "quizTurnMistakesIntoCards": "Trasforma errori in flashcard ({count})",
     "contextualAskHeading": "Selezione e domande rapide",
+    "aiOptionsAria": "Impostazioni modello e lingua AI",
+    "changeRange": "Cambia",
+    "collapseRange": "Chiudi ambito",
+    "openViewerAria": "Apri {title} a schermo ampio",
+    "reviewDeckButton": "Rivedi e salva",
+    "closeViewerAria": "Chiudi vista Studio",
     "editHighlightNote": "Nota",
     "saveInlineEdit": "Salva",
     "cancelInlineEdit": "Annulla"

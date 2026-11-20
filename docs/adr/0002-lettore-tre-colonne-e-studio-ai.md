@@ -13,11 +13,12 @@ Dopo il completamento dell'MVP (Fase 8, `v0.9.0`) e il collaudo dal vivo su libr
 
 ## Decisioni
 
-1. **Layout adattivo a 3 colonne senza popup su desktop (`>= 1024 px`) e continuità mobile (`< 1024 px`) (`F-100`, `F-107`, `NF-30`):**
-   - **Colonna sinistra (collassabile):** ricerca inline nel documento + indice dei capitoli/sezioni, con possibilità di pre-impostare con un clic l'intervallo dello Studio AI sul capitolo selezionato.
-   - **Colonna centrale:** superficie di lettura PDF / ebook / video-audio a tutta altezza; il controllo tipografico e di zoom (`Aa`) si apre come popover leggero ancorato alla barra superiore (senza velo modale).
-   - **Colonna destra (collassabile):** pannello persistente a due schede (**Studio AI** e **Quaderno**), con modifica inline di note libere, note su sottolineature e flashcard proposte, eliminando finestre modali intermedie.
-   - Su smartphone e schermi stretti (`< 768 px` / `< 1024 px`) restano attivi i fogli dal basso (`BottomSheet`) ottimizzati per l'uso con una mano e bersagli di tocco `>= 44 px`.
+1. **Layout ibrido a 3 colonne snelle + Modale ampia «Studio Viewer» in stile NotebookLM (`F-100`, `F-107`, `NF-30`):**
+   - **Colonna sinistra (apribile/chiudibile con toggle `Indice`):** ricerca inline nel documento + indice dei capitoli/sezioni, con possibilità di pre-impostare con un clic l'intervallo dello Studio AI sul capitolo selezionato.
+   - **Colonna centrale:** superficie di lettura PDF / ebook / video-audio a tutta altezza (con distinzione temporale tra singolo clic centrale e doppio clic di selezione parola); il controllo tipografico e di zoom (`Aa`) si apre come popover leggero ancorato alla barra superiore.
+   - **Colonna destra snella (apribile/chiudibile con toggle `AI`):** pannello compatto a due schede (**Studio AI** e **Quaderno**). Le impostazioni secondarie (scelta modello BYOK e lingua risposta) sono raccolte dietro un'icona ingranaggio (`⚙️`) per non affollare lo spazio di studio; l'ambito attivo è mostrato come pillola compatta su 1 riga (`Pagina X · N parole · Cambia ▾`) espandibile a fisarmonica; i materiali generati compaiono in una lista ordinata.
+   - **Modale ampia centrata «Studio Viewer» (stile NotebookLM):** l'apertura o la generazione di **Mappa concettuale**, **Mini-Quiz**, **Riassunto strutturato** e **Revisione Mazzo Flashcard** apre una finestra modale centrata e spaziosa (`max-w-4xl`) per consentire l'esplorazione ariosa dei rami, lo svolgimento agevole del quiz e la revisione in griglia delle carte; un clic su una citazione `[p. X]` chiude la vista espansa e porta subito il lettore alla pagina citata.
+   - Su smartphone (`< 1024 px`) restano attivi i fogli dal basso (`BottomSheet`) ottimizzati per l'uso con una mano e bersagli di tocco `>= 44 px`.
 
 2. **Selettore esplicito del range AI e guardrail hard frontend + backend (`F-101`, `NF-11`, `NF-46`):**
    - Lo Studio AI offre sempre in testa un selettore visibile dell'ambito: **Pagina / Sezione corrente** (predefinito sicuro), **Intervallo** (`Da pag. X a Y` per PDF, `Da § X a Y` per ebook, `Da mm:ss a mm:ss` per media, oppure precompilato da una voce dell'indice) o **Solo le mie sottolineature**.
