@@ -47,6 +47,9 @@ export interface PdfReaderHandle {
   prevPage: () => void;
   searchInDocument: (query: string) => Promise<PdfSearchMatch[]>;
   getActiveText: () => string;
+  getCurrentPage: () => number;
+  getTotalPages: () => number;
+  extractRangeText: (fromPage: number, toPage: number) => Promise<string>;
 }
 
 const RANGE_CHUNK_SIZE = 65536;
@@ -348,6 +351,42 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       return (layer?.textContent ?? '').replace(/\s+/g, ' ').trim();
     }, [currentPage]);
 
+    const extractRangeText = useCallback(
+      async (fromPage: number, toPage: number): Promise<string> => {
+        const pdfDoc = pdfDocRef.current;
+        if (!pdfDoc || pdfDoc.numPages <= 0) {
+          const fallback = getActiveText();
+          return fallback ? `[p. ${currentPage}] ${fallback}` : '';
+        }
+        const start = Math.max(1, Math.min(pdfDoc.numPages, Math.round(fromPage)));
+        const rawEnd = Math.max(start, Math.min(pdfDoc.numPages, Math.round(toPage)));
+        const end = Math.min(rawEnd, start + 24);
+        const parts: string[] = [];
+
+        for (let p = start; p <= end; p++) {
+          const page = await pdfDoc.getPage(p);
+          const tc = await page.getTextContent();
+          const joined = tc.items
+            .map((it) => ('str' in it ? it.str : ''))
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (joined) {
+            parts.push(`[p. ${p}] ${joined}`);
+          }
+        }
+
+        if (parts.length === 0 && start === currentPage) {
+          const domText = getActiveText();
+          if (domText) {
+            return `[p. ${currentPage}] ${domText}`;
+          }
+        }
+        return parts.join('\n\n');
+      },
+      [currentPage, getActiveText]
+    );
+
     useImperativeHandle(
       ref,
       () => ({
@@ -356,8 +395,20 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         prevPage,
         searchInDocument,
         getActiveText,
+        getCurrentPage: () => currentPage,
+        getTotalPages: () => numPages,
+        extractRangeText,
       }),
-      [goToPage, nextPage, prevPage, searchInDocument, getActiveText]
+      [
+        goToPage,
+        nextPage,
+        prevPage,
+        searchInDocument,
+        getActiveText,
+        currentPage,
+        numPages,
+        extractRangeText,
+      ]
     );
 
     const handleSurfaceClick = (e: MouseEvent<HTMLDivElement>) => {

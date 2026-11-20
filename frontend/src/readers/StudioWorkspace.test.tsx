@@ -1,0 +1,460 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { I18nProvider } from '../i18n/I18nProvider';
+import {
+  countStudioWords,
+  estimateStudioCostUsd,
+  formatMindMapAsMarkdown,
+  formatSummaryAsMarkdown,
+  type ParsedStudioCitation,
+  parseStudioCitation,
+} from '../lib/studioApi';
+import { StudioWorkspacePanel, type WorkspaceRightTab } from './StudioWorkspacePanel';
+
+describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva e Quaderno inline', () => {
+  beforeEach(() => {
+    document.cookie = 'XSRF-TOKEN=f9-csrf';
+    window.localStorage.setItem('ancora.locale', 'it');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('F_101_F_102_F_103_parsesStudioCitationsEstimatesCostAndFormatsMarkdown', () => {
+    expect(parseStudioCitation('[p. 14]')).toEqual({
+      kind: 'page',
+      page: 14,
+      label: 'p. 14',
+    });
+    expect(parseStudioCitation('[§ 3]')).toEqual({
+      kind: 'section',
+      sectionIndex: 2,
+      label: '§ 3',
+    });
+    expect(parseStudioCitation('[13:14]')).toEqual({
+      kind: 'media',
+      seconds: 794,
+      label: '13:14',
+    });
+    expect(parseStudioCitation('[01:02:05]')).toEqual({
+      kind: 'media',
+      seconds: 3725,
+      label: '01:02:05',
+    });
+    expect(parseStudioCitation('')).toBeNull();
+
+    expect(countStudioWords('  Merge   sort divide et impera  ')).toBe(5);
+    expect(estimateStudioCostUsd(400, 'openrouter', 'openai/gpt-4o-mini')).toBe('<0.001');
+    expect(estimateStudioCostUsd(2500, 'anthropic', 'claude-3-5-sonnet')).not.toBe('0.000');
+
+    const mapMd = formatMindMapAsMarkdown(
+      {
+        rootLabel: 'Divide et Impera',
+        branches: [
+          {
+            id: 'b1',
+            label: 'Merge Sort',
+            summary: 'Ordinamento ricorsivo',
+            citation: '[p. 12]',
+            children: [
+              { id: 'b1-1', label: 'Combine', detail: 'Fusione lineare', citation: '[p. 14]' },
+            ],
+          },
+        ],
+      },
+      'Pag. 12–16'
+    );
+    expect(mapMd).toContain('# Divide et Impera (Pag. 12–16)');
+    expect(mapMd).toContain('**Merge Sort**');
+    expect(mapMd).toContain('Combine: Fusione lineare [p. 14]');
+
+    const sumMd = formatSummaryAsMarkdown(
+      {
+        title: 'Sintesi Cap. 2',
+        overview: 'Panoramica algoritmica.',
+        keyPoints: [{ heading: 'Ricorrenza', detail: 'T(n) = 2T(n/2) + cn', citation: '[p. 14]' }],
+        keyTerms: [{ term: 'Invariante', definition: 'Proprietà vera a ogni passo', citation: '[p. 12]' }],
+      },
+      'Pag. 12–16'
+    );
+    expect(sumMd).toContain('## Punti chiave');
+    expect(sumMd).toContain('**Invariante**');
+  });
+
+  it('F_101_NF_46_F_102_F_103_F_104_F_105_F_107_enforcesRangeGuardrailGeneratesToolsJumpsCitationsAndEditsNotesInline', async () => {
+    const user = userEvent.setup();
+    const jumpedTargets: ParsedStudioCitation[] = [];
+    const savedStudioCards: Array<{ type: string; front: string; back: string; citation: string }> = [];
+    const savedNotes: string[] = [];
+    const updatedNotes: Array<{ id: string; body: string }> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/v1/ai/models?provider=openrouter')) {
+        return new Response(
+          JSON.stringify({
+            provider: 'openrouter',
+            models: [{ id: 'openai/gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openrouter' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.endsWith('/studio/artifacts') && method === 'GET') {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.endsWith('/studio/generate') && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          kind: string;
+          rangeLabel: string;
+          rangeText: string;
+        };
+
+        if (body.kind === 'summary') {
+          return new Response(
+            JSON.stringify({
+              kind: 'summary',
+              artifact: {
+                id: 'art-sum-1',
+                documentId: 'doc-clrs',
+                kind: 'summary',
+                title: 'Merge Sort in sintesi',
+                rangeMode: 'range',
+                rangeLabel: body.rangeLabel,
+                rangeStart: 2,
+                rangeEnd: 4,
+                payload: {
+                  title: 'Merge Sort in sintesi',
+                  overview: 'Suddivisione ricorsiva e combinazione ordinata.',
+                  keyPoints: [
+                    {
+                      heading: 'Complessità ottima',
+                      detail: 'Tempo O(n log n) anche nel caso peggiore',
+                      citation: '[p. 4]',
+                    },
+                  ],
+                  keyTerms: [
+                    {
+                      term: 'Sentinella',
+                      definition: 'Valore limite per semplificare il ciclo Merge',
+                      citation: '[p. 3]',
+                    },
+                  ],
+                },
+                provider: 'openrouter',
+                model: 'openai/gpt-4o-mini',
+                wordCount: 42,
+                inputTokens: 120,
+                outputTokens: 80,
+                createdAt: '2026-11-20T09:00:00Z',
+              },
+              proposedCards: [],
+              provider: 'openrouter',
+              model: 'openai/gpt-4o-mini',
+              responseLanguage: 'it',
+              wordCount: 42,
+              inputTokens: 120,
+              outputTokens: 80,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        if (body.kind === 'mindmap') {
+          return new Response(
+            JSON.stringify({
+              kind: 'mindmap',
+              artifact: {
+                id: 'art-map-1',
+                documentId: 'doc-clrs',
+                kind: 'mindmap',
+                title: 'Albero Divide et Impera',
+                rangeMode: 'range',
+                rangeLabel: body.rangeLabel,
+                rangeStart: 2,
+                rangeEnd: 4,
+                payload: {
+                  rootLabel: 'Albero Divide et Impera',
+                  branches: [
+                    {
+                      id: 'b1',
+                      label: 'Fase Combine',
+                      summary: 'Unione ordinata lineare',
+                      citation: '[p. 4]',
+                      children: [
+                        {
+                          id: 'b1-1',
+                          label: 'Confronto in testa',
+                          detail: 'Scelta del minimo tra L e R',
+                          citation: '[p. 4]',
+                        },
+                      ],
+                    },
+                  ],
+                },
+                provider: 'openrouter',
+                model: 'openai/gpt-4o-mini',
+                wordCount: 42,
+                inputTokens: 130,
+                outputTokens: 90,
+                createdAt: '2026-11-20T09:01:00Z',
+              },
+              proposedCards: [],
+              provider: 'openrouter',
+              model: 'openai/gpt-4o-mini',
+              responseLanguage: 'it',
+              wordCount: 42,
+              inputTokens: 130,
+              outputTokens: 90,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        if (body.kind === 'flashcards') {
+          return new Response(
+            JSON.stringify({
+              kind: 'flashcards',
+              artifact: null,
+              proposedCards: [
+                {
+                  type: 'qa',
+                  front: 'Quanto costa Merge su n elementi?',
+                  back: 'Theta(n)',
+                  citation: '[p. 4]',
+                },
+                {
+                  type: 'cloze',
+                  front: 'L’altezza dell’albero di ricorsione è {{c1::log2 n}}.',
+                  back: 'log2 n',
+                  citation: '[p. 4]',
+                },
+              ],
+              provider: 'openrouter',
+              model: 'openai/gpt-4o-mini',
+              responseLanguage: 'it',
+              wordCount: 42,
+              inputTokens: 110,
+              outputTokens: 70,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            kind: 'quiz',
+            artifact: {
+              id: 'art-quiz-1',
+              documentId: 'doc-clrs',
+              kind: 'quiz',
+              title: 'Quiz su Merge Sort',
+              rangeMode: 'range',
+              rangeLabel: body.rangeLabel,
+              rangeStart: 2,
+              rangeEnd: 4,
+              payload: {
+                title: 'Quiz su Merge Sort',
+                questions: [
+                  {
+                    id: 'q1',
+                    question: 'Qual è la complessità spaziale ausiliaria di Merge Sort standard?',
+                    options: ['O(1)', 'O(n)', 'O(n^2)', 'O(2^n)'],
+                    correctIndex: 1,
+                    explanation: 'Richiede array temporanei L e R di dimensione complessiva n.',
+                    citation: '[p. 3]',
+                  },
+                ],
+              },
+              provider: 'openrouter',
+              model: 'openai/gpt-4o-mini',
+              wordCount: 42,
+              inputTokens: 120,
+              outputTokens: 85,
+              createdAt: '2026-11-20T09:02:00Z',
+            },
+            proposedCards: [],
+            provider: 'openrouter',
+            model: 'openai/gpt-4o-mini',
+            responseLanguage: 'it',
+            wordCount: 42,
+            inputTokens: 120,
+            outputTokens: 85,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(null, { status: 204 });
+    });
+
+    function Wrapper() {
+      const [tab, setTab] = React.useState<WorkspaceRightTab>('ai');
+      return (
+        <MemoryRouter>
+          <I18nProvider>
+            <StudioWorkspacePanel
+              documentId="doc-clrs"
+              documentLanguage="en"
+              renderKind="pdf"
+              currentUnit={2}
+              totalUnits={120}
+              chapterTitle="Cap. 2"
+              activeTab={tab}
+              onChangeTab={setTab}
+              externalRangePreset={null}
+              selectedQuote={null}
+              initialAction={null}
+              aiKeys={{
+                keys: [
+                  {
+                    provider: 'openrouter',
+                    last4: '9a1b',
+                    verifiedAt: '2026-11-20T08:00:00Z',
+                    updatedAt: '2026-11-20T08:00:00Z',
+                  },
+                ],
+                defaultProvider: 'openrouter',
+                defaultModel: 'openai/gpt-4o-mini',
+              }}
+              defaultResponseLanguage="ui"
+              highlights={[
+                {
+                  id: 'hl-1',
+                  documentId: 'doc-clrs',
+                  color: 'yellow',
+                  locator: {
+                    kind: 'pdf',
+                    page: 2,
+                    quote: { prefix: '', exact: 'Divide the problem', suffix: '' },
+                    rects: [],
+                  },
+                  quote: 'Divide the problem',
+                  note: 'Nota iniziale',
+                  createdAt: '2026-11-20T08:00:00Z',
+                  updatedAt: '2026-11-20T08:00:00Z',
+                  deletedAt: null,
+                },
+              ]}
+              notes={[
+                {
+                  id: 'note-1',
+                  documentId: 'doc-clrs',
+                  body: 'Appunto su Insertion Sort',
+                  createdAt: '2026-11-20T08:05:00Z',
+                  updatedAt: '2026-11-20T08:05:00Z',
+                  deletedAt: null,
+                },
+              ]}
+              colorFilter="all"
+              onChangeColorFilter={() => {}}
+              extractUnitRangeText={async (from, to) =>
+                `[p. ${from}] Testo estratto dalle pagine ${from} fino a ${to} con formule algoritmiche.`
+              }
+              getActiveSectionText={() => '[p. 2] Pagina attiva'}
+              onJumpCitation={(t) => jumpedTargets.push(t)}
+              onJumpToHighlight={() => {}}
+              onSaveAsNote={async (md) => {
+                savedNotes.push(md);
+              }}
+              onConfirmCard={async () => {}}
+              onSaveStudioCard={async (c) => {
+                savedStudioCards.push(c);
+              }}
+              onAddFreeNote={async () => {}}
+              onUpdateFreeNote={async (n, body) => {
+                updatedNotes.push({ id: n.id, body });
+              }}
+              onDeleteFreeNote={() => {}}
+              onUpdateHighlightNote={async () => {}}
+              onDeleteHighlight={() => {}}
+              onClose={() => {}}
+            />
+          </I18nProvider>
+        </MemoryRouter>
+      );
+    }
+
+    const React = await import('react');
+    render(<Wrapper />);
+
+    // 1. Verifica Range Selector e guardrail > 25 pagine (NF-46)
+    await waitFor(() => {
+      expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/parole/);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Intervallo' }));
+    const toInput = screen.getByTestId('studio-range-to');
+    await user.clear(toInput);
+    await user.type(toInput, '45');
+
+    expect(await screen.findByTestId('studio-range-guardrail')).toBeVisible();
+    expect(screen.getByTestId('studio-gen-summary')).toBeDisabled();
+
+    // Riporta entro il limite valido (Pag. 2–4)
+    await user.clear(toInput);
+    await user.type(toInput, '4');
+    await waitFor(() => {
+      expect(screen.queryByTestId('studio-range-guardrail')).not.toBeInTheDocument();
+      expect(screen.getByTestId('studio-gen-summary')).toBeEnabled();
+    });
+
+    // 2. Genera Riassunto e salta a [p. 4] (F-102)
+    await user.click(screen.getByTestId('studio-gen-summary'));
+    expect(await screen.findByTestId('studio-summary-view')).toHaveTextContent(
+      'Complessità ottima'
+    );
+    await user.click(screen.getAllByTestId('studio-citation-jump')[0]!);
+    expect(jumpedTargets[0]).toEqual({ kind: 'page', page: 4, label: 'p. 4' });
+
+    // 3. Genera Mappa concettuale interattiva e salva come nota Markdown (F-103)
+    await user.click(screen.getByTestId('studio-gen-mindmap'));
+    expect(await screen.findByTestId('studio-mindmap-view')).toHaveTextContent(
+      'Albero Divide et Impera'
+    );
+    await user.click(screen.getByTestId('mindmap-save-note-button'));
+    expect(savedNotes.some((n) => n.includes('Albero Divide et Impera'))).toBe(true);
+
+    // 4. Genera Mazzo Carte e usa Salva tutte (F-104, F-46)
+    await user.click(screen.getByTestId('studio-gen-flashcards'));
+    expect(await screen.findByTestId('studio-proposed-deck')).toBeVisible();
+    await user.click(screen.getByTestId('studio-save-all-cards'));
+    await waitFor(() => {
+      expect(savedStudioCards).toHaveLength(2);
+    });
+
+    // 5. Genera Quiz attivo, sbaglia una risposta e trasforma l'errore in flashcard (F-105)
+    await user.click(screen.getByTestId('studio-gen-quiz'));
+    expect(await screen.findByTestId('studio-quiz-view')).toBeVisible();
+    await user.click(screen.getByTestId('quiz-option-0-0')); // O(1) è errata (corretta = 1 -> O(n))
+    const turnMistakesBtn = await screen.findByTestId('studio-quiz-mistakes-to-cards');
+    await user.click(turnMistakesBtn);
+    await screen.findByTestId('studio-proposed-deck');
+    expect(screen.getByLabelText('Fronte 1')).toHaveValue(
+      'Qual è la complessità spaziale ausiliaria di Merge Sort standard?'
+    );
+
+    // 6. Passa a Quaderno e modifica una nota inline senza popup (F-107)
+    await user.click(screen.getByTestId('studio-tab-notebook'));
+    expect(await screen.findByTestId('studio-notebook-view')).toBeVisible();
+    await user.click(screen.getByTestId('notebook-edit-note-button'));
+    const editArea = screen.getByTestId('notebook-edit-note-textarea');
+    await user.clear(editArea);
+    await user.type(editArea, 'Appunto aggiornato inline su Merge Sort');
+    await user.click(screen.getByTestId('notebook-save-note-edit'));
+    await waitFor(() => {
+      expect(updatedNotes).toEqual([
+        { id: 'note-1', body: 'Appunto aggiornato inline su Merge Sort' },
+      ]);
+    });
+  });
+});

@@ -31,6 +31,7 @@ interface AiPanelProps {
   onSaveAsNote: (noteBody: string, attachToSelection: boolean) => Promise<void>;
   onConfirmCard?: (type: CardType, front: string, back: string) => Promise<void>;
   onClose: () => void;
+  hideHeader?: boolean;
 }
 
 const PROVIDER_NAMES: Record<AiProviderId, string> = {
@@ -55,6 +56,7 @@ export function AiPanelContent({
   onSaveAsNote,
   onConfirmCard,
   onClose,
+  hideHeader = false,
 }: AiPanelProps) {
   const { t, locale } = useI18n();
   const questionInputId = useId();
@@ -335,25 +337,27 @@ export function AiPanelContent({
   return (
     <div className="flex flex-col gap-4 h-full text-text">
       {/* Intestazione Pannello AI (Desktop.dc.html righe 58-64) */}
-      <div className="flex items-center gap-2">
-        <h2 className="m-0 text-lg font-semibold flex-grow">{t('ai.panelTitle')}</h2>
-        <span
-          data-testid="ai-provider-badge"
-          className="text-xs text-text-muted px-2.5 py-1 border border-border rounded-pill"
-        >
-          {activeProvider
-            ? t('ai.providerBadge', { provider: PROVIDER_NAMES[activeProvider] })
-            : t('ai.noKeyBadge')}
-        </span>
-        <button
-          type="button"
-          aria-label={t('ai.closePanelAria')}
-          onClick={onClose}
-          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text cursor-pointer"
-        >
-          <X size={18} strokeWidth={2} aria-hidden="true" />
-        </button>
-      </div>
+      {!hideHeader && (
+        <div className="flex items-center gap-2">
+          <h2 className="m-0 text-lg font-semibold flex-grow">{t('ai.panelTitle')}</h2>
+          <span
+            data-testid="ai-provider-badge"
+            className="text-xs text-text-muted px-2.5 py-1 border border-border rounded-pill"
+          >
+            {activeProvider
+              ? t('ai.providerBadge', { provider: PROVIDER_NAMES[activeProvider] })
+              : t('ai.noKeyBadge')}
+          </span>
+          <button
+            type="button"
+            aria-label={t('ai.closePanelAria')}
+            onClick={onClose}
+            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text cursor-pointer"
+          >
+            <X size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Scelta rapida del modello se la chiave è attiva (F-41) */}
       {hasAnyKey && models.length > 0 && (
@@ -366,7 +370,7 @@ export function AiPanelContent({
             data-testid="ai-panel-model-select"
             value={selectedModel}
             onChange={(e) => setSelectedModel(e.target.value)}
-            className="min-h-[38px] flex-grow min-w-0 px-2.5 rounded-md border border-border-strong bg-surface text-xs text-text"
+            className="min-h-touch flex-grow min-w-0 px-2.5 rounded-md border border-border-strong bg-surface text-xs text-text"
           >
             {models.map((m) => (
               <option key={m.id} value={m.id}>
@@ -565,7 +569,7 @@ export function AiPanelContent({
                     prev.map((c, idx) => (idx === index ? { ...c, front: val } : c))
                   );
                 }}
-                className="min-h-[38px] px-2.5 rounded-md border border-border-strong bg-paper text-xs font-medium text-text"
+                className="min-h-touch px-2.5 rounded-md border border-border-strong bg-paper text-xs font-medium text-text"
               />
               <textarea
                 rows={2}
