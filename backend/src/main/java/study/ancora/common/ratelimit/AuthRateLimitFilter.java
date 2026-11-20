@@ -67,6 +67,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             if (uri.startsWith("/api/v1/media/") && (uri.endsWith("/transcribe") || uri.endsWith("/chapters/suggest"))) {
                 return rateLimitService.checkAi(clientIp);
             }
+            if (uri.startsWith("/api/v1/documents/") && uri.endsWith("/studio/generate")) {
+                return rateLimitService.checkAi(clientIp);
+            }
             return switch (uri) {
                 case "/api/v1/auth/login" -> rateLimitService.checkLogin(clientIp);
                 case "/api/v1/auth/register" -> rateLimitService.checkRegister(clientIp);

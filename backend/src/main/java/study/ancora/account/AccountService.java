@@ -25,6 +25,7 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import study.ancora.ai.AiKeyAndUsageService;
+import study.ancora.ai.StudioAiService;
 import study.ancora.annotations.AnnotationService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.storage.StorageProperties;
@@ -52,6 +53,7 @@ public class AccountService {
     private final StorageProperties storageProperties;
     private final AnnotationService annotationService;
     private final AiKeyAndUsageService aiKeyAndUsageService;
+    private final StudioAiService studioAiService;
     private final CardService cardService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -65,6 +67,7 @@ public class AccountService {
             StorageProperties storageProperties,
             AnnotationService annotationService,
             AiKeyAndUsageService aiKeyAndUsageService,
+            StudioAiService studioAiService,
             CardService cardService,
             ObjectMapper objectMapper,
             Clock clock
@@ -77,6 +80,7 @@ public class AccountService {
         this.storageProperties = storageProperties;
         this.annotationService = annotationService;
         this.aiKeyAndUsageService = aiKeyAndUsageService;
+        this.studioAiService = studioAiService;
         this.cardService = cardService;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -245,6 +249,10 @@ public class AccountService {
             writeZipEntry(zos, "ai_usage.json",
                     objectMapper.writerWithDefaultPrettyPrinter()
                             .writeValueAsBytes(aiKeyAndUsageService.getUsage(userId)));
+
+            writeZipEntry(zos, "studio_artifacts.json",
+                    objectMapper.writerWithDefaultPrettyPrinter()
+                            .writeValueAsBytes(studioAiService.exportUserArtifacts(userId)));
 
             zos.finish();
             return baos.toByteArray();

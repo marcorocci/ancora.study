@@ -38,6 +38,10 @@ public class AiActionStreamService {
 
     private static final Logger log = LoggerFactory.getLogger(AiActionStreamService.class);
 
+    public static final int MAX_STUDIO_RANGE_PAGES = 25;
+    public static final int MAX_STUDIO_RANGE_MEDIA_SECONDS = 1800;
+    public static final int MAX_STUDIO_RANGE_WORDS = 15_000;
+
     private static final Set<String> ALLOWED_ACTIONS = Set.of(
             "explain", "summarize", "translate", "ask", "chapter_summary", "chapter_questions"
     );
@@ -88,9 +92,7 @@ public class AiActionStreamService {
         AiKeyAndUsageService.ResolvedKey resolved =
                 keyService.requireResolvedKey(userId, request.provider(), request.model());
 
-        String body = AiContextTextSplitter.firstPresent(
-                request.chapterText(), doc.getExtractedText(), doc.getTitle()
-        );
+        String body = resolveBoundedChapterText(request.chapterText(), doc);
         List<String> slices = AiContextTextSplitter.chunkChapterByWords(body, aiProperties.chapterChunkWords());
         int words = AiContextTextSplitter.wordCount(body);
         int chunks = Math.max(1, slices.size());
@@ -158,9 +160,7 @@ public class AiActionStreamService {
         String boundedCtx;
         String shownPassage;
         if (chapterAction) {
-            String fullChapter = AiContextTextSplitter.firstPresent(
-                    request.chapterText(), doc.getExtractedText(), doc.getTitle()
-            );
+            String fullChapter = resolveBoundedChapterText(request.chapterText(), doc);
             slices = AiContextTextSplitter.chunkChapterByWords(fullChapter, aiProperties.chapterChunkWords());
             String title = AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle());
             shownPassage = title + " — " + AiContextTextSplitter.limitWords(fullChapter, 28)
@@ -395,6 +395,38 @@ public class AiActionStreamService {
                         "Contenuto non trovato",
                         "Il libro richiesto non appartiene al tuo account."
                 ));
+    }
+
+    static String resolveBoundedChapterText(String explicitChapterText, DocumentEntity doc) {
+        if (explicitChapterText != null && !explicitChapterText.isBlank()) {
+            String trimmed = explicitChapterText.trim();
+            int words = AiContextTextSplitter.wordCount(trimmed);
+            if (words > MAX_STUDIO_RANGE_WORDS) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "range-too-large",
+                        "Intervallo troppo esteso",
+                        "Il testo selezionato (" + words + " parole) supera il limite di sicurezza di "
+                                + MAX_STUDIO_RANGE_WORDS + " parole. Riduci l'intervallo di pagine o il capitolo."
+                );
+            }
+            return trimmed;
+        }
+        String extracted = doc.getExtractedText();
+        if (extracted != null && !extracted.isBlank()) {
+            int words = AiContextTextSplitter.wordCount(extracted);
+            if (words > MAX_STUDIO_RANGE_WORDS) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "range-too-large",
+                        "Seleziona un intervallo di pagine",
+                        "Il documento completo (" + words + " parole) supera il limite di sicurezza di "
+                                + MAX_STUDIO_RANGE_WORDS + " parole: scegli una pagina, un capitolo o un intervallo nello Studio AI."
+                );
+            }
+            return extracted.trim();
+        }
+        return doc.getTitle();
     }
 
     private static AiProvider.AiPromptSpec buildSelectionPrompt(
