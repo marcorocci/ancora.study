@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  ArrowRight,
+  ArrowUp,
   Check,
   Crop,
   Layers,
@@ -11,7 +11,15 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { Link } from 'react-router';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
@@ -112,8 +120,8 @@ export function AiPanelContent({
   const abortRef = useRef<AbortController | null>(null);
   const autoRanRef = useRef<string | null>(null);
   const lastFocusedSnipIdRef = useRef<string | null>(null);
-  const inlineInputRef = useRef<HTMLInputElement | null>(null);
-  const modalInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const modalInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
   const hasAnyKey = keyList.length > 0;
@@ -135,6 +143,7 @@ export function AiPanelContent({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [noteSavedFeedback, setNoteSavedFeedback] = useState(false);
   const [questionDraft, setQuestionDraft] = useState('');
+  const [selectedPresetChip, setSelectedPresetChip] = useState<string | null>(null);
   const [expandedModalOpen, setExpandedModalOpen] = useState(false);
 
   const [pendingChapterRun, setPendingChapterRun] = useState<{
@@ -153,6 +162,22 @@ export function AiPanelContent({
       setPassageUsed('');
     }
   }, [activeSnip, selectedQuote]);
+
+  useEffect(() => {
+    setSelectedPresetChip(null);
+  }, [activeSnip?.id, selectedQuote]);
+
+  // Sincronizza l'altezza dinamica della textarea del composer (sempre >= 44px per NF-30, max 128px)
+  useEffect(() => {
+    for (const el of [inlineInputRef.current, modalInputRef.current]) {
+      if (!el) {
+        continue;
+      }
+      el.style.height = 'auto';
+      const nextHeight = Math.min(Math.max(el.scrollHeight, 44), 128);
+      el.style.height = `${nextHeight}px`;
+    }
+  }, [expandedModalOpen, questionDraft]);
 
   // Decisione 2A: appena arriva un nuovo ritaglio dallo Snipping Tool, porta subito a fuoco il campo domanda
   useEffect(() => {
@@ -422,7 +447,7 @@ export function AiPanelContent({
   );
 
   useEffect(() => {
-    if (!hasAnyKey || !initialAction) {
+    if (!hasAnyKey || !initialAction || !isTabActive) {
       return;
     }
     if (initialAction === 'chapter_summary') {
@@ -456,68 +481,75 @@ export function AiPanelContent({
     handleSuggestCards,
     hasAnyKey,
     initialAction,
+    isTabActive,
     selectedQuote,
     t,
   ]);
+
+  const focusActiveComposer = (cursorPos?: number) => {
+    const target = expandedModalOpen ? modalInputRef.current : inlineInputRef.current;
+    if (!target) {
+      return;
+    }
+    target.focus();
+    if (typeof cursorPos === 'number') {
+      try {
+        target.setSelectionRange(cursorPos, cursorPos);
+      } catch {
+        // Ignora se non supportato
+      }
+    }
+  };
+
+  const togglePromptChip = (chipId: string, promptTemplate: string) => {
+    if (!hasAnyKey || streaming) {
+      return;
+    }
+    if (selectedPresetChip === chipId) {
+      setSelectedPresetChip(null);
+      setQuestionDraft('');
+      setTimeout(() => focusActiveComposer(0), 0);
+      return;
+    }
+    setSelectedPresetChip(chipId);
+    setQuestionDraft(promptTemplate);
+    setTimeout(() => focusActiveComposer(promptTemplate.length), 0);
+  };
 
   const handleSnipPresetClick = (preset: 'math' | 'figure' | 'code') => {
     if (!activeSnip || !hasAnyKey || streaming) {
       return;
     }
     const promptMap = {
-      math: {
-        label: t('studio.snipActionMath'),
-        question: t('studio.snipPromptMath'),
-      },
-      figure: {
-        label: t('studio.snipActionFigure'),
-        question: t('studio.snipPromptFigure'),
-      },
-      code: {
-        label: t('studio.snipActionCode'),
-        question: t('studio.snipPromptCode'),
-      },
+      math: t('studio.snipPromptMath'),
+      figure: t('studio.snipPromptFigure'),
+      code: t('studio.snipPromptCode'),
     } as const;
 
-    const chosen = promptMap[preset];
-    void executeStreaming('ask', chosen.label, {
-      question: chosen.question,
-      imageDataUrl: activeSnip.imageDataUrl,
-      contextOverride: activeSnip.pageContextText,
-      citationBadge: activeSnip.citation,
-    });
+    togglePromptChip(`snip:${preset}`, promptMap[preset]);
   };
 
   const handleQuickTextAction = (act: 'explain' | 'summarize' | 'translate') => {
     if (!hasAnyKey || streaming) {
       return;
     }
-    if (activeSnip) {
-      void executeStreaming(act, t(`ai.actions.${act}`), {
-        imageDataUrl: activeSnip.imageDataUrl,
-        contextOverride: activeSnip.pageContextText,
-        citationBadge: activeSnip.citation,
-      });
-      return;
-    }
-    const fallbackRangeExcerpt = getActiveSectionText().slice(0, 10_000).trim();
-    const targetText = selectedQuote ?? (compactStudioMode ? fallbackRangeExcerpt : '');
-    if (!targetText) {
-      return;
-    }
-    void executeStreaming(act, t(`ai.actions.${act}`), {
-      selectionOverride: targetText,
-    });
+    const promptMap = {
+      explain: t('studio.tutorPromptExplain'),
+      summarize: t('studio.tutorPromptSummarize'),
+      translate: t('studio.tutorPromptTranslate'),
+    } as const;
+
+    togglePromptChip(`text:${act}`, promptMap[act]);
   };
 
-  const handleAskSubmit = (e: FormEvent) => {
-    e.preventDefault();
+  const submitQuestionDraft = () => {
     const q = questionDraft.trim();
     if (!q || !hasAnyKey || streaming) {
       return;
     }
     if (activeSnip) {
       setQuestionDraft('');
+      setSelectedPresetChip(null);
       void executeStreaming('ask', q, {
         question: q,
         imageDataUrl: activeSnip.imageDataUrl,
@@ -540,11 +572,24 @@ export function AiPanelContent({
       return;
     }
     setQuestionDraft('');
+    setSelectedPresetChip(null);
     void executeStreaming('ask', q, {
       question: q,
       selectionOverride: effectiveSel,
       contextOverride: `${fallbackRangeExcerpt}${historyTail}`.trim(),
     });
+  };
+
+  const handleAskSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    submitQuestionDraft();
+  };
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submitQuestionDraft();
+    }
   };
 
   const handleSaveReplyAsNote = async () => {
@@ -580,10 +625,9 @@ export function AiPanelContent({
           ? t('ai.langIt')
           : t('ai.langEn');
 
-  const canRunQuickActions =
-    hasAnyKey &&
-    !streaming &&
-    (compactStudioMode || Boolean(selectedQuote) || Boolean(activeSnip));
+  const canComposeQuestion =
+    hasAnyKey && (compactStudioMode || Boolean(selectedQuote) || Boolean(activeSnip));
+  const canRunQuickActions = canComposeQuestion && !streaming;
 
   const renderTutorBody = (isModalView: boolean) => {
     const qInputId = isModalView ? modalQuestionInputId : inlineQuestionInputId;
@@ -880,56 +924,42 @@ export function AiPanelContent({
                 <span className="text-xs font-medium text-text-muted">{t('ai.stoppedBadge')}</span>
               )}
 
-              <div className="flex flex-wrap items-center gap-2">
-                {streaming && (
+              {!streaming && responseText && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    data-testid={isModalView ? undefined : 'ai-stop-button'}
-                    onClick={handleStop}
-                    className="min-h-touch px-3.5 inline-flex items-center gap-1.5 rounded-md border border-danger text-danger bg-surface text-sm font-semibold cursor-pointer"
+                    data-testid={isModalView ? undefined : 'ai-save-as-note-button'}
+                    onClick={() => void handleSaveReplyAsNote()}
+                    className="min-h-touch px-3.5 inline-flex items-center gap-1.5 rounded-md border border-ink bg-surface text-ink text-xs font-semibold cursor-pointer"
                   >
-                    <Square size={14} strokeWidth={2} aria-hidden="true" />
-                    <span>{t('ai.stopButton')}</span>
+                    {noteSavedFeedback ? (
+                      <>
+                        <Check size={15} strokeWidth={2} aria-hidden="true" />
+                        <span>{t('ai.savedAsNoteFeedback')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                        <span>{t('ai.saveAsNoteButton')}</span>
+                      </>
+                    )}
                   </button>
-                )}
 
-                {!streaming && responseText && (
-                  <>
-                    <button
-                      type="button"
-                      data-testid={isModalView ? undefined : 'ai-save-as-note-button'}
-                      onClick={() => void handleSaveReplyAsNote()}
-                      className="min-h-touch px-3.5 inline-flex items-center gap-1.5 rounded-md border border-ink bg-surface text-ink text-xs font-semibold cursor-pointer"
-                    >
-                      {noteSavedFeedback ? (
-                        <>
-                          <Check size={15} strokeWidth={2} aria-hidden="true" />
-                          <span>{t('ai.savedAsNoteFeedback')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Pencil size={15} strokeWidth={2} aria-hidden="true" />
-                          <span>{t('ai.saveAsNoteButton')}</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid={isModalView ? undefined : 'ai-suggest-cards-button'}
-                      disabled={suggestingCards}
-                      onClick={() => void handleSuggestCards()}
-                      className="min-h-touch px-3.5 inline-flex items-center gap-1.5 rounded-md border-0 text-xs font-semibold cursor-pointer"
-                      style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
-                    >
-                      <Layers size={15} strokeWidth={2} aria-hidden="true" />
-                      <span>
-                        {suggestingCards ? t('ai.suggestingCards') : t('ai.suggestCardsButton')}
-                      </span>
-                    </button>
-                  </>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    data-testid={isModalView ? undefined : 'ai-suggest-cards-button'}
+                    disabled={suggestingCards}
+                    onClick={() => void handleSuggestCards()}
+                    className="min-h-touch px-3.5 inline-flex items-center gap-1.5 rounded-md border-0 text-xs font-semibold cursor-pointer"
+                    style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+                  >
+                    <Layers size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>
+                      {suggestingCards ? t('ai.suggestingCards') : t('ai.suggestCardsButton')}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1008,53 +1038,72 @@ export function AiPanelContent({
           )}
         </div>
 
-        {/* Barra inferiore fissata: Azioni contestuali (Snip 2A oppure Testo) + Domanda libera */}
-        <div className="pt-2 border-t border-border flex flex-col gap-2 shrink-0 relative">
+        {/* Barra inferiore fissata: Suggerimenti che compilano il composer + Composer unificato Invia/Stop */}
+        <div className="pt-2.5 border-t border-border flex flex-col gap-2 shrink-0 relative">
           {activeSnip ? (
-            /* Decisione 2A: 3 pulsanti rapidi dedicati per formula, figura o pseudocodice */
+            /* 3 chip di suggerimento neutri (nessuno preselezionato): compilano la textarea senza inviare */
             <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                data-testid={isModalView ? undefined : 'tutor-snip-action-math'}
-                disabled={!hasAnyKey || streaming}
-                onClick={() => handleSnipPresetClick('math')}
-                className="min-h-touch px-3 rounded-pill border border-ink bg-surface-muted hover:bg-paper text-xs font-semibold text-ink cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {t('studio.snipActionMath')}
-              </button>
-              <button
-                type="button"
-                data-testid={isModalView ? undefined : 'tutor-snip-action-figure'}
-                disabled={!hasAnyKey || streaming}
-                onClick={() => handleSnipPresetClick('figure')}
-                className="min-h-touch px-3 rounded-pill border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {t('studio.snipActionFigure')}
-              </button>
-              <button
-                type="button"
-                data-testid={isModalView ? undefined : 'tutor-snip-action-code'}
-                disabled={!hasAnyKey || streaming}
-                onClick={() => handleSnipPresetClick('code')}
-                className="min-h-touch px-3 rounded-pill border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {t('studio.snipActionCode')}
-              </button>
+              {(
+                [
+                  {
+                    id: 'math' as const,
+                    testId: 'tutor-snip-action-math',
+                    label: t('studio.snipActionMath'),
+                  },
+                  {
+                    id: 'figure' as const,
+                    testId: 'tutor-snip-action-figure',
+                    label: t('studio.snipActionFigure'),
+                  },
+                  {
+                    id: 'code' as const,
+                    testId: 'tutor-snip-action-code',
+                    label: t('studio.snipActionCode'),
+                  },
+                ] as const
+              ).map((chip) => {
+                const isSelected = selectedPresetChip === `snip:${chip.id}`;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    data-testid={isModalView ? undefined : chip.testId}
+                    aria-pressed={isSelected}
+                    disabled={!hasAnyKey || streaming}
+                    onClick={() => handleSnipPresetClick(chip.id)}
+                    className={`min-h-touch px-3 rounded-pill border text-xs cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                      isSelected
+                        ? 'border-ink-solid bg-ink-solid text-on-ink font-semibold'
+                        : 'border-border bg-surface hover:bg-surface-muted text-text font-medium'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
-              {(['explain', 'summarize', 'translate'] as const).map((act) => (
-                <button
-                  key={act}
-                  type="button"
-                  data-testid={isModalView ? undefined : `ai-action-${act}`}
-                  disabled={!canRunQuickActions}
-                  onClick={() => handleQuickTextAction(act)}
-                  className="min-h-touch px-3 rounded-pill border border-border bg-surface-muted hover:bg-paper text-xs font-medium text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {t(`ai.actions.${act}`)}
-                </button>
-              ))}
+              {(['explain', 'summarize', 'translate'] as const).map((act) => {
+                const isSelected = selectedPresetChip === `text:${act}`;
+                return (
+                  <button
+                    key={act}
+                    type="button"
+                    data-testid={isModalView ? undefined : `ai-action-${act}`}
+                    aria-pressed={isSelected}
+                    disabled={!canRunQuickActions}
+                    onClick={() => handleQuickTextAction(act)}
+                    className={`min-h-touch px-3 rounded-pill border text-xs cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                      isSelected
+                        ? 'border-ink-solid bg-ink-solid text-on-ink font-semibold'
+                        : 'border-border bg-surface hover:bg-surface-muted text-text font-medium'
+                    }`}
+                  >
+                    {t(`ai.actions.${act}`)}
+                  </button>
+                );
+              })}
               {!compactStudioMode &&
                 (['chapter_summary', 'chapter_questions'] as const).map((act) => (
                   <button
@@ -1063,7 +1112,7 @@ export function AiPanelContent({
                     data-testid={`ai-action-${act}`}
                     disabled={!hasAnyKey || streaming}
                     onClick={() => void handleChapterActionClick(act)}
-                    className="min-h-touch px-3 rounded-pill border border-border bg-surface-muted text-xs font-medium text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="min-h-touch px-3 rounded-pill border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {t(`ai.actions.${act}`)}
                   </button>
@@ -1071,32 +1120,59 @@ export function AiPanelContent({
             </div>
           )}
 
-          <form onSubmit={handleAskSubmit} className="flex items-center gap-2 relative">
+          <form
+            data-testid={isModalView ? 'tutor-composer-modal' : 'tutor-composer'}
+            onSubmit={handleAskSubmit}
+            className="rounded-2xl border border-border-strong bg-paper focus-within:border-ink px-3 py-1.5 flex items-end gap-2 shadow-card relative transition-colors"
+          >
             <label htmlFor={qInputId} className="sr-only">
               {t('ai.askLabel')}
             </label>
-            <input
+            <textarea
               ref={qRef}
               id={qInputId}
+              rows={1}
               data-testid={isModalView ? 'ai-question-input-modal' : 'ai-question-input'}
-              type="text"
-              disabled={!canRunQuickActions}
+              disabled={!canComposeQuestion}
               value={questionDraft}
-              onChange={(e) => setQuestionDraft(e.target.value)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setQuestionDraft(nextVal);
+                if (!nextVal.trim()) {
+                  setSelectedPresetChip(null);
+                }
+              }}
+              onKeyDown={handleComposerKeyDown}
               placeholder={
                 activeSnip ? t('studio.snipQuestionPlaceholder') : t('ai.askPlaceholder')
               }
-              className="flex-grow min-w-0 min-h-touch h-11 px-3.5 rounded-md border border-border-strong bg-paper text-sm text-text disabled:opacity-50"
+              className="flex-grow min-w-0 min-h-touch max-h-32 py-2.5 px-1 border-0 bg-transparent text-sm leading-snug text-text placeholder:text-text-muted focus:outline-none resize-none overflow-y-auto disabled:opacity-50"
             />
-            <button
-              type="submit"
-              data-testid={isModalView ? 'ai-send-question-modal' : 'ai-send-question'}
-              aria-label={t('ai.sendQuestionAria')}
-              disabled={!canRunQuickActions || !questionDraft.trim()}
-              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-ink-solid text-on-ink border-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-            >
-              <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
-            </button>
+            {streaming ? (
+              <button
+                type="button"
+                data-testid={isModalView ? 'ai-stop-button-modal' : 'ai-stop-button'}
+                aria-label={t('ai.stopButton')}
+                title={t('ai.stopButton')}
+                onClick={handleStop}
+                className="w-11 h-11 min-w-touch min-h-touch inline-flex items-center justify-center rounded-full border-2 border-danger bg-surface text-danger hover:bg-surface-muted cursor-pointer shrink-0 transition-colors"
+                style={{ borderRadius: '9999px' }}
+              >
+                <Square size={15} fill="currentColor" strokeWidth={2} aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                data-testid={isModalView ? 'ai-send-question-modal' : 'ai-send-question'}
+                aria-label={t('ai.sendQuestionAria')}
+                title={t('ai.sendQuestionAria')}
+                disabled={!canComposeQuestion || !questionDraft.trim()}
+                className="w-11 h-11 min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-ink-solid text-on-ink border-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0 transition-opacity"
+                style={{ borderRadius: '9999px' }}
+              >
+                <ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" />
+              </button>
+            )}
           </form>
 
           {!compactStudioMode && (

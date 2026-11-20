@@ -148,13 +148,15 @@ export async function fetchStudioArtifactsApi(documentId: string): Promise<Studi
 
 export function generateStudioArtifactApi(
   documentId: string,
-  payload: StudioGenerateRequestPayload
+  payload: StudioGenerateRequestPayload,
+  signal?: AbortSignal
 ): Promise<StudioGenerateResponseDto> {
   return apiFetch<StudioGenerateResponseDto>(
     `/api/v1/documents/${encodeURIComponent(documentId)}/studio/generate`,
     {
       method: 'POST',
       json: payload,
+      signal,
     }
   );
 }

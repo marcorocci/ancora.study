@@ -399,6 +399,7 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
           return;
         }
         if (path === '/api/v1/documents/doc-clrs-f9/studio/generate' && method === 'POST') {
+          await new Promise((r) => setTimeout(r, 120));
           const reqJson = JSON.parse(req.postData() ?? '{}') as {
             kind: string;
             rangeLabel: string;
@@ -556,10 +557,10 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
             'event:meta\ndata:{"requestId":"e2e-snip-1","action":"ask","provider":"openrouter","providerLabel":"OpenRouter","model":"openai/gpt-4o-mini","responseLanguage":"it","passageUsed":"[Ritaglio visivo [p. 2]]","chunkCount":1}\n\n',
             `event:delta\ndata:${JSON.stringify({
               delta: reqBody.imageDataUrl
-                ? 'Formula decifrata passo-passo:\n\n$$T(n) = 2T(n/2) + \\Theta(n)$$\n\ncon complessità $O(n \\log n)$.'
+                ? 'Formula decifrata passo-passo con coda **$Q[1 : n]$** e attributo **$Q.\\text{size}$**:\n\n$$T(n) = 2T(n/2) + \\Theta(n)$$\n\ncon complessità $O(n \\log n)$.'
                 : 'Risposta contestuale del Tutor.',
             })}\n\n`,
-            'event:done\ndata:{"requestId":"e2e-snip-1","inputTokens":800,"outputTokens":40,"status":"succeeded"}\n\n',
+            'event:done\ndata:{"requestId":"e2e-snip-1","inputTokens":800,"outputTokens":45,"status":"succeeded"}\n\n',
           ].join('');
           await route.fulfill({
             status: 200,
@@ -587,9 +588,9 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await expect(page.getByTestId('ai-desktop-sidebar')).toBeVisible();
         await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
-        // Regressione primo avvio/refresh: Pagina corrente sblocca da sola i pulsanti appena il PDF è pronto!
+        // Iterazione 9.3: niente specchietto ambito ridondante nel tab Studio; Pagina corrente sblocca i 4 generatori
+        await expect(page.getByTestId('studio-range-selector')).toHaveCount(0);
         await expect(page.getByTestId('studio-gen-summary')).toBeEnabled();
-        await expect(page.getByTestId('studio-range-preview')).toContainText('Pagina 1');
 
         // Il pulsante Indice e il pulsante AI in alto funzionano entrambi come veri toggle apri/chiudi
         await page.getByRole('button', { name: 'Indice', exact: true }).click();
@@ -621,28 +622,28 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         // Pre-imposta il range dallo Studio cliccando la scintilla sul Capitolo 1 dell'indice
         await expect(page.getByTestId('toc-use-range-0')).toBeVisible();
         await page.getByTestId('toc-use-range-0').click();
+        await expect(page.getByTestId('studio-active-scope-chip')).toContainText(
+          '1. Insertion Sort'
+        );
       } else {
         // Su smartphone (< 1024 px) apre il foglio dal basso Studio AI
         await assertTouchTargetsAndAxe(page);
         await page.getByTestId('reader-ai-button').click();
+        await expect(page.getByTestId('studio-range-selector')).toHaveCount(0);
       }
 
-      // F-101 & NF-46: espande la pillola compatta Ambito AI e verifica blocco guardrail oltre 25 pagine (es. 1..40)
-      await page.getByTestId('studio-range-pill').click();
-      await page.getByRole('button', { name: 'Intervallo' }).click();
-      await page.getByTestId('studio-range-to').fill('40');
-      await expect(page.getByTestId('studio-range-guardrail')).toBeVisible();
-      await expect(page.getByTestId('studio-gen-summary')).toBeDisabled();
-
-      // Imposta intervallo valido Pag. 1–2 e richiude la pillola ambito
-      await page.getByTestId('studio-range-from').fill('1');
-      await page.getByTestId('studio-range-to').fill('2');
-      await expect(page.getByTestId('studio-gen-summary')).toBeEnabled();
-      await page.getByTestId('studio-range-pill').click();
-
-      // F-102: clicca Riassunto -> apre Modale Configurazione dedicata (Opzione B), imposta taglio Formule + Focus e genera!
+      // F-101, NF-46 & F-102: apre Modale Configurazione Riassunto, verifica guardrail > 25 pagine e avvia in background!
       await page.getByTestId('studio-gen-summary').click();
       await expect(page.getByTestId('studio-tool-config-modal')).toBeVisible();
+      await page.getByRole('button', { name: 'Intervallo' }).click();
+      await page.getByTestId('studio-modal-range-to').fill('40');
+      await expect(page.getByTestId('studio-range-guardrail')).toBeVisible();
+      await expect(page.getByTestId('studio-tool-confirm-generate')).toBeDisabled();
+
+      // Imposta intervallo valido Pag. 1–2, sceglie taglio Formule + Focus e avvia generazione stile NotebookLM
+      await page.getByTestId('studio-modal-range-from').fill('1');
+      await page.getByTestId('studio-modal-range-to').fill('2');
+      await expect(page.getByTestId('studio-tool-confirm-generate')).toBeEnabled();
       await page.getByTestId('studio-opt-summary-formulas').click();
       await page
         .getByTestId('studio-tool-focus-input')
@@ -650,6 +651,18 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await assertTouchTargetsAndAxe(page);
       await page.getByTestId('studio-tool-confirm-generate').click();
 
+      // Stile NotebookLM: il modale si chiude subito, l'elemento lavora in Materiali generati e NON apre il viewer da solo!
+      await expect(page.getByTestId('studio-tool-config-modal')).toHaveCount(0);
+      await expect(page.getByTestId('studio-generating-item')).toBeVisible();
+      await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
+
+      // Quando termina diventa cliccabile in Materiali generati (ancora chiuso finché non si clicca!)
+      await expect(page.getByTestId('studio-artifact-card')).toBeVisible();
+      await expect(page.getByTestId('studio-generating-item')).toHaveCount(0);
+      await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
+      await assertTouchTargetsAndAxe(page);
+
+      await page.getByTestId('studio-open-artifact-modal').first().click();
       await expect(page.getByTestId('studio-viewer-modal')).toBeVisible();
       await expect(page.getByTestId('studio-summary-view')).toContainText('Merge Sort ricorsivo');
       await assertTouchTargetsAndAxe(page);
@@ -671,10 +684,15 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await page.getByTestId('reader-ai-button').click();
       }
 
-      // F-103: clicca Mappa -> apre Modale Configurazione, genera nella modale ampia e la richiude
+      // F-103: clicca Mappa -> genera in background, poi clicca l'elemento pronto per aprirlo nella modale ampia
       await page.getByTestId('studio-gen-mindmap').click();
       await expect(page.getByTestId('studio-tool-config-modal')).toBeVisible();
       await page.getByTestId('studio-tool-confirm-generate').click();
+      await expect(page.getByTestId('studio-tool-config-modal')).toHaveCount(0);
+      await expect(page.getByTestId('studio-open-artifact-modal')).toHaveCount(2);
+      await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
+
+      await page.getByTestId('studio-open-artifact-modal').first().click();
       await expect(page.getByTestId('studio-viewer-modal')).toBeVisible();
       await expect(page.getByTestId('studio-mindmap-view')).toContainText(
         'Algoritmi di Ordinamento'
@@ -683,12 +701,17 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await page.getByRole('button', { name: 'Chiudi vista Studio' }).click();
       await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
 
-      // F-104: clicca Mazzo Carte -> apre Modale Configurazione (12 carte · Solo D/R), genera e salva con Salva tutte!
+      // F-104: clicca Mazzo Carte -> genera in background in Materiali generati, clicca per aprire e salva tutte!
       await page.getByTestId('studio-gen-flashcards').click();
       await expect(page.getByTestId('studio-tool-config-modal')).toBeVisible();
       await page.getByTestId('studio-opt-cards-count-12').click();
       await page.getByTestId('studio-opt-cards-format-qa').click();
       await page.getByTestId('studio-tool-confirm-generate').click();
+      await expect(page.getByTestId('studio-tool-config-modal')).toHaveCount(0);
+      await expect(page.getByTestId('studio-deck-summary-row')).toBeVisible();
+      await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
+
+      await page.getByTestId('studio-open-deck-modal').click();
       await expect(page.getByTestId('studio-proposed-deck')).toBeVisible();
       await page.getByTestId('studio-save-all-cards').click();
       await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
@@ -696,11 +719,15 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       // 1A: zero duplicazioni -> in Studio NON c'è più studio-saved-cards-row, le carte salvate vivono in Quaderno
       await expect(page.getByTestId('studio-saved-cards-row')).toHaveCount(0);
 
-      // F-105: clicca Mini-Quiz -> apre Modale Configurazione, genera, risponde sbagliando e trasforma l'errore in flashcard
+      // F-105: clicca Mini-Quiz -> genera in background, clicca per aprirlo, sbaglia risposta e trasforma in flashcard
       await page.getByTestId('studio-gen-quiz').click();
       await expect(page.getByTestId('studio-tool-config-modal')).toBeVisible();
       await page.getByTestId('studio-opt-quiz-diff-exam').click();
       await page.getByTestId('studio-tool-confirm-generate').click();
+      await expect(page.getByTestId('studio-tool-config-modal')).toHaveCount(0);
+      await expect(page.getByTestId('studio-open-artifact-modal')).toHaveCount(3);
+      await page.getByTestId('studio-open-artifact-modal').first().click();
+
       await expect(page.getByTestId('studio-quiz-view')).toBeVisible();
       await page.getByTestId('quiz-option-0-0').click();
       await page.getByTestId('studio-quiz-mistakes-to-cards').click();
@@ -716,7 +743,7 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         .getByTestId('reader-footer')
         .evaluate((el) => Math.round(el.getBoundingClientRect().height));
 
-      // F-108: Snipping Tool rettangolare (✂️ Ritaglia) -> apre Tutor con miniatura + 3 bottoni matematici/visivi + KaTeX!
+      // F-108: Snipping Tool rettangolare (✂️ Ritaglia) -> apre Tutor con chip non preselezionati + composer + KaTeX!
       if (!isDesktop) {
         await page.getByRole('button', { name: 'Chiudi il pannello AI' }).click();
       }
@@ -733,10 +760,25 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await page.mouse.up();
       }
       await expect(page.getByTestId('tutor-snip-preview')).toBeVisible();
-      await expect(page.getByTestId('tutor-snip-action-math')).toBeVisible();
+      const mathActionBtn = page.getByTestId('tutor-snip-action-math');
+      await expect(mathActionBtn).toBeVisible();
+      await expect(mathActionBtn).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('ai-send-question')).toBeDisabled();
       await assertTouchTargetsAndAxe(page);
-      await page.getByTestId('tutor-snip-action-math').click();
+
+      // Cliccare il chip compila la textarea del composer senza inviare subito la richiesta
+      await mathActionBtn.click();
+      await expect(mathActionBtn).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('ai-send-question')).toBeEnabled();
+      await expect(page.getByTestId('rendered-math-block')).toHaveCount(0);
+
+      // L'invio parte solo cliccando la freccetta e renderizza anche **$Q[1 : n]$** e **$Q.\text{size}$** con KaTeX!
+      await page.getByTestId('ai-send-question').click();
       await expect(page.getByTestId('rendered-math-block')).toBeVisible();
+      await expect(page.getByTestId('rendered-math-inline')).toHaveCount(3);
+      await expect(page.getByTestId('ai-stream-output')).not.toContainText('$Q[1 : n]$');
+      await expect(page.getByTestId('ai-stream-output')).not.toContainText('$Q.\\text{size}$');
+      await assertTouchTargetsAndAxe(page);
 
       // F-107: nel Quaderno vede la flashcard salvata, crea una nota contestuale a Pagina 2, modifica inline e footer invariato
       await page.getByTestId('studio-tab-notebook').click();

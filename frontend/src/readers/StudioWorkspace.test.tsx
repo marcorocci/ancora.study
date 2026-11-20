@@ -115,6 +115,8 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       if (url.endsWith('/studio/generate') && method === 'POST') {
         const reqHeaders = new Headers(init?.headers);
         expect(reqHeaders.get('content-type')).toContain('application/json');
+        // Simula latenza asincrona per verificare lo stato "in preparazione" stile NotebookLM
+        await new Promise((r) => setTimeout(r, 60));
         const body = JSON.parse(String(init?.body ?? '{}')) as {
           kind: string;
           rangeLabel: string;
@@ -433,9 +435,10 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       expect(screen.queryByTestId('studio-ai-settings-modal')).not.toBeInTheDocument();
     });
 
-    // 1. Verifica assenza di glitch/riestrazione cambiando tra le 3 tab Studio -> Tutor -> Quaderno -> Studio
+    // 1. Verifica assenza dello specchietto ridondante in Studio + zero riestrazioni cambiando tra le 3 tab
+    expect(screen.queryByTestId('studio-range-selector')).not.toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/parole/);
+      expect(screen.getByTestId('studio-gen-summary')).toBeEnabled();
     });
     const callsBeforeTabSwitch = extractCalls;
     await user.click(screen.getByTestId('studio-tab-tutor'));
@@ -457,32 +460,29 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     await user.click(screen.getByRole('button', { name: 'Chiudi vista Studio' }));
     await user.click(screen.getByTestId('studio-tab-ai'));
 
-    // 1b. Verifica Range Pill compatta su 1 riga, apertura cassetto e guardrail > 25 pagine (NF-46)
+    // 2. Clicca Riassunto -> apre Modale Configurazione (unico punto per ambito + opzioni), verifica guardrail > 25 pag. (NF-46)
+    await user.click(screen.getByTestId('studio-gen-summary'));
+    expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
     await waitFor(() => {
-      expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/parole/);
+      expect(screen.getByTestId('studio-modal-range-preview')).toHaveTextContent(/parole/);
     });
 
-    await user.click(screen.getByTestId('studio-range-pill'));
     await user.click(screen.getByRole('button', { name: 'Intervallo' }));
-    const toInput = screen.getByTestId('studio-range-to');
+    const toInput = screen.getByTestId('studio-modal-range-to');
     await user.clear(toInput);
     await user.type(toInput, '45');
 
     expect(await screen.findByTestId('studio-range-guardrail')).toBeVisible();
-    expect(screen.getByTestId('studio-gen-summary')).toBeDisabled();
+    expect(screen.getByTestId('studio-tool-confirm-generate')).toBeDisabled();
 
-    // Riporta entro il limite valido (Pag. 2–4) e richiude la pillola ambito
+    // Riporta entro il limite valido (Pag. 2–4), sceglie Formule + Focus e avvia generazione asincrona stile NotebookLM (F-102)
     await user.clear(toInput);
     await user.type(toInput, '4');
     await waitFor(() => {
       expect(screen.queryByTestId('studio-range-guardrail')).not.toBeInTheDocument();
-      expect(screen.getByTestId('studio-gen-summary')).toBeEnabled();
+      expect(screen.getByTestId('studio-tool-confirm-generate')).toBeEnabled();
     });
-    await user.click(screen.getByTestId('studio-range-pill'));
 
-    // 2. Clicca Riassunto -> si apre la Modale di Configurazione dedicata (Opzione B), sceglie Formule + Focus e genera (F-102)
-    await user.click(screen.getByTestId('studio-gen-summary'));
-    expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
     await user.click(screen.getByTestId('studio-opt-summary-formulas'));
     await user.type(
       screen.getByTestId('studio-tool-focus-input'),
@@ -490,6 +490,18 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     );
     await user.click(screen.getByTestId('studio-tool-confirm-generate'));
 
+    // Stile NotebookLM: il modale si chiude subito, compare l'elemento "in preparazione" e NON si apre da solo il viewer!
+    expect(screen.queryByTestId('studio-tool-config-modal')).not.toBeInTheDocument();
+    expect(screen.getByTestId('studio-generating-item')).toBeVisible();
+    expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
+
+    // Al termine diventa una card cliccabile in Materiali generati (ancora chiusa finché l'utente non clicca!)
+    expect(await screen.findByTestId('studio-artifact-card')).toBeVisible();
+    expect(screen.queryByTestId('studio-generating-item')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
+    expect(screen.getByTestId('studio-unread-dot')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('studio-open-artifact-modal'));
     expect(await screen.findByTestId('studio-viewer-modal')).toBeVisible();
     expect(await screen.findByTestId('studio-summary-view')).toHaveTextContent(
       'Complessità ottima'
@@ -499,14 +511,20 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     await waitFor(() => {
       expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
     });
-    expect(screen.getByTestId('studio-artifact-card')).toBeVisible();
 
-    // 3. Clicca Mappa -> apre Modale Configurazione Mappa, sceglie Panoramica e genera (F-103)
+    // 3. Clicca Mappa -> genera in background, poi clicca l'elemento pronto per aprirlo (F-103)
     await user.click(screen.getByTestId('studio-gen-mindmap'));
     expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
     await user.click(screen.getByTestId('studio-opt-mindmap-overview'));
     await user.click(screen.getByTestId('studio-tool-confirm-generate'));
+    expect(screen.queryByTestId('studio-tool-config-modal')).not.toBeInTheDocument();
 
+    await waitFor(() => {
+      expect(screen.getAllByTestId('studio-open-artifact-modal')).toHaveLength(2);
+    });
+    expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
+
+    await user.click(screen.getAllByTestId('studio-open-artifact-modal')[0]!);
     expect(await screen.findByTestId('studio-mindmap-view')).toHaveTextContent(
       'Albero Divide et Impera'
     );
@@ -517,12 +535,17 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
     });
 
-    // 4. Clicca Mazzo Carte -> apre Modale Configurazione Carte (12 carte · Solo D/R), genera e usa Salva tutte (F-104, F-46)
+    // 4. Clicca Mazzo Carte -> genera in background in Materiali generati, poi apre e usa Salva tutte (F-104, F-46)
     await user.click(screen.getByTestId('studio-gen-flashcards'));
     expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
     await user.click(screen.getByTestId('studio-opt-cards-count-12'));
     await user.click(screen.getByTestId('studio-opt-cards-format-qa'));
     await user.click(screen.getByTestId('studio-tool-confirm-generate'));
+    expect(screen.queryByTestId('studio-tool-config-modal')).not.toBeInTheDocument();
+
+    expect(await screen.findByTestId('studio-deck-summary-row')).toBeVisible();
+    expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('studio-open-deck-modal'));
 
     expect(await screen.findByTestId('studio-proposed-deck')).toBeVisible();
     await user.click(screen.getByTestId('studio-save-all-cards'));
@@ -531,11 +554,17 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
     });
 
-    // 5. Clicca Quiz -> apre Modale Configurazione Quiz (Esame), genera, sbaglia risposta e trasforma in flashcard (F-105)
+    // 5. Clicca Quiz -> genera in background, clicca per aprirlo, sbaglia risposta e trasforma in flashcard (F-105)
     await user.click(screen.getByTestId('studio-gen-quiz'));
     expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
     await user.click(screen.getByTestId('studio-opt-quiz-diff-exam'));
     await user.click(screen.getByTestId('studio-tool-confirm-generate'));
+    expect(screen.queryByTestId('studio-tool-config-modal')).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('studio-open-artifact-modal')).toHaveLength(3);
+    });
+    await user.click(screen.getAllByTestId('studio-open-artifact-modal')[0]!);
 
     expect(await screen.findByTestId('studio-quiz-view')).toBeVisible();
     await user.click(screen.getByTestId('quiz-option-0-0')); // O(1) è errata (corretta = 1 -> O(n))
@@ -685,6 +714,7 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     expect(screen.getByTestId('studio-gen-summary')).toBeDisabled();
 
     // Appena PDF.js notifica onContentReady (senza cliccare Intervallo!), Pagina corrente si sblocca da sola!
+    const user = userEvent.setup({ delay: null });
     await waitFor(
       () => {
         expect(screen.getByTestId('studio-gen-summary')).toBeEnabled();
@@ -694,11 +724,12 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       },
       { timeout: 2000 }
     );
-    expect(screen.getByTestId('studio-range-preview')).toHaveTextContent('Pagina 12');
-    expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/11 parole/);
+    await user.click(screen.getByTestId('studio-gen-summary'));
+    expect(await screen.findByTestId('studio-modal-range-preview')).toHaveTextContent('Pagina 12');
+    expect(screen.getByTestId('studio-modal-range-preview')).toHaveTextContent(/11 parole/);
   });
 
-  it('F_108_tutorDisplaysSnipPreviewFocusesInputStreamsVisionMathWithKatexAndOpensExpandedModal', async () => {
+  it('F_108_tutorDisplaysSnipPreviewPrefillsComposerWithoutAutoSendSwitchesSendStopAndRendersNestedLatexWithKatex', async () => {
     const user = userEvent.setup({ delay: null });
     const capturedBodies: Array<Record<string, unknown>> = [];
 
@@ -721,10 +752,11 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       }
       if (url.endsWith('/api/v1/ai/actions')) {
         capturedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        await new Promise((r) => setTimeout(r, 60));
         const sse = [
           'event:meta\ndata:{"requestId":"r-snip-1","action":"ask","provider":"openrouter","providerLabel":"OpenRouter","model":"google/gemini-2.0-flash-001","responseLanguage":"it","passageUsed":"[Ritaglio visivo [p. 15]]","chunkCount":1}\n\n',
-          'event:delta\ndata:{"delta":"La relazione di ricorrenza\\n\\n$$T(n) = 2T(n/2) + \\\\Theta(n)$$\\n\\nha complessità asintotica $O(n \\\\log n)$."}\n\n',
-          'event:done\ndata:{"requestId":"r-snip-1","inputTokens":820,"outputTokens":38,"status":"succeeded"}\n\n',
+          'event:delta\ndata:{"delta":"La coda usa il sottoarray **$Q[1 : n]$** e l\'attributo **$Q.\\\\text{size}$** (oppure `$Q.\\\\text{max_size}$`):\\n\\n$$T(n) = 2T(n/2) + \\\\Theta(n)$$\\n\\nha complessità $O(n \\\\log n)$."}\n\n',
+          'event:done\ndata:{"requestId":"r-snip-1","inputTokens":820,"outputTokens":46,"status":"succeeded"}\n\n',
         ].join('');
         return new Response(sse, {
           status: 200,
@@ -797,18 +829,37 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       </MemoryRouter>
     );
 
-    // Decisione 2A: non parte da solo, mostra miniatura + i 3 bottoni rapidi per matematica/figura/pseudocodice
+    // Nessun chip preselezionato di default (aria-pressed="false" su tutti e 3)
     expect(screen.getByTestId('tutor-snip-preview')).toBeVisible();
-    expect(screen.getByTestId('tutor-snip-action-math')).toBeEnabled();
-    expect(screen.getByTestId('tutor-snip-action-figure')).toBeEnabled();
-    expect(screen.getByTestId('tutor-snip-action-code')).toBeEnabled();
+    const mathChip = screen.getByTestId('tutor-snip-action-math');
+    const figChip = screen.getByTestId('tutor-snip-action-figure');
+    const codeChip = screen.getByTestId('tutor-snip-action-code');
+    expect(mathChip).toHaveAttribute('aria-pressed', 'false');
+    expect(figChip).toHaveAttribute('aria-pressed', 'false');
+    expect(codeChip).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('ai-send-question')).toBeDisabled();
     expect(capturedBodies).toHaveLength(0);
 
-    // Clicca «Decifra formula passo-passo» -> invia imageDataUrl e renderizza KaTeX!
-    await user.click(screen.getByTestId('tutor-snip-action-math'));
+    // Cliccando «Decifra formula passo-passo» popola il composer ma NON invia subito la richiesta!
+    await user.click(mathChip);
+    expect(mathChip).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      (screen.getByTestId('ai-question-input') as HTMLTextAreaElement).value.length
+    ).toBeGreaterThan(20);
+    expect(screen.getByTestId('ai-send-question')).toBeEnabled();
+    expect(capturedBodies).toHaveLength(0);
+
+    // L'invio parte solo premendo la freccetta (che durante lo stream cambia stato in Stop!)
+    await user.click(screen.getByTestId('ai-send-question'));
+    expect(await screen.findByTestId('ai-stop-button')).toBeVisible();
 
     expect(await screen.findByTestId('rendered-math-block')).toBeInTheDocument();
-    expect(await screen.findByTestId('rendered-math-inline')).toBeInTheDocument();
+    await waitFor(() => {
+      // 4 espressioni inline: **$Q[1 : n]$**, **$Q.\text{size}$**, `$Q.\text{max_size}$`, $O(n \log n)$
+      expect(screen.getAllByTestId('rendered-math-inline')).toHaveLength(4);
+    });
+    expect(screen.getByTestId('ai-stream-output').textContent).not.toContain('$Q[1 : n]$');
+    expect(screen.getByTestId('ai-stream-output').textContent).not.toContain('$Q.\\text{size}$');
     expect(capturedBodies[0]?.imageDataUrl).toBe(sampleSnipPng);
 
     // Decisione 1A: il pulsante «Espandi» apre la conversazione Tutor nella modale ampia centrata

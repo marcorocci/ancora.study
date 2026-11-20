@@ -274,24 +274,23 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
   - [ ] nel **Quaderno** verifica i filtri (`Tutto`, `Sottolineature`, `Carte`, `Note`, `Solo p. X`), le **flashcard salvate del libro** consultabili anche nel lettore e la creazione di una **nota libera legata alla pagina corrente** (`📍 Legata a p. X` con badge cliccabile `p. X ↗`, `F-107`).
 - [ ] Apri lo stesso libro su smartphone (`390 px`): verifica che indice, `Aa`, sottolineature e Studio AI restino comodi fogli dal basso (`BottomSheet`) usabili con il pollice (`NF-30`).
 
-### B. Pillola compatta dell'Ambito AI e Guardrail contro l'invio dell'intero libro (`F-101`, `NF-46`)
-- [ ] Nella scheda **Studio AI** verifica la pillola compatta su 1 riga (es. `Pagina 15 · 280 parole · Cambia`):
-  - [ ] al primo avvio o refresh i 4 pulsanti di generazione sono subito attivi sulla **Pagina corrente**;
-  - [ ] clicca la pillola dell'ambito per espandere le opzioni (`Pagina corrente`, `Intervallo`, `Sottolineature`) oppure clicca la scintilla accanto a un capitolo nell'**Indice** a sinistra (`Usa nello Studio`);
-  - [ ] imposta un intervallo superiore a **25 pagine** (es. `Da pag. 1` `A pag. 40`): il selettore resta espanso mostrando l'avviso rosso di blocco e disattivando i pulsanti di generazione (`NF-46`).
+### B. Ambito nel Modale di Configurazione e Guardrail contro l'invio dell'intero libro (`F-101`, `NF-46`)
+- [ ] Nella scheda **Studio** verifica che in cima ci siano direttamente i **4 generatori** senza specchietti ridondanti dell'ambito; cliccando uno strumento si apre il **modale dedicato di configurazione**:
+  - [ ] al primo avvio la **Pagina corrente** è già attiva con conteggio parole e costo stimato;
+  - [ ] nel modale puoi passare a `Intervallo` o `Sottolineature` (oppure pre-impostare un capitolo cliccando la scintilla nell'**Indice** a sinistra);
+  - [ ] impostando un intervallo superiore a **25 pagine** (es. `Da pag. 1` `A pag. 40`) compare l'avviso rosso di blocco e il tasto `Genera` si disattiva (`NF-46`).
 
-### C. Modale di Configurazione per Azione + «Studio Viewer» per Riassunto, Mappa, Mazzo Flashcard e Mini-Quiz (`F-102`–`F-106`, `F-46`, `F-05`)
-- [ ] Con chiave BYOK attiva, clicca ciascuno dei 4 strumenti (**Riassunto**, **Mappa**, **Mazzo Carte**, **Mettimi alla prova**):
-  - [ ] si apre prima il **modale dedicato di configurazione** dello strumento scelto dove puoi controllare/ritoccare l'intervallo di pagine e il costo stimato, scegliere le opzioni didattiche specifiche (taglio riassunto, profondità mappa, numero/formato carte, numero/difficoltà quiz) e inserire opzionalmente un **focus su misura** senza mai dover cambiare il `⚙️` generale;
-  - [ ] premendo **Genera**, il risultato (**Riassunto** `F-102`, **Mappa** `F-103`, **Mazzo Carte** `F-104`/`F-46`, **Quiz** `F-105`) si apre subito nella **modale ampia centrata «Studio Viewer»**; cliccando un riferimento `[p. X]` la modale si chiude portando subito il lettore alla pagina citata, e l'elemento resta sempre riapribile dall'elenco compatto nella colonna destra (`F-106`).
+### C. Generazione in Background stile NotebookLM + «Studio Viewer» (`F-102`–`F-106`, `F-46`, `F-05`)
+- [ ] Con chiave BYOK attiva, clicca ciascuno dei 4 strumenti (**Riassunto**, **Mappa**, **Mazzo Carte**, **Mettimi alla prova**), scegli le opzioni didattiche (ed eventuale focus su misura) e premi **Genera**:
+  - [ ] il modale di configurazione **si chiude subito**, e in **Materiali generati** compare la riga in lavorazione con spinner (non cliccabile finché elabora);
+  - [ ] al termine **non si apre alcun popup forzato**: la riga diventa cliccabile con indicatore *Nuovo*; cliccandola si apre la **modale ampia centrata «Studio Viewer»** e un clic su `[p. X]` chiude la vista portando il lettore alla pagina citata (`F-106`).
 
-### D. Separazione `Studio | Tutor | Quaderno` senza duplicazioni e Snipping Tool Matematico/Visivo (`F-107`, `F-108`)
+### D. Separazione `Studio | Tutor | Quaderno`, Composer Tutor e Snipping Tool Matematico/Visivo (`F-107`, `F-108`)
 - [ ] Verifica nella colonna destra le **3 tab separate senza duplicazioni**:
-  - [ ] **Studio** contiene solo ambito, i 4 generatori e i materiali generati (le carte salvate vivono esclusivamente in **Quaderno**, e cliccando **Quaderno** il footer in basso resta immobile senza allungarsi);
+  - [ ] **Studio** contiene solo i 4 generatori e i materiali generati (le carte salvate vivono esclusivamente in **Quaderno**, e cliccando **Quaderno** il footer in basso resta immobile senza allungarsi);
   - [ ] nel menu di selezione testo e nei filtri del **Quaderno** tutti i pallini colore sono perfettamente **circolari**.
 - [ ] Testa il **Tutor AI** e lo **Snipping Tool (`✂️ Ritaglia`)**:
-  - [ ] seleziona una frase nel libro e clicca **Chiedi**: si apre subito la tab **Tutor** e arriva in streaming la spiegazione (espandibile con **`⤢ Espandi`** in modale ampia e salvabile nel **Quaderno**);
-  - [ ] clicca **`✂️ Ritaglia`** nella barra superiore (o dentro **Tutor**), traccia un rettangolo su una formula matematica o su una figura del PDF: al rilascio si apre **Tutor** con la miniatura nitida del ritaglio `[p. X]`, il campo domanda a fuoco e i 3 pulsanti rapidi (*Decifra formula passo-passo*, *Spiega figura/grafico*, *Spiega pseudocodice*);
-  - [ ] clicca **Decifra formula passo-passo**: verifica che la spiegazione arrivi in streaming con le formule matematiche renderizzate tipograficamente (`KaTeX`) e salvala nel **Quaderno**.
+  - [ ] clicca **`✂️`** nella barra superiore (o **`Ritaglia area`** dentro **Tutor**) e traccia un rettangolo su una formula o figura del PDF: al rilascio si apre **Tutor** con la miniatura nitida `[p. X]` e i 3 chip (*Decifra formula passo-passo*, *Spiega figura / grafico*, *Spiega pseudocodice*) **tutti non preselezionati**;
+  - [ ] clicca **Decifra formula passo-passo**: il testo entra nell'**input box** (`<textarea>` unificata) senza partire da solo; premi Invio o clicca la **freccia** a destra (che durante la risposta diventa il tasto **Stop `■`**) e verifica che anche formule come `$Q[1 : n]$` e `$Q.\text{size}$` dentro elenchi/grassetti siano tutte renderizzate da `KaTeX` e salvabili nel **Quaderno**.
 
 
