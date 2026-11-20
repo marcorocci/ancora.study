@@ -166,7 +166,8 @@ public class StudioAiService {
                 trimmedText,
                 replyLang,
                 resolved.model(),
-                defaultCitation
+                defaultCitation,
+                request.options()
         );
 
         UUID reqId = UUID.randomUUID();
@@ -204,8 +205,9 @@ public class StudioAiService {
         );
 
         if ("flashcards".equals(kind)) {
+            String forcedCardFormat = request.options() != null ? request.options().cardFormat() : null;
             List<StudioDtos.StudioProposedCardDto> cards =
-                    parseProposedCards(completion.content(), trimmedText, defaultCitation);
+                    parseProposedCards(completion.content(), trimmedText, defaultCitation, forcedCardFormat);
             return new StudioDtos.StudioGenerateResponse(
                     kind,
                     null,
@@ -414,7 +416,8 @@ public class StudioAiService {
             String rangeText,
             String replyLang,
             String model,
-            String exampleCitation
+            String exampleCitation,
+            StudioDtos.StudioToolOptionsDto opts
     ) {
         String langName = AiContextTextSplitter.langLabel(replyLang);
         String baseRules = "Sei l'assistente di studio di Ancora. Dai del tu, sii rigoroso e fedele ESCLUSIVAMENTE "
@@ -423,81 +426,131 @@ public class StudioAiService {
                 + "Conserva i riferimenti di posizione presenti nel testo (es. " + exampleCitation + ") nel campo citation. "
                 + "Rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo.";
 
+        String summaryStyle = opts != null && opts.summaryStyle() != null
+                ? opts.summaryStyle().trim().toLowerCase(Locale.ROOT)
+                : "deep";
+        String mindmapDepth = opts != null && opts.mindmapDepth() != null
+                ? opts.mindmapDepth().trim().toLowerCase(Locale.ROOT)
+                : "detailed";
+        int cardCount = opts != null && opts.cardCount() != null
+                ? Math.max(3, Math.min(15, opts.cardCount()))
+                : 8;
+        String cardFormat = opts != null && opts.cardFormat() != null
+                ? opts.cardFormat().trim().toLowerCase(Locale.ROOT)
+                : "mixed";
+        int questionCount = opts != null && opts.questionCount() != null
+                ? Math.max(3, Math.min(10, opts.questionCount()))
+                : 5;
+        String quizDifficulty = opts != null && opts.quizDifficulty() != null
+                ? opts.quizDifficulty().trim().toLowerCase(Locale.ROOT)
+                : "exam";
+
         String schemaInstruction = switch (kind) {
-            case "summary" -> """
-                    Schema JSON richiesto:
-                    {
-                      "title": "Titolo sintetico del riassunto",
-                      "overview": "Sintesi discorsiva in 2-4 frasi con eventuali riferimenti %s",
-                      "keyPoints": [
-                        { "heading": "Concetto chiave", "detail": "Spiegazione chiara e concreta", "citation": "%s" }
-                      ],
-                      "keyTerms": [
-                        { "term": "Termine o formula", "definition": "Definizione fedele al testo", "citation": "%s" }
-                      ]
-                    }
-                    Includi 3-6 keyPoints e 2-5 keyTerms.
-                    """.formatted(exampleCitation, exampleCitation, exampleCitation);
-            case "mindmap" -> """
-                    Schema JSON richiesto:
-                    {
-                      "rootLabel": "Tema centrale dell'intervallo",
-                      "branches": [
+            case "summary" -> {
+                String styleRule = switch (summaryStyle) {
+                    case "essentials" -> "Taglio ESSENZIALE: panoramica sintetica in 2 frasi, 3-4 keyPoints dritti al punto e 2-4 keyTerms.";
+                    case "formulas" -> "Taglio FORMULE, TEOREMI E DEFINIZIONI: metti in risalto enunciati formali, invarianti, ipotesi/tesi, relazioni matematiche o complessità asintotiche presenti nel brano dentro keyPoints e keyTerms.";
+                    default -> "Taglio APPROFONDITO: panoramica in 3-4 frasi, 5-7 keyPoints completi dei passaggi logici e 4-6 keyTerms.";
+                };
+                yield """
+                        Schema JSON richiesto:
                         {
-                          "id": "b1",
-                          "label": "Ramo principale",
-                          "summary": "Idea chiave in una frase",
-                          "citation": "%s",
-                          "children": [
-                            { "id": "b1-1", "label": "Sotto-concetto", "detail": "Dettaglio o implicazione", "citation": "%s" }
+                          "title": "Titolo sintetico del riassunto",
+                          "overview": "Sintesi discorsiva con eventuali riferimenti %s",
+                          "keyPoints": [
+                            { "heading": "Concetto chiave", "detail": "Spiegazione chiara e concreta", "citation": "%s" }
+                          ],
+                          "keyTerms": [
+                            { "term": "Termine o formula", "definition": "Definizione fedele al testo", "citation": "%s" }
                           ]
                         }
-                      ]
-                    }
-                    Includi 3-5 rami principali, ciascuno con 2-4 children.
-                    """.formatted(exampleCitation, exampleCitation);
-            case "quiz" -> """
-                    Schema JSON richiesto:
-                    {
-                      "title": "Verifica attiva sull'intervallo",
-                      "questions": [
+                        %s
+                        """.formatted(exampleCitation, exampleCitation, exampleCitation, styleRule);
+            }
+            case "mindmap" -> {
+                String depthRule = "overview".equals(mindmapDepth)
+                        ? "Profondità PANORAMICA: includi 3-4 rami principali sintetici, ciascuno con 2 sotto-concetti essenziali."
+                        : "Profondità DETTAGLIATA: includi 4-6 rami principali articolati, ciascuno con 3-4 children specifici.";
+                yield """
+                        Schema JSON richiesto:
                         {
-                          "id": "q1",
-                          "question": "Domanda di comprensione o applicazione",
-                          "options": ["Opzione A", "Opzione B", "Opzione C", "Opzione D"],
-                          "correctIndex": 0,
-                          "explanation": "Perché la risposta è corretta secondo il brano",
-                          "citation": "%s"
+                          "rootLabel": "Tema centrale dell'intervallo",
+                          "branches": [
+                            {
+                              "id": "b1",
+                              "label": "Ramo principale",
+                              "summary": "Idea chiave in una frase",
+                              "citation": "%s",
+                              "children": [
+                                { "id": "b1-1", "label": "Sotto-concetto", "detail": "Dettaglio o implicazione", "citation": "%s" }
+                              ]
+                            }
+                          ]
                         }
-                      ]
-                    }
-                    Genera 4 domande a scelta multipla con esattamente 4 opzioni e correctIndex tra 0 e 3.
-                    """.formatted(exampleCitation);
-            default -> """
-                    Schema JSON richiesto:
-                    {
-                      "cards": [
+                        %s
+                        """.formatted(exampleCitation, exampleCitation, depthRule);
+            }
+            case "quiz" -> {
+                String diffRule = "recall".equals(quizDifficulty)
+                        ? "Livello BASE (ricordo): verifica definizioni, fatti chiave e comprensione diretta del brano."
+                        : "Livello ESAME (applicazione e analisi): proponi domande rigorose su casi limite, confronti, implicazioni logiche o applicazione dei concetti del brano, con distrattori plausibili.";
+                yield """
+                        Schema JSON richiesto:
                         {
-                          "type": "qa",
-                          "front": "Domanda precisa per il richiamo attivo",
-                          "back": "Risposta sintetica e verificabile",
-                          "citation": "%s"
-                        },
-                        {
-                          "type": "cloze",
-                          "front": "Frase chiave con {{c1::concetto}} da ricordare",
-                          "back": "concetto — spiegazione breve",
-                          "citation": "%s"
+                          "title": "Verifica attiva sull'intervallo",
+                          "questions": [
+                            {
+                              "id": "q1",
+                              "question": "Domanda di comprensione o applicazione",
+                              "options": ["Opzione A", "Opzione B", "Opzione C", "Opzione D"],
+                              "correctIndex": 0,
+                              "explanation": "Perché la risposta è corretta secondo il brano",
+                              "citation": "%s"
+                            }
+                          ]
                         }
-                      ]
-                    }
-                    Genera 6 flashcard ad alta ritenzione (alternando qa e cloze dove utile) ancorate ai passaggi dell'intervallo.
-                    """.formatted(exampleCitation, exampleCitation);
+                        Genera esattamente %d domande a scelta multipla con 4 opzioni e correctIndex tra 0 e 3. %s
+                        """.formatted(exampleCitation, questionCount, diffRule);
+            }
+            default -> {
+                String formatRule = switch (cardFormat) {
+                    case "qa" -> "Usa ESCLUSIVAMENTE carte di tipo \"qa\" (Domanda / Risposta), senza generare cloze.";
+                    case "cloze" -> "Usa ESCLUSIVAMENTE carte di tipo \"cloze\" con sintassi {{c1::termine chiave}} nel campo front.";
+                    default -> "Alterna carte \"qa\" (Domanda / Risposta) e \"cloze\" ({{c1::concetto}} nel campo front) dove più efficace.";
+                };
+                yield """
+                        Schema JSON richiesto:
+                        {
+                          "cards": [
+                            {
+                              "type": "qa",
+                              "front": "Domanda precisa per il richiamo attivo",
+                              "back": "Risposta sintetica e verificabile",
+                              "citation": "%s"
+                            },
+                            {
+                              "type": "cloze",
+                              "front": "Frase chiave con {{c1::concetto}} da ricordare",
+                              "back": "concetto — spiegazione breve",
+                              "citation": "%s"
+                            }
+                          ]
+                        }
+                        Genera esattamente %d flashcard ad alta ritenzione ancorate ai passaggi dell'intervallo. %s
+                        """.formatted(exampleCitation, exampleCitation, cardCount, formatRule);
+            }
         };
 
+        String focusLine = "";
+        if (opts != null && opts.focusPrompt() != null && !opts.focusPrompt().isBlank()) {
+            String cleanFocus = truncate(opts.focusPrompt().trim().replaceAll("\\s+", " "), 300);
+            focusLine = "\nFocus specifico richiesto dallo studente (restando fedele solo al testo fornito): " + cleanFocus;
+        }
+
         String userPrompt = "Contenuto: " + docTitle + "\nIntervallo selezionato: " + rangeLabel
+                + focusLine
                 + "\n\nTesto dell'intervallo:\n" + rangeText;
-        return new AiProvider.AiPromptSpec(model, baseRules + "\n\n" + schemaInstruction, userPrompt, 1600, 0.2);
+        return new AiProvider.AiPromptSpec(model, baseRules + "\n\n" + schemaInstruction, userPrompt, 2400, 0.2);
     }
 
     private StudioDtos.SummaryPayloadDto parseSummaryPayload(
@@ -699,15 +752,18 @@ public class StudioAiService {
     private List<StudioDtos.StudioProposedCardDto> parseProposedCards(
             String raw,
             String rangeText,
-            String fallbackCitation
+            String fallbackCitation,
+            String requestedFormat
     ) {
+        String fmt = requestedFormat != null ? requestedFormat.trim().toLowerCase(Locale.ROOT) : "mixed";
         JsonNode root = parseFlexibleJson(raw);
         if (root != null) {
             JsonNode arr = root.isArray() ? root : root.get("cards");
             if (arr != null && arr.isArray()) {
                 List<StudioDtos.StudioProposedCardDto> cards = new ArrayList<>();
                 for (JsonNode item : arr) {
-                    String type = "cloze".equalsIgnoreCase(item.path("type").asText("qa")) ? "cloze" : "qa";
+                    String rawType = "cloze".equalsIgnoreCase(item.path("type").asText("qa")) ? "cloze" : "qa";
+                    String type = "qa".equals(fmt) ? "qa" : "cloze".equals(fmt) ? "cloze" : rawType;
                     String front = item.path("front").asText("").trim();
                     String back = item.path("back").asText("").trim();
                     String cit = normalizeCitation(item.path("citation").asText(""), fallbackCitation);

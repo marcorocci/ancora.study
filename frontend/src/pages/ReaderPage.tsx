@@ -213,27 +213,41 @@ export function ReaderPage() {
 
   const userId = user?.id ?? '';
 
-  const refreshAnnotations = useCallback(async () => {
-    if (!id || !userId) {
-      return;
-    }
-    const [hlList, noteList, cardList] = await Promise.all([
-      loadHighlightsOfflineFirst(userId, id),
-      loadNotesOfflineFirst(userId, id),
-      loadCardsOfflineFirst(userId, id),
-    ]);
-    setHighlights(hlList);
-    setNotes(noteList);
-    setCards(cardList);
-  }, [id, userId]);
+  const refreshAnnotations = useCallback(
+    async (immediateSecondary = false) => {
+      if (!id || !userId) {
+        return;
+      }
+      const hlList = await loadHighlightsOfflineFirst(userId, id);
+      setHighlights(hlList);
+
+      const loadNotesAndCards = async () => {
+        const [noteList, cardList] = await Promise.all([
+          loadNotesOfflineFirst(userId, id),
+          loadCardsOfflineFirst(userId, id),
+        ]);
+        setNotes(noteList);
+        setCards(cardList);
+      };
+
+      if (immediateSecondary) {
+        await loadNotesAndCards();
+      } else {
+        setTimeout(() => {
+          void loadNotesAndCards();
+        }, doc?.renderKind === 'media' ? 900 : 120);
+      }
+    },
+    [doc?.renderKind, id, userId]
+  );
 
   useEffect(() => {
     if (loading) {
       return;
     }
-    void refreshAnnotations();
+    void refreshAnnotations(false);
     return subscribeToAnnotationSync(() => {
-      void refreshAnnotations();
+      void refreshAnnotations(true);
     });
   }, [loading, refreshAnnotations]);
 

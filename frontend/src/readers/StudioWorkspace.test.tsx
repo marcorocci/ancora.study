@@ -85,7 +85,7 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
   });
 
   it('F_101_NF_46_F_102_F_103_F_104_F_105_F_107_enforcesRangeGuardrailGeneratesToolsJumpsCitationsAndEditsNotesInline', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const jumpedTargets: ParsedStudioCitation[] = [];
     const savedStudioCards: Array<{ type: string; front: string; back: string; citation: string }> = [];
     const savedNotes: string[] = [];
@@ -476,8 +476,16 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     });
     await user.click(screen.getByTestId('studio-range-pill'));
 
-    // 2. Genera Riassunto nella modale ampia «Studio Viewer» e salta a [p. 4] chiudendola (F-102)
+    // 2. Clicca Riassunto -> si apre la Modale di Configurazione dedicata (Opzione B), sceglie Formule + Focus e genera (F-102)
     await user.click(screen.getByTestId('studio-gen-summary'));
+    expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
+    await user.click(screen.getByTestId('studio-opt-summary-formulas'));
+    await user.type(
+      screen.getByTestId('studio-tool-focus-input'),
+      'Concentrati sulla complessità O(n log n)'
+    );
+    await user.click(screen.getByTestId('studio-tool-confirm-generate'));
+
     expect(await screen.findByTestId('studio-viewer-modal')).toBeVisible();
     expect(await screen.findByTestId('studio-summary-view')).toHaveTextContent(
       'Complessità ottima'
@@ -489,8 +497,12 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     });
     expect(screen.getByTestId('studio-artifact-card')).toBeVisible();
 
-    // 3. Genera Mappa concettuale interattiva nella modale, salva come nota Markdown e chiude (F-103)
+    // 3. Clicca Mappa -> apre Modale Configurazione Mappa, sceglie Panoramica e genera (F-103)
     await user.click(screen.getByTestId('studio-gen-mindmap'));
+    expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
+    await user.click(screen.getByTestId('studio-opt-mindmap-overview'));
+    await user.click(screen.getByTestId('studio-tool-confirm-generate'));
+
     expect(await screen.findByTestId('studio-mindmap-view')).toHaveTextContent(
       'Albero Divide et Impera'
     );
@@ -501,8 +513,13 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
     });
 
-    // 4. Genera Mazzo Carte nella modale e usa Salva tutte (F-104, F-46)
+    // 4. Clicca Mazzo Carte -> apre Modale Configurazione Carte (12 carte · Solo D/R), genera e usa Salva tutte (F-104, F-46)
     await user.click(screen.getByTestId('studio-gen-flashcards'));
+    expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
+    await user.click(screen.getByTestId('studio-opt-cards-count-12'));
+    await user.click(screen.getByTestId('studio-opt-cards-format-qa'));
+    await user.click(screen.getByTestId('studio-tool-confirm-generate'));
+
     expect(await screen.findByTestId('studio-proposed-deck')).toBeVisible();
     await user.click(screen.getByTestId('studio-save-all-cards'));
     await waitFor(() => {
@@ -510,8 +527,12 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       expect(screen.queryByTestId('studio-viewer-modal')).not.toBeInTheDocument();
     });
 
-    // 5. Genera Quiz attivo nella modale, sbaglia una risposta e trasforma l'errore in flashcard (F-105)
+    // 5. Clicca Quiz -> apre Modale Configurazione Quiz (Esame), genera, sbaglia risposta e trasforma in flashcard (F-105)
     await user.click(screen.getByTestId('studio-gen-quiz'));
+    expect(await screen.findByTestId('studio-tool-config-modal')).toBeVisible();
+    await user.click(screen.getByTestId('studio-opt-quiz-diff-exam'));
+    await user.click(screen.getByTestId('studio-tool-confirm-generate'));
+
     expect(await screen.findByTestId('studio-quiz-view')).toBeVisible();
     await user.click(screen.getByTestId('quiz-option-0-0')); // O(1) è errata (corretta = 1 -> O(n))
     const turnMistakesBtn = await screen.findByTestId('studio-quiz-mistakes-to-cards');
@@ -560,7 +581,7 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
         { id: 'note-1', body: 'Appunto aggiornato inline su Merge Sort' },
       ]);
     });
-  });
+  }, 30_000);
 
   it('F_101_unlocksCurrentPageButtonsAutomaticallyWhenPdfFinishesBootingOnFirstLoadOrRefresh', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

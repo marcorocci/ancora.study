@@ -1,6 +1,7 @@
 package study.ancora.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -15,6 +16,27 @@ public final class StudioDtos {
     private StudioDtos() {
     }
 
+    public record StudioToolOptionsDto(
+            @Size(max = 24) String summaryStyle,
+            @Size(max = 24) String mindmapDepth,
+            Integer cardCount,
+            @Size(max = 16) String cardFormat,
+            Integer questionCount,
+            @Size(max = 16) String quizDifficulty,
+            @Size(max = 300) String focusPrompt
+    ) {
+        @Override
+        public String toString() {
+            return "StudioToolOptionsDto[summaryStyle=" + summaryStyle
+                    + ", mindmapDepth=" + mindmapDepth
+                    + ", cardCount=" + cardCount
+                    + ", cardFormat=" + cardFormat
+                    + ", questionCount=" + questionCount
+                    + ", quizDifficulty=" + quizDifficulty
+                    + ", focusPrompt=" + (focusPrompt != null && !focusPrompt.isBlank() ? "[REDACTED]" : "none") + "]";
+        }
+    }
+
     public record StudioGenerateRequest(
             @NotBlank @Size(max = 24) String kind,
             @NotBlank @Size(max = 24) String rangeMode,
@@ -24,7 +46,8 @@ public final class StudioDtos {
             @NotBlank @Size(max = 500_000) String rangeText,
             @Size(max = 16) String responseLanguage,
             @Size(max = 32) String provider,
-            @Size(max = 128) String model
+            @Size(max = 128) String model,
+            @Valid StudioToolOptionsDto options
     ) {
         @Override
         public String toString() {
@@ -33,6 +56,7 @@ public final class StudioDtos {
                     + ", rangeLabel=" + rangeLabel
                     + ", rangeStart=" + rangeStart
                     + ", rangeEnd=" + rangeEnd
+                    + ", options=" + options
                     + ", rangeText=[REDACTED]]";
         }
     }

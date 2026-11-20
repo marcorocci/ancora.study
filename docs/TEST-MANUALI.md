@@ -280,7 +280,8 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
   - [ ] clicca la pillola dell'ambito per espandere le opzioni (`Pagina corrente`, `Intervallo`, `Sottolineature`) oppure clicca la scintilla accanto a un capitolo nell'**Indice** a sinistra (`Usa nello Studio`);
   - [ ] imposta un intervallo superiore a **25 pagine** (es. `Da pag. 1` `A pag. 40`): il selettore resta espanso mostrando l'avviso rosso di blocco e disattivando i pulsanti di generazione (`NF-46`).
 
-### C. Modale ampia «Studio Viewer» per Riassunto, Mappa, Mazzo Flashcard e Mini-Quiz (`F-102`–`F-106`, `F-46`, `F-05`)
-- [ ] Con un intervallo valido e chiave BYOK attiva, genera o apri dalla lista compatta:
-  - [ ] **Riassunto** (`F-102`), **Mappa** (`F-103`), **Mazzo Carte** (`F-104`, `F-46`) e **Mettimi alla prova** (`F-105`): ciascuno si apre nella **modale ampia centrata «Studio Viewer»**; cliccando un riferimento `[p. X]` la modale si chiude portando subito il lettore alla pagina citata, e l'elemento resta sempre riapribile con un clic dall'elenco compatto nella colonna destra (`F-106`).
+### C. Modale di Configurazione per Azione + «Studio Viewer» per Riassunto, Mappa, Mazzo Flashcard e Mini-Quiz (`F-102`–`F-106`, `F-46`, `F-05`)
+- [ ] Con chiave BYOK attiva, clicca ciascuno dei 4 strumenti (**Riassunto**, **Mappa**, **Mazzo Carte**, **Mettimi alla prova**):
+  - [ ] si apre prima il **modale dedicato di configurazione** dello strumento scelto dove puoi controllare/ritoccare l'intervallo di pagine e il costo stimato, scegliere le opzioni didattiche specifiche (taglio riassunto, profondità mappa, numero/formato carte, numero/difficoltà quiz) e inserire opzionalmente un **focus su misura** senza mai dover cambiare il `⚙️` generale;
+  - [ ] premendo **Genera**, il risultato (**Riassunto** `F-102`, **Mappa** `F-103`, **Mazzo Carte** `F-104`/`F-46`, **Quiz** `F-105`) si apre subito nella **modale ampia centrata «Studio Viewer»**; cliccando un riferimento `[p. X]` la modale si chiude portando subito il lettore alla pagina citata, e l'elemento resta sempre riapribile dall'elenco compatto nella colonna destra (`F-106`).
 

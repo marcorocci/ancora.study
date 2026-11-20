@@ -39,6 +39,7 @@ import {
   type NoteItem,
 } from '../lib/annotationsApi';
 import {
+  type CardFormatOption,
   countStudioWords,
   deleteStudioArtifactApi,
   doesCitationMatchCurrentUnit,
@@ -53,14 +54,17 @@ import {
   MAX_STUDIO_RANGE_PAGES,
   MAX_STUDIO_RANGE_WORDS,
   type MindMapPayload,
+  type MindmapDepthOption,
   type ParsedStudioCitation,
   parseStudioCitation,
+  type QuizDifficultyOption,
   type QuizPayload,
   type StudioArtifactItem,
   type StudioProposedCard,
   type StudioRangeMode,
   type StudioToolKind,
   type SummaryPayload,
+  type SummaryStyleOption,
 } from '../lib/studioApi';
 import type { CardItem, CardType } from '../lib/studyApi';
 import { AiPanelContent } from './AiPanel';
@@ -89,6 +93,54 @@ const PROVIDER_DISPLAY: Record<AiProviderId, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
 };
+
+const STUDIO_TOOL_PREFS_STORAGE_KEY = 'ancora_studio_tool_prefs_v1';
+
+interface StoredStudioToolPrefs {
+  summaryStyle: SummaryStyleOption;
+  mindmapDepth: MindmapDepthOption;
+  cardCount: 5 | 8 | 12;
+  cardFormat: CardFormatOption;
+  questionCount: 3 | 5 | 8;
+  quizDifficulty: QuizDifficultyOption;
+}
+
+const DEFAULT_STUDIO_TOOL_PREFS: StoredStudioToolPrefs = {
+  summaryStyle: 'deep',
+  mindmapDepth: 'detailed',
+  cardCount: 8,
+  cardFormat: 'mixed',
+  questionCount: 5,
+  quizDifficulty: 'exam',
+};
+
+function readStoredStudioToolPrefs(): StoredStudioToolPrefs {
+  if (typeof window === 'undefined') {
+    return DEFAULT_STUDIO_TOOL_PREFS;
+  }
+  try {
+    const raw = window.localStorage.getItem(STUDIO_TOOL_PREFS_STORAGE_KEY);
+    if (!raw) {
+      return DEFAULT_STUDIO_TOOL_PREFS;
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredStudioToolPrefs>;
+    return {
+      summaryStyle:
+        parsed.summaryStyle === 'essentials' || parsed.summaryStyle === 'formulas'
+          ? parsed.summaryStyle
+          : 'deep',
+      mindmapDepth: parsed.mindmapDepth === 'overview' ? 'overview' : 'detailed',
+      cardCount: parsed.cardCount === 5 || parsed.cardCount === 12 ? parsed.cardCount : 8,
+      cardFormat:
+        parsed.cardFormat === 'qa' || parsed.cardFormat === 'cloze' ? parsed.cardFormat : 'mixed',
+      questionCount:
+        parsed.questionCount === 3 || parsed.questionCount === 8 ? parsed.questionCount : 5,
+      quizDifficulty: parsed.quizDifficulty === 'recall' ? 'recall' : 'exam',
+    };
+  } catch {
+    return DEFAULT_STUDIO_TOOL_PREFS;
+  }
+}
 
 interface StudioWorkspacePanelProps {
   documentId: string;
@@ -183,6 +235,9 @@ export function StudioWorkspacePanel({
   const { t, locale } = useI18n();
   const rangeFromId = useId();
   const rangeToId = useId();
+  const modalRangeFromId = useId();
+  const modalRangeToId = useId();
+  const focusInputId = useId();
   const freeNoteInputId = useId();
   const settingsModelSelectId = useId();
 
@@ -209,7 +264,12 @@ export function StudioWorkspacePanel({
   const lastExtractedKeyRef = useRef<string>('');
   const hasExtractedTextRef = useRef<boolean>(false);
 
-  // --- Stato Studio AI & Modale Ampia «Studio Viewer» ---
+  // --- Stato Studio AI, Modale Configurazione Azione & Modale Ampia «Studio Viewer» ---
+  const [toolPrefs, setToolPrefs] = useState<StoredStudioToolPrefs>(() =>
+    readStoredStudioToolPrefs()
+  );
+  const [configModalKind, setConfigModalKind] = useState<StudioToolKind | null>(null);
+  const [focusDraft, setFocusDraft] = useState<string>('');
   const [artifacts, setArtifacts] = useState<StudioArtifactItem[]>([]);
   const [openViewer, setOpenViewer] = useState<OpenStudioViewer>(null);
   const [generatingKind, setGeneratingKind] = useState<StudioToolKind | null>(null);
@@ -552,6 +612,18 @@ export function StudioWorkspacePanel({
           ? t('ai.langIt')
           : t('ai.langEn');
 
+  const updateToolPrefs = useCallback((patch: Partial<StoredStudioToolPrefs>) => {
+    setToolPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(STUDIO_TOOL_PREFS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignora errori storage in navigazione privata
+      }
+      return next;
+    });
+  }, []);
+
   const handleGenerateStudioTool = useCallback(
     async (kind: StudioToolKind) => {
       if (!hasAnyKey || !activeProvider || activeGuardrailError || rangeWordCount === 0) {
@@ -572,7 +644,19 @@ export function StudioWorkspacePanel({
           responseLanguage: overrideReplyLang || 'ui',
           provider: activeProvider,
           model: effectiveModel || undefined,
+          options: {
+            summaryStyle: toolPrefs.summaryStyle,
+            mindmapDepth: toolPrefs.mindmapDepth,
+            cardCount: toolPrefs.cardCount,
+            cardFormat: toolPrefs.cardFormat,
+            questionCount: toolPrefs.questionCount,
+            quizDifficulty: toolPrefs.quizDifficulty,
+            focusPrompt: focusDraft.trim() || undefined,
+          },
         });
+
+        setConfigModalKind(null);
+        setFocusDraft('');
 
         if (kind === 'flashcards') {
           setProposedDeck(res.proposedCards ?? []);
@@ -597,11 +681,13 @@ export function StudioWorkspacePanel({
       documentId,
       effectiveModel,
       extractedRangeText,
+      focusDraft,
       hasAnyKey,
       overrideReplyLang,
       rangeMode,
       rangeWordCount,
       t,
+      toolPrefs,
     ]
   );
 
@@ -1055,7 +1141,7 @@ export function StudioWorkspacePanel({
           )}
         </section>
 
-        {/* 2. Griglia compatta 2x2 dei Generatori Studio (F-102..F-105) */}
+        {/* 2. Griglia compatta 2x2 dei Generatori Studio: clic apre la Modale di Configurazione dedicata (F-102..F-105) */}
         <section aria-label={t('studio.toolsHeading')} className="flex flex-col gap-2 shrink-0">
           <div className="grid grid-cols-2 gap-2">
             {(
@@ -1064,25 +1150,43 @@ export function StudioWorkspacePanel({
                   kind: 'summary' as const,
                   icon: FileText,
                   title: t('studio.toolSummary'),
-                  sub: t('studio.toolSummarySub'),
+                  sub:
+                    toolPrefs.summaryStyle === 'essentials'
+                      ? t('studio.summaryStyleEssentials')
+                      : toolPrefs.summaryStyle === 'formulas'
+                        ? t('studio.summaryStyleFormulas')
+                        : t('studio.summaryStyleDeep'),
                 },
                 {
                   kind: 'mindmap' as const,
                   icon: GitBranch,
                   title: t('studio.toolMindmap'),
-                  sub: t('studio.toolMindmapSub'),
+                  sub:
+                    toolPrefs.mindmapDepth === 'overview'
+                      ? t('studio.mindmapDepthOverview')
+                      : t('studio.mindmapDepthDetailed'),
                 },
                 {
                   kind: 'flashcards' as const,
                   icon: Layers,
                   title: t('studio.toolFlashcards'),
-                  sub: t('studio.toolFlashcardsSub'),
+                  sub: `${t('studio.cardCountBadge', { count: toolPrefs.cardCount })} · ${
+                    toolPrefs.cardFormat === 'qa'
+                      ? t('studio.cardFormatQa')
+                      : toolPrefs.cardFormat === 'cloze'
+                        ? t('studio.cardFormatCloze')
+                        : t('studio.cardFormatMixed')
+                  }`,
                 },
                 {
                   kind: 'quiz' as const,
                   icon: HelpCircle,
                   title: t('studio.toolQuiz'),
-                  sub: t('studio.toolQuizSub'),
+                  sub: `${t('studio.quizCountBadge', { count: toolPrefs.questionCount })} · ${
+                    toolPrefs.quizDifficulty === 'recall'
+                      ? t('studio.quizDiffShortRecall')
+                      : t('studio.quizDiffShortExam')
+                  }`,
                 },
               ] as const
             ).map((tool) => {
@@ -1093,8 +1197,12 @@ export function StudioWorkspacePanel({
                   key={tool.kind}
                   type="button"
                   data-testid={`studio-gen-${tool.kind}`}
+                  aria-haspopup="dialog"
                   disabled={toolDisabled}
-                  onClick={() => void handleGenerateStudioTool(tool.kind)}
+                  onClick={() => {
+                    setStudioError(null);
+                    setConfigModalKind(tool.kind);
+                  }}
                   className="min-h-touch p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-left flex flex-col gap-0.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-text">
@@ -1745,6 +1853,386 @@ export function StudioWorkspacePanel({
           </a>
         </div>
       </div>
+
+      {/* --- MODALE DI CONFIGURAZIONE E CONFERMA PER OGNI AZIONE STUDIO (OPZIONE B) --- */}
+      <Dialog.Root
+        open={configModalKind !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && generatingKind === null) {
+            setConfigModalKind(null);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-overlay z-[60]" />
+          <Dialog.Content
+            data-testid="studio-tool-config-modal"
+            className="fixed z-[70] left-3 right-3 bottom-3 top-auto sidebar:left-1/2 sidebar:right-auto sidebar:bottom-auto sidebar:top-1/2 sidebar:w-[min(92vw,520px)] sidebar:-translate-x-1/2 sidebar:-translate-y-1/2 max-h-[88vh] overflow-y-auto bg-paper text-text border border-border-strong rounded-2xl shadow-floating p-5 flex flex-col gap-4 focus:outline-none"
+          >
+            {configModalKind && (
+              <>
+                <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-border">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <Dialog.Title className="m-0 text-lg font-bold text-text">
+                      {t('studio.configModalTitle', {
+                        tool:
+                          configModalKind === 'summary'
+                            ? t('studio.toolSummary')
+                            : configModalKind === 'mindmap'
+                              ? t('studio.toolMindmap')
+                              : configModalKind === 'flashcards'
+                                ? t('studio.toolFlashcards')
+                                : t('studio.toolQuiz'),
+                      })}
+                    </Dialog.Title>
+                    <Dialog.Description className="m-0 text-xs text-text-muted leading-snug">
+                      {t('studio.configModalSubtitle')}
+                    </Dialog.Description>
+                  </div>
+
+                  <Dialog.Close asChild>
+                    <Button
+                      variant="ghost"
+                      iconOnly
+                      disabled={generatingKind !== null}
+                      aria-label={t('reader.close')}
+                    >
+                      <X size={19} strokeWidth={2} aria-hidden="true" />
+                    </Button>
+                  </Dialog.Close>
+                </div>
+
+                {/* 1. Controllo e ritocco rapido dell'Ambito pagine direttamente nel modale */}
+                <div className="p-3 rounded-xl bg-surface border border-border flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-text">
+                      {t('studio.rangeTitle')}
+                    </span>
+                    <span className="text-xs font-semibold text-ink tabular-nums">
+                      {computedRangeMeta.label} ·{' '}
+                      {extractingRange
+                        ? t('studio.extractingRange')
+                        : t('studio.wordsAndCost', {
+                            words: rangeWordCount,
+                            cost: estimatedCost,
+                          })}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    <Chip
+                      active={rangeMode === 'page'}
+                      onClick={() => {
+                        setChapterPresetTitle(null);
+                        setRangeMode('page');
+                      }}
+                    >
+                      {currentModeLabel}
+                    </Chip>
+                    <Chip
+                      active={rangeMode === 'range' || rangeMode === 'chapter'}
+                      onClick={() => {
+                        if (rangeMode !== 'range' && rangeMode !== 'chapter') {
+                          const start =
+                            renderKind === 'media'
+                              ? Math.floor(currentUnit / 60)
+                              : Math.max(1, currentUnit);
+                          const maxCap =
+                            renderKind === 'media'
+                              ? start + 10
+                              : totalUnits > 0
+                                ? Math.min(totalUnits, start + 4)
+                                : start + 4;
+                          setRangeFrom(start);
+                          setRangeTo(maxCap);
+                          setRangeMode('range');
+                        }
+                      }}
+                    >
+                      {t('studio.modeRange')}
+                    </Chip>
+                    <Chip
+                      active={rangeMode === 'highlights'}
+                      onClick={() => {
+                        setChapterPresetTitle(null);
+                        setRangeMode('highlights');
+                      }}
+                    >
+                      {t('studio.modeHighlights', { count: highlights.length })}
+                    </Chip>
+                  </div>
+
+                  {(rangeMode === 'range' || rangeMode === 'chapter') && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <label htmlFor={modalRangeFromId} className="text-xs text-text-muted">
+                        {fromFieldLabel}
+                      </label>
+                      <input
+                        id={modalRangeFromId}
+                        data-testid="studio-modal-range-from"
+                        type="number"
+                        min={renderKind === 'media' ? 0 : 1}
+                        max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
+                        value={rangeFrom}
+                        onChange={(e) => {
+                          const val = Number.parseInt(e.target.value || '1', 10);
+                          setChapterPresetTitle(null);
+                          setRangeMode('range');
+                          if (Number.isFinite(val)) {
+                            setRangeFrom(val);
+                            if (val > rangeTo) {
+                              setRangeTo(val);
+                            }
+                          }
+                        }}
+                        className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                      />
+
+                      <label htmlFor={modalRangeToId} className="text-xs text-text-muted">
+                        {toFieldLabel}
+                      </label>
+                      <input
+                        id={modalRangeToId}
+                        data-testid="studio-modal-range-to"
+                        type="number"
+                        min={renderKind === 'media' ? 0 : 1}
+                        max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
+                        value={rangeTo}
+                        onChange={(e) => {
+                          const val = Number.parseInt(e.target.value || '1', 10);
+                          setChapterPresetTitle(null);
+                          setRangeMode('range');
+                          if (Number.isFinite(val)) {
+                            setRangeTo(val);
+                          }
+                        }}
+                        className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                      />
+                    </div>
+                  )}
+
+                  {activeGuardrailError && (
+                    <div
+                      role="alert"
+                      className="p-2.5 rounded-lg border border-danger-border bg-paper text-danger text-xs leading-relaxed"
+                    >
+                      {activeGuardrailError}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Opzioni didattiche specifiche per lo strumento selezionato */}
+                {configModalKind === 'summary' && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-xs font-semibold text-text">
+                      {t('studio.summaryStyleLabel')}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'essentials' as const, label: t('studio.summaryStyleEssentials') },
+                          { id: 'deep' as const, label: t('studio.summaryStyleDeep') },
+                          { id: 'formulas' as const, label: t('studio.summaryStyleFormulas') },
+                        ] as const
+                      ).map((opt) => (
+                        <Chip
+                          key={opt.id}
+                          data-testid={`studio-opt-summary-${opt.id}`}
+                          active={toolPrefs.summaryStyle === opt.id}
+                          onClick={() => updateToolPrefs({ summaryStyle: opt.id })}
+                        >
+                          {opt.label}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {configModalKind === 'mindmap' && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-xs font-semibold text-text">
+                      {t('studio.mindmapDepthLabel')}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'overview' as const, label: t('studio.mindmapDepthOverview') },
+                          { id: 'detailed' as const, label: t('studio.mindmapDepthDetailed') },
+                        ] as const
+                      ).map((opt) => (
+                        <Chip
+                          key={opt.id}
+                          data-testid={`studio-opt-mindmap-${opt.id}`}
+                          active={toolPrefs.mindmapDepth === opt.id}
+                          onClick={() => updateToolPrefs({ mindmapDepth: opt.id })}
+                        >
+                          {opt.label}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {configModalKind === 'flashcards' && (
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.cardCountLabel')}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([5, 8, 12] as const).map((cnt) => (
+                          <Chip
+                            key={cnt}
+                            data-testid={`studio-opt-cards-count-${cnt}`}
+                            active={toolPrefs.cardCount === cnt}
+                            onClick={() => updateToolPrefs({ cardCount: cnt })}
+                          >
+                            {t('studio.cardCountBadge', { count: cnt })}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.cardFormatLabel')}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'mixed' as const, label: t('studio.cardFormatMixed') },
+                            { id: 'qa' as const, label: t('studio.cardFormatQa') },
+                            { id: 'cloze' as const, label: t('studio.cardFormatCloze') },
+                          ] as const
+                        ).map((opt) => (
+                          <Chip
+                            key={opt.id}
+                            data-testid={`studio-opt-cards-format-${opt.id}`}
+                            active={toolPrefs.cardFormat === opt.id}
+                            onClick={() => updateToolPrefs({ cardFormat: opt.id })}
+                          >
+                            {opt.label}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {configModalKind === 'quiz' && (
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.quizCountLabel')}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([3, 5, 8] as const).map((cnt) => (
+                          <Chip
+                            key={cnt}
+                            data-testid={`studio-opt-quiz-count-${cnt}`}
+                            active={toolPrefs.questionCount === cnt}
+                            onClick={() => updateToolPrefs({ questionCount: cnt })}
+                          >
+                            {t('studio.quizCountBadge', { count: cnt })}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.quizDiffLabel')}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'recall' as const, label: t('studio.quizDiffRecall') },
+                            { id: 'exam' as const, label: t('studio.quizDiffExam') },
+                          ] as const
+                        ).map((opt) => (
+                          <Chip
+                            key={opt.id}
+                            data-testid={`studio-opt-quiz-diff-${opt.id}`}
+                            active={toolPrefs.quizDifficulty === opt.id}
+                            onClick={() => updateToolPrefs({ quizDifficulty: opt.id })}
+                          >
+                            {opt.label}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Focus su misura opzionale (solo per questa generazione) */}
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={focusInputId} className="text-xs font-semibold text-text">
+                    {t('studio.focusLabel')}
+                  </label>
+                  <textarea
+                    id={focusInputId}
+                    data-testid="studio-tool-focus-input"
+                    rows={2}
+                    maxLength={300}
+                    value={focusDraft}
+                    onChange={(e) => setFocusDraft(e.target.value)}
+                    placeholder={t('studio.focusPlaceholder')}
+                    className="p-2.5 rounded-lg bg-surface border border-border-strong text-xs text-text resize-none"
+                  />
+                </div>
+
+                {studioError && (
+                  <div
+                    role="alert"
+                    className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs"
+                  >
+                    {studioError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+                  <span className="text-[11px] text-text-muted">
+                    {activeProvider ? PROVIDER_DISPLAY[activeProvider] : t('ai.noKeyBadge')} ·{' '}
+                    {activeLangDisplay}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      disabled={generatingKind !== null}
+                      onClick={() => setConfigModalKind(null)}
+                    >
+                      {t('studio.cancelInlineEdit')}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      data-testid="studio-tool-confirm-generate"
+                      disabled={toolDisabled}
+                      onClick={() => void handleGenerateStudioTool(configModalKind)}
+                    >
+                      {generatingKind !== null && (
+                        <Loader2 size={15} className="animate-spin mr-1.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {t('studio.confirmGenerateButton', {
+                          tool:
+                            configModalKind === 'summary'
+                              ? t('studio.toolSummary')
+                              : configModalKind === 'mindmap'
+                                ? t('studio.toolMindmap')
+                                : configModalKind === 'flashcards'
+                                  ? t('studio.toolFlashcards')
+                                  : t('studio.toolQuiz'),
+                        })}
+                      </span>
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {/* --- POPUP MODALE CENTRATO «IMPOSTAZIONI STUDIO AI» (⚙️) --- */}
       <Dialog.Root open={aiSettingsOpen} onOpenChange={setAiSettingsOpen}>

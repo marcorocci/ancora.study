@@ -187,7 +187,11 @@ class StudioWorkspaceAiIntegrationTest {
                                     "rangeLabel", "Pag. 12–16",
                                     "rangeStart", 12,
                                     "rangeEnd", 16,
-                                    "rangeText", secretExcerpt
+                                    "rangeText", secretExcerpt,
+                                    "options", Map.of(
+                                            "summaryStyle", "formulas",
+                                            "focusPrompt", "SegretoFocusNonLoggato su invariante e ricorrenza"
+                                    )
                             ))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.kind").value("summary"))
@@ -201,11 +205,13 @@ class StudioWorkspaceAiIntegrationTest {
             JsonNode summaryRes = objectMapper.readTree(summaryResJson);
             String summaryArtifactId = summaryRes.path("artifact").path("id").asText();
 
-            // Verifica che solo il range selezionato sia stato inviato al provider, MAI il testo fuori range (NF-11, NF-46)
+            // Verifica che solo il range selezionato e le opzioni specifiche siano inviati al provider, MAI il testo fuori range (NF-11, NF-46)
             String upstreamBody = WIREMOCK.findAll(postRequestedFor(urlEqualTo("/openrouter/chat/completions")))
                     .getFirst().getBodyAsString();
             assertThat(upstreamBody)
                     .contains("MergeSortUniqueMarker")
+                    .contains("FORMULE, TEOREMI E DEFINIZIONI")
+                    .contains("SegretoFocusNonLoggato")
                     .doesNotContain("Full book text not sent");
 
             // 2. Mind Map interattiva (F-103)
@@ -360,6 +366,7 @@ class StudioWorkspaceAiIntegrationTest {
             for (ILoggingEvent ev : logCapture.list) {
                 assertThat(ev.getFormattedMessage())
                         .doesNotContain("MergeSortUniqueMarker")
+                        .doesNotContain("SegretoFocusNonLoggato")
                         .doesNotContain(OR_SECRET_KEY);
             }
         } finally {

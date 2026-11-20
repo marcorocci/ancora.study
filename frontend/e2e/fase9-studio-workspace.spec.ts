@@ -141,7 +141,12 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         deletedAt: null,
       },
     ];
-    const generatePayloads: Array<{ kind: string; rangeLabel: string; rangeText: string }> = [];
+    const generatePayloads: Array<{
+      kind: string;
+      rangeLabel: string;
+      rangeText: string;
+      options?: Record<string, unknown>;
+    }> = [];
 
     try {
       await page.route('**/api/v1/**', async (route) => {
@@ -297,7 +302,7 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         }
         if (path === '/api/v1/cards' && method === 'GET') {
           const mappedCards = syncedCards.map((c, idx) => ({
-            id: `synced-card-${idx + 1}`,
+            id: String(c.id ?? `synced-card-${idx + 1}`),
             documentId: 'doc-clrs-f9',
             documentTitle: 'Introduction to Algorithms',
             type: c.type ?? 'qa',
@@ -325,6 +330,7 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         if (path === '/api/v1/sync' && method === 'POST') {
           const payload = JSON.parse(req.postData() ?? '{"operations":[]}') as {
             operations: Array<{
+              opId?: string;
               entity: string;
               action: string;
               entityId: string;
@@ -333,7 +339,13 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
           };
           for (const op of payload.operations) {
             if (op.entity === 'card' && op.action === 'upsert' && op.payload) {
-              syncedCards.push(op.payload);
+              const idx = syncedCards.findIndex((c) => c.id === op.entityId);
+              const nextCard = { id: op.entityId, ...op.payload };
+              if (idx >= 0) {
+                syncedCards[idx] = nextCard;
+              } else {
+                syncedCards.push(nextCard);
+              }
             }
             if (op.entity === 'note' && op.action === 'upsert' && op.payload) {
               const existing = notesStore.find((n) => n.id === op.entityId);
@@ -355,7 +367,11 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              appliedCount: payload.operations.length,
+              appliedOpIds: payload.operations.map((o) => o.opId).filter(Boolean),
+              highlights: [],
+              notes: notesStore,
+              positions: [],
+              cards: [],
               serverTime: new Date().toISOString(),
             }),
           });
@@ -601,13 +617,25 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await expect(page.getByTestId('studio-gen-summary')).toBeEnabled();
       await page.getByTestId('studio-range-pill').click();
 
-      // F-102: genera Riassunto nella modale ampia «Studio Viewer» e verifica che il clic su [p. 2] chiuda la modale e porti a Pagina 2!
+      // F-102: clicca Riassunto -> apre Modale Configurazione dedicata (Opzione B), imposta taglio Formule + Focus e genera!
       await page.getByTestId('studio-gen-summary').click();
+      await expect(page.getByTestId('studio-tool-config-modal')).toBeVisible();
+      await page.getByTestId('studio-opt-summary-formulas').click();
+      await page
+        .getByTestId('studio-tool-focus-input')
+        .fill('Concentrati su Merge Sort e caso peggiore');
+      await assertTouchTargetsAndAxe(page);
+      await page.getByTestId('studio-tool-confirm-generate').click();
+
       await expect(page.getByTestId('studio-viewer-modal')).toBeVisible();
       await expect(page.getByTestId('studio-summary-view')).toContainText('Merge Sort ricorsivo');
       await assertTouchTargetsAndAxe(page);
       expect(generatePayloads[0]?.rangeText).toContain('[p. 1]');
       expect(generatePayloads[0]?.rangeText).toContain('[p. 2]');
+      expect(generatePayloads[0]?.options?.summaryStyle).toBe('formulas');
+      expect(generatePayloads[0]?.options?.focusPrompt).toBe(
+        'Concentrati su Merge Sort e caso peggiore'
+      );
 
       await page.getByTestId('studio-citation-jump').first().click();
       await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
@@ -620,8 +648,10 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await page.getByTestId('reader-ai-button').click();
       }
 
-      // F-103: genera Mappa concettuale interattiva nella modale ampia e la richiude
+      // F-103: clicca Mappa -> apre Modale Configurazione, genera nella modale ampia e la richiude
       await page.getByTestId('studio-gen-mindmap').click();
+      await expect(page.getByTestId('studio-tool-config-modal')).toBeVisible();
+      await page.getByTestId('studio-tool-confirm-generate').click();
       await expect(page.getByTestId('studio-viewer-modal')).toBeVisible();
       await expect(page.getByTestId('studio-mindmap-view')).toContainText(
         'Algoritmi di Ordinamento'
@@ -630,16 +660,23 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await page.getByRole('button', { name: 'Chiudi vista Studio' }).click();
       await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
 
-      // F-104: genera Mazzo Carte nella modale, salva con Salva tutte e verifica visibilità immediata nel lettore!
+      // F-104: clicca Mazzo Carte -> apre Modale Configurazione (12 carte · Solo D/R), genera e salva con Salva tutte!
       await page.getByTestId('studio-gen-flashcards').click();
+      await expect(page.getByTestId('studio-tool-config-modal')).toBeVisible();
+      await page.getByTestId('studio-opt-cards-count-12').click();
+      await page.getByTestId('studio-opt-cards-format-qa').click();
+      await page.getByTestId('studio-tool-confirm-generate').click();
       await expect(page.getByTestId('studio-proposed-deck')).toBeVisible();
       await page.getByTestId('studio-save-all-cards').click();
       await expect(page.getByTestId('studio-viewer-modal')).toHaveCount(0);
       await expect.poll(() => syncedCards.length).toBe(1);
       await expect(page.getByTestId('studio-saved-cards-row')).toBeVisible();
 
-      // F-105: genera Mini-Quiz nella modale, risponde sbagliando e trasforma l'errore in flashcard
+      // F-105: clicca Mini-Quiz -> apre Modale Configurazione, genera, risponde sbagliando e trasforma l'errore in flashcard
       await page.getByTestId('studio-gen-quiz').click();
+      await expect(page.getByTestId('studio-tool-config-modal')).toBeVisible();
+      await page.getByTestId('studio-opt-quiz-diff-exam').click();
+      await page.getByTestId('studio-tool-confirm-generate').click();
       await expect(page.getByTestId('studio-quiz-view')).toBeVisible();
       await page.getByTestId('quiz-option-0-0').click();
       await page.getByTestId('studio-quiz-mistakes-to-cards').click();

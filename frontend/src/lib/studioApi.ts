@@ -96,6 +96,21 @@ export interface StudioProposedCard {
   citation: string;
 }
 
+export type SummaryStyleOption = 'essentials' | 'deep' | 'formulas';
+export type MindmapDepthOption = 'overview' | 'detailed';
+export type CardFormatOption = 'mixed' | 'qa' | 'cloze';
+export type QuizDifficultyOption = 'recall' | 'exam';
+
+export interface StudioToolOptions {
+  summaryStyle?: SummaryStyleOption;
+  mindmapDepth?: MindmapDepthOption;
+  cardCount?: number;
+  cardFormat?: CardFormatOption;
+  questionCount?: number;
+  quizDifficulty?: QuizDifficultyOption;
+  focusPrompt?: string;
+}
+
 export interface StudioGenerateRequestPayload {
   kind: StudioToolKind;
   rangeMode: StudioRangeMode;
@@ -106,6 +121,7 @@ export interface StudioGenerateRequestPayload {
   responseLanguage?: string;
   provider?: AiProviderId;
   model?: string;
+  options?: StudioToolOptions;
 }
 
 export interface StudioGenerateResponseDto {
