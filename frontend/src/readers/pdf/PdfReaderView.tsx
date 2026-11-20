@@ -120,6 +120,7 @@ interface PdfReaderViewProps {
     totalPages: number
   ) => void;
   onTocReady: (toc: TocItem[]) => void;
+  onContentReady?: () => void;
   onToggleChrome: () => void;
   onSelectionCapture?: (selection: {
     quote: string;
@@ -157,6 +158,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       highlights = [],
       onLocationChange,
       onTocReady,
+      onContentReady,
       onToggleChrome,
       onSelectionCapture,
       onHighlightClick,
@@ -213,6 +215,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
           setNumPages(total);
           const clampedStart = Math.min(Math.max(1, initialPage), Math.max(1, total));
           setCurrentPage(clampedStart);
+          onContentReadyRef.current?.();
 
           void (async () => {
             try {
@@ -411,12 +414,42 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       ]
     );
 
+    const onContentReadyRef = useRef(onContentReady);
+    onContentReadyRef.current = onContentReady;
+
+    const handleFirstPageRendered = useCallback(() => {
+      setFirstPageRendered(true);
+      onContentReadyRef.current?.();
+    }, []);
+
+    const chromeClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (chromeClickTimerRef.current) {
+          clearTimeout(chromeClickTimerRef.current);
+        }
+      };
+    }, []);
+
+    const cancelPendingChromeToggle = () => {
+      if (chromeClickTimerRef.current) {
+        clearTimeout(chromeClickTimerRef.current);
+        chromeClickTimerRef.current = null;
+      }
+    };
+
     const handleSurfaceClick = (e: MouseEvent<HTMLDivElement>) => {
+      if (e.detail > 1) {
+        cancelPendingChromeToggle();
+        return;
+      }
       if (layout !== 'paginated') {
         return;
       }
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+        cancelPendingChromeToggle();
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -430,7 +463,15 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       } else if (ratio >= 0.75) {
         nextPage();
       } else {
-        onToggleChrome();
+        cancelPendingChromeToggle();
+        chromeClickTimerRef.current = setTimeout(() => {
+          chromeClickTimerRef.current = null;
+          const activeSel = window.getSelection();
+          if (activeSel && !activeSel.isCollapsed && activeSel.toString().trim().length > 0) {
+            return;
+          }
+          onToggleChrome();
+        }, 250);
       }
     };
 
@@ -498,6 +539,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         data-testid="pdf-reader-viewport"
         data-first-page-ready={firstPageRendered ? 'true' : 'false'}
         onClick={handleSurfaceClick}
+        onDoubleClick={cancelPendingChromeToggle}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         className="w-full h-full flex-grow overflow-auto flex flex-col items-center py-4 px-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
@@ -514,7 +556,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
             eagerLoad
             containerRef={scrollContainerRef}
             pageHighlights={highlightsByPage.get(currentPage) ?? []}
-            onFirstRendered={() => setFirstPageRendered(true)}
+            onFirstRendered={handleFirstPageRendered}
             onSelectionCapture={onSelectionCapture}
             onHighlightClick={onHighlightClick}
           />
@@ -531,9 +573,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                 eagerLoad={pageNumber <= 2}
                 containerRef={scrollContainerRef}
                 pageHighlights={highlightsByPage.get(pageNumber) ?? []}
-                onFirstRendered={
-                  pageNumber === 1 ? () => setFirstPageRendered(true) : undefined
-                }
+                onFirstRendered={pageNumber === 1 ? handleFirstPageRendered : undefined}
                 onBecomeVisible={() => setCurrentPage(pageNumber)}
                 onSelectionCapture={onSelectionCapture}
                 onHighlightClick={onHighlightClick}

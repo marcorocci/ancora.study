@@ -148,6 +148,7 @@ export function ReaderPage() {
   const [currentEbookSection, setCurrentEbookSection] = useState(0);
   const [currentEbookCfi, setCurrentEbookCfi] = useState('');
   const [currentMediaSeconds, setCurrentMediaSeconds] = useState(0);
+  const [readerReadyTick, setReaderReadyTick] = useState(0);
   const [pageJumpValue, setPageJumpValue] = useState('1');
   const [zoomScale, setZoomScale] = useState(1);
 
@@ -159,7 +160,7 @@ export function ReaderPage() {
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
   );
   const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(
-    () => typeof window !== 'undefined' && window.innerWidth >= 1024
+    () => typeof window !== 'undefined' && window.innerWidth >= 1200
   );
   const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
@@ -484,12 +485,21 @@ export function ReaderPage() {
     });
   };
 
+  const bumpReaderReady = useCallback(() => {
+    setReaderReadyTick((n) => n + 1);
+  }, []);
+
   const handlePdfLocation = useCallback(
     (locator: PdfReadingLocator, nextProg: number, label: string, total: number) => {
       setProgress(nextProg);
       setLocationLabel(label);
       setCurrentPdfPage(locator.page);
-      setPdfTotalPages(total);
+      setPdfTotalPages((prev) => {
+        if (prev === 0 && total > 0) {
+          setReaderReadyTick((n) => n + 1);
+        }
+        return total;
+      });
       setPageJumpValue(String(locator.page));
       schedulePositionSave(locator, nextProg);
     },
@@ -1033,6 +1043,7 @@ export function ReaderPage() {
                   setAiInitialAction(null);
                   openStudioTab('ai');
                 }}
+                onContentReady={bumpReaderReady}
                 onPositionChange={(loc, nextProg) => {
                   setProgress(nextProg);
                   setCurrentMediaSeconds(Math.floor(loc.start_ms / 1000));
@@ -1099,6 +1110,7 @@ export function ReaderPage() {
                   renderKind="media"
                   currentUnit={currentStudioUnit}
                   totalUnits={totalStudioUnits}
+                  readerReadyTick={readerReadyTick}
                   chapterTitle={locationLabel || doc.title}
                   activeTab={rightPanelTab}
                   onChangeTab={setRightPanelTab}
@@ -1490,7 +1502,7 @@ export function ReaderPage() {
             aria-expanded={isThreeColumnDesktop ? leftPanelOpen : tocOpen}
             onClick={() => {
               if (isThreeColumnDesktop) {
-                setLeftPanelOpen(true);
+                setLeftPanelOpen((v) => !v);
               } else {
                 setTocOpen(true);
               }
@@ -1672,6 +1684,7 @@ export function ReaderPage() {
                 highlights={highlights}
                 onLocationChange={handlePdfLocation}
                 onTocReady={setToc}
+                onContentReady={bumpReaderReady}
                 onToggleChrome={() => setChromeVisible((v) => !v)}
                 onSelectionCapture={handleSelectionCapture}
                 onHighlightClick={handleHighlightClick}
@@ -1690,6 +1703,7 @@ export function ReaderPage() {
                 highlights={highlights}
                 onLocationChange={handleEbookLocation}
                 onTocReady={setToc}
+                onContentReady={bumpReaderReady}
                 onToggleChrome={() => setChromeVisible((v) => !v)}
                 onSelectionCapture={handleSelectionCapture}
                 onHighlightClick={handleHighlightClick}
@@ -1765,6 +1779,7 @@ export function ReaderPage() {
                 renderKind={activeRenderKind}
                 currentUnit={currentStudioUnit}
                 totalUnits={totalStudioUnits}
+                readerReadyTick={readerReadyTick}
                 chapterTitle={locationLabel || doc.title}
                 activeTab={rightPanelTab}
                 onChangeTab={setRightPanelTab}

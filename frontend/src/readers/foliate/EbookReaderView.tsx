@@ -51,6 +51,7 @@ interface EbookReaderViewProps {
     chapterLabel: string
   ) => void;
   onTocReady: (toc: TocItem[]) => void;
+  onContentReady?: () => void;
   onToggleChrome: () => void;
   onSelectionCapture?: (selection: {
     quote: string;
@@ -91,6 +92,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       highlights = [],
       onLocationChange,
       onTocReady,
+      onContentReady,
       onToggleChrome,
       onSelectionCapture,
       onHighlightClick,
@@ -536,6 +538,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       }
       paintChapterHighlights();
       emitCurrentPosition(sectionIndex, sectionCount, pageInSection, pagesInSection, chapterTitle);
+      onContentReady?.();
     }, [
       ready,
       sectionIndex,
@@ -546,6 +549,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       prefs.layout,
       prefs.margin,
       emitCurrentPosition,
+      onContentReady,
       paintChapterHighlights,
     ]);
 
@@ -674,6 +678,14 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       let touchStartX = 0;
       let touchStartY = 0;
       let selectionDebounce: ReturnType<typeof setTimeout> | null = null;
+      let chromeClickTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const cancelChromeClickTimer = () => {
+        if (chromeClickTimer) {
+          clearTimeout(chromeClickTimer);
+          chromeClickTimer = null;
+        }
+      };
 
       const captureActiveSelection = () => {
         if (!onSelectionCapture) {
@@ -745,8 +757,13 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       };
 
       const onClick = (e: MouseEvent) => {
+        if (e.detail > 1) {
+          cancelChromeClickTimer();
+          return;
+        }
         const sel = doc.getSelection();
         if (sel && sel.toString().trim().length > 0) {
+          cancelChromeClickTimer();
           return;
         }
         const target = e.target as HTMLElement | null;
@@ -781,12 +798,21 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         } else if (ratio >= 0.75) {
           nextPage();
         } else {
-          onToggleChrome();
+          cancelChromeClickTimer();
+          chromeClickTimer = setTimeout(() => {
+            chromeClickTimer = null;
+            const activeSel = doc.getSelection();
+            if (activeSel && !activeSel.isCollapsed && activeSel.toString().trim().length > 0) {
+              return;
+            }
+            onToggleChrome();
+          }, 250);
         }
       };
 
       doc.addEventListener('selectionchange', onSelectionChange);
       doc.addEventListener('mouseup', onMouseUp);
+      doc.addEventListener('dblclick', cancelChromeClickTimer);
       doc.addEventListener('touchstart', onTouchStart, { passive: true });
       doc.addEventListener('touchend', onTouchEnd, { passive: true });
       doc.addEventListener('click', onClick);
@@ -795,8 +821,10 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         if (selectionDebounce) {
           clearTimeout(selectionDebounce);
         }
+        cancelChromeClickTimer();
         doc.removeEventListener('selectionchange', onSelectionChange);
         doc.removeEventListener('mouseup', onMouseUp);
+        doc.removeEventListener('dblclick', cancelChromeClickTimer);
         doc.removeEventListener('touchstart', onTouchStart);
         doc.removeEventListener('touchend', onTouchEnd);
         doc.removeEventListener('click', onClick);

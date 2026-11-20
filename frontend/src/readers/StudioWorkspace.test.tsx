@@ -113,6 +113,8 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       }
 
       if (url.endsWith('/studio/generate') && method === 'POST') {
+        const reqHeaders = new Headers(init?.headers);
+        expect(reqHeaders.get('content-type')).toContain('application/json');
         const body = JSON.parse(String(init?.body ?? '{}')) as {
           kind: string;
           rangeLabel: string;
@@ -456,5 +458,116 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
         { id: 'note-1', body: 'Appunto aggiornato inline su Merge Sort' },
       ]);
     });
+  });
+
+  it('F_101_unlocksCurrentPageButtonsAutomaticallyWhenPdfFinishesBootingOnFirstLoadOrRefresh', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/v1/ai/models?provider=openrouter')) {
+        return new Response(
+          JSON.stringify({
+            provider: 'openrouter',
+            models: [{ id: 'openai/gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openrouter' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/studio/artifacts')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    const React = await import('react');
+    let pdfLoaded = false;
+
+    function BootRaceHarness() {
+      const [readyTick, setReadyTick] = React.useState(0);
+      const [totalPages, setTotalPages] = React.useState(0);
+
+      React.useEffect(() => {
+        // Simula PDF.js che termina l'apertura del PDF 220ms dopo il mount iniziale (currentUnit resta 12!)
+        const timer = setTimeout(() => {
+          pdfLoaded = true;
+          setTotalPages(1312);
+          setReadyTick(1);
+        }, 220);
+        return () => clearTimeout(timer);
+      }, []);
+
+      return (
+        <MemoryRouter>
+          <I18nProvider>
+            <StudioWorkspacePanel
+              documentId="doc-clrs-boot"
+              documentLanguage="en"
+              renderKind="pdf"
+              currentUnit={12}
+              totalUnits={totalPages}
+              readerReadyTick={readyTick}
+              chapterTitle=""
+              activeTab="ai"
+              onChangeTab={() => {}}
+              externalRangePreset={null}
+              selectedQuote={null}
+              initialAction={null}
+              aiKeys={{
+                keys: [
+                  {
+                    provider: 'openrouter',
+                    last4: '9a1b',
+                    verifiedAt: '2026-11-20T08:00:00Z',
+                    updatedAt: '2026-11-20T08:00:00Z',
+                  },
+                ],
+                defaultProvider: 'openrouter',
+                defaultModel: 'openai/gpt-4o-mini',
+              }}
+              defaultResponseLanguage="ui"
+              highlights={[]}
+              notes={[]}
+              colorFilter="all"
+              onChangeColorFilter={() => {}}
+              extractUnitRangeText={async (from) =>
+                pdfLoaded ? `[p. ${from}] Merge sort divides the input array into two halves.` : ''
+              }
+              getActiveSectionText={() => ''}
+              onJumpCitation={() => {}}
+              onJumpToHighlight={() => {}}
+              onSaveAsNote={async () => {}}
+              onConfirmCard={async () => {}}
+              onSaveStudioCard={async () => {}}
+              onAddFreeNote={async () => {}}
+              onUpdateFreeNote={async () => {}}
+              onDeleteFreeNote={() => {}}
+              onUpdateHighlightNote={async () => {}}
+              onDeleteHighlight={() => {}}
+              onClose={() => {}}
+            />
+          </I18nProvider>
+        </MemoryRouter>
+      );
+    }
+
+    render(<BootRaceHarness />);
+
+    // All'istante 0 il PDF non è ancora pronto -> pulsanti disattivati
+    expect(screen.getByTestId('studio-gen-summary')).toBeDisabled();
+
+    // Appena PDF.js notifica onContentReady (senza cliccare Intervallo!), Pagina corrente si sblocca da sola!
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('studio-gen-summary')).toBeEnabled();
+        expect(screen.getByTestId('studio-gen-mindmap')).toBeEnabled();
+        expect(screen.getByTestId('studio-gen-flashcards')).toBeEnabled();
+        expect(screen.getByTestId('studio-gen-quiz')).toBeEnabled();
+      },
+      { timeout: 2000 }
+    );
+    expect(screen.getByTestId('studio-range-preview')).toHaveTextContent('Pagina 12');
+    expect(screen.getByTestId('studio-range-preview')).toHaveTextContent(/11 parole/);
   });
 });

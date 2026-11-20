@@ -64,6 +64,7 @@ export interface MediaReaderViewProps {
   highlights: HighlightItem[];
   onOpenAnnotations: () => void;
   onOpenStudio?: () => void;
+  onContentReady?: () => void;
   onPositionChange: (locator: MediaHighlightLocator, progress: number) => void;
   onSelectPassage: (selection: {
     quote: string;
@@ -88,6 +89,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     highlights,
     onOpenAnnotations,
     onOpenStudio,
+    onContentReady,
     onPositionChange,
     onSelectPassage,
     onSelectExistingHighlight,
@@ -223,10 +225,13 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       setSegments(win.segments);
       setNextFromMs(win.nextFromMs);
       setChapters(chList);
+      if (win.segments.length > 0) {
+        onContentReady?.();
+      }
     } catch {
       // Mantiene stato documento iniziale
     }
-  }, [doc.id]);
+  }, [doc.id, onContentReady]);
 
   useEffect(() => {
     void loadInitialTranscriptAndChapters();

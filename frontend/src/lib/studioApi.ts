@@ -137,7 +137,7 @@ export function generateStudioArtifactApi(
     `/api/v1/documents/${encodeURIComponent(documentId)}/studio/generate`,
     {
       method: 'POST',
-      body: JSON.stringify(payload),
+      json: payload,
     }
   );
 }

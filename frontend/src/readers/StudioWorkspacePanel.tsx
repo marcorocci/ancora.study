@@ -66,6 +66,7 @@ interface StudioWorkspacePanelProps {
   renderKind: 'pdf' | 'ebook' | 'media';
   currentUnit: number;
   totalUnits: number;
+  readerReadyTick?: number;
   chapterTitle: string;
   activeTab: WorkspaceRightTab;
   onChangeTab: (tab: WorkspaceRightTab) => void;
@@ -117,6 +118,7 @@ export function StudioWorkspacePanel({
   renderKind,
   currentUnit,
   totalUnits,
+  readerReadyTick = 0,
   chapterTitle,
   activeTab,
   onChangeTab,
@@ -309,6 +311,7 @@ export function StudioWorkspacePanel({
     }
     if (computedRangeMeta.guardrailError) {
       setExtractedRangeText('');
+      setExtractingRange(false);
       return;
     }
 
@@ -322,11 +325,14 @@ export function StudioWorkspacePanel({
         })
         .join('\n\n');
       setExtractedRangeText(joined);
+      setExtractingRange(false);
       return;
     }
 
     let cancelled = false;
-    const timer = setTimeout(() => {
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const runExtraction = (attempt: number) => {
       setExtractingRange(true);
       const startUnit =
         computedRangeMeta.apiStart ?? (renderKind === 'ebook' ? Math.max(0, currentUnit - 1) : 1);
@@ -338,32 +344,44 @@ export function StudioWorkspacePanel({
           }
           if (txt.trim()) {
             setExtractedRangeText(txt);
-          } else {
-            const activeDom = getActiveSectionText();
+            setExtractingRange(false);
+            return;
+          }
+          const activeDom = getActiveSectionText();
+          if (activeDom.trim()) {
             const marker =
               renderKind === 'pdf'
                 ? `[p. ${Math.max(1, currentUnit)}] `
                 : renderKind === 'ebook'
                   ? `[§ ${Math.max(1, currentUnit)}] `
                   : '[00:00] ';
-            setExtractedRangeText(activeDom ? `${marker}${activeDom}` : '');
+            setExtractedRangeText(`${marker}${activeDom}`);
+            setExtractingRange(false);
+            return;
+          }
+          setExtractedRangeText('');
+          if (attempt < 5 && (totalUnits === 0 || readerReadyTick === 0 || attempt < 2)) {
+            retryTimer = setTimeout(() => runExtraction(attempt + 1), 300);
+          } else {
+            setExtractingRange(false);
           }
         })
         .catch(() => {
           if (!cancelled) {
             setExtractedRangeText(getActiveSectionText());
-          }
-        })
-        .finally(() => {
-          if (!cancelled) {
             setExtractingRange(false);
           }
         });
-    }, 120);
+    };
+
+    const timer = setTimeout(() => runExtraction(0), 80);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
     };
   }, [
     activeTab,
@@ -375,7 +393,9 @@ export function StudioWorkspacePanel({
     getActiveSectionText,
     highlights,
     rangeMode,
+    readerReadyTick,
     renderKind,
+    totalUnits,
   ]);
 
   const rangeWordCount = useMemo(

@@ -512,6 +512,16 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await expect(page.getByTestId('ai-desktop-sidebar')).toBeVisible();
         await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
+        // Regressione primo avvio/refresh: Pagina corrente sblocca da sola i pulsanti appena il PDF è pronto!
+        await expect(page.getByTestId('studio-gen-summary')).toBeEnabled();
+        await expect(page.getByTestId('studio-range-preview')).toContainText('Pagina 1');
+
+        // Il pulsante Indice in alto funziona sia per chiudere sia per riaprire il pannello sinistro
+        await page.getByRole('button', { name: 'Indice', exact: true }).click();
+        await expect(page.getByTestId('reader-left-column')).toHaveCount(0);
+        await page.getByRole('button', { name: 'Indice', exact: true }).click();
+        await expect(page.getByTestId('reader-left-column')).toBeVisible();
+
         // Popover Aa leggero ancorato senza velo modale
         await page.getByRole('button', { name: 'Impostazioni del testo' }).click();
         await expect(page.getByTestId('reader-aa-popover')).toBeVisible();
