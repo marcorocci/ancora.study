@@ -200,7 +200,26 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
     const epubOne = await buildTinyEpub('Manuale Algoritmi', 'Capitolo su Merge Sort e Alberi');
     const epubTwo = await buildTinyEpub('Appunti Grafi', 'Capitolo su Dijkstra e Bellman-Ford');
 
-    const docs = [
+    const docs: Array<{
+      id: string;
+      title: string;
+      author: string;
+      language: string;
+      originalFormat: string;
+      renderKind: 'ebook' | 'media';
+      status: 'uploaded' | 'processing' | 'ready' | 'failed';
+      sizeBytes: number;
+      pageCount: number | null;
+      durationMs: number | null;
+      hasCover: boolean;
+      readingProgress: number;
+      tags: Array<{ id: string; name: string }>;
+      createdAt: string;
+      updatedAt: string;
+      category?: string;
+      error?: string | null;
+      progress?: number;
+    }> = [
       {
         id: 'doc-1',
         title: 'Manuale Algoritmi',
@@ -285,7 +304,42 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
       }
 
       if (path === '/api/v1/documents' && method === 'GET') {
-        return new Response(JSON.stringify({ items: docs, totalCount: 2 }), {
+        return new Response(JSON.stringify({ items: docs, totalCount: docs.length }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/media/youtube' && method === 'POST') {
+        const ytDoc: (typeof docs)[number] = {
+          id: 'doc-yt-fly',
+          title: 'Lezione YouTube Dijkstra',
+          author: 'Prof. Rossi',
+          language: 'it',
+          originalFormat: 'youtube',
+          renderKind: 'media',
+          category: 'media',
+          sizeBytes: 0,
+          status: 'processing',
+          error: null,
+          progress: 0,
+          pageCount: null,
+          durationMs: 600000,
+          hasCover: false,
+          readingProgress: 0,
+          tags: [{ id: 'tag-cs', name: 'informatica' }],
+          createdAt: '2026-11-21T09:02:00Z',
+          updatedAt: '2026-11-21T09:02:00Z',
+        };
+        docs.unshift(ytDoc);
+        return new Response(JSON.stringify(ytDoc), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/me' && method === 'GET') {
+        return new Response(JSON.stringify(USER_PROJ), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -344,6 +398,61 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
 
       if (path === '/api/v1/projects/proj-cs' && method === 'GET') {
         return new Response(JSON.stringify(projectsStore[0]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/projects/proj-cs' && method === 'PATCH') {
+        const patch = JSON.parse(String(init?.body ?? '{}')) as {
+          title?: string;
+          description?: string;
+          clearDescription?: boolean;
+          color?: ProjectItem['color'];
+        };
+        const p = projectsStore[0]!;
+        if (patch.title) {
+          p.title = patch.title;
+        }
+        if (patch.clearDescription) {
+          p.description = null;
+        } else if (typeof patch.description === 'string') {
+          p.description = patch.description;
+        }
+        if (patch.color) {
+          p.color = patch.color;
+        }
+        return new Response(JSON.stringify(p), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/projects/proj-cs/sources' && method === 'PUT') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { documentIds: string[] };
+        const p = projectsStore[0]!;
+        const selected = (body.documentIds ?? [])
+          .map((id) => docs.find((d) => d.id === id))
+          .filter(Boolean) as typeof docs;
+        p.sources = selected.map((d, idx) => ({
+          documentId: d.id,
+          title: d.title,
+          author: d.author,
+          language: d.language,
+          originalFormat: d.originalFormat,
+          renderKind: d.renderKind as 'ebook' | 'media',
+          status: d.status,
+          pageCount: null,
+          durationMs: d.durationMs,
+          hasCover: false,
+          position: idx,
+          aiEnabled: true,
+          readingProgress: 0.3,
+          addedAt: '2026-11-21T09:00:00Z',
+        }));
+        p.sourceCount = p.sources.length;
+        p.aiEnabledCount = p.sources.length;
+        return new Response(JSON.stringify(p), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -547,10 +656,55 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
     await user.click(await screen.findByTestId('project-select-tag-docs'));
     await user.click(screen.getByTestId('project-save-submit'));
 
-    // 2. Entra automaticamente in /projects/proj-cs con 3 colonne attive
-    expect(await screen.findByTestId('project-center-tabs')).toBeVisible();
-    expect(screen.getByTestId('reader-left-column')).toBeVisible();
+    // 2. Entra automaticamente in /projects/proj-cs con 3 colonne attive e SENZA tab centrali ridondanti
+    expect(await screen.findByTestId('reader-left-column')).toBeVisible();
+    expect(screen.queryByTestId('project-center-tabs')).toBeNull();
     expect(screen.getByTestId('ai-desktop-sidebar')).toBeVisible();
+
+    // 2b. Rinomina inline stile Google Docs + modifica colore/descrizione dal popover dell'header
+    await user.click(screen.getByTestId('project-header-title-btn'));
+    const titleInlineInput = screen.getByTestId('project-header-title-input');
+    await user.clear(titleInlineInput);
+    await user.type(titleInlineInput, 'Corso Algoritmi Avanzato{Enter}');
+    expect(await screen.findByTestId('project-header-title-btn')).toHaveTextContent(
+      'Corso Algoritmi Avanzato'
+    );
+
+    await user.click(screen.getByTestId('project-header-meta-btn'));
+    expect(await screen.findByTestId('project-header-popover')).toBeVisible();
+    await user.click(screen.getByTestId('project-popover-color-green'));
+    const popDesc = screen.getByTestId('project-popover-desc-input');
+    await user.clear(popDesc);
+    await user.type(popDesc, 'Obiettivo: 30 e lode');
+    await user.click(screen.getByTestId('project-popover-save-desc'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('project-header-popover')).toBeNull();
+    });
+
+    // 2c. Caricamento sorgente al volo (link YouTube) direttamente da «Gestisci sorgenti»
+    await user.click(screen.getByTestId('project-manage-sources-btn'));
+    expect(await screen.findByTestId('project-sources-modal')).toBeVisible();
+    await user.click(screen.getByTestId('project-toggle-link-btn'));
+    await user.type(
+      screen.getByTestId('project-link-url-input'),
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    );
+    await user.click(screen.getByTestId('project-add-link-submit'));
+    const newYtOption = await screen.findByTestId('project-source-option-doc-yt-fly');
+    expect(newYtOption).toHaveAttribute('aria-checked', 'true');
+    expect(newYtOption).toHaveTextContent('Elaborazione…');
+    await user.click(screen.getByTestId('project-save-submit'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('project-sources-modal')).toBeNull();
+    });
+    expect(await screen.findByTestId('project-source-open-doc-yt-fly')).toBeVisible();
+
+    // 2d. Selettore vista Impaginato / Scorrimento nel footer (Opzione 4)
+    const footerScrolledBtn = screen.getByTestId('footer-layout-scrolled');
+    await user.click(footerScrolledBtn);
+    expect(footerScrolledBtn).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByTestId('footer-layout-paginated'));
+    expect(screen.getByTestId('footer-layout-paginated')).toHaveAttribute('aria-pressed', 'true');
 
     // Toggle [✓] su doc-2 nella colonna sinistra
     const aiToggle2 = screen.getByTestId('project-source-ai-toggle-doc-2');
@@ -558,10 +712,10 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
     await user.click(aiToggle2);
     expect(aiToggle2).toHaveAttribute('aria-pressed', 'false');
 
-    // Cambia sorgente al centro cliccando Appunti Grafi senza smontare il pannello destro
-    await user.click(screen.getByTestId('project-center-tab-doc-2'));
+    // Cambia sorgente al centro cliccando Appunti Grafi nella colonna sinistra senza smontare il pannello destro
+    await user.click(screen.getByTestId('project-source-open-doc-2'));
     await waitFor(() => {
-      expect(screen.getByTestId('project-center-tab-doc-2')).toHaveAttribute(
+      expect(screen.getByTestId('project-source-open-doc-2')).toHaveAttribute(
         'aria-current',
         'true'
       );
@@ -592,7 +746,9 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
     // 4. Torna in Libreria, attiva la vista Progetti e poi verifica il filtro in Studio FSRS
     await user.click(screen.getByRole('link', { name: /Libreria/i }));
     await user.click(await screen.findByTestId('library-filter-projects'));
-    expect(await screen.findByRole('heading', { name: 'Corso Algoritmi' })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { name: 'Corso Algoritmi Avanzato' })
+    ).toBeVisible();
 
     await user.click(screen.getByRole('link', { name: /Studio/i }));
     const studyProjChip = await screen.findByTestId('study-project-proj-cs');

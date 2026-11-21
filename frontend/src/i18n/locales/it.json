@@ -334,6 +334,8 @@
     "layoutLabel": "Modalità di scorrimento",
     "layoutPaginated": "Impaginato",
     "layoutScrolled": "Scorrimento",
+    "footerPaginatedAria": "Vista impaginata",
+    "footerScrolledAria": "Vista continua verticale",
     "fontFamilyLabel": "Carattere",
     "fontSystem": "Sistema",
     "fontSizeLabel": "Dimensione carattere",
@@ -962,6 +964,13 @@
     "noteScopeProject": "Nota generale del progetto",
     "exportProjectMd": "Esporta progetto (.md)",
     "studyFilterHeading": "Progetti",
-    "allProjectsFilter": "Tutti i progetti"
+    "allProjectsFilter": "Tutti i progetti",
+    "uploadFileInModal": "Carica file",
+    "pasteLinkInModal": "Incolla link",
+    "linkPlaceholderInModal": "https://www.youtube.com/watch?v=…",
+    "sourceProcessingBadge": "Elaborazione…",
+    "renameInlineHint": "Clicca per rinominare il progetto",
+    "projectInfoPopoverAria": "Colore e obiettivo del progetto",
+    "projectInfoPopoverTitle": "Dettagli progetto"
   }
 }

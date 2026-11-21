@@ -1,15 +1,36 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, FolderKanban, Loader2, Search, X } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
+import { Check, FolderKanban, Link2, Loader2, Search, Upload, X } from 'lucide-react';
+import {
+  type ChangeEvent,
+  type FormEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/I18nProvider';
 import { ApiError } from '../../lib/api';
 import {
   type DocumentItem,
   fetchDocuments,
   fetchTags,
+  LIBRARY_QUERY_KEY,
   TAGS_QUERY_KEY,
 } from '../../lib/libraryApi';
+import {
+  addYouTubeVideoApi,
+  importDirectMediaUrlApi,
+  isMediaFilename,
+  isSubtitleFilename,
+  isYouTubeUrl,
+  MAX_MEDIA_DURATION_SECONDS,
+  MAX_MEDIA_FILE_BYTES,
+  probeClientMediaDurationSeconds,
+} from '../../lib/mediaApi';
+import { type UploadProgressInfo, uploadFileMultipart } from '../../lib/multipartUpload';
 import {
   createProjectApi,
   type ProjectColor,
@@ -20,6 +41,9 @@ import {
 } from '../../lib/projectsApi';
 import { STUDY_STATS_QUERY_KEY } from '../../lib/studyApi';
 import { Button } from '../ui/Button';
+
+const FILE_ACCEPT =
+  '.pdf,.epub,.mobi,.azw3,.fb2,.cbz,.docx,.odt,.rtf,.txt,.md,.markdown,.html,.htm,.mp4,.webm,.mov,.mp3,.m4a,.wav,.ogg,.opus,.srt,.vtt';
 
 export const PROJECT_COLOR_DOTS: Record<ProjectColor, { hex: string; labelIt: string; labelEn: string }> = {
   ink: { hex: '#1F3A5F', labelIt: 'Blu inchiostro', labelEn: 'Ink blue' },
@@ -45,10 +69,13 @@ export function ProjectSourcesModal({
   onSaved,
 }: ProjectSourcesModalProps) {
   const { t, locale } = useI18n();
+  const { user, refreshUser } = useAuth();
   const queryClient = useQueryClient();
   const titleId = useId();
   const descId = useId();
   const searchId = useId();
+  const linkInputId = useId();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -59,6 +86,15 @@ export function ProjectSourcesModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
+  const [showLinkInput, setShowLinkInput] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [addingLink, setAddingLink] = useState(false);
+  const [uploadedDocsInSession, setUploadedDocsInSession] = useState<DocumentItem[]>([]);
+
+  const isEmailVerified = user ? user.emailVerified : true;
+
   useEffect(() => {
     if (!open) {
       return;
@@ -66,6 +102,10 @@ export function ProjectSourcesModal({
     setErrorMsg(null);
     setSearchQuery('');
     setActiveTagId(null);
+    setUploadProgress(null);
+    setShowLinkInput(false);
+    setLinkUrl('');
+    setUploadedDocsInSession([]);
     if (initialProject) {
       setTitle(initialProject.title);
       setDescription(initialProject.description ?? '');
@@ -87,6 +127,15 @@ export function ProjectSourcesModal({
         limit: 100,
       }),
     enabled: open,
+    refetchInterval: (query) => {
+      const remotePending = (query.state.data?.items ?? []).some(
+        (d) => d.status === 'uploaded' || d.status === 'processing'
+      );
+      const localPending = uploadedDocsInSession.some(
+        (d) => d.status === 'uploaded' || d.status === 'processing'
+      );
+      return remotePending || localPending ? 2000 : false;
+    },
   });
 
   const tagsQuery = useQuery({
@@ -96,7 +145,30 @@ export function ProjectSourcesModal({
   });
 
   const visibleDocs = useMemo<DocumentItem[]>(() => {
-    const items = (docsQuery.data?.items ?? []).filter((d) => d.status === 'ready');
+    const remoteItems = docsQuery.data?.items ?? [];
+    const remoteById = new Map(remoteItems.map((d) => [d.id, d]));
+    const merged: DocumentItem[] = [];
+    const seen = new Set<string>();
+
+    for (const localDoc of uploadedDocsInSession) {
+      const fresher = remoteById.get(localDoc.id) ?? localDoc;
+      merged.push(fresher);
+      seen.add(fresher.id);
+    }
+    for (const remoteDoc of remoteItems) {
+      if (!seen.has(remoteDoc.id)) {
+        merged.push(remoteDoc);
+        seen.add(remoteDoc.id);
+      }
+    }
+
+    const items = merged.filter(
+      (d) =>
+        d.status === 'ready' ||
+        d.status === 'uploaded' ||
+        d.status === 'processing' ||
+        selectedDocIds.includes(d.id)
+    );
     const q = searchQuery.trim().toLowerCase();
     if (!q) {
       return items;
@@ -106,7 +178,108 @@ export function ProjectSourcesModal({
         d.title.toLowerCase().includes(q) ||
         (d.author ?? '').toLowerCase().includes(q)
     );
-  }, [docsQuery.data?.items, searchQuery]);
+  }, [docsQuery.data?.items, searchQuery, selectedDocIds, uploadedDocsInSession]);
+
+  const registerNewSourceInModal = async (createdDoc: DocumentItem) => {
+    setUploadedDocsInSession((prev) => [
+      createdDoc,
+      ...prev.filter((d) => d.id !== createdDoc.id),
+    ]);
+    setSelectedDocIds((prev) =>
+      prev.includes(createdDoc.id) ? prev : [createdDoc.id, ...prev]
+    );
+    if (!title.trim() && !initialProject) {
+      setTitle(createdDoc.title.slice(0, 200));
+    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: ['project-picker-documents'] }),
+      refreshUser(),
+    ]);
+  };
+
+  const startFileUpload = async (file: File, companionSubtitle?: File | null) => {
+    if (!isEmailVerified || uploading) {
+      return;
+    }
+    setErrorMsg(null);
+
+    let durationSeconds: number | null = null;
+    if (isMediaFilename(file.name)) {
+      if (file.size > MAX_MEDIA_FILE_BYTES) {
+        setErrorMsg(t('library.addSheet.errorMediaTooLarge'));
+        return;
+      }
+      const usedVideo = user?.videoUsedBytes ?? 0;
+      const quotaVideo = user?.videoQuotaBytes ?? 5 * 1024 * 1024 * 1024;
+      if (usedVideo + file.size > quotaVideo) {
+        setErrorMsg(t('library.addSheet.errorMediaQuotaExceeded'));
+        return;
+      }
+      durationSeconds = await probeClientMediaDurationSeconds(file);
+      if (durationSeconds !== null && durationSeconds > MAX_MEDIA_DURATION_SECONDS) {
+        setErrorMsg(t('library.addSheet.errorMediaTooLong'));
+        return;
+      }
+    }
+
+    setUploading(true);
+    setUploadProgress({ percent: 0, uploadedParts: 0, totalParts: 1, resumed: false });
+    try {
+      const subtitleContent = companionSubtitle ? await companionSubtitle.text() : null;
+      const createdDoc = await uploadFileMultipart(file, {
+        onProgress: (info) => setUploadProgress(info),
+        durationSeconds,
+        subtitleFilename: companionSubtitle?.name ?? null,
+        subtitleContent,
+      });
+      setUploadProgress(null);
+      await registerNewSourceInModal(createdDoc);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) {
+      return;
+    }
+    const files = Array.from(fileList);
+    const subtitle = files.find((f) => isSubtitleFilename(f.name)) ?? null;
+    const primary = files.find((f) => !isSubtitleFilename(f.name)) ?? files[0];
+    if (!primary || isSubtitleFilename(primary.name)) {
+      setErrorMsg(t('library.addSheet.errorSubtitleNeedsMedia'));
+      return;
+    }
+    void startFileUpload(primary, subtitle);
+  };
+
+  const handleAddLink = async () => {
+    const trimmed = linkUrl.trim();
+    if (!trimmed || !isEmailVerified || addingLink) {
+      return;
+    }
+    setAddingLink(true);
+    setErrorMsg(null);
+    try {
+      const createdDoc = isYouTubeUrl(trimmed)
+        ? await addYouTubeVideoApi(trimmed)
+        : await importDirectMediaUrlApi({ url: trimmed });
+      setLinkUrl('');
+      setShowLinkInput(false);
+      await registerNewSourceInModal(createdDoc);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setAddingLink(false);
+    }
+  };
 
   const toggleDoc = (docId: string) => {
     setSelectedDocIds((prev) =>
@@ -279,17 +452,124 @@ export function ProjectSourcesModal({
                   <span className="text-sm font-semibold text-text">
                     {t('projects.sourcesPickerHeading', { selected: String(selectedDocIds.length) })}
                   </span>
-                  {activeTagId && visibleDocs.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept={FILE_ACCEPT}
+                      aria-label={t('projects.uploadFileInModal')}
+                      onChange={handleFileInputChange}
+                      disabled={!isEmailVerified || uploading}
+                      data-testid="project-upload-file-input"
+                      className="sr-only"
+                    />
                     <button
                       type="button"
-                      data-testid="project-select-tag-docs"
-                      onClick={handleSelectAllVisible}
-                      className="min-h-touch px-3 rounded-pill text-xs font-semibold text-ink bg-surface-muted border border-border hover:bg-paper cursor-pointer"
+                      data-testid="project-upload-file-btn"
+                      disabled={!isEmailVerified || uploading}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="min-h-touch min-w-touch px-3 rounded-pill text-xs font-semibold text-ink bg-surface-muted border border-border hover:bg-paper inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
-                      {t('projects.selectVisibleTagButton')}
+                      {uploading ? (
+                        <Loader2 size={14} className="animate-spin shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Upload size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{t('projects.uploadFileInModal')}</span>
                     </button>
-                  )}
+
+                    <button
+                      type="button"
+                      data-testid="project-toggle-link-btn"
+                      aria-expanded={showLinkInput}
+                      disabled={!isEmailVerified || addingLink}
+                      onClick={() => setShowLinkInput((v) => !v)}
+                      className={`min-h-touch min-w-touch px-3 rounded-pill text-xs font-semibold border inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                        showLinkInput
+                          ? 'bg-ink-solid text-on-ink border-transparent'
+                          : 'text-ink bg-surface-muted border-border hover:bg-paper'
+                      }`}
+                    >
+                      <Link2 size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                      <span>{t('projects.pasteLinkInModal')}</span>
+                    </button>
+
+                    {activeTagId && visibleDocs.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="project-select-tag-docs"
+                        onClick={handleSelectAllVisible}
+                        className="min-h-touch px-3 rounded-pill text-xs font-semibold text-ink bg-surface-muted border border-border hover:bg-paper cursor-pointer"
+                      >
+                        {t('projects.selectVisibleTagButton')}
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {uploadProgress && (
+                  <div className="flex flex-col gap-1 p-2.5 rounded-lg bg-surface-muted border border-border">
+                    <div className="flex items-center justify-between text-xs font-medium text-text">
+                      <span>
+                        {t('library.addSheet.uploadingStatus', { percent: uploadProgress.percent })}
+                      </span>
+                      <span>{uploadProgress.percent}%</span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label={t('library.addSheet.uploadingStatus', {
+                        percent: uploadProgress.percent,
+                      })}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={uploadProgress.percent}
+                      className="h-1.5 rounded-pill bg-paper overflow-hidden"
+                    >
+                      <div
+                        className="h-full bg-ink-solid transition-all"
+                        style={{ width: `${uploadProgress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {showLinkInput && (
+                  <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-muted border border-border">
+                    <label htmlFor={linkInputId} className="sr-only">
+                      {t('projects.pasteLinkInModal')}
+                    </label>
+                    <input
+                      id={linkInputId}
+                      data-testid="project-link-url-input"
+                      type="url"
+                      disabled={!isEmailVerified || addingLink}
+                      value={linkUrl}
+                      onChange={(e) => setLinkUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleAddLink();
+                        }
+                      }}
+                      placeholder={t('projects.linkPlaceholderInModal')}
+                      className="flex-1 min-w-0 min-h-touch px-3 rounded-md bg-paper border border-border-strong text-sm text-text outline-none focus:border-ink"
+                    />
+                    <Button
+                      type="button"
+                      variant="primary"
+                      data-testid="project-add-link-submit"
+                      disabled={!isEmailVerified || addingLink || !linkUrl.trim()}
+                      onClick={() => void handleAddLink()}
+                    >
+                      {addingLink ? (
+                        <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <span>{t('library.addSheet.addLinkButton')}</span>
+                      )}
+                    </Button>
+                  </div>
+                )}
 
                 <div className="flex items-center gap-2 min-h-touch px-3 rounded-lg border border-border bg-paper">
                   <Search size={16} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
@@ -383,6 +663,11 @@ export function ProjectSourcesModal({
                               <span className="text-xs text-text-muted truncate">{doc.author}</span>
                             )}
                           </span>
+                          {doc.status !== 'ready' && (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-pill bg-amber-tint text-amber-text shrink-0">
+                              {t('projects.sourceProcessingBadge')}
+                            </span>
+                          )}
                           <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-pill bg-surface border border-border text-text-muted shrink-0">
                             {doc.originalFormat}
                           </span>
@@ -404,7 +689,7 @@ export function ProjectSourcesModal({
                 type="submit"
                 variant="primary"
                 data-testid="project-save-submit"
-                disabled={saving || !title.trim()}
+                disabled={saving || uploading || addingLink || !title.trim()}
               >
                 {saving && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
                 <span>

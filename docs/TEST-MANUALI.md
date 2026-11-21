@@ -308,8 +308,10 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
 
 ### B. Tavolo di Lettura Multi-Sorgente e Persistenza Colonna Destra (`F-111`)
 - [ ] Apri il progetto (`/projects/:projectId`) su PC (`>= 1024 px`):
-  - [ ] a sinistra verifica la scheda **Sorgenti (N)** con la casella **`[✓]`** per includere/escludere ciascuna fonte dal contesto AI e la scheda **Indice** del documento attualmente aperto;
-  - [ ] al centro verifica la **barra compatta delle sorgenti**: cliccando un secondo libro o video il lettore centrale cambia documento ripartendo dalla sua ultima pagina/minutaggio, **senza smontare né azzerare** la scheda attiva, la chat **Tutor** o il **Quaderno** nella colonna destra;
+  - [ ] nell'header superiore clicca sul titolo del progetto per **rinominarlo inline** (stile Google Docs / Word, invio o clic fuori per salvare) e sul **pallino colore** a sinistra del titolo per cambiare colore o descrizione/obiettivo al volo;
+  - [ ] a sinistra verifica la scheda **Sorgenti (N)** con la casella **`[✓]`** per includere/escludere ciascuna fonte dal contesto AI e la scheda **Indice** del documento attualmente aperto; cliccando un secondo libro o video nella lista **Sorgenti** il lettore centrale cambia documento ripartendo dalla sua ultima pagina/minutaggio (con 100% di altezza pagina libera, senza tab ridondanti al centro) e **senza smontare né azzerare** la scheda attiva, la chat **Tutor** o il **Quaderno** nella colonna destra;
+  - [ ] apri **Gestisci sorgenti** e verifica la possibilità di **caricare al volo un nuovo file** (`Carica file`) o **incollare un link YouTube/media** (`Incolla link`) che finisce sia nella Libreria generale sia già spuntato nel progetto;
+  - [ ] nella barra inferiore (`reader-footer`, oltre che in **`⚙️`** accanto a **Quaderno** e in **`Aa`**) verifica i due pulsanti rapidi **Vista impaginata** / **Vista continua verticale** per scorrere verticalmente tutte le pagine di un PDF o EPUB;
   - [ ] su un PDF del progetto verifica che il tasto **`✂️` Ritaglia area** catturi formule/figure mandandole direttamente al **Tutor** condiviso del progetto.
 - [ ] Apri lo stesso progetto su smartphone (`390 px`): verifica dal pulsante **Sorgenti / Indice** in alto il cambio fonte rapido e dal pulsante **Sottolineature / AI** l'accesso al Quaderno e allo Studio condivisi (`NF-30`).
 

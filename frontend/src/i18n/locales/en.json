@@ -334,6 +334,8 @@
     "layoutLabel": "Reading mode",
     "layoutPaginated": "Paginated",
     "layoutScrolled": "Scrolled",
+    "footerPaginatedAria": "Paginated view",
+    "footerScrolledAria": "Continuous vertical view",
     "fontFamilyLabel": "Font family",
     "fontSystem": "System",
     "fontSizeLabel": "Font size",
@@ -962,6 +964,13 @@
     "noteScopeProject": "General project note",
     "exportProjectMd": "Export project (.md)",
     "studyFilterHeading": "Projects",
-    "allProjectsFilter": "All projects"
+    "allProjectsFilter": "All projects",
+    "uploadFileInModal": "Upload file",
+    "pasteLinkInModal": "Paste link",
+    "linkPlaceholderInModal": "https://www.youtube.com/watch?v=…",
+    "sourceProcessingBadge": "Processing…",
+    "renameInlineHint": "Click to rename project",
+    "projectInfoPopoverAria": "Project color and goal",
+    "projectInfoPopoverTitle": "Project details"
   }
 }

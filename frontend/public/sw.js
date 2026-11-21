@@ -3,8 +3,8 @@
 // Regola di sicurezza NF-05: non memorizza mai in cache /api/* né URL firmati S3.
 // ==============================================================================
 
-const SHELL_CACHE = 'ancora-shell-v13';
-const ASSETS_CACHE = 'ancora-assets-v13';
+const SHELL_CACHE = 'ancora-shell-v14';
+const ASSETS_CACHE = 'ancora-assets-v14';
 const SHARE_DB_NAME = 'ancora-share-target';
 const SHARE_STORE_NAME = 'shared_items';
 

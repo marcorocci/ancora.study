@@ -10,8 +10,11 @@ import {
   FolderKanban,
   Highlighter,
   List as ListIcon,
+  Loader2,
   Minus,
+  Pencil,
   Plus,
+  Rows2,
   Search,
   Sparkles,
   Trash2,
@@ -92,6 +95,7 @@ import {
   type ProjectItem,
   type ProjectNotebookDto,
   PROJECTS_QUERY_KEY,
+  patchProjectApi,
   patchProjectSourceApi,
 } from '../lib/projectsApi';
 import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi';
@@ -103,6 +107,7 @@ import { SelectionToolbar } from '../readers/SelectionToolbar';
 import type {
   ExternalRangePreset,
   ProjectWorkspacePropsContext,
+  ReaderViewSettingsControl,
   WorkspaceRightTab,
 } from '../readers/StudioWorkspacePanel';
 
@@ -122,6 +127,16 @@ const PROJECT_DOT_HEX: Record<ProjectColor, string> = {
   green: '#2E7D5B',
   blue: '#3B76B8',
   pink: '#C2547A',
+};
+
+const PROJECT_COLOR_ORDER: ProjectColor[] = ['ink', 'amber', 'green', 'blue', 'pink'];
+
+const PROJECT_COLOR_LABELS: Record<ProjectColor, { it: string; en: string }> = {
+  ink: { it: 'Blu inchiostro', en: 'Ink blue' },
+  amber: { it: 'Ambra', en: 'Amber' },
+  green: { it: 'Verde', en: 'Green' },
+  blue: { it: 'Azzurro', en: 'Blue' },
+  pink: { it: 'Rosa', en: 'Rose' },
 };
 
 type PendingCrossSourceJump = {
@@ -169,6 +184,7 @@ export function ReaderPage() {
   const desktopSearchInputId = useId();
   const pageJumpId = useId();
   const freeNoteId = useId();
+  const projectPopoverDescId = useId();
 
   const pdfRef = useRef<PdfReaderHandle | null>(null);
   const ebookRef = useRef<EbookReaderHandle | null>(null);
@@ -176,6 +192,9 @@ export function ReaderPage() {
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const aaPopoverRef = useRef<HTMLElement | null>(null);
   const aaToggleBtnRef = useRef<HTMLButtonElement | null>(null);
+  const projectMetaPopoverRef = useRef<HTMLElement | null>(null);
+  const projectMetaBtnRef = useRef<HTMLButtonElement | null>(null);
+  const projectTitleInputRef = useRef<HTMLInputElement | null>(null);
   const mediaChapterTextRef = useRef<string>('');
   const pendingSaveRef = useRef<{ locator: ReadingLocator; progress: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -194,6 +213,11 @@ export function ReaderPage() {
   const [sourceLoading, setSourceLoading] = useState<boolean>(false);
   const [leftColumnTab, setLeftColumnTab] = useState<'sources' | 'toc'>('sources');
   const [sourcesModalOpen, setSourcesModalOpen] = useState<boolean>(false);
+  const [editingProjectTitle, setEditingProjectTitle] = useState<boolean>(false);
+  const [projectTitleDraft, setProjectTitleDraft] = useState<string>('');
+  const [projectMetaOpen, setProjectMetaOpen] = useState<boolean>(false);
+  const [projectDescDraft, setProjectDescDraft] = useState<string>('');
+  const [savingProjectMeta, setSavingProjectMeta] = useState<boolean>(false);
 
   const id = isProjectMode ? activeProjectDocId : routeDocId;
 
@@ -374,6 +398,28 @@ export function ReaderPage() {
     return () => document.removeEventListener('pointerdown', onPointerDownOutside);
   }, [isThreeColumnDesktop, settingsOpen]);
 
+  // Chiude il popover leggero Dettagli Progetto cliccando fuori
+  useEffect(() => {
+    if (!projectMetaOpen || !isThreeColumnDesktop) {
+      return;
+    }
+    const onPointerDownOutside = (ev: PointerEvent) => {
+      const target = ev.target as Node | null;
+      if (!target) {
+        return;
+      }
+      if (
+        projectMetaPopoverRef.current?.contains(target) ||
+        projectMetaBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setProjectMetaOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDownOutside);
+    return () => document.removeEventListener('pointerdown', onPointerDownOutside);
+  }, [isThreeColumnDesktop, projectMetaOpen]);
+
   useEffect(() => {
     if (!userId || loading) {
       return;
@@ -434,7 +480,9 @@ export function ReaderPage() {
         fetchReadingPosition(targetDocId),
       ]);
       const isMediaDoc = docData.renderKind === 'media';
-      const urlData = isMediaDoc ? null : await fetchSignedContentUrl(targetDocId);
+      const isReadyForSignedUrl = docData.status === 'ready';
+      const urlData =
+        isMediaDoc || !isReadyForSignedUrl ? null : await fetchSignedContentUrl(targetDocId);
       if (isCancelled()) {
         return docData;
       }
@@ -704,6 +752,125 @@ export function ReaderPage() {
     [projectId, queryClient]
   );
 
+  // Polling leggero se una sorgente appena caricata al volo nel progetto è ancora in elaborazione
+  useEffect(() => {
+    if (!isProjectMode || !projectId || loading) {
+      return;
+    }
+    const activeNotReady =
+      doc !== null && (doc.status === 'uploaded' || doc.status === 'processing');
+    const anySourceNotReady = Boolean(
+      project?.sources.some((s) => s.status === 'uploaded' || s.status === 'processing')
+    );
+    if (!activeNotReady && !anySourceNotReady) {
+      return;
+    }
+    let cancelled = false;
+    const timer = setInterval(() => {
+      void fetchProjectApi(projectId)
+        .then(async (freshProj) => {
+          if (cancelled) {
+            return;
+          }
+          setProject(freshProj);
+          if (activeProjectDocId) {
+            const activeSrc = freshProj.sources.find((s) => s.documentId === activeProjectDocId);
+            if (activeSrc?.status === 'ready' && (!doc || doc.status !== 'ready')) {
+              await applySourceDataToState(activeProjectDocId, () => cancelled);
+            }
+          }
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [
+    activeProjectDocId,
+    applySourceDataToState,
+    doc,
+    isProjectMode,
+    loading,
+    project?.sources,
+    projectId,
+  ]);
+
+  const startInlineProjectTitleEdit = useCallback(() => {
+    if (!project) {
+      return;
+    }
+    setProjectTitleDraft(project.title);
+    setProjectMetaOpen(false);
+    setEditingProjectTitle(true);
+    requestAnimationFrame(() => {
+      projectTitleInputRef.current?.focus();
+      projectTitleInputRef.current?.select();
+    });
+  }, [project]);
+
+  const commitInlineProjectTitleEdit = useCallback(async () => {
+    setEditingProjectTitle(false);
+    if (!project) {
+      return;
+    }
+    const clean = projectTitleDraft.trim();
+    if (!clean || clean === project.title) {
+      setProjectTitleDraft(project.title);
+      return;
+    }
+    setProject((prev) => (prev ? { ...prev, title: clean } : prev));
+    try {
+      const updated = await patchProjectApi(project.id, { title: clean });
+      setProject(updated);
+      void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+    } catch {
+      void fetchProjectApi(project.id)
+        .then((fresh) => setProject(fresh))
+        .catch(() => {});
+    }
+  }, [project, projectTitleDraft, queryClient]);
+
+  const handleQuickChangeProjectColor = useCallback(
+    async (nextColor: ProjectColor) => {
+      if (!project || project.color === nextColor) {
+        return;
+      }
+      setProject((prev) => (prev ? { ...prev, color: nextColor } : prev));
+      try {
+        const updated = await patchProjectApi(project.id, { color: nextColor });
+        setProject(updated);
+        void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+      } catch {
+        void fetchProjectApi(project.id)
+          .then((fresh) => setProject(fresh))
+          .catch(() => {});
+      }
+    },
+    [project, queryClient]
+  );
+
+  const handleSaveProjectPopoverDescription = useCallback(async () => {
+    if (!project || savingProjectMeta) {
+      return;
+    }
+    setSavingProjectMeta(true);
+    const clean = projectDescDraft.trim();
+    try {
+      const updated = await patchProjectApi(project.id, {
+        description: clean || undefined,
+        clearDescription: clean.length === 0,
+      });
+      setProject(updated);
+      setProjectMetaOpen(false);
+      void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+    } catch {
+      // Mantiene il popover aperto se la rete fallisce
+    } finally {
+      setSavingProjectMeta(false);
+    }
+  }, [project, projectDescDraft, queryClient, savingProjectMeta]);
+
   // Salto cross-sorgente: completa il posizionamento appena la nuova sorgente è pronta nel lettore
   useEffect(() => {
     const pending = pendingCrossSourceJumpRef.current;
@@ -889,7 +1056,13 @@ export function ReaderPage() {
 
   // Rinnovo automatico URL firmato ogni 4 minuti prima della scadenza dei 5 minuti (NF-05)
   useEffect(() => {
-    if (!id || loading || fatalError || doc?.renderKind === 'media') {
+    if (
+      !id ||
+      loading ||
+      fatalError ||
+      doc?.renderKind === 'media' ||
+      (doc && doc.status !== 'ready')
+    ) {
       return;
     }
     const timer = setInterval(() => {
@@ -898,7 +1071,7 @@ export function ReaderPage() {
         .catch(() => {});
     }, 240_000);
     return () => clearInterval(timer);
-  }, [id, loading, fatalError, doc?.renderKind]);
+  }, [id, loading, fatalError, doc]);
 
   // Navigazione da tastiera (frecce sinistra / destra / Escape)
   useEffect(() => {
@@ -910,6 +1083,9 @@ export function ReaderPage() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT')
       ) {
+        if (e.key === 'Escape' && projectMetaPopoverRef.current?.contains(target)) {
+          setProjectMetaOpen(false);
+        }
         return;
       }
       if (e.key === 'Escape') {
@@ -917,6 +1093,7 @@ export function ReaderPage() {
         setPendingSelection(null);
         setEditingHighlight(null);
         setSettingsOpen(false);
+        setProjectMetaOpen(false);
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
@@ -931,13 +1108,13 @@ export function ReaderPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const updatePrefs = (patch: Partial<ReaderPrefs>) => {
+  const updatePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
       void saveReaderPrefs(next).catch(() => {});
       return next;
     });
-  };
+  }, []);
 
   const bumpReaderReady = useCallback(() => {
     setReaderReadyTick((n) => n + 1);
@@ -2141,6 +2318,16 @@ export function ReaderPage() {
   const palette = CHROME_PALETTES[prefs.theme];
   const percentInt = Math.min(100, Math.max(0, Math.round(progress * 100)));
   const activeLayout: ReaderLayout = isPdf ? prefs.pdfLayout : prefs.layout;
+  const readerViewControl: ReaderViewSettingsControl | null =
+    doc && !isMedia
+      ? {
+          theme: prefs.theme,
+          layout: activeLayout,
+          onChangeTheme: (nextTheme) => updatePrefs({ theme: nextTheme }),
+          onChangeLayout: (nextLayout) =>
+            updatePrefs(isPdf ? { pdfLayout: nextLayout } : { layout: nextLayout }),
+        }
+      : null;
   const filteredHighlights =
     colorFilter === 'all' ? highlights : highlights.filter((h) => h.color === colorFilter);
 
@@ -2374,6 +2561,7 @@ export function ReaderPage() {
                   <button
                     type="button"
                     data-testid={`project-source-open-${src.documentId}`}
+                    aria-current={isActive ? 'true' : undefined}
                     onClick={() => {
                       handleSelectProjectSource(src.documentId);
                       if (closeMobileSheetOnSelect) {
@@ -2398,10 +2586,16 @@ export function ReaderPage() {
                       </span>
                     </span>
 
-                    {isActive && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-pill bg-paper border border-border text-ink shrink-0">
-                        {t('projects.activeSourceBadge')}
+                    {src.status !== 'ready' ? (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-pill bg-amber-tint text-amber-text shrink-0">
+                        {t('projects.sourceProcessingBadge')}
                       </span>
+                    ) : (
+                      isActive && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-pill bg-paper border border-border text-ink shrink-0">
+                          {t('projects.activeSourceBadge')}
+                        </span>
+                      )
                     )}
                   </button>
                 </div>
@@ -2441,42 +2635,128 @@ export function ReaderPage() {
             <span className="hidden sidebar:inline text-base-sm">{t('nav.library')}</span>
           </Link>
 
-          <div className="flex-grow min-w-0 flex flex-col px-1">
+          <div className="flex-grow min-w-0 flex items-center gap-1 px-1">
             {isProjectMode && project ? (
-              <>
-                <h1 className="m-0 text-base font-semibold truncate flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{
-                      borderRadius: '9999px',
-                      backgroundColor: PROJECT_DOT_HEX[project.color] ?? PROJECT_DOT_HEX.ink,
+              isThreeColumnDesktop ? (
+                <>
+                  <button
+                    ref={projectMetaBtnRef}
+                    type="button"
+                    data-testid="project-header-meta-btn"
+                    aria-label={t('projects.projectInfoPopoverAria')}
+                    title={t('projects.projectInfoPopoverAria')}
+                    aria-expanded={projectMetaOpen}
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setProjectDescDraft(project.description ?? '');
+                      setProjectMetaOpen((v) => !v);
                     }}
-                  />
-                  <span className="truncate">{project.title}</span>
-                </h1>
-                <span className="text-xs truncate" style={{ color: palette.quiet }}>
-                  {doc
-                    ? [
-                        doc.title,
-                        locationLabel,
-                        t('reader.percentOfBook', { percent: percentInt }),
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                    : t('projects.sourcesCountBadge', { count: project.sources.length })}
-                </span>
-              </>
+                    className="min-w-touch min-h-touch shrink-0 inline-flex items-center justify-center rounded-md border-0 bg-transparent hover:bg-black/5 cursor-pointer"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 rounded-full shadow-xs ring-2 ring-black/10"
+                      style={{
+                        borderRadius: '9999px',
+                        backgroundColor: PROJECT_DOT_HEX[project.color] ?? PROJECT_DOT_HEX.ink,
+                      }}
+                    />
+                  </button>
+
+                  <div className="min-w-0 flex-grow flex flex-col justify-center">
+                    {editingProjectTitle ? (
+                      <input
+                        ref={projectTitleInputRef}
+                        data-testid="project-header-title-input"
+                        type="text"
+                        maxLength={200}
+                        aria-label={t('projects.titleLabel')}
+                        value={projectTitleDraft}
+                        onChange={(e) => setProjectTitleDraft(e.target.value)}
+                        onBlur={() => void commitInlineProjectTitleEdit()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void commitInlineProjectTitleEdit();
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setEditingProjectTitle(false);
+                            setProjectTitleDraft(project.title);
+                          }
+                        }}
+                        className="min-h-touch w-full max-w-[380px] px-2.5 rounded-md border border-ink bg-surface text-base font-semibold text-text outline-none"
+                      />
+                    ) : (
+                      <>
+                        <h1 className="m-0 text-base font-semibold min-w-0 flex items-center">
+                          <button
+                            type="button"
+                            data-testid="project-header-title-btn"
+                            title={t('projects.renameInlineHint')}
+                            onClick={startInlineProjectTitleEdit}
+                            className="min-h-touch min-w-touch max-w-full px-2 -ml-2 rounded-md border border-transparent hover:border-border-strong bg-transparent text-left inline-flex items-center gap-1.5 cursor-text"
+                            style={{ color: palette.text }}
+                          >
+                            <span className="truncate">{project.title}</span>
+                            <Pencil
+                              size={13}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                              className="opacity-55 shrink-0"
+                            />
+                          </button>
+                        </h1>
+                        <span className="text-xs truncate -mt-1.5" style={{ color: palette.quiet }}>
+                          {doc
+                            ? [
+                                doc.title,
+                                locationLabel,
+                                t('reader.percentOfBook', { percent: percentInt }),
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : t('projects.sourcesCountBadge', { count: project.sources.length })}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="min-w-0 flex-grow flex flex-col">
+                  <h1 className="m-0 text-base font-semibold truncate flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{
+                        borderRadius: '9999px',
+                        backgroundColor: PROJECT_DOT_HEX[project.color] ?? PROJECT_DOT_HEX.ink,
+                      }}
+                    />
+                    <span className="truncate">{project.title}</span>
+                  </h1>
+                  <span className="text-xs truncate" style={{ color: palette.quiet }}>
+                    {doc
+                      ? [
+                          doc.title,
+                          locationLabel,
+                          t('reader.percentOfBook', { percent: percentInt }),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : t('projects.sourcesCountBadge', { count: project.sources.length })}
+                  </span>
+                </div>
+              )
             ) : (
               doc && (
-                <>
+                <div className="min-w-0 flex-grow flex flex-col">
                   <h1 className="m-0 text-base font-semibold truncate">{doc.title}</h1>
                   <span className="text-xs truncate" style={{ color: palette.quiet }}>
                     {[doc.author, locationLabel, t('reader.percentOfBook', { percent: percentInt })]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
-                </>
+                </div>
               )
             )}
           </div>
@@ -2827,55 +3107,8 @@ export function ReaderPage() {
           </aside>
         )}
 
-        {/* COLONNA 2 (Centro: tab sorgenti + superficie di lettura unica in RAM + SelectionToolbar + Popover Aa) */}
+        {/* COLONNA 2 (Centro: superficie di lettura unica in RAM + SelectionToolbar + Popover leggeri) */}
         <main className="flex-grow min-w-0 min-h-0 flex flex-col relative">
-          {/* Barra compatta delle sorgenti al centro del tavolo di lettura (solo nei Progetti, F-111) */}
-          {isProjectMode && project && project.sources.length > 0 && (
-            <div
-              data-testid="project-center-tabs"
-              className="flex items-center gap-1.5 px-2.5 py-1 border-b overflow-x-auto shrink-0"
-              style={{ backgroundColor: palette.bar, borderColor: palette.border }}
-            >
-              {project.sources.map((src) => {
-                const isActive = src.documentId === id;
-                const TabIcon =
-                  src.renderKind === 'media'
-                    ? Video
-                    : src.renderKind === 'pdf' || src.originalFormat === 'pdf'
-                      ? FileText
-                      : BookOpen;
-                return (
-                  <button
-                    key={src.documentId}
-                    type="button"
-                    data-testid={`project-center-tab-${src.documentId}`}
-                    aria-current={isActive ? 'true' : undefined}
-                    onClick={() => handleSelectProjectSource(src.documentId)}
-                    className={`min-h-touch min-w-touch max-w-[240px] px-3 rounded-lg border text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
-                      isActive
-                        ? 'bg-surface text-ink border-ink font-semibold shadow-raised'
-                        : 'bg-transparent text-text-muted border-border hover:bg-surface'
-                    }`}
-                  >
-                    <TabIcon size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{src.title}</span>
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                data-testid="project-center-add-sources"
-                title={t('projects.manageSourcesButton')}
-                onClick={() => setSourcesModalOpen(true)}
-                className="min-h-touch min-w-touch px-2.5 rounded-lg border border-dashed border-border-strong bg-transparent hover:bg-surface text-xs font-semibold text-ink inline-flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                <span>{t('projects.addSourcesShort')}</span>
-              </button>
-            </div>
-          )}
-
           {isProjectMode && project && project.sources.length === 0 ? (
             <div
               data-testid="project-empty-desk"
@@ -2899,12 +3132,36 @@ export function ReaderPage() {
                 <span>{t('projects.manageSourcesButton')}</span>
               </Button>
             </div>
+          ) : !sourceLoading && doc && (doc.status === 'uploaded' || doc.status === 'processing') ? (
+            <div
+              data-testid="project-source-processing"
+              className="flex-grow min-h-0 flex flex-col items-center justify-center p-6 text-center gap-3"
+            >
+              <Loader2 size={28} strokeWidth={2} className="animate-spin text-ink" aria-hidden="true" />
+              <h2 className="m-0 text-lg font-bold text-text">{doc.title}</h2>
+              <p className="m-0 text-sm text-text-muted max-w-md leading-relaxed">
+                {t('documentDetail.processingBanner')}
+              </p>
+            </div>
+          ) : !sourceLoading && doc && doc.status === 'failed' ? (
+            <div className="flex-grow min-h-0 flex flex-col items-center justify-center p-6 text-center gap-2">
+              <h2 className="m-0 text-lg font-bold text-danger">
+                {t('documentDetail.failedBannerTitle')}
+              </h2>
+              {doc.error && (
+                <p className="m-0 text-sm text-text-muted max-w-md">{doc.error}</p>
+              )}
+            </div>
           ) : sourceLoading || !doc || (!isMedia && !signedUrl) ? (
             <div className="flex-grow min-h-0 flex items-center justify-center p-6">
               <LoadingState />
             </div>
           ) : (
-            <div className="flex-grow min-h-0 flex flex-col relative overflow-y-auto">
+            <div
+              className={`flex-grow min-h-0 flex flex-col relative ${
+                isMedia ? 'overflow-y-auto' : 'overflow-hidden'
+              }`}
+            >
               <Suspense fallback={<LoadingState />}>
                 {isMedia ? (
                   <LazyMediaReader
@@ -2995,6 +3252,104 @@ export function ReaderPage() {
             </div>
           )}
 
+          {/* Popover leggero Dettagli Progetto stile Google Docs / Word (colore + obiettivo) */}
+          {projectMetaOpen && isThreeColumnDesktop && isProjectMode && project && (
+            <section
+              ref={projectMetaPopoverRef}
+              aria-label={t('projects.projectInfoPopoverTitle')}
+              data-testid="project-header-popover"
+              className="fixed top-[60px] left-14 z-30 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+                <span className="text-sm font-semibold text-text">
+                  {t('projects.projectInfoPopoverTitle')}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t('reader.close')}
+                  onClick={() => setProjectMetaOpen(false)}
+                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text cursor-pointer"
+                >
+                  <X size={18} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-text">{t('projects.colorLabel')}</span>
+                <div role="group" aria-label={t('projects.colorLabel')} className="flex items-center gap-1.5">
+                  {PROJECT_COLOR_ORDER.map((c) => {
+                    const selected = project.color === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        data-testid={`project-popover-color-${c}`}
+                        aria-label={
+                          locale === 'it' ? PROJECT_COLOR_LABELS[c].it : PROJECT_COLOR_LABELS[c].en
+                        }
+                        aria-pressed={selected}
+                        onClick={() => void handleQuickChangeProjectColor(c)}
+                        className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-full cursor-pointer border transition-colors ${
+                          selected
+                            ? 'border-ink bg-surface-muted'
+                            : 'border-transparent bg-transparent hover:bg-surface-muted'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-6 h-6 rounded-full inline-flex items-center justify-center"
+                          style={{ backgroundColor: PROJECT_DOT_HEX[c] }}
+                        >
+                          {selected && <Check size={13} strokeWidth={2.8} className="text-white" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={projectPopoverDescId} className="text-xs font-semibold text-text">
+                  {t('projects.descriptionLabel')}
+                </label>
+                <textarea
+                  id={projectPopoverDescId}
+                  data-testid="project-popover-desc-input"
+                  rows={2}
+                  maxLength={600}
+                  value={projectDescDraft}
+                  onChange={(e) => setProjectDescDraft(e.target.value)}
+                  placeholder={t('projects.descriptionPlaceholder')}
+                  className="min-h-touch p-2.5 rounded-lg border border-border-strong bg-paper text-sm text-text resize-none outline-none focus:border-ink"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  data-testid="project-popover-manage-sources"
+                  onClick={() => {
+                    setProjectMetaOpen(false);
+                    setSourcesModalOpen(true);
+                  }}
+                >
+                  {t('projects.manageSourcesButton')}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  data-testid="project-popover-save-desc"
+                  disabled={savingProjectMeta}
+                  onClick={() => void handleSaveProjectPopoverDescription()}
+                >
+                  {t('studio.saveInlineEdit')}
+                </Button>
+              </div>
+            </section>
+          )}
+
           {/* Popover leggero ancorato Aa su desktop (zero velo modale, F-100) */}
           {settingsOpen && isThreeColumnDesktop && doc && !isMedia && (
             <section
@@ -3061,6 +3416,7 @@ export function ReaderPage() {
                 key={isProjectMode ? projectId : id}
                 documentId={id}
                 projectContext={projectWorkspaceContext}
+                readerViewControl={readerViewControl}
                 documentLanguage={doc?.language ?? null}
                 renderKind={activeRenderKind}
                 currentUnit={currentStudioUnit}
@@ -3143,46 +3499,98 @@ export function ReaderPage() {
                 pdfRef.current?.prevPage();
                 ebookRef.current?.prevPage();
               }}
-              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
               style={{ color: palette.text }}
             >
               <ChevronLeft size={20} strokeWidth={2} aria-hidden="true" />
             </button>
 
-            {isPdf && pdfTotalPages > 0 ? (
-              <form onSubmit={handlePageJumpSubmit} className="flex items-center gap-2 text-xs">
-                <label htmlFor={pageJumpId} style={{ color: palette.quiet }}>
-                  {t('reader.jumpToPageLabel')}
-                </label>
-                <input
-                  id={pageJumpId}
-                  type="number"
-                  min={1}
-                  max={pdfTotalPages}
-                  value={pageJumpValue}
-                  onChange={(e) => setPageJumpValue(e.target.value)}
-                  className="min-w-touch min-h-touch w-16 text-center rounded-md border px-2 text-sm"
+            <div className="flex items-center justify-center gap-2 min-w-0">
+              {isPdf && pdfTotalPages > 0 ? (
+                <form onSubmit={handlePageJumpSubmit} className="flex items-center gap-1.5 text-xs">
+                  <label
+                    htmlFor={pageJumpId}
+                    className="sr-only sidebar:not-sr-only"
+                    style={{ color: palette.quiet }}
+                  >
+                    {t('reader.jumpToPageLabel')}
+                  </label>
+                  <input
+                    id={pageJumpId}
+                    type="number"
+                    min={1}
+                    max={pdfTotalPages}
+                    value={pageJumpValue}
+                    onChange={(e) => setPageJumpValue(e.target.value)}
+                    className="min-w-touch min-h-touch w-14 sidebar:w-16 text-center rounded-md border px-1.5 text-sm"
+                    style={{
+                      backgroundColor: palette.bg,
+                      color: palette.text,
+                      borderColor: palette.border,
+                    }}
+                  />
+                  <span className="whitespace-nowrap" style={{ color: palette.quiet }}>
+                    / {pdfTotalPages}
+                  </span>
+                </form>
+              ) : (
+                <span className="text-xs truncate" style={{ color: palette.quiet }}>
+                  {[
+                    locationLabel,
+                    t('reader.percentOfBook', { percent: percentInt }),
+                    highlights.length > 0
+                      ? t('reader.highlightsCount', { count: highlights.length })
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              )}
+
+              <div
+                role="group"
+                aria-label={t('reader.layoutLabel')}
+                className="inline-flex items-center gap-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  data-testid="footer-layout-paginated"
+                  aria-label={t('reader.footerPaginatedAria')}
+                  title={t('reader.layoutPaginated')}
+                  aria-pressed={activeLayout === 'paginated'}
+                  onClick={() =>
+                    updatePrefs(isPdf ? { pdfLayout: 'paginated' } : { layout: 'paginated' })
+                  }
+                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border cursor-pointer transition-colors"
                   style={{
-                    backgroundColor: palette.bg,
-                    color: palette.text,
-                    borderColor: palette.border,
+                    backgroundColor: activeLayout === 'paginated' ? '#1F3A5F' : 'transparent',
+                    color: activeLayout === 'paginated' ? '#FFFFFF' : palette.text,
+                    borderColor: activeLayout === 'paginated' ? '#1F3A5F' : palette.border,
                   }}
-                />
-                <span style={{ color: palette.quiet }}>/ {pdfTotalPages}</span>
-              </form>
-            ) : (
-              <span className="text-xs truncate" style={{ color: palette.quiet }}>
-                {[
-                  locationLabel,
-                  t('reader.percentOfBook', { percent: percentInt }),
-                  highlights.length > 0
-                    ? t('reader.highlightsCount', { count: highlights.length })
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            )}
+                >
+                  <FileText size={16} strokeWidth={2} aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="footer-layout-scrolled"
+                  aria-label={t('reader.footerScrolledAria')}
+                  title={t('reader.layoutScrolled')}
+                  aria-pressed={activeLayout === 'scrolled'}
+                  onClick={() =>
+                    updatePrefs(isPdf ? { pdfLayout: 'scrolled' } : { layout: 'scrolled' })
+                  }
+                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: activeLayout === 'scrolled' ? '#1F3A5F' : 'transparent',
+                    color: activeLayout === 'scrolled' ? '#FFFFFF' : palette.text,
+                    borderColor: activeLayout === 'scrolled' ? '#1F3A5F' : palette.border,
+                  }}
+                >
+                  <Rows2 size={16} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
 
             <button
               type="button"
@@ -3191,7 +3599,7 @@ export function ReaderPage() {
                 pdfRef.current?.nextPage();
                 ebookRef.current?.nextPage();
               }}
-              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
               style={{ color: palette.text }}
             >
               <ChevronRight size={20} strokeWidth={2} aria-hidden="true" />
@@ -3216,6 +3624,7 @@ export function ReaderPage() {
                     key={isProjectMode ? projectId : id}
                     documentId={id}
                     projectContext={projectWorkspaceContext}
+                    readerViewControl={readerViewControl}
                     documentLanguage={doc?.language ?? null}
                     renderKind={activeRenderKind}
                     currentUnit={currentStudioUnit}

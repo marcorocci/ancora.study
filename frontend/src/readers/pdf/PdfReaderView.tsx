@@ -426,6 +426,8 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
     const [currentPage, setCurrentPage] = useState(() => Math.max(1, initialPage));
     const [firstPageRendered, setFirstPageRendered] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
+    const prevLayoutRef = useRef<ReaderLayout>(layout);
+    const initialScrolledSyncedRef = useRef(false);
 
     const docSourceKey = useMemo(() => signedUrl.split('?')[0] || signedUrl, [signedUrl]);
 
@@ -439,6 +441,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       let cancelled = false;
       setLoadError(null);
       setFirstPageRendered(false);
+      initialScrolledSyncedRef.current = false;
 
       const activeUrl = signedUrlRef.current;
       const rangeTransport =
@@ -548,6 +551,36 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       );
     }, [currentPage, numPages, onLocationChange, pageLabelTemplate]);
 
+    const scrollPageIntoView = useCallback((pageNum: number, behavior: ScrollBehavior) => {
+      const container = scrollContainerRef.current;
+      if (!container) {
+        return;
+      }
+      const pageEl = container.querySelector(`[data-pdf-page="${pageNum}"]`);
+      if (pageEl && typeof pageEl.scrollIntoView === 'function') {
+        pageEl.scrollIntoView({ behavior, block: 'start' });
+      }
+    }, []);
+
+    // Allinea lo scorrimento alla pagina attiva quando si passa da Impaginato a Scorrimento o all'apertura
+    useEffect(() => {
+      const switchedToScrolled = layout === 'scrolled' && prevLayoutRef.current !== 'scrolled';
+      prevLayoutRef.current = layout;
+      if (layout !== 'scrolled' || numPages <= 0) {
+        return;
+      }
+      if (switchedToScrolled || (!initialScrolledSyncedRef.current && currentPage > 1)) {
+        initialScrolledSyncedRef.current = true;
+        const target = currentPage;
+        const raf = requestAnimationFrame(() => {
+          scrollPageIntoView(target, 'auto');
+        });
+        return () => cancelAnimationFrame(raf);
+      }
+      initialScrolledSyncedRef.current = true;
+      return undefined;
+    }, [currentPage, layout, numPages, scrollPageIntoView]);
+
     const goToPage = useCallback(
       (target: number) => {
         if (numPages <= 0) {
@@ -555,23 +588,32 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         }
         const clamped = Math.min(Math.max(1, Math.round(target)), numPages);
         setCurrentPage(clamped);
-        if (layout === 'scrolled' && scrollContainerRef.current) {
-          const pageEl = scrollContainerRef.current.querySelector(
-            `[data-pdf-page="${clamped}"]`
-          );
-          pageEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (layout === 'scrolled') {
+          scrollPageIntoView(clamped, 'smooth');
         }
       },
-      [numPages, layout]
+      [numPages, layout, scrollPageIntoView]
     );
 
     const nextPage = useCallback(() => {
-      setCurrentPage((p) => Math.min(Math.max(1, numPages), p + 1));
-    }, [numPages]);
+      setCurrentPage((p) => {
+        const next = Math.min(Math.max(1, numPages), p + 1);
+        if (layout === 'scrolled' && next !== p) {
+          requestAnimationFrame(() => scrollPageIntoView(next, 'smooth'));
+        }
+        return next;
+      });
+    }, [layout, numPages, scrollPageIntoView]);
 
     const prevPage = useCallback(() => {
-      setCurrentPage((p) => Math.max(1, p - 1));
-    }, []);
+      setCurrentPage((p) => {
+        const prev = Math.max(1, p - 1);
+        if (layout === 'scrolled' && prev !== p) {
+          requestAnimationFrame(() => scrollPageIntoView(prev, 'smooth'));
+        }
+        return prev;
+      });
+    }, [layout, scrollPageIntoView]);
 
     const searchInDocument = useCallback(async (query: string): Promise<PdfSearchMatch[]> => {
       const pdfDoc = pdfDocRef.current;
@@ -840,7 +882,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
 
     const visibleScrollPages =
       layout === 'scrolled' && numPages > 0
-        ? Array.from({ length: Math.min(numPages, 50) }, (_v, idx) => idx + 1)
+        ? Array.from({ length: numPages }, (_v, idx) => idx + 1)
         : [];
 
     return (
@@ -884,11 +926,11 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                   pageNumber={pageNumber}
                   zoomScale={zoomScale}
                   theme={theme}
-                  isPrimaryCanvas={pageNumber === 1}
-                  eagerLoad={pageNumber <= 2}
+                  isPrimaryCanvas={pageNumber === currentPage}
+                  eagerLoad={Math.abs(pageNumber - currentPage) <= 1}
                   containerRef={scrollContainerRef}
                   pageHighlights={highlightsByPage.get(pageNumber) ?? EMPTY_HIGHLIGHTS}
-                  onFirstRendered={pageNumber === 1 ? handleFirstPageRendered : undefined}
+                  onFirstRendered={pageNumber === currentPage ? handleFirstPageRendered : undefined}
                   onBecomeVisible={() => setCurrentPage(pageNumber)}
                   onSelectionCapture={onSelectionCapture}
                   onHighlightClick={onHighlightClick}
@@ -947,7 +989,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
 
-  const [inView, setInView] = useState(eagerLoad);
+  const [inView, setInView] = useState(false);
   const [containerWidth, setContainerWidth] = useState<number>(() =>
     Math.max(280, (containerRef.current?.clientWidth ?? window.innerWidth) - 32)
   );
@@ -960,12 +1002,6 @@ const PdfPageSurface = memo(function PdfPageSurface({
   const [reconstructedRects, setReconstructedRects] = useState<
     Record<string, NormalizedRect[]>
   >({});
-
-  useEffect(() => {
-    if (eagerLoad) {
-      setInView(true);
-    }
-  }, [eagerLoad]);
 
   // Adatta la larghezza del foglio quando l'utente apre o chiude le colonne laterali (debounce 150ms)
   useEffect(() => {
@@ -1002,6 +1038,10 @@ const PdfPageSurface = memo(function PdfPageSurface({
     };
   }, [containerRef]);
 
+  const shouldRenderSurface = eagerLoad || inView;
+
+  // Virtualizzazione a scorrimento continuo su libri anche da 1.000+ pagine:
+  // monta il <canvas> entro 900px dal viewport e lo rilascia fuori vista mantenendo l'altezza misurata
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el || typeof IntersectionObserver === 'undefined' || !onBecomeVisible) {
@@ -1012,21 +1052,27 @@ const PdfPageSurface = memo(function PdfPageSurface({
         for (const entry of entries) {
           if (entry.isIntersecting) {
             setInView(true);
-            if (entry.intersectionRatio >= 0.5) {
+            if (entry.intersectionRatio >= 0.45) {
               onBecomeVisible();
             }
+          } else {
+            setInView(false);
           }
         }
       },
-      { rootMargin: '300px 0px', threshold: [0.05, 0.55] }
+      {
+        root: containerRef.current,
+        rootMargin: '900px 0px',
+        threshold: [0, 0.45],
+      }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [onBecomeVisible]);
+  }, [containerRef, onBecomeVisible]);
 
   // Rendering canvas double-buffered (zero-flash al cambio pagina) + estrazione testo posizionata
   useEffect(() => {
-    if (!inView || !pdfDoc || !canvasRef.current) {
+    if (!shouldRenderSurface || !pdfDoc || !canvasRef.current) {
       return;
     }
     let cancelled = false;
@@ -1143,7 +1189,15 @@ const PdfPageSurface = memo(function PdfPageSurface({
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [inView, pdfDoc, pageNumber, zoomScale, containerWidth, containerRef, onFirstRendered]);
+  }, [
+    shouldRenderSurface,
+    pdfDoc,
+    pageNumber,
+    zoomScale,
+    containerWidth,
+    containerRef,
+    onFirstRendered,
+  ]);
 
   // F-31: ricostruisce le coordinate delle sottolineature dal W3C TextQuoteSelector a ogni zoom/apertura!
   useEffect(() => {
@@ -1294,6 +1348,8 @@ const PdfPageSurface = memo(function PdfPageSurface({
   }, [fullPageText, onSelectionCapture, pageNumber]);
 
   const isDark = theme === 'dark';
+  const fallbackWidth = Math.min(containerWidth, 760);
+  const fallbackHeight = Math.max(420, Math.round(fallbackWidth * 1.38));
 
   return (
     <div
@@ -1303,101 +1359,107 @@ const PdfPageSurface = memo(function PdfPageSurface({
       style={
         cssSize.width > 0
           ? { width: `${cssSize.width}px`, height: `${cssSize.height}px` }
-          : { minHeight: '420px' }
+          : shouldRenderSurface
+            ? { minHeight: '420px' }
+            : { width: `${fallbackWidth}px`, height: `${fallbackHeight}px` }
       }
     >
-      <canvas
-        ref={canvasRef}
-        data-testid={isPrimaryCanvas ? 'pdf-page-canvas' : undefined}
-        className={`block rounded-xs ${isDark ? 'invert hue-rotate-180' : ''}`}
-      />
+      {shouldRenderSurface && (
+        <>
+          <canvas
+            ref={canvasRef}
+            data-testid={isPrimaryCanvas ? 'pdf-page-canvas' : undefined}
+            className={`block rounded-xs ${isDark ? 'invert hue-rotate-180' : ''}`}
+          />
 
-      {/* Layer sottolineature PDF ancorate al testo e scalate con lo zoom (F-31) */}
-      {cssSize.width > 0 && (
-        <div
-          data-testid={`pdf-highlight-layer-${pageNumber}`}
-          className="absolute inset-0 pointer-events-none"
-        >
-          {pageHighlights.map((hl) => {
-            if (hl.locator.kind !== 'pdf') {
-              return null;
-            }
-            const activeRects =
-              reconstructedRects[hl.id] ?? hl.locator.rects ?? [];
-            const swatch = HIGHLIGHT_SWATCHES[hl.color] ?? HIGHLIGHT_SWATCHES.yellow;
-            const bgColor = isDark ? swatch.darkBg : swatch.lightBg;
+          {/* Layer sottolineature PDF ancorate al testo e scalate con lo zoom (F-31) */}
+          {cssSize.width > 0 && (
+            <div
+              data-testid={`pdf-highlight-layer-${pageNumber}`}
+              className="absolute inset-0 pointer-events-none"
+            >
+              {pageHighlights.map((hl) => {
+                if (hl.locator.kind !== 'pdf') {
+                  return null;
+                }
+                const activeRects =
+                  reconstructedRects[hl.id] ?? hl.locator.rects ?? [];
+                const swatch = HIGHLIGHT_SWATCHES[hl.color] ?? HIGHLIGHT_SWATCHES.yellow;
+                const bgColor = isDark ? swatch.darkBg : swatch.lightBg;
 
-            return activeRects.map((nr, idx) => (
-              <div
-                key={`${hl.id}-${idx}`}
-                data-highlight-id={hl.id}
-                data-highlight-color={hl.color}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onHighlightClick?.(hl);
-                }}
-                style={{
-                  position: 'absolute',
-                  left: `${nr[0] * 100}%`,
-                  top: `${nr[1] * 100}%`,
-                  width: `${nr[2] * 100}%`,
-                  height: `${nr[3] * 100}%`,
-                  backgroundColor: bgColor,
-                  borderRadius: '2px',
-                  pointerEvents: 'auto',
-                  cursor: 'pointer',
-                }}
-              >
-                {hl.note && idx === activeRects.length - 1 && (
-                  <span
-                    data-highlight-note-dot={hl.id}
+                return activeRects.map((nr, idx) => (
+                  <div
+                    key={`${hl.id}-${idx}`}
+                    data-highlight-id={hl.id}
+                    data-highlight-color={hl.color}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onHighlightClick?.(hl);
+                    }}
                     style={{
                       position: 'absolute',
-                      right: '-6px',
-                      top: '-2px',
-                      width: '7px',
-                      height: '7px',
-                      borderRadius: '50%',
-                      backgroundColor: '#B07A12',
+                      left: `${nr[0] * 100}%`,
+                      top: `${nr[1] * 100}%`,
+                      width: `${nr[2] * 100}%`,
+                      height: `${nr[3] * 100}%`,
+                      backgroundColor: bgColor,
+                      borderRadius: '2px',
+                      pointerEvents: 'auto',
+                      cursor: 'pointer',
                     }}
-                  />
-                )}
-              </div>
-            ));
-          })}
-        </div>
-      )}
+                  >
+                    {hl.note && idx === activeRects.length - 1 && (
+                      <span
+                        data-highlight-note-dot={hl.id}
+                        style={{
+                          position: 'absolute',
+                          right: '-6px',
+                          top: '-2px',
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor: '#B07A12',
+                        }}
+                      />
+                    )}
+                  </div>
+                ));
+              })}
+            </div>
+          )}
 
-      {/* Layer testo selezionabile (mouse + maniglie touch mobile, F-30, F-31) */}
-      {cssSize.width > 0 && (
-        <div
-          ref={textLayerRef}
-          data-testid={`pdf-text-layer-${pageNumber}`}
-          onMouseUp={capturePdfSelection}
-          onTouchEnd={capturePdfSelection}
-          className="absolute inset-0 overflow-hidden select-text"
-        >
-          {textSpans.map((sp) => (
-            <span
-              key={`${sp.charStart}-${sp.charEnd}`}
-              data-char-start={sp.charStart}
-              data-char-end={sp.charEnd}
-              style={{
-                position: 'absolute',
-                left: `${sp.left}px`,
-                top: `${sp.top}px`,
-                fontSize: `${sp.fontSize}px`,
-                lineHeight: 1,
-                fontFamily: 'sans-serif',
-                color: 'transparent',
-                whiteSpace: 'pre',
-                cursor: 'text',
-              }}
+          {/* Layer testo selezionabile (mouse + maniglie touch mobile, F-30, F-31) */}
+          {cssSize.width > 0 && (
+            <div
+              ref={textLayerRef}
+              data-testid={`pdf-text-layer-${pageNumber}`}
+              onMouseUp={capturePdfSelection}
+              onTouchEnd={capturePdfSelection}
+              className="absolute inset-0 overflow-hidden select-text"
             >
-              {sp.text}
-            </span>
-          ))}
-        </div>
+              {textSpans.map((sp) => (
+                <span
+                  key={`${sp.charStart}-${sp.charEnd}`}
+                  data-char-start={sp.charStart}
+                  data-char-end={sp.charEnd}
+                  style={{
+                    position: 'absolute',
+                    left: `${sp.left}px`,
+                    top: `${sp.top}px`,
+                    fontSize: `${sp.fontSize}px`,
+                    lineHeight: 1,
+                    fontFamily: 'sans-serif',
+                    color: 'transparent',
+                    whiteSpace: 'pre',
+                    cursor: 'text',
+                  }}
+                >
+                  {sp.text}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

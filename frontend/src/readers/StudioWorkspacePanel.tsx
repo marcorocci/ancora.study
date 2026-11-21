@@ -75,6 +75,7 @@ import {
   type SummaryPayload,
   type SummaryStyleOption,
 } from '../lib/studioApi';
+import type { ReaderLayout, ReaderTheme } from '../lib/readerApi';
 import type { CardItem, CardType } from '../lib/studyApi';
 import {
   type ActiveChapterRangeInfo,
@@ -174,9 +175,17 @@ export interface ProjectWorkspacePropsContext {
   onJumpToProjectHighlight: (hl: ProjectHighlightItem) => void;
 }
 
+export interface ReaderViewSettingsControl {
+  theme: ReaderTheme;
+  layout: ReaderLayout;
+  onChangeTheme: (nextTheme: ReaderTheme) => void;
+  onChangeLayout: (nextLayout: ReaderLayout) => void;
+}
+
 interface StudioWorkspacePanelProps {
   documentId: string;
   projectContext?: ProjectWorkspacePropsContext | null;
+  readerViewControl?: ReaderViewSettingsControl | null;
   documentLanguage: string | null;
   renderKind: 'pdf' | 'ebook' | 'media';
   currentUnit: number;
@@ -237,6 +246,7 @@ interface StudioWorkspacePanelProps {
 export function StudioWorkspacePanel({
   documentId,
   projectContext = null,
+  readerViewControl = null,
   documentLanguage,
   renderKind,
   currentUnit,
@@ -2971,6 +2981,55 @@ export function StudioWorkspacePanel({
                 </Button>
               </Dialog.Close>
             </div>
+
+            {readerViewControl && (
+              <div className="flex flex-col gap-3 pb-3 border-b border-border">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold text-text">{t('reader.themeLabel')}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'light', label: t('reader.themeLight') },
+                        { id: 'sepia', label: t('reader.themeSepia') },
+                        { id: 'dark', label: t('reader.themeDark') },
+                      ] as Array<{ id: ReaderTheme; label: string }>
+                    ).map((opt) => (
+                      <Chip
+                        key={opt.id}
+                        data-testid={`studio-settings-theme-${opt.id}`}
+                        className="min-w-touch"
+                        active={readerViewControl.theme === opt.id}
+                        onClick={() => readerViewControl.onChangeTheme(opt.id)}
+                      >
+                        {opt.label}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold text-text">{t('reader.layoutLabel')}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'paginated', label: t('reader.layoutPaginated') },
+                        { id: 'scrolled', label: t('reader.layoutScrolled') },
+                      ] as Array<{ id: ReaderLayout; label: string }>
+                    ).map((opt) => (
+                      <Chip
+                        key={opt.id}
+                        data-testid={`studio-settings-layout-${opt.id}`}
+                        className="min-w-touch"
+                        active={readerViewControl.layout === opt.id}
+                        onClick={() => readerViewControl.onChangeLayout(opt.id)}
+                      >
+                        {opt.label}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-surface border border-border">
               <span

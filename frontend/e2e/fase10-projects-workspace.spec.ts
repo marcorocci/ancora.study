@@ -395,6 +395,33 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
           return;
         }
 
+        if (path === '/api/v1/projects/proj-algo-f10' && method === 'PATCH') {
+          const patch = req.postDataJSON() as {
+            title?: string;
+            description?: string;
+            clearDescription?: boolean;
+            color?: MockProject['color'];
+          };
+          const proj = projectsStore[0]!;
+          if (patch.title) {
+            proj.title = patch.title;
+          }
+          if (patch.clearDescription) {
+            proj.description = null;
+          } else if (typeof patch.description === 'string') {
+            proj.description = patch.description;
+          }
+          if (patch.color) {
+            proj.color = patch.color;
+          }
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(proj),
+          });
+          return;
+        }
+
         const sourcePatchMatch = /^\/api\/v1\/projects\/proj-algo-f10\/sources\/([^/]+)$/.exec(
           path
         );
@@ -685,14 +712,43 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
       await page.getByTestId('project-source-option-doc-slides-f10').click();
       await page.getByTestId('project-save-submit').click();
 
-      // Naviga automaticamente in /projects/proj-algo-f10 col workspace a 3 colonne!
+      // Naviga automaticamente in /projects/proj-algo-f10 col workspace a 3 colonne (senza tab ridondanti al centro!)
       await expect(page).toHaveURL(/\/projects\/proj-algo-f10/);
       await expect(page.getByTestId('reader-left-column')).toBeVisible();
-      await expect(page.getByTestId('project-center-tabs')).toBeVisible();
+      await expect(page.getByTestId('project-center-tabs')).toHaveCount(0);
       await expect(page.getByTestId('ai-desktop-sidebar')).toBeVisible();
 
       // Verifica touch target >= 44px e 0 violazioni axe-core WCAG 2.1 AA sul workspace Progetto!
       await assertTouchTargetsAndAxe(page);
+
+      // 1b. Editing stile Google Docs / Word nell'header: rinomina inline + popover colore/obiettivo
+      await page.getByTestId('project-header-title-btn').click();
+      await page.getByTestId('project-header-title-input').fill('Esame Algoritmi — Sessione Estiva');
+      await page.getByTestId('project-header-title-input').press('Enter');
+      await expect(page.getByTestId('project-header-title-btn')).toContainText(
+        'Esame Algoritmi — Sessione Estiva'
+      );
+
+      await page.getByTestId('project-header-meta-btn').click();
+      await expect(page.getByTestId('project-header-popover')).toBeVisible();
+      await assertTouchTargetsAndAxe(page);
+      await page.getByTestId('project-popover-color-green').click();
+      await page.getByTestId('project-popover-desc-input').fill('Cormen + Slide + Esercizi');
+      await page.getByTestId('project-popover-save-desc').click();
+      await expect(page.getByTestId('project-header-popover')).toHaveCount(0);
+
+      // 1c. Scorrimento verticale PDF dal selettore Opzione 4 nel footer (e presenza controlli in ⚙️)
+      await page.getByTestId('footer-layout-scrolled').click();
+      await expect(page.getByTestId('footer-layout-scrolled')).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      await expect(page.locator('[data-pdf-page="2"]')).toBeVisible();
+      await page.getByTestId('footer-layout-paginated').click();
+      await expect(page.getByTestId('footer-layout-paginated')).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
 
       // 2. Generazione Studio sul progetto e persistenza della colonna destra cambiando libro al centro
       await page.getByTestId('studio-gen-summary').click();
@@ -702,19 +758,19 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
         'Confronto Dijkstra: Manuale vs Slide'
       );
 
-      // Cambia sorgente al centro cliccando la tab di Slide Corso Algoritmi -> l'artefatto a destra NON sparisce!
-      await page.getByTestId('project-center-tab-doc-slides-f10').click();
+      // Cambia sorgente al centro cliccando Slide Corso Algoritmi nella colonna sinistra -> l'artefatto a destra NON sparisce!
+      await page.getByTestId('project-source-open-doc-slides-f10').click();
       await expect(
-        page.getByTestId('project-center-tab-doc-slides-f10')
+        page.getByTestId('project-source-open-doc-slides-f10')
       ).toHaveAttribute('aria-current', 'true');
       await expect(page.getByTestId('studio-artifact-card')).toContainText(
         'Confronto Dijkstra: Manuale vs Slide'
       );
 
       // Torna su Cormen (pagina 1) per verificare il salto cross-libro dalle citazioni del Tutor!
-      await page.getByTestId('project-center-tab-doc-cormen-f10').click();
+      await page.getByTestId('project-source-open-doc-cormen-f10').click();
       await expect(
-        page.getByTestId('project-center-tab-doc-cormen-f10')
+        page.getByTestId('project-source-open-doc-cormen-f10')
       ).toHaveAttribute('aria-current', 'true');
 
       // 3. Toggle [✓] sorgenti + Tutor Multi-Sorgente con salto cross-libro automatico!
@@ -743,7 +799,7 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
       await crossBookCitation.click();
 
       await expect(
-        page.getByTestId('project-center-tab-doc-slides-f10')
+        page.getByTestId('project-source-open-doc-slides-f10')
       ).toHaveAttribute('aria-current', 'true');
       await expect(page.getByTestId('reader-footer').locator('input[type="number"]')).toHaveValue(
         '2'
@@ -775,7 +831,8 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
       // 6. Verifica Mobile (390x844) sul workspace Progetto: touch target >= 44px e 0 violazioni axe-core
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('/projects/proj-algo-f10');
-      await expect(page.getByTestId('project-center-tabs')).toBeVisible();
+      await expect(page.getByTestId('reader-footer')).toBeVisible();
+      await expect(page.getByTestId('project-center-tabs')).toHaveCount(0);
       await assertTouchTargetsAndAxe(page);
     } finally {
       await new Promise<void>((resolve) => pdfServer.close(() => resolve()));
