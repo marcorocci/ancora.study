@@ -126,6 +126,14 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="/projects/:projectId"
+          element={
+            <Suspense fallback={<LoadingState />}>
+              <LazyReaderPage />
+            </Suspense>
+          }
+        />
+        <Route
           path="/review"
           element={
             <Suspense fallback={<LoadingState />}>

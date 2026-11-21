@@ -897,4 +897,296 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     expect(await screen.findByTestId('tutor-expanded-modal')).toBeVisible();
     expect(screen.getByTestId('ai-stream-output-modal')).toBeVisible();
   });
+
+  it('F_113_F_114_F_115_supportsMultiSourceProjectCitationsScopeUnifiedNotebookAndCrossSourceJump', async () => {
+    const projectSources = [
+      { documentId: 'doc-cormen', title: 'Introduction to Algorithms' },
+      { documentId: 'doc-slides', title: 'Slide Corso ASD' },
+      { documentId: 'doc-video', title: 'Videolezione Grafi' },
+    ];
+
+    expect(
+      parseStudioCitation('[S2 · Slide Corso ASD, p. 4]', projectSources)
+    ).toEqual({
+      kind: 'page',
+      page: 4,
+      label: 'Slide Corso ASD · p. 4',
+      sourceIndex: 2,
+      sourceDocumentId: 'doc-slides',
+      sourceTitle: 'Slide Corso ASD',
+    });
+
+    expect(
+      parseStudioCitation('[S1 · Introduction to Algorithms, § 3]', projectSources)
+    ).toEqual({
+      kind: 'section',
+      sectionIndex: 2,
+      label: 'Introduction to Algorithms · § 3',
+      sourceIndex: 1,
+      sourceDocumentId: 'doc-cormen',
+      sourceTitle: 'Introduction to Algorithms',
+    });
+
+    expect(
+      parseStudioCitation('[S3 · Videolezione Grafi, 08:15]', projectSources)
+    ).toEqual({
+      kind: 'media',
+      seconds: 495,
+      label: 'Videolezione Grafi · 08:15',
+      sourceIndex: 3,
+      sourceDocumentId: 'doc-video',
+      sourceTitle: 'Videolezione Grafi',
+    });
+
+    const user = userEvent.setup({ delay: null });
+    const jumpedCitations: ParsedStudioCitation[] = [];
+    const jumpedProjectHighlights: string[] = [];
+    const addedProjectNotes: string[] = [];
+    const savedCards: Array<{ front: string; sourceDocumentId?: string | null }> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/v1/ai/models?provider=openrouter')) {
+        return new Response(
+          JSON.stringify({
+            provider: 'openrouter',
+            models: [{ id: 'openai/gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openrouter' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.endsWith('/api/v1/projects/proj-algo/studio/artifacts') && method === 'GET') {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.endsWith('/api/v1/projects/proj-algo/studio/generate') && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          kind: string;
+          scopeMode: string;
+        };
+        expect(body.scopeMode).toBe('project_sources');
+        return new Response(
+          JSON.stringify({
+            kind: 'flashcards',
+            artifact: null,
+            proposedCards: [
+              {
+                type: 'qa',
+                front: 'Qual è la complessità di Dijkstra con heap binario?',
+                back: 'O((V + E) log V)',
+                citation: '[S2 · Slide Corso ASD, p. 4]',
+                sourceDocumentId: 'doc-slides',
+              },
+            ],
+            provider: 'openrouter',
+            model: 'openai/gpt-4o-mini',
+            responseLanguage: 'it',
+            wordCount: 320,
+            inputTokens: 210,
+            outputTokens: 95,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('{}', { status: 200 });
+    });
+
+    function ProjectHarness() {
+      const [tab, setTab] = React.useState<WorkspaceRightTab>('ai');
+      return (
+        <MemoryRouter>
+          <I18nProvider>
+            <StudioWorkspacePanel
+              documentId="doc-cormen"
+              projectContext={{
+                projectId: 'proj-algo',
+                projectTitle: 'Esame Algoritmi',
+                sources: [
+                  {
+                    documentId: 'doc-cormen',
+                    title: 'Introduction to Algorithms',
+                    author: 'Cormen',
+                    language: 'en',
+                    originalFormat: 'pdf',
+                    renderKind: 'pdf',
+                    status: 'ready',
+                    pageCount: 120,
+                    durationMs: null,
+                    hasCover: false,
+                    position: 0,
+                    aiEnabled: true,
+                    readingProgress: 0.25,
+                    addedAt: '2026-11-21T10:00:00Z',
+                  },
+                  {
+                    documentId: 'doc-slides',
+                    title: 'Slide Corso ASD',
+                    author: 'Prof. Rossi',
+                    language: 'it',
+                    originalFormat: 'pdf',
+                    renderKind: 'pdf',
+                    status: 'ready',
+                    pageCount: 30,
+                    durationMs: null,
+                    hasCover: false,
+                    position: 1,
+                    aiEnabled: true,
+                    readingProgress: 0.5,
+                    addedAt: '2026-11-21T10:01:00Z',
+                  },
+                ],
+                notebook: {
+                  projectId: 'proj-algo',
+                  highlights: [
+                    {
+                      id: 'hl-slide-1',
+                      documentId: 'doc-slides',
+                      documentTitle: 'Slide Corso ASD',
+                      renderKind: 'pdf',
+                      color: 'yellow',
+                      locator: {
+                        kind: 'pdf',
+                        page: 4,
+                        quote: { prefix: '', exact: 'Rilassamento archi', suffix: '' },
+                      },
+                      quote: 'Rilassamento archi',
+                      note: null,
+                      createdAt: '2026-11-21T10:05:00Z',
+                      updatedAt: '2026-11-21T10:05:00Z',
+                    },
+                  ],
+                  cards: [],
+                  notes: [
+                    {
+                      id: 'note-proj-1',
+                      documentId: null,
+                      documentTitle: null,
+                      projectId: 'proj-algo',
+                      body: 'Confrontare dimostrazione Cormen con le slide',
+                      createdAt: '2026-11-21T10:06:00Z',
+                      updatedAt: '2026-11-21T10:06:00Z',
+                    },
+                  ],
+                },
+                onAddProjectNote: async (body) => {
+                  addedProjectNotes.push(body);
+                },
+                onJumpToProjectHighlight: (hl) => {
+                  jumpedProjectHighlights.push(`${hl.documentId}:${hl.id}`);
+                },
+              }}
+              documentLanguage="en"
+              renderKind="pdf"
+              currentUnit={1}
+              totalUnits={120}
+              readerReadyTick={1}
+              chapterTitle="Cap. 1"
+              activeTab={tab}
+              onChangeTab={setTab}
+              externalRangePreset={null}
+              selectedQuote={null}
+              aiKeys={{
+                keys: [
+                  {
+                    provider: 'openrouter',
+                    last4: '1234',
+                    verifiedAt: '2026-11-21T08:00:00Z',
+                    updatedAt: '2026-11-21T08:00:00Z',
+                  },
+                ],
+                defaultProvider: 'openrouter',
+                defaultModel: 'openai/gpt-4o-mini',
+              }}
+              defaultResponseLanguage="ui"
+              highlights={[]}
+              notes={[]}
+              colorFilter="all"
+              onChangeColorFilter={() => {}}
+              extractUnitRangeText={async () => '[p. 1] Intro'}
+              getActiveSectionText={() => '[p. 1] Intro'}
+              onJumpCitation={(target) => jumpedCitations.push(target)}
+              onJumpToHighlight={() => {}}
+              onSaveAsNote={async () => {}}
+              onConfirmCard={async () => {}}
+              onSaveStudioCard={async (p) => {
+                savedCards.push({ front: p.front, sourceDocumentId: p.sourceDocumentId });
+              }}
+              onAddFreeNote={async () => {}}
+              onUpdateFreeNote={async () => {}}
+              onDeleteFreeNote={() => {}}
+              onUpdateHighlightNote={async () => {}}
+              onDeleteHighlight={() => {}}
+              onClose={() => {}}
+            />
+          </I18nProvider>
+        </MemoryRouter>
+      );
+    }
+
+    const React = await import('react');
+    render(<ProjectHarness />);
+
+    // 1. Generazione Mazzo Carte sull'ambito multi-sorgente «Sorgenti [✓] (2)»
+    await user.click(screen.getByTestId('studio-gen-flashcards'));
+    expect(await screen.findByTestId('studio-mode-project-sources')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await user.click(screen.getByTestId('studio-tool-confirm-generate'));
+
+    const openDeckBtn = await screen.findByTestId('studio-open-deck-modal');
+    await user.click(openDeckBtn);
+
+    // Cliccando la citazione [Slide Corso ASD · p. 4] emette anche sourceDocumentId='doc-slides'
+    const citJumpBtn = await screen.findByTestId('studio-citation-jump');
+    expect(citJumpBtn).toHaveTextContent('Slide Corso ASD · p. 4');
+    await user.click(citJumpBtn);
+    expect(jumpedCitations).toHaveLength(1);
+    expect(jumpedCitations[0]).toMatchObject({
+      kind: 'page',
+      page: 4,
+      sourceDocumentId: 'doc-slides',
+    });
+
+    // Riapre e salva la carta proposta: conserva sourceDocumentId='doc-slides'
+    await user.click(screen.getByTestId('studio-open-deck-modal'));
+    await user.click(await screen.findByTestId('studio-save-single-card'));
+    expect(savedCards).toEqual([
+      {
+        front: 'Qual è la complessità di Dijkstra con heap binario?',
+        sourceDocumentId: 'doc-slides',
+      },
+    ]);
+
+    // 2. Quaderno unificato di progetto: filtri fonte, salto sottolineatura cross-libro, nota di progetto ed export .md
+    await user.click(screen.getByTestId('studio-tab-notebook'));
+    expect(screen.getByTestId('export-project-markdown-link')).toHaveAttribute(
+      'href',
+      '/api/v1/projects/proj-algo/export.md'
+    );
+    expect(screen.getByText(/Rilassamento archi/)).toBeVisible();
+    await user.click(screen.getByText(/Rilassamento archi/));
+    expect(jumpedProjectHighlights).toEqual(['doc-slides:hl-slide-1']);
+
+    // Filtro «Solo fonte aperta» nasconde la sottolineatura di doc-slides quando è aperto doc-cormen
+    await user.click(screen.getByTestId('notebook-source-active'));
+    expect(screen.queryByText(/Rilassamento archi/)).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('notebook-source-all'));
+    expect(screen.getByText(/Rilassamento archi/)).toBeVisible();
+
+    // Aggiunta di una nota generale del progetto (default scollegato dalla singola pagina in modalità Progetto)
+    await user.type(
+      screen.getByTestId('notebook-free-note-input'),
+      'Ripassare teorema fondamentale prima dello scritto'
+    );
+    await user.click(screen.getByRole('button', { name: /Aggiungi nota/i }));
+    expect(addedProjectNotes).toEqual(['Ripassare teorema fondamentale prima dello scritto']);
+  });
 });

@@ -49,6 +49,24 @@ public class AiActionStreamService {
     private static final java.util.regex.Pattern VALID_IMAGE_DATA_URL =
             java.util.regex.Pattern.compile("^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\\r\\n]+$");
 
+    public record ProjectTutorContext(
+            String projectTitle,
+            UUID primaryDocumentId,
+            String primaryLanguage,
+            String rangeLabel,
+            String assembledText
+    ) {
+    }
+
+    public interface ProjectTutorContextProvider {
+        ProjectTutorContext resolveProjectTutorContext(
+                UUID userId,
+                UUID projectId,
+                String scopeMode,
+                String query
+        );
+    }
+
     private final AiKeyAndUsageService keyService;
     private final JdbcTemplate jdbcTemplate;
     private final UserRepository userRepository;
@@ -56,6 +74,7 @@ public class AiActionStreamService {
     private final DocumentRepository documentRepository;
     private final AiProperties aiProperties;
     private final ObjectMapper objectMapper;
+    private final java.util.Optional<ProjectTutorContextProvider> projectTutorProvider;
     private final ExecutorService sseTasks = Executors.newVirtualThreadPerTaskExecutor();
 
     public AiActionStreamService(
@@ -65,7 +84,8 @@ public class AiActionStreamService {
             UserSettingsRepository settingsRepository,
             DocumentRepository documentRepository,
             AiProperties aiProperties,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            java.util.Optional<ProjectTutorContextProvider> projectTutorProvider
     ) {
         this.keyService = keyService;
         this.jdbcTemplate = jdbcTemplate;
@@ -74,6 +94,7 @@ public class AiActionStreamService {
         this.documentRepository = documentRepository;
         this.aiProperties = aiProperties;
         this.objectMapper = objectMapper;
+        this.projectTutorProvider = projectTutorProvider;
     }
 
     @Transactional(readOnly = true)
@@ -123,7 +144,39 @@ public class AiActionStreamService {
 
     public SseEmitter streamAction(UUID userId, AiDtos.AiActionRequest request) {
         String action = validateAction(request.action());
-        DocumentEntity doc = loadOwnedDoc(userId, request.documentId());
+        boolean projectMultiSource = request.projectId() != null
+                && request.projectScopeMode() != null
+                && !request.projectScopeMode().isBlank();
+
+        DocumentEntity doc = null;
+        if (request.documentId() != null) {
+            doc = loadOwnedDoc(userId, request.documentId());
+        } else if (!projectMultiSource) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "document-required",
+                    "Contenuto richiesto",
+                    "Specifica il documento o il progetto su cui eseguire l'azione AI."
+            );
+        }
+
+        ProjectTutorContext projCtx = null;
+        if (projectMultiSource) {
+            ProjectTutorContextProvider provider = projectTutorProvider.orElseThrow(() ->
+                    new ApiProblemException(
+                            HttpStatus.BAD_REQUEST,
+                            "project-ai-unavailable",
+                            "Contesto progetto non disponibile",
+                            "Il servizio multi-sorgente non è disponibile."
+                    ));
+            projCtx = provider.resolveProjectTutorContext(
+                    userId,
+                    request.projectId(),
+                    request.projectScopeMode(),
+                    request.question()
+            );
+        }
+
         UserEntity user = userRepository.findById(userId).orElseThrow();
         UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
         AiKeyAndUsageService.ResolvedKey resolved =
@@ -132,8 +185,12 @@ public class AiActionStreamService {
         String normalizedImageDataUrl = normalizeImageDataUrl(request.imageDataUrl());
         boolean hasImageSnip = normalizedImageDataUrl != null;
 
-        boolean chapterAction = "chapter_summary".equals(action) || "chapter_questions".equals(action);
-        if (!chapterAction && !hasImageSnip && (request.selection() == null || request.selection().isBlank())) {
+        boolean chapterAction = !projectMultiSource
+                && ("chapter_summary".equals(action) || "chapter_questions".equals(action));
+        if (!chapterAction
+                && !projectMultiSource
+                && !hasImageSnip
+                && (request.selection() == null || request.selection().isBlank())) {
             throw new ApiProblemException(
                     HttpStatus.BAD_REQUEST,
                     "selection-required",
@@ -150,11 +207,14 @@ public class AiActionStreamService {
             );
         }
 
+        String contentLanguage = projectMultiSource && projCtx != null
+                ? projCtx.primaryLanguage()
+                : (doc != null ? doc.getLanguage() : null);
         String replyLang = AiContextTextSplitter.resolveReplyLanguage(
                 request.responseLanguage(),
                 settings != null ? settings.getAiResponseLanguage() : null,
                 user.getLocale(),
-                doc.getLanguage()
+                contentLanguage
         );
         String targetLang = AiContextTextSplitter.firstPresent(
                 request.targetLanguage(),
@@ -162,13 +222,24 @@ public class AiActionStreamService {
                 replyLang
         );
 
+        UUID recordedDocId = doc != null
+                ? doc.getId()
+                : (projCtx != null ? projCtx.primaryDocumentId() : null);
+        String contextTitle = projectMultiSource && projCtx != null
+                ? projCtx.projectTitle() + " (Progetto multi-sorgente)"
+                : (doc != null ? doc.getTitle() : "Progetto");
+
         List<String> slices;
         String boundedCtx;
         String shownPassage;
         String effectiveSelection = (request.selection() != null && !request.selection().isBlank())
                 ? request.selection().trim()
-                : "[Ritaglio visivo]";
-        if (chapterAction) {
+                : (projectMultiSource && projCtx != null ? projCtx.rangeLabel() : "[Ritaglio visivo]");
+        if (projectMultiSource && projCtx != null) {
+            slices = List.of();
+            boundedCtx = projCtx.assembledText();
+            shownPassage = projCtx.rangeLabel();
+        } else if (chapterAction && doc != null) {
             String fullChapter = resolveBoundedChapterText(request.chapterText(), doc);
             slices = AiContextTextSplitter.chunkChapterByWords(fullChapter, aiProperties.chapterChunkWords());
             String title = AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle());
@@ -196,6 +267,7 @@ public class AiActionStreamService {
         emitter.onError(err -> aborted.set(true));
 
         int chunkCount = chapterAction ? Math.max(1, slices.size()) : 1;
+        boolean multiSourceFlag = projectMultiSource;
 
         sseTasks.submit(() -> {
             int inTokens = 0;
@@ -218,7 +290,7 @@ public class AiActionStreamService {
                     for (int idx = 0; idx < slices.size(); idx++) {
                         if (aborted.get()) {
                             keyService.recordRequest(
-                                    reqId, userId, doc.getId(), action,
+                                    reqId, userId, recordedDocId, action,
                                     resolved.provider().providerId(), resolved.model(),
                                     inTokens, outTokens, null, "stopped"
                             );
@@ -243,15 +315,15 @@ public class AiActionStreamService {
                     promptSpec = buildChapterPrompt(
                             action,
                             String.join("\n\n---\n\n", summaries),
-                            AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle()),
+                            AiContextTextSplitter.firstPresent(request.chapterTitle(), contextTitle),
                             replyLang,
                             resolved.model()
                     );
                 } else if (chapterAction) {
                     promptSpec = buildChapterPrompt(
                             action,
-                            slices.isEmpty() ? doc.getTitle() : slices.getFirst(),
-                            AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle()),
+                            slices.isEmpty() ? contextTitle : slices.getFirst(),
+                            AiContextTextSplitter.firstPresent(request.chapterTitle(), contextTitle),
                             replyLang,
                             resolved.model()
                     );
@@ -264,8 +336,9 @@ public class AiActionStreamService {
                             normalizedImageDataUrl,
                             targetLang,
                             replyLang,
-                            doc.getTitle(),
-                            resolved.model()
+                            contextTitle,
+                            resolved.model(),
+                            multiSourceFlag
                     );
                 }
 
@@ -294,7 +367,7 @@ public class AiActionStreamService {
 
                 if (!outcome.stopped() && !aborted.get() && emittedChars.get() == 0) {
                     keyService.recordRequest(
-                            reqId, userId, doc.getId(), action,
+                            reqId, userId, recordedDocId, action,
                             resolved.provider().providerId(), resolved.model(),
                             inTokens, outTokens, null, "failed"
                     );
@@ -309,7 +382,7 @@ public class AiActionStreamService {
                 String status = (outcome.stopped() || aborted.get()) ? "stopped" : "succeeded";
 
                 keyService.recordRequest(
-                        reqId, userId, doc.getId(), action,
+                        reqId, userId, recordedDocId, action,
                         resolved.provider().providerId(), resolved.model(),
                         inTokens, outTokens, null, status
                 );
@@ -320,21 +393,21 @@ public class AiActionStreamService {
                 }
             } catch (AiStreamCancelledException stopEx) {
                 keyService.recordRequest(
-                        reqId, userId, doc.getId(), action,
+                        reqId, userId, recordedDocId, action,
                         resolved.provider().providerId(), resolved.model(),
                         inTokens, outTokens, null, "stopped"
                 );
                 finishEmitter(emitter);
             } catch (ApiProblemException apiEx) {
                 keyService.recordRequest(
-                        reqId, userId, doc.getId(), action,
+                        reqId, userId, recordedDocId, action,
                         resolved.provider().providerId(), resolved.model(),
                         inTokens, outTokens, null, "failed"
                 );
                 sendErrorEvent(emitter, apiEx.getCode(), LogSanitizer.sanitizeText(apiEx.getMessage()));
             } catch (Exception ex) {
                 keyService.recordRequest(
-                        reqId, userId, doc.getId(), action,
+                        reqId, userId, recordedDocId, action,
                         resolved.provider().providerId(), resolved.model(),
                         inTokens, outTokens, null, "failed"
                 );
@@ -485,11 +558,16 @@ public class AiActionStreamService {
             String targetLang,
             String replyLang,
             String docTitle,
-            String model
+            String model,
+            boolean multiSource
     ) {
         String langName = AiContextTextSplitter.langLabel("translate".equals(action) ? targetLang : replyLang);
         boolean hasImage = imageDataUrl != null && !imageDataUrl.isBlank();
-        String sys = "Sei il Tutor universitario di Ancora: dai del tu, spiega con chiarezza rigorosa e intuitiva rimanendo fedele al libro. "
+        String multiRule = multiSource
+                ? "Stai ragionando su più sorgenti dello stesso progetto di studio: cita SEMPRE ogni fonte usando il suo marcatore esatto tra parentesi quadre (es. [S1 · Titolo, p. X]). "
+                : "";
+        String sys = "Sei il Tutor universitario di Ancora: dai del tu, spiega con chiarezza rigorosa e intuitiva rimanendo fedele alle fonti fornite. "
+                + multiRule
                 + "Quando scrivi formule, simboli o equazioni matematiche usa SEMPRE la sintassi LaTeX standard ($...$ in linea e $$...$$ per blocchi di equazioni). "
                 + "Rispondi solo in " + langName + ".";
 
@@ -501,23 +579,23 @@ public class AiActionStreamService {
                 default -> "Analizza e spiega passo-passo la formula matematica, il teorema, la figura o lo pseudocodice mostrato nel ritaglio visivo allegato, chiarendo il significato di ogni simbolo.";
             };
             String usr = userInstruction
-                    + "\n\nLibro: " + docTitle
+                    + "\n\nFonte / Progetto: " + docTitle
                     + "\nRiferimento: " + selection
                     + (!boundedCtx.isBlank() && !boundedCtx.equals(selection)
-                    ? "\nContesto testuale della pagina (utile per la notazione dei simboli):\n" + boundedCtx
+                    ? "\nContesto testuale (utile per la notazione dei simboli e il confronto tra fonti):\n" + boundedCtx
                     : "");
             return new AiProvider.AiPromptSpec(model, sys, usr, imageDataUrl, 4096, 0.25);
         }
 
         String verb = switch (action) {
-            case "explain" -> "Spiega passo-passo il senso, i concetti chiave ed eventuali formule di questo brano:";
-            case "summarize" -> "Sintetizza in pochi punti chiari questo brano:";
+            case "explain" -> "Spiega passo-passo il senso, i concetti chiave ed eventuali formule a partire dalle fonti qui sotto:";
+            case "summarize" -> "Sintetizza in pochi punti chiari i contenuti qui sotto:";
             case "translate" -> "Traduci fedelmente in " + langName + " questo brano:";
-            case "ask" -> "Rispondi a «" + question.trim() + "» a partire da questo brano:";
+            case "ask" -> "Rispondi a «" + question.trim() + "» basandoti sulle fonti qui sotto:";
             default -> "Commenta questo brano:";
         };
-        String usr = verb + "\n\nLibro: " + docTitle + "\nSelezione:\n«" + selection + "»"
-                + (!boundedCtx.isBlank() && !boundedCtx.equals(selection) ? "\n\nContesto vicino:\n" + boundedCtx : "");
+        String usr = verb + "\n\nFonte / Progetto: " + docTitle + "\nAmbito:\n«" + selection + "»"
+                + (!boundedCtx.isBlank() && !boundedCtx.equals(selection) ? "\n\nPassaggi delle sorgenti:\n" + boundedCtx : "");
         return new AiProvider.AiPromptSpec(model, sys, usr, null, 4096, 0.3);
     }
 

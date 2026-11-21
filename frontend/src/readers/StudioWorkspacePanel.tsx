@@ -39,6 +39,15 @@ import {
   type NoteItem,
 } from '../lib/annotationsApi';
 import {
+  buildProjectMarkdownExportUrl,
+  deleteProjectStudioArtifactApi,
+  fetchProjectStudioArtifactsApi,
+  generateProjectStudioArtifactApi,
+  type ProjectHighlightItem,
+  type ProjectNotebookDto,
+  type ProjectSourceItem,
+} from '../lib/projectsApi';
+import {
   type CardFormatOption,
   countStudioWords,
   deleteStudioArtifactApi,
@@ -156,8 +165,18 @@ function readStoredStudioToolPrefs(): StoredStudioToolPrefs {
   }
 }
 
+export interface ProjectWorkspacePropsContext {
+  projectId: string;
+  projectTitle: string;
+  sources: ProjectSourceItem[];
+  notebook: ProjectNotebookDto;
+  onAddProjectNote: (body: string) => Promise<void>;
+  onJumpToProjectHighlight: (hl: ProjectHighlightItem) => void;
+}
+
 interface StudioWorkspacePanelProps {
   documentId: string;
+  projectContext?: ProjectWorkspacePropsContext | null;
   documentLanguage: string | null;
   renderKind: 'pdf' | 'ebook' | 'media';
   currentUnit: number;
@@ -194,6 +213,7 @@ interface StudioWorkspacePanelProps {
     front: string;
     back: string;
     citation: string;
+    sourceDocumentId?: string | null;
   }) => Promise<void>;
   onUpdateCard?: (card: CardItem, front: string, back: string) => Promise<void>;
   onDeleteCard?: (cardId: string) => void;
@@ -216,6 +236,7 @@ interface StudioWorkspacePanelProps {
  */
 export function StudioWorkspacePanel({
   documentId,
+  projectContext = null,
   documentLanguage,
   renderKind,
   currentUnit,
@@ -277,8 +298,10 @@ export function StudioWorkspacePanel({
   );
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
 
-  // --- Stato Ambito AI (configurabile nel modale strumento) + Cache anti-refresh (F-101, NF-46) ---
-  const [rangeMode, setRangeMode] = useState<StudioRangeMode>('page');
+  // --- Stato Ambito AI (configurabile nel modale strumento) + Cache anti-refresh (F-101, F-115, NF-46) ---
+  const [rangeMode, setRangeMode] = useState<StudioRangeMode>(() =>
+    projectContext ? 'project_sources' : 'page'
+  );
   const [rangeFrom, setRangeFrom] = useState<number>(() => Math.max(1, currentUnit));
   const [rangeTo, setRangeTo] = useState<number>(() => Math.max(1, currentUnit));
   const [chapterPresetTitle, setChapterPresetTitle] = useState<string | null>(null);
@@ -288,8 +311,10 @@ export function StudioWorkspacePanel({
   const hasExtractedTextRef = useRef<boolean>(false);
   const sharedRangeCacheRef = useRef<Map<string, string>>(new Map());
 
-  // --- Stato Ambito dedicato al Tutor (Pillola Contesto stile NotebookLM, F-108, NF-46) ---
-  const [tutorRangeMode, setTutorRangeMode] = useState<TutorScopeMode>('page');
+  // --- Stato Ambito dedicato al Tutor (Pillola Contesto stile NotebookLM, F-108, F-114, NF-46) ---
+  const [tutorRangeMode, setTutorRangeMode] = useState<TutorScopeMode>(() =>
+    projectContext ? 'project_sources' : 'page'
+  );
   const [tutorRangeFrom, setTutorRangeFrom] = useState<number>(() => Math.max(1, currentUnit));
   const [tutorRangeTo, setTutorRangeTo] = useState<number>(() => Math.max(1, currentUnit));
   const [tutorChapterTitle, setTutorChapterTitle] = useState<string | null>(null);
@@ -316,10 +341,11 @@ export function StudioWorkspacePanel({
   const [summarySavedIds, setSummarySavedIds] = useState<Record<string, boolean>>({});
   const [quizAnswers, setQuizAnswers] = useState<Record<string, Record<string, number>>>({});
 
-  // --- Stato Quaderno Inline: Filtri, Carte e Note contestuali (F-107) ---
+  // --- Stato Quaderno Inline: Filtri, Carte e Note contestuali (F-107, F-113) ---
   const [notebookSectionFilter, setNotebookSectionFilter] = useState<NotebookSectionFilter>('all');
+  const [notebookSourceFilter, setNotebookSourceFilter] = useState<'all' | 'active'>('all');
   const [onlyCurrentPage, setOnlyCurrentPage] = useState(false);
-  const [attachNoteToCurrentUnit, setAttachNoteToCurrentUnit] = useState(true);
+  const [attachNoteToCurrentUnit, setAttachNoteToCurrentUnit] = useState(() => !projectContext);
   const [freeNoteDraft, setFreeNoteDraft] = useState('');
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingNoteBody, setEditingNoteBody] = useState('');
@@ -431,15 +457,49 @@ export function StudioWorkspacePanel({
     }
   }, [activeChapterRange, currentUnit, renderKind, tutorPinnedChapter, tutorRangeMode]);
 
-  // Caricamento iniziale non bloccante degli artefatti salvati (F-106, NF-26)
+  const aiEnabledProjectSources = useMemo(
+    () => (projectContext ? projectContext.sources.filter((s) => s.aiEnabled) : []),
+    [projectContext]
+  );
+
+  const citationSources = useMemo(() => {
+    if (!projectContext) {
+      return undefined;
+    }
+    const enabled = aiEnabledProjectSources.map((s) => ({
+      documentId: s.documentId,
+      title: s.title,
+    }));
+    const rest = projectContext.sources
+      .filter((s) => !s.aiEnabled)
+      .map((s) => ({ documentId: s.documentId, title: s.title }));
+    return [...enabled, ...rest];
+  }, [aiEnabledProjectSources, projectContext]);
+
+  // Caricamento iniziale non bloccante degli artefatti salvati (F-106, F-115, NF-26)
   useEffect(() => {
+    lastExtractedKeyRef.current = '';
+    hasExtractedTextRef.current = false;
+  }, [documentId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    sharedRangeCacheRef.current.clear();
+    if (projectContext?.projectId) {
+      fetchProjectStudioArtifactsApi(projectContext.projectId)
+        .then((items) => {
+          if (!cancelled) {
+            setArtifacts(items);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
     if (!documentId) {
       return;
     }
-    let cancelled = false;
-    lastExtractedKeyRef.current = '';
-    hasExtractedTextRef.current = false;
-    sharedRangeCacheRef.current.clear();
     fetchStudioArtifactsApi(documentId)
       .then((items) => {
         if (!cancelled) {
@@ -450,7 +510,7 @@ export function StudioWorkspacePanel({
     return () => {
       cancelled = true;
     };
-  }, [documentId]);
+  }, [documentId, projectContext?.projectId]);
 
   const computeScopeMeta = useCallback(
     (
@@ -464,6 +524,26 @@ export function StudioWorkspacePanel({
       apiEnd: number | null;
       guardrailError: string | null;
     } => {
+      if (mode === 'project_sources') {
+        return {
+          label: t('projects.modeProjectSources', {
+            count: String(aiEnabledProjectSources.length),
+          }),
+          apiStart: null,
+          apiEnd: null,
+          guardrailError:
+            aiEnabledProjectSources.length === 0 ? t('studio.emptyRangeHint') : null,
+        };
+      }
+      if (mode === 'project_highlights') {
+        return {
+          label: t('projects.modeProjectHighlights'),
+          apiStart: null,
+          apiEnd: null,
+          guardrailError:
+            aiEnabledProjectSources.length === 0 ? t('studio.emptyRangeHint') : null,
+        };
+      }
       if (mode === 'highlights') {
         return {
           label: t('studio.modeHighlights', { count: highlights.length }),
@@ -539,7 +619,7 @@ export function StudioWorkspacePanel({
             : null,
       };
     },
-    [currentUnit, highlights.length, renderKind, t]
+    [aiEnabledProjectSources.length, currentUnit, highlights.length, renderKind, t]
   );
 
   const computedRangeMeta = useMemo(
@@ -555,6 +635,14 @@ export function StudioWorkspacePanel({
   // Estrazione reattiva del testo del solo range selezionato (NF-46):
   // indipendente da activeTab e dotata di cache per azzerare glitch al cambio scheda!
   useEffect(() => {
+    if (
+      rangeMode === 'project_sources' ||
+      rangeMode === 'project_highlights' ||
+      !documentId
+    ) {
+      setExtractingRange(false);
+      return;
+    }
     if (computedRangeMeta.guardrailError) {
       lastExtractedKeyRef.current = '';
       hasExtractedTextRef.current = false;
@@ -705,6 +793,14 @@ export function StudioWorkspacePanel({
 
   // Estrazione dedicata per il Tutor solo quando l'utente ha scelto un ambito diverso da Studio (es. Capitolo / Intervallo / Sottolineature)
   useEffect(() => {
+    if (
+      tutorRangeMode === 'project_sources' ||
+      tutorRangeMode === 'project_highlights' ||
+      !documentId
+    ) {
+      setTutorCustomExtracting(false);
+      return;
+    }
     if (tutorSharesStudioExtraction) {
       setTutorCustomExtracting(false);
       return;
@@ -812,6 +908,12 @@ export function StudioWorkspacePanel({
 
   const handleSelectTutorMode = useCallback(
     (nextMode: TutorScopeMode) => {
+      if (nextMode === 'project_sources' || nextMode === 'project_highlights') {
+        setTutorPinnedChapter(false);
+        setTutorChapterTitle(null);
+        setTutorRangeMode(nextMode);
+        return;
+      }
       if (nextMode === 'page') {
         setTutorPinnedChapter(false);
         setTutorChapterTitle(null);
@@ -874,16 +976,20 @@ export function StudioWorkspacePanel({
       totalUnits,
       highlightsCount: highlights.length,
       activeChapterRange,
+      projectId: projectContext?.projectId ?? null,
+      projectAiEnabledCount: aiEnabledProjectSources.length,
       onSelectMode: handleSelectTutorMode,
       onChangeRange: handleChangeTutorRange,
     }),
     [
       activeChapterRange,
       activeTutorGuardrailError,
+      aiEnabledProjectSources.length,
       effectiveTutorExtracting,
       handleChangeTutorRange,
       handleSelectTutorMode,
       highlights.length,
+      projectContext?.projectId,
       renderKind,
       totalUnits,
       tutorRangeFrom,
@@ -943,12 +1049,21 @@ export function StudioWorkspacePanel({
     });
   }, []);
 
+  const isProjectStudioScope =
+    Boolean(projectContext) &&
+    (rangeMode === 'project_sources' || rangeMode === 'project_highlights');
+
   // Generazione asincrona in background stile NotebookLM:
   // chiude subito il modale, mostra l'elemento in elaborazione tra i Materiali generati
   // e lo rende cliccabile al completamento senza aprire automaticamente la vista ampia.
   const handleGenerateStudioTool = useCallback(
     async (kind: StudioToolKind) => {
-      if (!hasAnyKey || !activeProvider || activeGuardrailError || rangeWordCount === 0) {
+      if (
+        !hasAnyKey ||
+        !activeProvider ||
+        activeGuardrailError ||
+        (!isProjectStudioScope && rangeWordCount === 0)
+      ) {
         return;
       }
 
@@ -976,30 +1091,55 @@ export function StudioWorkspacePanel({
       ]);
 
       try {
-        const res = await generateStudioArtifactApi(
-          documentId,
-          {
-            kind,
-            rangeMode: rangeModeSnapshot,
-            rangeLabel: rangeLabelSnapshot,
-            rangeStart: apiStartSnapshot,
-            rangeEnd: apiEndSnapshot,
-            rangeText: rangeTextSnapshot,
-            responseLanguage: replyLangSnapshot,
-            provider: providerSnapshot,
-            model: modelSnapshot,
-            options: {
-              summaryStyle: prefsSnapshot.summaryStyle,
-              mindmapDepth: prefsSnapshot.mindmapDepth,
-              cardCount: prefsSnapshot.cardCount,
-              cardFormat: prefsSnapshot.cardFormat,
-              questionCount: prefsSnapshot.questionCount,
-              quizDifficulty: prefsSnapshot.quizDifficulty,
-              focusPrompt: focusSnapshot,
-            },
-          },
-          controller.signal
-        );
+        const res =
+          projectContext &&
+          (rangeModeSnapshot === 'project_sources' ||
+            rangeModeSnapshot === 'project_highlights')
+            ? await generateProjectStudioArtifactApi(
+                projectContext.projectId,
+                {
+                  kind,
+                  scopeMode: rangeModeSnapshot,
+                  rangeLabel: rangeLabelSnapshot,
+                  responseLanguage: replyLangSnapshot,
+                  provider: providerSnapshot,
+                  model: modelSnapshot,
+                  options: {
+                    summaryStyle: prefsSnapshot.summaryStyle,
+                    mindmapDepth: prefsSnapshot.mindmapDepth,
+                    cardCount: prefsSnapshot.cardCount,
+                    cardFormat: prefsSnapshot.cardFormat,
+                    questionCount: prefsSnapshot.questionCount,
+                    quizDifficulty: prefsSnapshot.quizDifficulty,
+                    focusPrompt: focusSnapshot,
+                  },
+                },
+                controller.signal
+              )
+            : await generateStudioArtifactApi(
+                documentId,
+                {
+                  kind,
+                  rangeMode: rangeModeSnapshot,
+                  rangeLabel: rangeLabelSnapshot,
+                  rangeStart: apiStartSnapshot,
+                  rangeEnd: apiEndSnapshot,
+                  rangeText: rangeTextSnapshot,
+                  responseLanguage: replyLangSnapshot,
+                  provider: providerSnapshot,
+                  model: modelSnapshot,
+                  options: {
+                    summaryStyle: prefsSnapshot.summaryStyle,
+                    mindmapDepth: prefsSnapshot.mindmapDepth,
+                    cardCount: prefsSnapshot.cardCount,
+                    cardFormat: prefsSnapshot.cardFormat,
+                    questionCount: prefsSnapshot.questionCount,
+                    quizDifficulty: prefsSnapshot.quizDifficulty,
+                    focusPrompt: focusSnapshot,
+                  },
+                },
+                controller.signal
+              );
 
         if (controller.signal.aborted) {
           return;
@@ -1033,7 +1173,9 @@ export function StudioWorkspacePanel({
       extractedRangeText,
       focusDraft,
       hasAnyKey,
+      isProjectStudioScope,
       overrideReplyLang,
+      projectContext,
       rangeMode,
       rangeWordCount,
       t,
@@ -1042,6 +1184,7 @@ export function StudioWorkspacePanel({
   );
 
   const handleDeleteArtifact = async (artifactId: string) => {
+    const target = artifacts.find((a) => a.id === artifactId);
     setArtifacts((prev) => prev.filter((a) => a.id !== artifactId));
     setUnreadArtifactIds((prev) => {
       if (!prev[artifactId]) {
@@ -1055,7 +1198,14 @@ export function StudioWorkspacePanel({
       setOpenViewer(null);
     }
     try {
-      await deleteStudioArtifactApi(documentId, artifactId);
+      if (target?.projectId || projectContext?.projectId) {
+        await deleteProjectStudioArtifactApi(
+          target?.projectId ?? projectContext!.projectId,
+          artifactId
+        );
+      } else {
+        await deleteStudioArtifactApi(documentId, artifactId);
+      }
     } catch {
       // Mantiene rimozione ottimistica
     }
@@ -1070,11 +1220,13 @@ export function StudioWorkspacePanel({
     setProposedDeckUnread(false);
     setOpenViewer(null);
     for (const card of snapshot) {
+      const parsedCit = parseStudioCitation(card.citation, citationSources);
       await onSaveStudioCard({
         type: card.type === 'cloze' ? 'cloze' : 'qa',
         front: card.front,
         back: card.back,
         citation: card.citation,
+        sourceDocumentId: card.sourceDocumentId ?? parsedCit?.sourceDocumentId,
       });
     }
     setSavedAllCount(snapshot.length);
@@ -1086,11 +1238,13 @@ export function StudioWorkspacePanel({
       const chosen = answers[q.id];
       if (typeof chosen === 'number' && chosen !== q.correctIndex) {
         const rightAnswer = q.options[q.correctIndex] ?? '';
+        const parsedCit = parseStudioCitation(q.citation, citationSources);
         cardsFromMistakes.push({
           type: 'qa',
           front: q.question,
           back: `${rightAnswer}${q.explanation ? ` — ${q.explanation}` : ''}`,
           citation: q.citation,
+          sourceDocumentId: parsedCit?.sourceDocumentId ?? null,
         });
       }
     }
@@ -1118,6 +1272,10 @@ export function StudioWorkspacePanel({
       return;
     }
     setFreeNoteDraft('');
+    if (projectContext && (!attachNoteToCurrentUnit || !documentId)) {
+      await projectContext.onAddProjectNote(trimmed);
+      return;
+    }
     const alreadyPrefixed = /^\[(?:p\.|pag\.|page|§|\d{1,2}:\d{2})/i.test(trimmed);
     const finalBody =
       attachNoteToCurrentUnit && !alreadyPrefixed
@@ -1126,51 +1284,120 @@ export function StudioWorkspacePanel({
     await onAddFreeNote(finalBody);
   };
 
-  const activeBookCards = useMemo(
-    () => cards.filter((c) => !c.deletedAt),
-    [cards]
-  );
+  const baseNotebookHighlights = useMemo<
+    Array<HighlightItem & { documentTitle?: string; renderKind?: 'pdf' | 'ebook' | 'media' }>
+  >(() => {
+    if (!projectContext) {
+      return highlights;
+    }
+    const items = projectContext.notebook.highlights.map((h) => ({
+      id: h.id,
+      documentId: h.documentId,
+      documentTitle: h.documentTitle,
+      renderKind: h.renderKind,
+      color: h.color,
+      locator: h.locator,
+      quote: h.quote,
+      note: h.note ?? null,
+      createdAt: h.createdAt,
+      updatedAt: h.updatedAt,
+    }));
+    if (notebookSourceFilter === 'active' && documentId) {
+      return items.filter((h) => h.documentId === documentId);
+    }
+    return items;
+  }, [documentId, highlights, notebookSourceFilter, projectContext]);
+
+  const activeBookCards = useMemo(() => {
+    const raw = projectContext ? projectContext.notebook.cards : cards;
+    const valid = raw.filter((c) => !c.deletedAt);
+    if (projectContext && notebookSourceFilter === 'active' && documentId) {
+      return valid.filter((c) => c.documentId === documentId);
+    }
+    return valid;
+  }, [cards, documentId, notebookSourceFilter, projectContext]);
+
+  const baseNotebookNotes = useMemo<
+    Array<NoteItem & { documentTitle?: string | null; projectId?: string | null }>
+  >(() => {
+    if (!projectContext) {
+      return notes;
+    }
+    const mapped = projectContext.notebook.notes.map((n) => ({
+      id: n.id,
+      documentId: n.documentId ?? '',
+      documentTitle: n.documentTitle ?? null,
+      projectId: n.projectId ?? null,
+      body: n.body,
+      createdAt: n.createdAt,
+      updatedAt: n.updatedAt,
+    }));
+    if (notebookSourceFilter === 'active' && documentId) {
+      return mapped.filter((n) => n.documentId === documentId);
+    }
+    return mapped;
+  }, [documentId, notebookSourceFilter, notes, projectContext]);
 
   const filteredHighlights = useMemo(() => {
-    return highlights.filter((h) => {
+    return baseNotebookHighlights.filter((h) => {
       if (colorFilter !== 'all' && h.color !== colorFilter) {
         return false;
       }
-      if (onlyCurrentPage && !doesLocatorMatchCurrentUnit(h.locator, renderKind, currentUnit)) {
-        return false;
+      if (onlyCurrentPage) {
+        if (projectContext && documentId && h.documentId !== documentId) {
+          return false;
+        }
+        if (!doesLocatorMatchCurrentUnit(h.locator, renderKind, currentUnit)) {
+          return false;
+        }
       }
       return true;
     });
-  }, [colorFilter, currentUnit, highlights, onlyCurrentPage, renderKind]);
+  }, [
+    baseNotebookHighlights,
+    colorFilter,
+    currentUnit,
+    documentId,
+    onlyCurrentPage,
+    projectContext,
+    renderKind,
+  ]);
 
   const filteredCards = useMemo(() => {
     if (!onlyCurrentPage) {
       return activeBookCards;
     }
-    return activeBookCards.filter((c) =>
-      doesLocatorMatchCurrentUnit(c.locator, renderKind, currentUnit)
-    );
-  }, [activeBookCards, currentUnit, onlyCurrentPage, renderKind]);
+    return activeBookCards.filter((c) => {
+      if (projectContext && documentId && c.documentId !== documentId) {
+        return false;
+      }
+      return doesLocatorMatchCurrentUnit(c.locator, renderKind, currentUnit);
+    });
+  }, [activeBookCards, currentUnit, documentId, onlyCurrentPage, projectContext, renderKind]);
 
   const enrichedNotes = useMemo(
     () =>
-      notes.map((n) => ({
+      baseNotebookNotes.map((n) => ({
         note: n,
         ...extractNoteContextCitation(n.body),
       })),
-    [notes]
+    [baseNotebookNotes]
   );
 
   const filteredNotes = useMemo(() => {
     if (!onlyCurrentPage) {
       return enrichedNotes;
     }
-    return enrichedNotes.filter((item) =>
-      doesCitationMatchCurrentUnit(item.citation, renderKind, currentUnit)
-    );
-  }, [currentUnit, enrichedNotes, onlyCurrentPage, renderKind]);
+    return enrichedNotes.filter((item) => {
+      if (projectContext && documentId && item.note.documentId !== documentId) {
+        return false;
+      }
+      return doesCitationMatchCurrentUnit(item.citation, renderKind, currentUnit);
+    });
+  }, [currentUnit, documentId, enrichedNotes, onlyCurrentPage, projectContext, renderKind]);
 
-  const totalNotebookCount = highlights.length + activeBookCards.length + notes.length;
+  const totalNotebookCount =
+    baseNotebookHighlights.length + activeBookCards.length + baseNotebookNotes.length;
 
   const currentModeLabel =
     renderKind === 'pdf'
@@ -1193,10 +1420,15 @@ export function StudioWorkspacePanel({
         : t('studio.toMinuteLabel');
 
   const isInitialBootPending =
-    rangeMode === 'page' && rangeWordCount === 0 && (extractingRange || totalUnits === 0);
+    !isProjectStudioScope &&
+    rangeMode === 'page' &&
+    rangeWordCount === 0 &&
+    (extractingRange || totalUnits === 0);
   const gridButtonsDisabled = !hasAnyKey || isInitialBootPending;
   const confirmGenerateDisabled =
-    !hasAnyKey || extractingRange || Boolean(activeGuardrailError) || rangeWordCount === 0;
+    !hasAnyKey ||
+    Boolean(activeGuardrailError) ||
+    (!isProjectStudioScope && (extractingRange || rangeWordCount === 0));
 
   const totalMaterialsCount =
     pendingJobs.length + (proposedDeck.length > 0 ? 1 : 0) + artifacts.length;
@@ -1492,7 +1724,9 @@ export function StudioWorkspacePanel({
         {totalMaterialsCount > 0 ? (
           <section data-testid="studio-materials-list" className="flex flex-col gap-1.5 shrink-0">
             <span className="text-xs font-semibold text-text-muted">
-              {t('studio.artifactsHeading', { count: totalMaterialsCount })}
+              {projectContext
+                ? t('projects.projectArtifactsHeading', { count: totalMaterialsCount })
+                : t('studio.artifactsHeading', { count: totalMaterialsCount })}
             </span>
 
             {pendingJobs.map((job) => {
@@ -1682,10 +1916,12 @@ export function StudioWorkspacePanel({
           onClearSelection={onClearSelection}
           activeSnip={activeSnip}
           onClearSnip={onClearSnip}
-          onStartSnip={renderKind === 'pdf' ? onStartSnip : undefined}
+          onStartSnip={renderKind === 'pdf' && Boolean(documentId) ? onStartSnip : undefined}
           onJumpToSnipPage={(pageNum) =>
             onJumpCitation({ kind: 'page', page: pageNum, label: `p. ${pageNum}` })
           }
+          citationSources={citationSources}
+          onJumpCitation={onJumpCitation}
           initialAction={initialAction}
           actionTriggerId={actionTriggerId}
           aiKeys={aiKeys}
@@ -1712,6 +1948,28 @@ export function StudioWorkspacePanel({
         }
       >
         <div className="flex flex-col gap-3.5 flex-1 min-h-0 overflow-y-auto pr-0.5 relative">
+        {/* Se in modalità Progetto, selettore rapido fonte (Tutte le fonti vs Solo fonte aperta) */}
+        {projectContext && (
+          <div className="flex flex-wrap items-center gap-1.5 pb-1 border-b border-border">
+            <Chip
+              data-testid="notebook-source-all"
+              active={notebookSourceFilter === 'all'}
+              onClick={() => setNotebookSourceFilter('all')}
+            >
+              {t('projects.notebookAllSources')}
+            </Chip>
+            {documentId && (
+              <Chip
+                data-testid="notebook-source-active"
+                active={notebookSourceFilter === 'active'}
+                onClick={() => setNotebookSourceFilter('active')}
+              >
+                {t('projects.notebookActiveSourceOnly')}
+              </Chip>
+            )}
+          </div>
+        )}
+
         {/* Filtri categoria + filtro rapido Pagina corrente */}
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip
@@ -1725,7 +1983,7 @@ export function StudioWorkspacePanel({
             data-testid="notebook-filter-highlights"
             onClick={() => setNotebookSectionFilter('highlights')}
           >
-            {t('studio.filterHighlightsChip', { count: highlights.length })}
+            {t('studio.filterHighlightsChip', { count: baseNotebookHighlights.length })}
           </Chip>
           <Chip
             active={notebookSectionFilter === 'cards'}
@@ -1739,18 +1997,20 @@ export function StudioWorkspacePanel({
             data-testid="notebook-filter-notes"
             onClick={() => setNotebookSectionFilter('notes')}
           >
-            {t('studio.filterNotesChip', { count: notes.length })}
+            {t('studio.filterNotesChip', { count: baseNotebookNotes.length })}
           </Chip>
-          <Chip
-            active={onlyCurrentPage}
-            data-testid="notebook-filter-current-page"
-            onClick={() => setOnlyCurrentPage((v) => !v)}
-          >
-            <MapPin size={12} strokeWidth={2} aria-hidden="true" />
-            <span>
-              {t('studio.filterCurrentPageOnly', { unit: currentUnitContext.shortLabel })}
-            </span>
-          </Chip>
+          {documentId && (
+            <Chip
+              active={onlyCurrentPage}
+              data-testid="notebook-filter-current-page"
+              onClick={() => setOnlyCurrentPage((v) => !v)}
+            >
+              <MapPin size={12} strokeWidth={2} aria-hidden="true" />
+              <span>
+                {t('studio.filterCurrentPageOnly', { unit: currentUnitContext.shortLabel })}
+              </span>
+            </Chip>
+          )}
         </div>
 
         {/* Sottolineature */}
@@ -1785,7 +2045,7 @@ export function StudioWorkspacePanel({
 
             {filteredHighlights.length === 0 ? (
               <p className="m-0 text-xs text-text-muted py-1.5">
-                {highlights.length === 0
+                {baseNotebookHighlights.length === 0
                   ? t('annotations.emptyHighlights')
                   : t('annotations.emptyColorHighlights')}
               </p>
@@ -1796,6 +2056,10 @@ export function StudioWorkspacePanel({
                 const locLabel = describeHighlightLocation(hl.locator, (p) =>
                   t('reader.searchPageResult', { page: p })
                 );
+                const fullHlLoc =
+                  projectContext && hl.documentTitle
+                    ? `${hl.documentTitle}${locLabel ? ` · ${locLabel}` : ''}`
+                    : locLabel;
                 const isEditingHl = editingHlId === hl.id;
 
                 return (
@@ -1806,7 +2070,24 @@ export function StudioWorkspacePanel({
                     <div className="flex items-start gap-2">
                       <button
                         type="button"
-                        onClick={() => onJumpToHighlight(hl)}
+                        onClick={() => {
+                          if (projectContext && hl.documentTitle !== undefined) {
+                            projectContext.onJumpToProjectHighlight({
+                              id: hl.id,
+                              documentId: hl.documentId,
+                              documentTitle: hl.documentTitle,
+                              renderKind: hl.renderKind ?? renderKind,
+                              color: hl.color,
+                              locator: hl.locator,
+                              quote: hl.quote,
+                              note: hl.note ?? null,
+                              createdAt: hl.createdAt,
+                              updatedAt: hl.updatedAt,
+                            });
+                          } else {
+                            onJumpToHighlight(hl);
+                          }
+                        }}
                         className="min-h-touch flex-grow flex items-start gap-2.5 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
                       >
                         <span
@@ -1821,13 +2102,13 @@ export function StudioWorkspacePanel({
                               {hl.note}
                             </span>
                           )}
-                          <span className="text-[11px] text-text-muted">{locLabel}</span>
+                          <span className="text-[11px] text-text-muted">{fullHlLoc}</span>
                         </span>
                       </button>
 
                       <button
                         type="button"
-                        aria-label={`${t('annotations.editNoteAria')} · ${locLabel}`}
+                        aria-label={`${t('annotations.editNoteAria')} · ${fullHlLoc}`}
                         onClick={() => {
                           setEditingHlId(hl.id);
                           setEditingHlNote(hl.note ?? '');
@@ -1884,7 +2165,7 @@ export function StudioWorkspacePanel({
           </div>
         )}
 
-        {/* Flashcard salvate del libro (sempre consultabili e modificabili nel lettore!) */}
+        {/* Flashcard salvate del libro / progetto (sempre consultabili e modificabili nel lettore!) */}
         {showCardsSection && (notebookSectionFilter === 'cards' || activeBookCards.length > 0) && (
           <div className="pt-2 border-t border-border flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
@@ -1914,6 +2195,10 @@ export function StudioWorkspacePanel({
                   describeHighlightLocation(card.locator, (p) =>
                     t('reader.searchPageResult', { page: p })
                   );
+                const displayCardLoc =
+                  projectContext && card.documentTitle
+                    ? `${card.documentTitle}${cardLocLabel ? ` · ${cardLocLabel}` : ''}`
+                    : cardLocLabel;
 
                 return (
                   <div
@@ -1978,9 +2263,9 @@ export function StudioWorkspacePanel({
                           <span className="text-xs text-text-muted leading-relaxed line-clamp-3">
                             {card.back}
                           </span>
-                          {cardLocLabel && (
+                          {displayCardLoc && (
                             <span className="text-[11px] font-semibold text-ink">
-                              {cardLocLabel} ↗
+                              {displayCardLoc} ↗
                             </span>
                           )}
                         </button>
@@ -2032,25 +2317,36 @@ export function StudioWorkspacePanel({
               className="flex flex-col gap-2 relative"
             >
               <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  data-testid="notebook-note-context-toggle"
-                  title={t('studio.noteContextToggleAria')}
-                  aria-pressed={attachNoteToCurrentUnit}
-                  onClick={() => setAttachNoteToCurrentUnit((v) => !v)}
-                  className={`min-h-touch px-2.5 rounded-pill border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
-                    attachNoteToCurrentUnit
-                      ? 'bg-surface-muted border-ink text-ink font-semibold'
-                      : 'bg-surface border-border text-text-muted'
-                  }`}
-                >
-                  <MapPin size={13} strokeWidth={2} aria-hidden="true" />
-                  <span>
-                    {attachNoteToCurrentUnit
-                      ? t('studio.noteContextActive', { unit: currentUnitContext.shortLabel })
-                      : t('studio.noteContextDetached')}
-                  </span>
-                </button>
+                {documentId ? (
+                  <button
+                    type="button"
+                    data-testid="notebook-note-context-toggle"
+                    title={t('studio.noteContextToggleAria')}
+                    aria-pressed={attachNoteToCurrentUnit}
+                    onClick={() => setAttachNoteToCurrentUnit((v) => !v)}
+                    className={`min-h-touch px-2.5 rounded-pill border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                      attachNoteToCurrentUnit
+                        ? 'bg-surface-muted border-ink text-ink font-semibold'
+                        : 'bg-surface border-border text-text-muted'
+                    }`}
+                  >
+                    <MapPin size={13} strokeWidth={2} aria-hidden="true" />
+                    <span>
+                      {attachNoteToCurrentUnit
+                        ? t('studio.noteContextActive', { unit: currentUnitContext.shortLabel })
+                        : projectContext
+                          ? t('projects.noteScopeProject')
+                          : t('studio.noteContextDetached')}
+                    </span>
+                  </button>
+                ) : (
+                  projectContext && (
+                    <span className="text-xs text-text-muted inline-flex items-center gap-1.5">
+                      <MapPin size={13} strokeWidth={2} aria-hidden="true" />
+                      <span>{t('projects.noteScopeProject')}</span>
+                    </span>
+                  )
+                )}
               </div>
 
               <label htmlFor={freeNoteInputId} className="sr-only">
@@ -2079,6 +2375,9 @@ export function StudioWorkspacePanel({
             ) : (
               filteredNotes.map(({ note: n, citation, cleanBody }, noteIdx) => {
                 const isEditing = editingNoteId === n.id;
+                const noteSourceSubtitle = projectContext
+                  ? n.documentTitle || t('projects.noteScopeProject')
+                  : null;
                 return (
                   <div
                     key={n.id}
@@ -2120,20 +2419,42 @@ export function StudioWorkspacePanel({
                     ) : (
                       <div className="flex items-start justify-between gap-1.5">
                         <div className="flex-grow min-w-0 flex flex-col gap-1.5 py-0.5">
-                          {citation && (
+                          {citation ? (
                             <div>
                               <button
                                 type="button"
                                 data-testid="notebook-note-page-badge"
-                                onClick={() => onJumpCitation(citation)}
+                                onClick={() =>
+                                  onJumpCitation(
+                                    n.documentId
+                                      ? { ...citation, sourceDocumentId: n.documentId }
+                                      : citation
+                                  )
+                                }
                                 className="min-h-touch min-w-touch px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
                               >
                                 <MapPin size={12} strokeWidth={2} aria-hidden="true" />
-                                <span>{citation.label} ↗</span>
+                                <span>
+                                  {projectContext && n.documentTitle
+                                    ? `${n.documentTitle} · ${citation.label}`
+                                    : citation.label}{' '}
+                                  ↗
+                                </span>
                               </button>
                             </div>
+                          ) : (
+                            noteSourceSubtitle && (
+                              <span className="text-[11px] font-medium text-text-muted">
+                                {noteSourceSubtitle}
+                              </span>
+                            )
                           )}
-                          <MathMarkdownText text={cleanBody} className="text-xs" />
+                          <MathMarkdownText
+                            text={cleanBody}
+                            className="text-xs"
+                            citationSources={citationSources}
+                            onJumpCitation={onJumpCitation}
+                          />
                         </div>
                         <button
                           type="button"
@@ -2165,16 +2486,27 @@ export function StudioWorkspacePanel({
         )}
         </div>
 
-        <div className="pt-2 border-t border-border flex justify-end shrink-0">
-          <a
-            href={buildDocumentMarkdownExportUrl(documentId)}
-            download
-            className="min-h-touch px-3.5 rounded-lg bg-surface text-text border border-border-strong no-underline text-xs font-semibold inline-flex items-center gap-2 hover:bg-surface-muted"
-          >
-            <FileDown size={15} strokeWidth={2} aria-hidden="true" />
-            <span>{t('annotations.exportMarkdown')}</span>
-          </a>
-        </div>
+        {(projectContext || documentId) && (
+          <div className="pt-2 border-t border-border flex justify-end shrink-0">
+            <a
+              data-testid={projectContext ? 'export-project-markdown-link' : undefined}
+              href={
+                projectContext
+                  ? buildProjectMarkdownExportUrl(projectContext.projectId)
+                  : buildDocumentMarkdownExportUrl(documentId)
+              }
+              download
+              className="min-h-touch px-3.5 rounded-lg bg-surface text-text border border-border-strong no-underline text-xs font-semibold inline-flex items-center gap-2 hover:bg-surface-muted"
+            >
+              <FileDown size={15} strokeWidth={2} aria-hidden="true" />
+              <span>
+                {projectContext
+                  ? t('projects.exportProjectMd')
+                  : t('annotations.exportMarkdown')}
+              </span>
+            </a>
+          </div>
+        )}
       </div>
 
       {/* --- MODALE DI CONFIGURAZIONE E CONFERMA PER OGNI AZIONE STUDIO (OPZIONE B) --- */}
@@ -2213,7 +2545,7 @@ export function StudioWorkspacePanel({
                   </Dialog.Close>
                 </div>
 
-                {/* 1. Controllo e ritocco rapido dell'Ambito pagine direttamente nel modale */}
+                {/* 1. Controllo e ritocco rapido dell'Ambito pagine o Progetto direttamente nel modale */}
                 <div className="p-3 rounded-xl bg-surface border border-border flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-semibold text-text">
@@ -2223,60 +2555,97 @@ export function StudioWorkspacePanel({
                       data-testid="studio-modal-range-preview"
                       className="text-xs font-semibold text-ink tabular-nums"
                     >
-                      {computedRangeMeta.label} ·{' '}
-                      {extractingRange
-                        ? t('studio.extractingRange')
-                        : t('studio.wordsAndCost', {
-                            words: rangeWordCount,
-                            cost: estimatedCost,
-                          })}
+                      {isProjectStudioScope ? (
+                        computedRangeMeta.label
+                      ) : (
+                        <>
+                          {computedRangeMeta.label} ·{' '}
+                          {extractingRange
+                            ? t('studio.extractingRange')
+                            : t('studio.wordsAndCost', {
+                                words: rangeWordCount,
+                                cost: estimatedCost,
+                              })}
+                        </>
+                      )}
                     </span>
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
-                    <Chip
-                      active={rangeMode === 'page'}
-                      onClick={() => {
-                        setChapterPresetTitle(null);
-                        setRangeMode('page');
-                      }}
-                    >
-                      {currentModeLabel}
-                    </Chip>
-                    <Chip
-                      active={rangeMode === 'range' || rangeMode === 'chapter'}
-                      onClick={() => {
-                        if (rangeMode !== 'range' && rangeMode !== 'chapter') {
-                          const start =
-                            renderKind === 'media'
-                              ? Math.floor(currentUnit / 60)
-                              : Math.max(1, currentUnit);
-                          const maxCap =
-                            renderKind === 'media'
-                              ? start + 10
-                              : totalUnits > 0
-                                ? Math.min(totalUnits, start + 4)
-                                : start + 4;
-                          setRangeFrom(start);
-                          setRangeTo(maxCap);
-                          setRangeMode('range');
-                        }
-                      }}
-                    >
-                      {t('studio.modeRange')}
-                    </Chip>
-                    <Chip
-                      active={rangeMode === 'highlights'}
-                      onClick={() => {
-                        setChapterPresetTitle(null);
-                        setRangeMode('highlights');
-                      }}
-                    >
-                      {t('studio.modeHighlights', { count: highlights.length })}
-                    </Chip>
+                    {projectContext && (
+                      <>
+                        <Chip
+                          data-testid="studio-mode-project-sources"
+                          active={rangeMode === 'project_sources'}
+                          onClick={() => {
+                            setChapterPresetTitle(null);
+                            setRangeMode('project_sources');
+                          }}
+                        >
+                          {t('projects.modeProjectSources', {
+                            count: String(aiEnabledProjectSources.length),
+                          })}
+                        </Chip>
+                        <Chip
+                          data-testid="studio-mode-project-highlights"
+                          active={rangeMode === 'project_highlights'}
+                          onClick={() => {
+                            setChapterPresetTitle(null);
+                            setRangeMode('project_highlights');
+                          }}
+                        >
+                          {t('projects.modeProjectHighlights')}
+                        </Chip>
+                      </>
+                    )}
+
+                    {documentId && (
+                      <>
+                        <Chip
+                          active={rangeMode === 'page'}
+                          onClick={() => {
+                            setChapterPresetTitle(null);
+                            setRangeMode('page');
+                          }}
+                        >
+                          {currentModeLabel}
+                        </Chip>
+                        <Chip
+                          active={rangeMode === 'range' || rangeMode === 'chapter'}
+                          onClick={() => {
+                            if (rangeMode !== 'range' && rangeMode !== 'chapter') {
+                              const start =
+                                renderKind === 'media'
+                                  ? Math.floor(currentUnit / 60)
+                                  : Math.max(1, currentUnit);
+                              const maxCap =
+                                renderKind === 'media'
+                                  ? start + 10
+                                  : totalUnits > 0
+                                    ? Math.min(totalUnits, start + 4)
+                                    : start + 4;
+                              setRangeFrom(start);
+                              setRangeTo(maxCap);
+                              setRangeMode('range');
+                            }
+                          }}
+                        >
+                          {t('studio.modeRange')}
+                        </Chip>
+                        <Chip
+                          active={rangeMode === 'highlights'}
+                          onClick={() => {
+                            setChapterPresetTitle(null);
+                            setRangeMode('highlights');
+                          }}
+                        >
+                          {t('studio.modeHighlights', { count: highlights.length })}
+                        </Chip>
+                      </>
+                    )}
                   </div>
 
-                  {(rangeMode === 'range' || rangeMode === 'chapter') && (
+                  {documentId && (rangeMode === 'range' || rangeMode === 'chapter') && (
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <label htmlFor={modalRangeFromId} className="text-xs text-text-muted">
                         {fromFieldLabel}
@@ -2364,11 +2733,20 @@ export function StudioWorkspacePanel({
                     </div>
                   )}
 
-                  {!activeGuardrailError && !extractingRange && rangeWordCount === 0 && (
+                  {isProjectStudioScope && !activeGuardrailError && (
                     <p className="m-0 text-xs text-text-muted leading-relaxed">
-                      {t('studio.emptyRangeHint')}
+                      {t('projects.projectScopeHint')}
                     </p>
                   )}
+
+                  {!isProjectStudioScope &&
+                    !activeGuardrailError &&
+                    !extractingRange &&
+                    rangeWordCount === 0 && (
+                      <p className="m-0 text-xs text-text-muted leading-relaxed">
+                        {t('studio.emptyRangeHint')}
+                      </p>
+                    )}
                 </div>
 
                 {/* 2. Opzioni didattiche specifiche per lo strumento selezionato */}
@@ -2731,7 +3109,11 @@ export function StudioWorkspacePanel({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {proposedDeck.map((card, idx) => {
-                      const citTarget = parseStudioCitation(card.citation);
+                      const rawCitTarget = parseStudioCitation(card.citation, citationSources);
+                      const citTarget =
+                        rawCitTarget && !rawCitTarget.sourceDocumentId && card.sourceDocumentId
+                          ? { ...rawCitTarget, sourceDocumentId: card.sourceDocumentId }
+                          : rawCitTarget;
                       return (
                         <div
                           key={`deck-card-${idx}`}
@@ -2803,6 +3185,8 @@ export function StudioWorkspacePanel({
                                   front: card.front,
                                   back: card.back,
                                   citation: card.citation,
+                                  sourceDocumentId:
+                                    card.sourceDocumentId ?? citTarget?.sourceDocumentId,
                                 });
                                 setProposedDeck((prev) => prev.filter((_, i) => i !== idx));
                                 if (nextLen <= 0) {
@@ -2828,6 +3212,7 @@ export function StudioWorkspacePanel({
                   renderKind={renderKind}
                   currentUnit={currentUnit}
                   currentUnitLabel={currentUnitContext.shortLabel}
+                  isProjectMode={Boolean(projectContext)}
                   onJumpToCard={(card) => {
                     setOpenViewer(null);
                     onJumpToCard?.(card);
@@ -2842,6 +3227,7 @@ export function StudioWorkspacePanel({
                   payload={activeModalArtifact.payload as SummaryPayload}
                   rangeLabel={activeModalArtifact.rangeLabel}
                   saved={Boolean(summarySavedIds[activeModalArtifact.id])}
+                  citationSources={citationSources}
                   onJumpCitation={handleModalJumpCitation}
                   onSaveAsNote={async () => {
                     const md = formatSummaryAsMarkdown(
@@ -2858,6 +3244,7 @@ export function StudioWorkspacePanel({
                 <StudioMindMap
                   payload={activeModalArtifact.payload as MindMapPayload}
                   rangeLabel={activeModalArtifact.rangeLabel}
+                  citationSources={citationSources}
                   onJumpCitation={handleModalJumpCitation}
                   onSaveAsMarkdownNote={(md) => onSaveAsNote(md, false)}
                 />
@@ -2867,6 +3254,7 @@ export function StudioWorkspacePanel({
                 <QuizArtifactBody
                   payload={activeModalArtifact.payload as QuizPayload}
                   answers={quizAnswers[activeModalArtifact.id] ?? {}}
+                  citationSources={citationSources}
                   onSelectOption={(questionId, optionIdx) =>
                     setQuizAnswers((prev) => ({
                       ...prev,
@@ -2898,6 +3286,7 @@ function SavedBookCardsModalBody({
   renderKind,
   currentUnit,
   currentUnitLabel,
+  isProjectMode = false,
   onJumpToCard,
   onUpdateCard,
   onDeleteCard,
@@ -2906,6 +3295,7 @@ function SavedBookCardsModalBody({
   renderKind: 'pdf' | 'ebook' | 'media';
   currentUnit: number;
   currentUnitLabel: string;
+  isProjectMode?: boolean;
   onJumpToCard: (card: CardItem) => void;
   onUpdateCard?: (card: CardItem, front: string, back: string) => Promise<void>;
   onDeleteCard?: (cardId: string) => void;
@@ -2965,11 +3355,15 @@ function SavedBookCardsModalBody({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {visibleCards.map((card, idx) => {
-            const locLabel =
+            const baseLocLabel =
               card.locationLabel ||
               describeHighlightLocation(card.locator, (p) =>
                 t('reader.searchPageResult', { page: p })
               );
+            const locLabel =
+              isProjectMode && card.documentTitle
+                ? `${card.documentTitle}${baseLocLabel ? ` · ${baseLocLabel}` : ''}`
+                : baseLocLabel;
             const isEditing = editingId === card.id;
             const isBackVisible = !hideBacks || Boolean(revealedIds[card.id]);
 
@@ -3093,12 +3487,14 @@ function SavedBookCardsModalBody({
 function SummaryArtifactBody({
   payload,
   saved,
+  citationSources,
   onJumpCitation,
   onSaveAsNote,
 }: {
   payload: SummaryPayload;
   rangeLabel: string;
   saved: boolean;
+  citationSources?: Array<{ documentId: string; title: string }>;
   onJumpCitation: (target: ParsedStudioCitation) => void;
   onSaveAsNote: () => Promise<void>;
 }) {
@@ -3110,7 +3506,11 @@ function SummaryArtifactBody({
     <div data-testid="studio-summary-view" className="flex flex-col gap-4">
       {payload.overview && (
         <div className="text-sm sidebar:text-base leading-relaxed text-text font-reading p-3.5 rounded-xl bg-surface border border-border">
-          <MathMarkdownText text={payload.overview} />
+          <MathMarkdownText
+            text={payload.overview}
+            citationSources={citationSources}
+            onJumpCitation={onJumpCitation}
+          />
         </div>
       )}
 
@@ -3121,7 +3521,7 @@ function SummaryArtifactBody({
           </span>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {points.map((pt, idx) => {
-              const target = parseStudioCitation(pt.citation);
+              const target = parseStudioCitation(pt.citation, citationSources);
               return (
                 <div
                   key={`kp-${idx}`}
@@ -3129,7 +3529,12 @@ function SummaryArtifactBody({
                 >
                   <div className="min-w-0 flex flex-col gap-1">
                     <strong className="text-sm font-semibold text-text">{pt.heading}</strong>
-                    <MathMarkdownText text={pt.detail} className="text-xs text-text-muted" />
+                    <MathMarkdownText
+                      text={pt.detail}
+                      className="text-xs text-text-muted"
+                      citationSources={citationSources}
+                      onJumpCitation={onJumpCitation}
+                    />
                   </div>
                   {target && (
                     <button
@@ -3155,7 +3560,7 @@ function SummaryArtifactBody({
           </span>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {terms.map((kt, idx) => {
-              const target = parseStudioCitation(kt.citation);
+              const target = parseStudioCitation(kt.citation, citationSources);
               return (
                 <div
                   key={`kt-${idx}`}
@@ -3207,12 +3612,14 @@ function SummaryArtifactBody({
 function QuizArtifactBody({
   payload,
   answers,
+  citationSources,
   onSelectOption,
   onJumpCitation,
   onTurnMistakesIntoCards,
 }: {
   payload: QuizPayload;
   answers: Record<string, number>;
+  citationSources?: Array<{ documentId: string; title: string }>;
   onSelectOption: (questionId: string, optionIdx: number) => void;
   onJumpCitation: (target: ParsedStudioCitation) => void;
   onTurnMistakesIntoCards: () => void;
@@ -3251,7 +3658,7 @@ function QuizArtifactBody({
         const chosen = answers[q.id];
         const hasAnswered = typeof chosen === 'number';
         const isCorrect = hasAnswered && chosen === q.correctIndex;
-        const citTarget = parseStudioCitation(q.citation);
+        const citTarget = parseStudioCitation(q.citation, citationSources);
 
         return (
           <div
@@ -3304,7 +3711,11 @@ function QuizArtifactBody({
             {hasAnswered && (
               <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
                 <div className="text-xs text-text-muted leading-relaxed min-w-0">
-                  <MathMarkdownText text={`${isCorrect ? '✓ ' : ''}${q.explanation}`} />
+                  <MathMarkdownText
+                    text={`${isCorrect ? '✓ ' : ''}${q.explanation}`}
+                    citationSources={citationSources}
+                    onJumpCitation={onJumpCitation}
+                  />
                 </div>
                 {citTarget && (
                   <button

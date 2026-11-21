@@ -294,4 +294,39 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
   - [ ] clicca **`✂️`** nella barra superiore (o **`Ritaglia area`** dentro **Tutor**) e traccia un rettangolo su una formula o figura del PDF: al rilascio si apre **Tutor** con la miniatura nitida `[p. X]` e i 3 chip (*Decifra formula passo-passo*, *Spiega figura / grafico*, *Spiega pseudocodice*) **tutti non preselezionati**;
   - [ ] clicca **Decifra formula passo-passo**: il testo entra nell'**input box** (`<textarea>` unificata) senza partire da solo; premi Invio o clicca la **freccia** a destra (che durante la risposta diventa il tasto **Stop `■`**) e verifica che anche formule come `$Q[1 : n]$` e `$Q.\text{size}$` dentro elenchi/grassetti siano tutte renderizzate da `KaTeX` e salvabili nel **Quaderno**.
 
+---
+
+## Fase 10 — Progetti di Studio Multi-Sorgente (`F-110`–`F-116`, `NF-46`, `ADR 0003`)
+
+**Obiettivo ("Fatto quando"):** dalla Libreria l'utente crea un Progetto scegliendo 2+ sorgenti già caricate (libri PDF/EPUB, slide, videolezioni), lavora al centro passando da una fonte all'altra (con 1 solo lettore attivo in memoria) senza mai perdere la conversazione o il Quaderno a destra, interroga il Tutor e i 4 strumenti Studio attraverso tutte le sorgenti spuntate `[✓]` saltando con 1 clic da una citazione `[S2 · Titolo, p. X]` alla pagina esatta dell'altro libro, esporta l'intero progetto in Markdown e ripassa in FSRS tutte le carte del progetto.
+
+### A. Creazione Progetto in Libreria e Selezione Sorgenti (`F-110`)
+- [ ] In **Libreria** (`/library`) clicca **Nuovo progetto** (oppure il filtro **Progetti**):
+  - [ ] assegna nome, descrizione opzionale e colore identificativo;
+  - [ ] cerca o filtra per `#tag` i libri/slide/video già presenti nella tua Libreria, seleziona almeno **2 sorgenti** e premi **Crea progetto**;
+  - [ ] verifica che il progetto compaia sia nella barra laterale sinistra (**PROGETTI** su desktop) sia nel filtro **Progetti** della Libreria, mentre aprendo un singolo libro direttamente da Libreria (`/read/:id`) tutto continui a funzionare in modalità libro singolo.
+
+### B. Tavolo di Lettura Multi-Sorgente e Persistenza Colonna Destra (`F-111`)
+- [ ] Apri il progetto (`/projects/:projectId`) su PC (`>= 1024 px`):
+  - [ ] a sinistra verifica la scheda **Sorgenti (N)** con la casella **`[✓]`** per includere/escludere ciascuna fonte dal contesto AI e la scheda **Indice** del documento attualmente aperto;
+  - [ ] al centro verifica la **barra compatta delle sorgenti**: cliccando un secondo libro o video il lettore centrale cambia documento ripartendo dalla sua ultima pagina/minutaggio, **senza smontare né azzerare** la scheda attiva, la chat **Tutor** o il **Quaderno** nella colonna destra;
+  - [ ] su un PDF del progetto verifica che il tasto **`✂️` Ritaglia area** catturi formule/figure mandandole direttamente al **Tutor** condiviso del progetto.
+- [ ] Apri lo stesso progetto su smartphone (`390 px`): verifica dal pulsante **Sorgenti / Indice** in alto il cambio fonte rapido e dal pulsante **Sottolineature / AI** l'accesso al Quaderno e allo Studio condivisi (`NF-30`).
+
+### C. Tutor & Studio Multi-Sorgente con Citazioni Cross-Libro (`F-112`, `F-114`, `F-115`, `NF-46`)
+- [ ] Con chiave BYOK attiva, apri **Tutor**:
+  - [ ] verifica che la pillola contesto sia impostata su **`📍 Sorgenti [✓] (N)`** (con possibilità di restringerla in ogni momento alla sola pagina/capitolo del libro aperto o alle sole note/sottolineature del progetto);
+  - [ ] fai una domanda trasversale che coinvolga due libri/slide diversi del progetto: verifica nella risposta le citazioni cliccabili **`[Titolo · p. X ↗]`** e che cliccando una citazione riferita a una fonte diversa da quella aperta il centro **cambi automaticamente libro e salti alla pagina/sezione/minuto citato**!
+- [ ] In **Studio** genera un **Riassunto**, una **Mappa**, un **Mazzo Carte** o un **Quiz** sull'ambito **`Sorgenti [✓]`**:
+  - [ ] verifica che l'artefatto compaia in **Materiali del progetto** e resti visibile anche cambiando libro al centro;
+  - [ ] apri la modale **Studio Viewer**, clicca un badge citazione di un'altra fonte per verificare il salto cross-libro e salva le carte proposte (verificando che ogni carta venga associata automaticamente al documento sorgente citato).
+
+### D. Quaderno Unificato, Export Markdown di Progetto e Ripasso FSRS (`F-113`, `F-116`)
+- [ ] Apri **Quaderno** nel progetto:
+  - [ ] verifica che mostri insieme sottolineature, flashcard e note di tutte le fonti del progetto (con filtro rapido **Tutte le fonti** / **Solo fonte aperta**), oltre alla possibilità di aggiungere una **Nota generale del progetto**;
+  - [ ] clicca una sottolineatura o una carta appartenente a un'altra fonte e verifica che il centro apra quel libro alla posizione esatta;
+  - [ ] clicca **Esporta progetto (.md)** in fondo al Quaderno e verifica il file Markdown scaricato diviso per note di progetto, artefatti Studio e sezioni per singola fonte.
+- [ ] Vai in **Studio** (`/study`): verifica la riga filtro **Progetti**, seleziona il progetto appena studiato e avvia una sessione di ripasso FSRS limitata alle sole carte delle sue sorgenti (`F-116`).
+
+
 

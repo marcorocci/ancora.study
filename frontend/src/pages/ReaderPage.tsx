@@ -1,9 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   Crop,
   FileDown,
+  FileText,
+  FolderKanban,
   Highlighter,
   List as ListIcon,
   Minus,
@@ -11,6 +15,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -78,6 +83,17 @@ import {
   saveReadingPosition,
   type TocItem,
 } from '../lib/readerApi';
+import {
+  createProjectNoteApi,
+  fetchProjectApi,
+  fetchProjectNotebookApi,
+  type ProjectColor,
+  type ProjectHighlightItem,
+  type ProjectItem,
+  type ProjectNotebookDto,
+  PROJECTS_QUERY_KEY,
+  patchProjectSourceApi,
+} from '../lib/projectsApi';
 import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi';
 import { type CardItem, type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
@@ -86,6 +102,7 @@ import type { PdfReaderHandle, PdfSearchMatch } from '../readers/pdf/PdfReaderVi
 import { SelectionToolbar } from '../readers/SelectionToolbar';
 import type {
   ExternalRangePreset,
+  ProjectWorkspacePropsContext,
   WorkspaceRightTab,
 } from '../readers/StudioWorkspacePanel';
 
@@ -93,6 +110,26 @@ const LazyPdfReader = lazy(() => import('../readers/pdf/PdfReaderView'));
 const LazyEbookReader = lazy(() => import('../readers/foliate/EbookReaderView'));
 const LazyMediaReader = lazy(() => import('../readers/media/MediaReaderView'));
 const LazyStudioWorkspacePanel = lazy(() => import('../readers/StudioWorkspacePanel'));
+const LazyProjectSourcesModal = lazy(() =>
+  import('../components/projects/ProjectSourcesModal').then((m) => ({
+    default: m.ProjectSourcesModal,
+  }))
+);
+
+const PROJECT_DOT_HEX: Record<ProjectColor, string> = {
+  ink: '#1F3A5F',
+  amber: '#F2B544',
+  green: '#2E7D5B',
+  blue: '#3B76B8',
+  pink: '#C2547A',
+};
+
+type PendingCrossSourceJump = {
+  docId: string;
+  action:
+    | { kind: 'citation'; target: ParsedStudioCitation }
+    | { kind: 'locator'; locator: HighlightLocator };
+};
 
 const CHROME_PALETTES = {
   light: {
@@ -121,7 +158,8 @@ const CHROME_PALETTES = {
 type AnnotationSheetTab = 'highlights' | 'notes';
 
 export function ReaderPage() {
-  const { id = '' } = useParams();
+  const { id: routeDocId = '', projectId = '' } = useParams();
+  const isProjectMode = Boolean(projectId);
   const [searchParams, setSearchParams] = useSearchParams();
   const { t, locale } = useI18n();
   const { user } = useAuth();
@@ -142,6 +180,22 @@ export function ReaderPage() {
   const pendingSaveRef = useRef<{ locator: ReadingLocator; progress: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handledDeepLinkHighlightRef = useRef<string | null>(null);
+  const pendingCrossSourceJumpRef = useRef<PendingCrossSourceJump | null>(null);
+  const prevActiveDocIdRef = useRef<string>('');
+
+  const [project, setProject] = useState<ProjectItem | null>(null);
+  const [projectNotebook, setProjectNotebook] = useState<ProjectNotebookDto>({
+    projectId: projectId || '',
+    highlights: [],
+    cards: [],
+    notes: [],
+  });
+  const [activeProjectDocId, setActiveProjectDocId] = useState<string>('');
+  const [sourceLoading, setSourceLoading] = useState<boolean>(false);
+  const [leftColumnTab, setLeftColumnTab] = useState<'sources' | 'toc'>('sources');
+  const [sourcesModalOpen, setSourcesModalOpen] = useState<boolean>(false);
+
+  const id = isProjectMode ? activeProjectDocId : routeDocId;
 
   const [doc, setDoc] = useState<DocumentItem | null>(null);
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -162,12 +216,14 @@ export function ReaderPage() {
   const [toc, setToc] = useState<TocItem[]>([]);
   const [chromeVisible, setChromeVisible] = useState(true);
 
-  // Stato mobile sheets (< 1024 px) e popover/colonne desktop (>= 1024 px, ADR 0002 / F-100)
+  // Stato mobile sheets (< 1024 px) e popover/colonne desktop (>= 1024 px, ADR 0002 / F-100 / ADR 0003)
   const [isThreeColumnDesktop, setIsThreeColumnDesktop] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
   );
   const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(
-    () => typeof window !== 'undefined' && window.innerWidth >= 1200
+    () =>
+      typeof window !== 'undefined' &&
+      (isProjectMode ? window.innerWidth >= 1024 : window.innerWidth >= 1200)
   );
   const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
@@ -219,9 +275,26 @@ export function ReaderPage() {
 
   const userId = user?.id ?? '';
 
+  const refreshProjectNotebook = useCallback(async () => {
+    if (!projectId) {
+      return;
+    }
+    try {
+      const nb = await fetchProjectNotebookApi(projectId);
+      setProjectNotebook(nb);
+    } catch {
+      // Mantiene stato corrente del quaderno progetto
+    }
+  }, [projectId]);
+
   const refreshAnnotations = useCallback(
     async (immediateSecondary = false) => {
       if (!id || !userId) {
+        if (!id) {
+          setHighlights([]);
+          setNotes([]);
+          setCards([]);
+        }
         return;
       }
       const hlList = await loadHighlightsOfflineFirst(userId, id);
@@ -234,6 +307,9 @@ export function ReaderPage() {
         ]);
         setNotes(noteList);
         setCards(cardList);
+        if (isProjectMode) {
+          void refreshProjectNotebook();
+        }
       };
 
       if (immediateSecondary) {
@@ -244,11 +320,11 @@ export function ReaderPage() {
         () => {
           void loadNotesAndCards();
         },
-        doc?.renderKind === 'media' ? 2800 : 120
+        doc?.renderKind === 'media' && !isProjectMode ? 2800 : 120
       );
       return () => clearTimeout(timer);
     },
-    [doc?.renderKind, id, userId]
+    [doc?.renderKind, id, isProjectMode, refreshProjectNotebook, userId]
   );
 
   useEffect(() => {
@@ -351,35 +427,93 @@ export function ReaderPage() {
     [id, flushPendingPosition]
   );
 
+  const applySourceDataToState = useCallback(
+    async (targetDocId: string, isCancelled: () => boolean) => {
+      const [docData, posData] = await Promise.all([
+        fetchDocument(targetDocId),
+        fetchReadingPosition(targetDocId),
+      ]);
+      const isMediaDoc = docData.renderKind === 'media';
+      const urlData = isMediaDoc ? null : await fetchSignedContentUrl(targetDocId);
+      if (isCancelled()) {
+        return docData;
+      }
+
+      const pendingJump =
+        pendingCrossSourceJumpRef.current?.docId === targetDocId
+          ? pendingCrossSourceJumpRef.current
+          : null;
+
+      let effectiveLocator: ReadingLocator | null = posData.locator;
+      if (pendingJump?.action.kind === 'citation') {
+        const cit = pendingJump.action.target;
+        if (cit.kind === 'page') {
+          effectiveLocator = { kind: 'pdf', page: cit.page };
+        } else if (cit.kind === 'section') {
+          effectiveLocator = { kind: 'ebook', cfi: '', section: cit.sectionIndex };
+        } else if (cit.kind === 'media') {
+          effectiveLocator = { kind: 'media', start_ms: cit.seconds * 1000 };
+        }
+      } else if (pendingJump?.action.kind === 'locator') {
+        const loc = pendingJump.action.locator;
+        if (loc.kind === 'pdf') {
+          effectiveLocator = { kind: 'pdf', page: loc.page };
+        } else if (loc.kind === 'ebook') {
+          effectiveLocator = { kind: 'ebook', cfi: loc.cfi, section: loc.section };
+        } else if (loc.kind === 'media') {
+          effectiveLocator = { kind: 'media', start_ms: loc.start_ms };
+        }
+      }
+
+      setDoc(docData);
+      setSignedUrl(urlData ? urlData.url : null);
+      setContentSizeBytes(urlData?.sizeBytes || docData.sizeBytes || 0);
+      setInitialLocator(effectiveLocator);
+      setProgress(posData.progress);
+      setLocationLabel('');
+      setPdfTotalPages(0);
+      setToc([]);
+      if (effectiveLocator?.kind === 'pdf') {
+        setCurrentPdfPage(effectiveLocator.page);
+        setPageJumpValue(String(effectiveLocator.page));
+      } else {
+        setCurrentPdfPage(1);
+        setPageJumpValue('1');
+      }
+      if (effectiveLocator?.kind === 'ebook') {
+        setCurrentEbookCfi(effectiveLocator.cfi ?? '');
+        setCurrentEbookSection(
+          typeof effectiveLocator.section === 'number' ? effectiveLocator.section : 0
+        );
+      } else {
+        setCurrentEbookCfi('');
+        setCurrentEbookSection(0);
+      }
+      if (effectiveLocator?.kind === 'media' && typeof effectiveLocator.start_ms === 'number') {
+        setCurrentMediaSeconds(Math.floor(effectiveLocator.start_ms / 1000));
+      } else {
+        setCurrentMediaSeconds(0);
+      }
+      return docData;
+    },
+    []
+  );
+
+  // Avvio lettore singolo (/read/:id)
   useEffect(() => {
+    if (isProjectMode) {
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setFatalError(false);
 
-    Promise.all([fetchDocument(id), fetchReadingPosition(id), fetchReaderPrefs()])
-      .then(async ([docData, posData, prefsData]) => {
-        const isMediaDoc = docData.renderKind === 'media';
-        const urlData = isMediaDoc ? null : await fetchSignedContentUrl(id);
+    Promise.all([fetchReaderPrefs(), applySourceDataToState(routeDocId, () => cancelled)])
+      .then(([prefsData, docData]) => {
         if (cancelled) {
           return;
         }
-        setDoc(docData);
-        setSignedUrl(urlData ? urlData.url : null);
-        setContentSizeBytes(urlData?.sizeBytes || docData.sizeBytes || 0);
-        setInitialLocator(posData.locator);
-        setProgress(posData.progress);
         setPrefs(prefsData);
-        if (posData.locator?.kind === 'pdf') {
-          setCurrentPdfPage(posData.locator.page);
-          setPageJumpValue(String(posData.locator.page));
-        } else if (posData.locator?.kind === 'ebook') {
-          setCurrentEbookCfi(posData.locator.cfi ?? '');
-          if (typeof posData.locator.section === 'number') {
-            setCurrentEbookSection(posData.locator.section);
-          }
-        } else if (posData.locator?.kind === 'media' && typeof posData.locator.start_ms === 'number') {
-          setCurrentMediaSeconds(Math.floor(posData.locator.start_ms / 1000));
-        }
         if (docData.renderKind === 'media') {
           setRightPanelOpen(false);
         }
@@ -394,25 +528,284 @@ export function ReaderPage() {
 
     return () => {
       cancelled = true;
-      flushPendingPosition(id);
+      flushPendingPosition(routeDocId);
     };
-  }, [id, flushPendingPosition]);
+  }, [applySourceDataToState, flushPendingPosition, isProjectMode, routeDocId]);
 
-  const jumpToHighlightLocator = useCallback((hl: HighlightItem) => {
-    if (hl.locator.kind === 'pdf') {
-      pdfRef.current?.goToPage(hl.locator.page);
-      setInitialLocator({ kind: 'pdf', page: hl.locator.page });
-    } else if (hl.locator.kind === 'ebook') {
-      ebookRef.current?.jumpToCfi(hl.locator.cfi);
-      setInitialLocator({ kind: 'ebook', cfi: hl.locator.cfi, section: hl.locator.section });
-    } else if (hl.locator.kind === 'media') {
-      mediaRef.current?.seekToMs(hl.locator.start_ms);
-      setInitialLocator({ kind: 'media', start_ms: hl.locator.start_ms });
+  // Avvio workspace Progetto multi-sorgente (/projects/:projectId, F-111)
+  useEffect(() => {
+    if (!isProjectMode || !projectId) {
+      return;
     }
-  }, []);
+    let cancelled = false;
+    setLoading(true);
+    setFatalError(false);
+    setLeftColumnTab('sources');
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setLeftPanelOpen(true);
+      setRightPanelOpen(true);
+    }
+
+    const requestedDocParam = searchParams.get('doc');
+
+    Promise.all([
+      fetchProjectApi(projectId),
+      fetchProjectNotebookApi(projectId),
+      fetchReaderPrefs(),
+    ])
+      .then(async ([projData, nbData, prefsData]) => {
+        if (cancelled) {
+          return;
+        }
+        setProject(projData);
+        setProjectNotebook(nbData);
+        setPrefs(prefsData);
+
+        const initialDocId =
+          (requestedDocParam &&
+          projData.sources.some((s) => s.documentId === requestedDocParam)
+            ? requestedDocParam
+            : null) ??
+          (projData.lastActiveDocumentId &&
+          projData.sources.some((s) => s.documentId === projData.lastActiveDocumentId)
+            ? projData.lastActiveDocumentId
+            : null) ??
+          projData.sources[0]?.documentId ??
+          '';
+
+        prevActiveDocIdRef.current = initialDocId;
+        setActiveProjectDocId(initialDocId);
+
+        if (initialDocId) {
+          await applySourceDataToState(initialDocId, () => cancelled);
+        } else {
+          setDoc(null);
+          setSignedUrl(null);
+        }
+        if (!cancelled) {
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFatalError(true);
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (prevActiveDocIdRef.current) {
+        flushPendingPosition(prevActiveDocIdRef.current);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applySourceDataToState, flushPendingPosition, isProjectMode, projectId]);
+
+  // Cambio sorgente al centro nel Progetto senza smontare la colonna destra Studio/Tutor/Quaderno
+  useEffect(() => {
+    if (!isProjectMode || loading) {
+      return;
+    }
+    if (!activeProjectDocId) {
+      prevActiveDocIdRef.current = '';
+      setDoc(null);
+      setSignedUrl(null);
+      setHighlights([]);
+      setNotes([]);
+      setCards([]);
+      setSourceLoading(false);
+      return;
+    }
+    if (prevActiveDocIdRef.current === activeProjectDocId && doc?.id === activeProjectDocId) {
+      setSourceLoading(false);
+      return;
+    }
+    let cancelled = false;
+    prevActiveDocIdRef.current = activeProjectDocId;
+    setSourceLoading(true);
+    applySourceDataToState(activeProjectDocId, () => cancelled)
+      .then(() => {
+        if (!cancelled) {
+          setSourceLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSourceLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProjectDocId, applySourceDataToState, doc?.id, isProjectMode, loading]);
+
+  const handleSelectProjectSource = useCallback(
+    (nextDocId: string) => {
+      if (!isProjectMode || !projectId || !nextDocId) {
+        return;
+      }
+      if (nextDocId === activeProjectDocId && doc?.id === nextDocId) {
+        return;
+      }
+      if (activeProjectDocId) {
+        flushPendingPosition(activeProjectDocId);
+      }
+      setPendingSelection(null);
+      setEditingHighlight(null);
+      setSnipMode(false);
+      setPdfMatches([]);
+      setPdfSearchRan(false);
+      setReaderReadyTick(0);
+      setSourceLoading(true);
+      setActiveProjectDocId(nextDocId);
+
+      void patchProjectSourceApi(projectId, nextDocId, { markActive: true })
+        .then((updated) => {
+          setProject(updated);
+          void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+        })
+        .catch(() => {});
+    },
+    [activeProjectDocId, doc?.id, flushPendingPosition, isProjectMode, projectId, queryClient]
+  );
+
+  const handleToggleProjectSourceAi = useCallback(
+    async (sourceDocId: string, nextEnabled: boolean) => {
+      if (!projectId) {
+        return;
+      }
+      setProject((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const nextSources = prev.sources.map((s) =>
+          s.documentId === sourceDocId ? { ...s, aiEnabled: nextEnabled } : s
+        );
+        return {
+          ...prev,
+          sources: nextSources,
+          aiEnabledCount: nextSources.filter((s) => s.aiEnabled).length,
+        };
+      });
+      try {
+        const updated = await patchProjectSourceApi(projectId, sourceDocId, {
+          aiEnabled: nextEnabled,
+        });
+        setProject(updated);
+        void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+      } catch {
+        // Ricarica in caso di errore
+        void fetchProjectApi(projectId)
+          .then((fresh) => setProject(fresh))
+          .catch(() => {});
+      }
+    },
+    [projectId, queryClient]
+  );
+
+  // Salto cross-sorgente: completa il posizionamento appena la nuova sorgente è pronta nel lettore
+  useEffect(() => {
+    const pending = pendingCrossSourceJumpRef.current;
+    if (!pending || pending.docId !== id || sourceLoading || readerReadyTick <= 0) {
+      return;
+    }
+    pendingCrossSourceJumpRef.current = null;
+    const timer = setTimeout(() => {
+      if (pending.action.kind === 'citation') {
+        const target = pending.action.target;
+        if (target.kind === 'page') {
+          pdfRef.current?.goToPage(target.page);
+          setCurrentPdfPage(target.page);
+        } else if (target.kind === 'section') {
+          ebookRef.current?.goToSection(target.sectionIndex);
+          setCurrentEbookSection(target.sectionIndex);
+        } else if (target.kind === 'media') {
+          mediaRef.current?.seekToMs(target.seconds * 1000);
+          setCurrentMediaSeconds(target.seconds);
+        }
+      } else {
+        const loc = pending.action.locator;
+        if (loc.kind === 'pdf') {
+          pdfRef.current?.goToPage(loc.page);
+        } else if (loc.kind === 'ebook') {
+          if (loc.cfi) {
+            ebookRef.current?.jumpToCfi(loc.cfi);
+          } else if (typeof loc.section === 'number') {
+            ebookRef.current?.goToSection(loc.section);
+          }
+        } else if (loc.kind === 'media') {
+          mediaRef.current?.seekToMs(loc.start_ms);
+        }
+      }
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [id, readerReadyTick, sourceLoading]);
+
+  const jumpToHighlightLocator = useCallback(
+    (hl: HighlightItem) => {
+      if (isProjectMode && hl.documentId && hl.documentId !== id) {
+        pendingCrossSourceJumpRef.current = {
+          docId: hl.documentId,
+          action: { kind: 'locator', locator: hl.locator },
+        };
+        handleSelectProjectSource(hl.documentId);
+        return;
+      }
+      if (hl.locator.kind === 'pdf') {
+        pdfRef.current?.goToPage(hl.locator.page);
+        setInitialLocator({ kind: 'pdf', page: hl.locator.page });
+      } else if (hl.locator.kind === 'ebook') {
+        ebookRef.current?.jumpToCfi(hl.locator.cfi);
+        setInitialLocator({ kind: 'ebook', cfi: hl.locator.cfi, section: hl.locator.section });
+      } else if (hl.locator.kind === 'media') {
+        mediaRef.current?.seekToMs(hl.locator.start_ms);
+        setInitialLocator({ kind: 'media', start_ms: hl.locator.start_ms });
+      }
+    },
+    [handleSelectProjectSource, id, isProjectMode]
+  );
+
+  const handleJumpProjectHighlight = useCallback(
+    (hl: ProjectHighlightItem) => {
+      if (hl.documentId && hl.documentId !== id) {
+        pendingCrossSourceJumpRef.current = {
+          docId: hl.documentId,
+          action: { kind: 'locator', locator: hl.locator },
+        };
+        handleSelectProjectSource(hl.documentId);
+      } else {
+        jumpToHighlightLocator({
+          id: hl.id,
+          documentId: hl.documentId,
+          color: hl.color,
+          locator: hl.locator,
+          quote: hl.quote,
+          note: hl.note ?? null,
+          createdAt: hl.createdAt,
+          updatedAt: hl.updatedAt,
+        });
+      }
+      if (!isThreeColumnDesktop) {
+        setMobileAiSheetOpen(false);
+      }
+    },
+    [handleSelectProjectSource, id, isThreeColumnDesktop, jumpToHighlightLocator]
+  );
 
   const handleJumpStudioCitation = useCallback(
     (target: ParsedStudioCitation) => {
+      if (isProjectMode && target.sourceDocumentId && target.sourceDocumentId !== id) {
+        pendingCrossSourceJumpRef.current = {
+          docId: target.sourceDocumentId,
+          action: { kind: 'citation', target },
+        };
+        handleSelectProjectSource(target.sourceDocumentId);
+        if (!isThreeColumnDesktop) {
+          setMobileAiSheetOpen(false);
+        }
+        return;
+      }
       if (target.kind === 'page') {
         pdfRef.current?.goToPage(target.page);
         setCurrentPdfPage(target.page);
@@ -427,7 +820,7 @@ export function ReaderPage() {
         setMobileAiSheetOpen(false);
       }
     },
-    [isThreeColumnDesktop]
+    [handleSelectProjectSource, id, isProjectMode, isThreeColumnDesktop]
   );
 
   useEffect(() => {
@@ -615,6 +1008,9 @@ export function ReaderPage() {
       });
       setHighlights((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
       setEditingHighlight(updated);
+      if (isProjectMode) {
+        void refreshProjectNotebook();
+      }
       return;
     }
     if (!pendingSelection) {
@@ -630,6 +1026,9 @@ export function ReaderPage() {
     setHighlights((prev) => [...prev.filter((h) => h.id !== created.id), created]);
     setPendingSelection(null);
     setEditingHighlight(created);
+    if (isProjectMode) {
+      void refreshProjectNotebook();
+    }
   };
 
   const handleSaveHighlightNote = async (
@@ -652,6 +1051,9 @@ export function ReaderPage() {
       });
       setHighlights((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
       setEditingHighlight(null);
+      if (isProjectMode) {
+        void refreshProjectNotebook();
+      }
       return;
     }
     if (!pendingSelection) {
@@ -667,23 +1069,37 @@ export function ReaderPage() {
     });
     setHighlights((prev) => [...prev.filter((h) => h.id !== created.id), created]);
     setPendingSelection(null);
+    if (isProjectMode) {
+      void refreshProjectNotebook();
+    }
   };
 
   const handleUpdateInlineHighlightNote = async (hl: HighlightItem, nextNote: string) => {
-    if (!userId || !id) {
+    const targetDocId = hl.documentId || id;
+    if (!userId || !targetDocId) {
       return;
     }
     const updated = await saveHighlightOfflineFirst({
       userId,
       id: hl.id,
-      documentId: id,
+      documentId: targetDocId,
       color: hl.color,
       locator: hl.locator,
       quote: hl.quote,
       note: nextNote,
       createdAt: hl.createdAt,
     });
-    setHighlights((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+    if (targetDocId === id) {
+      setHighlights((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+    }
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        highlights: prev.highlights.map((h) =>
+          h.id === updated.id ? { ...h, note: updated.note, updatedAt: updated.updatedAt } : h
+        ),
+      }));
+    }
   };
 
   const handleDeleteActiveHighlight = async () => {
@@ -693,6 +1109,12 @@ export function ReaderPage() {
     const targetId = editingHighlight.id;
     setEditingHighlight(null);
     setHighlights((prev) => prev.filter((h) => h.id !== targetId));
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        highlights: prev.highlights.filter((h) => h.id !== targetId),
+      }));
+    }
     await deleteHighlightOfflineFirst(userId, targetId);
   };
 
@@ -813,11 +1235,25 @@ export function ReaderPage() {
     }
   };
 
+  const handleAddProjectLevelNote = useCallback(
+    async (body: string) => {
+      if (!projectId || !body.trim()) {
+        return;
+      }
+      const created = await createProjectNoteApi(projectId, body.trim());
+      setProjectNotebook((prev) => ({
+        ...prev,
+        notes: [created, ...prev.notes.filter((n) => n.id !== created.id)],
+      }));
+    },
+    [projectId]
+  );
+
   const handleSaveAiResponseAsNote = async (noteBody: string, attachToSelection: boolean) => {
-    if (!userId || !id) {
+    if (!userId) {
       return;
     }
-    if (attachToSelection && aiSelectionContext) {
+    if (attachToSelection && aiSelectionContext && id) {
       const existing = aiSelectionContext.existingHighlightId
         ? highlights.find((h) => h.id === aiSelectionContext.existingHighlightId)
         : undefined;
@@ -840,6 +1276,16 @@ export function ReaderPage() {
         locator: saved.locator,
         existingHighlightId: saved.id,
       });
+      if (isProjectMode) {
+        void refreshProjectNotebook();
+      }
+      return;
+    }
+    if (isProjectMode && projectId) {
+      await handleAddProjectLevelNote(noteBody);
+      return;
+    }
+    if (!id) {
       return;
     }
     const freeNote = await saveNoteOfflineFirst({
@@ -880,6 +1326,12 @@ export function ReaderPage() {
       locator: enrichedLocator,
     });
     setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        cards: [saved, ...prev.cards.filter((c) => c.id !== saved.id)],
+      }));
+    }
     setPendingSelection(null);
     setEditingHighlight(null);
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
@@ -909,6 +1361,12 @@ export function ReaderPage() {
       locator: enrichedLocator,
     });
     setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        cards: [saved, ...prev.cards.filter((c) => c.id !== saved.id)],
+      }));
+    }
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ['document', id] });
   };
@@ -918,21 +1376,64 @@ export function ReaderPage() {
     front: string;
     back: string;
     citation: string;
+    sourceDocumentId?: string | null;
   }) => {
-    if (!userId || !id || !doc) {
+    if (!userId) {
       return;
     }
-    const parsed = parseStudioCitation(params.citation);
+    const citationSources = project
+      ? [
+          ...project.sources.filter((s) => s.aiEnabled),
+          ...project.sources.filter((s) => !s.aiEnabled),
+        ].map((s) => ({ documentId: s.documentId, title: s.title }))
+      : undefined;
+    const parsed = parseStudioCitation(params.citation, citationSources);
+    const targetDocId =
+      params.sourceDocumentId || parsed?.sourceDocumentId || id || project?.sources[0]?.documentId || '';
+    if (!targetDocId) {
+      return;
+    }
+
+    const matchedSource = project?.sources.find((s) => s.documentId === targetDocId);
+    const targetTitle =
+      targetDocId === doc?.id
+        ? doc.title
+        : (matchedSource?.title ?? doc?.title ?? '');
+    const targetRenderKind: 'pdf' | 'ebook' | 'media' =
+      targetDocId === doc?.id
+        ? doc.renderKind === 'media'
+          ? 'media'
+          : doc.renderKind === 'pdf' || doc.originalFormat === 'pdf'
+            ? 'pdf'
+            : 'ebook'
+        : matchedSource
+          ? matchedSource.renderKind === 'media'
+            ? 'media'
+            : matchedSource.renderKind === 'pdf' || matchedSource.originalFormat === 'pdf'
+              ? 'pdf'
+              : 'ebook'
+          : 'pdf';
+
     let locator: HighlightLocator;
-    if (doc.renderKind === 'media') {
-      const startSec = parsed?.kind === 'media' ? parsed.seconds : currentMediaSeconds;
+    if (targetRenderKind === 'media') {
+      const startSec =
+        parsed?.kind === 'media'
+          ? parsed.seconds
+          : targetDocId === id
+            ? currentMediaSeconds
+            : 0;
       locator = {
         kind: 'media',
         start_ms: Math.max(0, startSec * 1000),
         quote: params.front,
       };
-    } else if (doc.renderKind === 'pdf' || doc.originalFormat === 'pdf') {
-      const targetPage = parsed?.kind === 'page' ? parsed.page : Math.max(1, currentPdfPage);
+    } else if (targetRenderKind === 'pdf') {
+      const targetPage =
+        parsed?.kind === 'page'
+          ? parsed.page
+          : targetDocId === id
+            ? Math.max(1, currentPdfPage)
+            : 1;
       locator = {
         kind: 'pdf',
         page: targetPage,
@@ -941,20 +1442,27 @@ export function ReaderPage() {
       };
     } else {
       const secIdx =
-        parsed?.kind === 'section' ? parsed.sectionIndex : Math.max(0, currentEbookSection);
+        parsed?.kind === 'section'
+          ? parsed.sectionIndex
+          : targetDocId === id
+            ? Math.max(0, currentEbookSection)
+            : 0;
       const spineStep = (secIdx + 1) * 2;
       locator = {
         kind: 'ebook',
-        cfi: currentEbookCfi || `epubcfi(/6/${spineStep}!/4/2)`,
+        cfi:
+          targetDocId === id && currentEbookCfi
+            ? currentEbookCfi
+            : `epubcfi(/6/${spineStep}!/4/2)`,
         section: secIdx,
-        chapterTitle: locationLabel || undefined,
+        chapterTitle: targetDocId === id ? locationLabel || undefined : undefined,
       };
     }
 
     const saved = await saveCardOfflineFirst({
       userId,
-      documentId: id,
-      documentTitle: doc.title,
+      documentId: targetDocId,
+      documentTitle: targetTitle,
       highlightId: null,
       type: params.type,
       front: params.front,
@@ -962,20 +1470,29 @@ export function ReaderPage() {
       originQuote: params.citation ? `${params.front} ${params.citation}` : params.front,
       locator,
     });
-    setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    if (targetDocId === id) {
+      setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    }
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        cards: [saved, ...prev.cards.filter((c) => c.id !== saved.id)],
+      }));
+    }
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: ['document', id] });
+    void queryClient.invalidateQueries({ queryKey: ['document', targetDocId] });
   };
 
   const handleUpdateBookCard = async (card: CardItem, nextFront: string, nextBack: string) => {
-    if (!userId || !id || !doc) {
+    const targetDocId = card.documentId || id;
+    if (!userId || !targetDocId) {
       return;
     }
     const updated = await saveCardOfflineFirst({
       userId,
       id: card.id,
-      documentId: id,
-      documentTitle: doc.title,
+      documentId: targetDocId,
+      documentTitle: card.documentTitle || doc?.title || '',
       highlightId: card.highlightId ?? null,
       type: card.type,
       front: nextFront,
@@ -983,7 +1500,15 @@ export function ReaderPage() {
       originQuote: card.originQuote ?? null,
       locator: card.locator,
     });
-    setCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (targetDocId === id) {
+      setCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    }
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        cards: prev.cards.map((c) => (c.id === updated.id ? updated : c)),
+      }));
+    }
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
   };
 
@@ -992,26 +1517,43 @@ export function ReaderPage() {
       return;
     }
     setCards((prev) => prev.filter((c) => c.id !== cardId));
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        cards: prev.cards.filter((c) => c.id !== cardId),
+      }));
+    }
     void deleteCardOfflineFirst(userId, cardId);
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
   };
 
-  const jumpToBookCard = useCallback((card: CardItem) => {
-    if (card.locator.kind === 'pdf') {
-      pdfRef.current?.goToPage(card.locator.page);
-      setInitialLocator({ kind: 'pdf', page: card.locator.page });
-    } else if (card.locator.kind === 'ebook') {
-      ebookRef.current?.jumpToCfi(card.locator.cfi);
-      setInitialLocator({
-        kind: 'ebook',
-        cfi: card.locator.cfi,
-        section: card.locator.section,
-      });
-    } else if (card.locator.kind === 'media') {
-      mediaRef.current?.seekToMs(card.locator.start_ms);
-      setInitialLocator({ kind: 'media', start_ms: card.locator.start_ms });
-    }
-  }, []);
+  const jumpToBookCard = useCallback(
+    (card: CardItem) => {
+      if (isProjectMode && card.documentId && card.documentId !== id) {
+        pendingCrossSourceJumpRef.current = {
+          docId: card.documentId,
+          action: { kind: 'locator', locator: card.locator },
+        };
+        handleSelectProjectSource(card.documentId);
+        return;
+      }
+      if (card.locator.kind === 'pdf') {
+        pdfRef.current?.goToPage(card.locator.page);
+        setInitialLocator({ kind: 'pdf', page: card.locator.page });
+      } else if (card.locator.kind === 'ebook') {
+        ebookRef.current?.jumpToCfi(card.locator.cfi);
+        setInitialLocator({
+          kind: 'ebook',
+          cfi: card.locator.cfi,
+          section: card.locator.section,
+        });
+      } else if (card.locator.kind === 'media') {
+        mediaRef.current?.seekToMs(card.locator.start_ms);
+        setInitialLocator({ kind: 'media', start_ms: card.locator.start_ms });
+      }
+    },
+    [handleSelectProjectSource, id, isProjectMode]
+  );
 
   const handleDismissReaderOverlays = useCallback(() => {
     setPendingSelection(null);
@@ -1020,7 +1562,14 @@ export function ReaderPage() {
   }, []);
 
   const handleCreateFreeNote = async (body: string) => {
-    if (!userId || !id || !body.trim()) {
+    if (!userId || !body.trim()) {
+      return;
+    }
+    if (!id && isProjectMode) {
+      await handleAddProjectLevelNote(body);
+      return;
+    }
+    if (!id) {
       return;
     }
     const created = await saveNoteOfflineFirst({
@@ -1029,27 +1578,91 @@ export function ReaderPage() {
       body: body.trim(),
     });
     setNotes((prev) => [created, ...prev.filter((n) => n.id !== created.id)]);
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        notes: [
+          {
+            id: created.id,
+            documentId: created.documentId,
+            documentTitle: doc?.title ?? null,
+            projectId: null,
+            body: created.body,
+            createdAt: created.createdAt,
+            updatedAt: created.updatedAt,
+          },
+          ...prev.notes.filter((n) => n.id !== created.id),
+        ],
+      }));
+    }
   };
 
   const handleUpdateFreeNote = async (note: NoteItem, nextBody: string) => {
-    if (!userId || !id || !nextBody.trim()) {
+    if (!userId || !nextBody.trim()) {
+      return;
+    }
+    const targetDocId = note.documentId || '';
+    if (!targetDocId && isProjectMode) {
+      const updated = await apiFetch<{
+        id: string;
+        body: string;
+        updatedAt: string;
+      }>(`/api/v1/notes/${encodeURIComponent(note.id)}`, {
+        method: 'PATCH',
+        json: { body: nextBody.trim() },
+      });
+      setProjectNotebook((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === note.id ? { ...n, body: updated.body, updatedAt: updated.updatedAt } : n
+        ),
+      }));
+      return;
+    }
+    const resolvedDocId = targetDocId || id;
+    if (!resolvedDocId) {
       return;
     }
     const updated = await saveNoteOfflineFirst({
       userId,
       id: note.id,
-      documentId: id,
+      documentId: resolvedDocId,
       body: nextBody.trim(),
       createdAt: note.createdAt,
     });
-    setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+    if (resolvedDocId === id) {
+      setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+    }
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === updated.id ? { ...n, body: updated.body, updatedAt: updated.updatedAt } : n
+        ),
+      }));
+    }
   };
 
   const handleDeleteFreeNote = (noteId: string) => {
     if (!userId) {
       return;
     }
+    const projNote = isProjectMode
+      ? projectNotebook.notes.find((n) => n.id === noteId)
+      : undefined;
     setNotes((prev) => prev.filter((x) => x.id !== noteId));
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        notes: prev.notes.filter((x) => x.id !== noteId),
+      }));
+    }
+    if (projNote && !projNote.documentId) {
+      void apiFetch<void>(`/api/v1/notes/${encodeURIComponent(noteId)}`, {
+        method: 'DELETE',
+      }).catch(() => {});
+      return;
+    }
     void deleteNoteOfflineFirst(userId, noteId);
   };
 
@@ -1058,8 +1671,34 @@ export function ReaderPage() {
       return;
     }
     setHighlights((prev) => prev.filter((x) => x.id !== highlightId));
+    if (isProjectMode) {
+      setProjectNotebook((prev) => ({
+        ...prev,
+        highlights: prev.highlights.filter((x) => x.id !== highlightId),
+      }));
+    }
     void deleteHighlightOfflineFirst(userId, highlightId);
   };
+
+  const projectWorkspaceContext = useMemo<ProjectWorkspacePropsContext | null>(() => {
+    if (!isProjectMode || !project) {
+      return null;
+    }
+    return {
+      projectId: project.id,
+      projectTitle: project.title,
+      sources: project.sources,
+      notebook: projectNotebook,
+      onAddProjectNote: handleAddProjectLevelNote,
+      onJumpToProjectHighlight: handleJumpProjectHighlight,
+    };
+  }, [
+    handleAddProjectLevelNote,
+    handleJumpProjectHighlight,
+    isProjectMode,
+    project,
+    projectNotebook,
+  ]);
 
   const handleAddFreeNoteForm = async (e: FormEvent) => {
     e.preventDefault();
@@ -1213,7 +1852,10 @@ export function ReaderPage() {
   }
 
   const isMedia = doc?.renderKind === 'media';
-  if (fatalError || !doc || (!isMedia && !signedUrl)) {
+  if (
+    fatalError ||
+    (isProjectMode ? !project : !doc || (!isMedia && !signedUrl))
+  ) {
     return (
       <main className="min-h-screen bg-paper text-text flex items-center justify-center p-6">
         <ErrorState onRetry={() => window.location.reload()} />
@@ -1230,24 +1872,28 @@ export function ReaderPage() {
         : 0;
   const hasOpenAiKey = Boolean(aiKeys?.keys?.some((k) => k.provider === 'openai'));
   const hasAnyAiKey = Boolean(aiKeys?.keys && aiKeys.keys.length > 0);
-  const isPdf = !isMedia && (doc.renderKind === 'pdf' || doc.originalFormat === 'pdf');
+  const isPdf = Boolean(doc) && !isMedia && (doc!.renderKind === 'pdf' || doc!.originalFormat === 'pdf');
   const activeRenderKind: 'pdf' | 'ebook' | 'media' = isMedia
     ? 'media'
     : isPdf
       ? 'pdf'
       : 'ebook';
-  const currentStudioUnit = isMedia
-    ? currentMediaSeconds
-    : isPdf
-      ? currentPdfPage
-      : currentEbookSection + 1;
-  const totalStudioUnits = isMedia
-    ? Math.max(0, Math.floor((doc.durationMs ?? 0) / 1000))
-    : isPdf
-      ? pdfTotalPages || (doc.pageCount ?? 0)
-      : ebookRef.current?.getSectionCount() ?? Math.max(1, toc.length);
+  const currentStudioUnit = !doc
+    ? 1
+    : isMedia
+      ? currentMediaSeconds
+      : isPdf
+        ? currentPdfPage
+        : currentEbookSection + 1;
+  const totalStudioUnits = !doc
+    ? 0
+    : isMedia
+      ? Math.max(0, Math.floor((doc.durationMs ?? 0) / 1000))
+      : isPdf
+        ? pdfTotalPages || (doc.pageCount ?? 0)
+        : ebookRef.current?.getSectionCount() ?? Math.max(1, toc.length);
 
-  if (isMedia) {
+  if (isMedia && !isProjectMode && doc) {
     const filteredMediaHighlights =
       colorFilter === 'all'
         ? highlights
@@ -1660,6 +2306,113 @@ export function ReaderPage() {
     </div>
   );
 
+  const renderProjectSourcesList = (closeMobileSheetOnSelect: boolean) => {
+    if (!project) {
+      return null;
+    }
+    return (
+      <div className="flex flex-col gap-2">
+        <Button
+          variant="secondary"
+          data-testid="project-manage-sources-btn"
+          onClick={() => {
+            if (closeMobileSheetOnSelect) {
+              setTocOpen(false);
+            }
+            setSourcesModalOpen(true);
+          }}
+          className="w-full justify-center text-xs"
+        >
+          <Plus size={15} strokeWidth={2} aria-hidden="true" />
+          <span>{t('projects.manageSourcesButton')}</span>
+        </Button>
+
+        {project.sources.length === 0 ? (
+          <p className="m-0 text-xs text-text-muted py-2">
+            {t('projects.emptyProjectDeskDescription')}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {project.sources.map((src) => {
+              const isActive = src.documentId === id;
+              const SourceIcon =
+                src.renderKind === 'media'
+                  ? Video
+                  : src.renderKind === 'pdf' || src.originalFormat === 'pdf'
+                    ? FileText
+                    : BookOpen;
+              return (
+                <div
+                  key={src.documentId}
+                  data-testid={`project-source-row-${src.documentId}`}
+                  className={`flex items-center rounded-xl border transition-colors ${
+                    isActive
+                      ? 'border-ink bg-surface-muted'
+                      : 'border-border bg-surface hover:bg-surface-muted'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-testid={`project-source-ai-toggle-${src.documentId}`}
+                    aria-label={t('projects.aiEnabledCheckboxAria', { title: src.title })}
+                    aria-pressed={src.aiEnabled}
+                    onClick={() => void handleToggleProjectSourceAi(src.documentId, !src.aiEnabled)}
+                    className="min-w-touch min-h-touch inline-flex items-center justify-center bg-transparent border-0 cursor-pointer shrink-0"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`w-[18px] h-[18px] rounded inline-flex items-center justify-center border ${
+                        src.aiEnabled
+                          ? 'bg-ink-solid border-ink-solid text-on-ink'
+                          : 'bg-paper border-border-strong text-transparent'
+                      }`}
+                    >
+                      {src.aiEnabled && <Check size={12} strokeWidth={3} aria-hidden="true" />}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid={`project-source-open-${src.documentId}`}
+                    onClick={() => {
+                      handleSelectProjectSource(src.documentId);
+                      if (closeMobileSheetOnSelect) {
+                        setTocOpen(false);
+                      }
+                    }}
+                    className="min-h-touch flex-grow min-w-0 pr-2.5 py-1.5 bg-transparent border-0 text-left flex items-center justify-between gap-1.5 cursor-pointer text-text"
+                  >
+                    <span className="min-w-0 flex items-center gap-1.5">
+                      <SourceIcon
+                        size={14}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                        className={isActive ? 'text-ink shrink-0' : 'text-text-muted shrink-0'}
+                      />
+                      <span
+                        className={`text-xs truncate ${
+                          isActive ? 'font-semibold text-ink' : 'font-medium text-text'
+                        }`}
+                      >
+                        {src.title}
+                      </span>
+                    </span>
+
+                    {isActive && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-pill bg-paper border border-border text-ink shrink-0">
+                        {t('projects.activeSourceBadge')}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
       data-testid="reader-shell"
@@ -1667,7 +2420,7 @@ export function ReaderPage() {
       className="h-screen h-dvh max-h-screen max-h-dvh w-full flex flex-col overflow-hidden relative"
       style={{ backgroundColor: palette.bg, color: palette.text }}
     >
-      {/* Barra superiore del lettore */}
+      {/* Barra superiore del lettore o del Progetto multi-sorgente */}
       {chromeVisible && (
         <header
           className="min-h-[56px] px-2 sidebar:px-5 py-1 flex items-center gap-1 border-b shrink-0"
@@ -1675,7 +2428,11 @@ export function ReaderPage() {
         >
           <Link
             to="/library"
-            onClick={() => flushPendingPosition(id)}
+            onClick={() => {
+              if (id) {
+                flushPendingPosition(id);
+              }
+            }}
             aria-label={t('reader.backToLibrary')}
             className="min-w-touch min-h-touch px-2 inline-flex items-center justify-center gap-1 rounded-md no-underline font-medium"
             style={{ color: palette.text }}
@@ -1685,12 +2442,43 @@ export function ReaderPage() {
           </Link>
 
           <div className="flex-grow min-w-0 flex flex-col px-1">
-            <h1 className="m-0 text-base font-semibold truncate">{doc.title}</h1>
-            <span className="text-xs truncate" style={{ color: palette.quiet }}>
-              {[doc.author, locationLabel, t('reader.percentOfBook', { percent: percentInt })]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+            {isProjectMode && project ? (
+              <>
+                <h1 className="m-0 text-base font-semibold truncate flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{
+                      borderRadius: '9999px',
+                      backgroundColor: PROJECT_DOT_HEX[project.color] ?? PROJECT_DOT_HEX.ink,
+                    }}
+                  />
+                  <span className="truncate">{project.title}</span>
+                </h1>
+                <span className="text-xs truncate" style={{ color: palette.quiet }}>
+                  {doc
+                    ? [
+                        doc.title,
+                        locationLabel,
+                        t('reader.percentOfBook', { percent: percentInt }),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : t('projects.sourcesCountBadge', { count: project.sources.length })}
+                </span>
+              </>
+            ) : (
+              doc && (
+                <>
+                  <h1 className="m-0 text-base font-semibold truncate">{doc.title}</h1>
+                  <span className="text-xs truncate" style={{ color: palette.quiet }}>
+                    {[doc.author, locationLabel, t('reader.percentOfBook', { percent: percentInt })]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </>
+              )
+            )}
           </div>
 
           {/* Controlli rapidi zoom PDF in barra (nascosti quando il popover Aa è aperto per evitare pulsanti omonimi) */}
@@ -1754,6 +2542,9 @@ export function ReaderPage() {
                 onClick={() => {
                   if (isThreeColumnDesktop) {
                     setLeftPanelOpen(true);
+                    if (isProjectMode) {
+                      setLeftColumnTab('toc');
+                    }
                     requestAnimationFrame(() => {
                       desktopSearchInputRef.current?.focus();
                     });
@@ -1786,17 +2577,19 @@ export function ReaderPage() {
             <ListIcon size={20} strokeWidth={2} aria-hidden="true" />
           </button>
 
-          <button
-            ref={aaToggleBtnRef}
-            type="button"
-            aria-label={t('reader.textSettingsAria')}
-            aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen((v) => !v)}
-            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 font-serif text-lg font-semibold cursor-pointer"
-            style={{ color: palette.text }}
-          >
-            Aa
-          </button>
+          {doc && !isMedia && (
+            <button
+              ref={aaToggleBtnRef}
+              type="button"
+              aria-label={t('reader.textSettingsAria')}
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((v) => !v)}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 font-serif text-lg font-semibold cursor-pointer"
+              style={{ color: palette.text }}
+            >
+              Aa
+            </button>
+          )}
 
           <button
             type="button"
@@ -1804,7 +2597,9 @@ export function ReaderPage() {
             aria-expanded={
               isThreeColumnDesktop
                 ? rightPanelOpen && rightPanelTab === 'notebook'
-                : annotationsOpen
+                : isProjectMode
+                  ? mobileAiSheetOpen && rightPanelTab === 'notebook'
+                  : annotationsOpen
             }
             onClick={() => {
               if (isThreeColumnDesktop) {
@@ -1814,6 +2609,9 @@ export function ReaderPage() {
                   setRightPanelTab('notebook');
                   setRightPanelOpen(true);
                 }
+              } else if (isProjectMode) {
+                setRightPanelTab('notebook');
+                setMobileAiSheetOpen((v) => !v);
               } else {
                 setAnnotationsOpen(true);
               }
@@ -1855,10 +2653,10 @@ export function ReaderPage() {
         </header>
       )}
 
-      {/* WORKSPACE A 3 COLONNE SU DESKTOP (>= 1024 px, ADR 0002 / F-100):
-          Colonna 1 (Sinistra): Ricerca inline + Indice capitoli
-          Colonna 2 (Centro): Libro + Popover leggero Aa
-          Colonna 3 (Destra): Studio AI + Quaderno inline */}
+      {/* WORKSPACE A 3 COLONNE SU DESKTOP (>= 1024 px, ADR 0002 / F-100 / ADR 0003):
+          Colonna 1 (Sinistra): Sorgenti progetto [✓] + Ricerca inline + Indice capitoli
+          Colonna 2 (Centro): Tab sorgenti + 1 solo lettore montato + Popover leggero Aa
+          Colonna 3 (Destra): Studio | Tutor | Quaderno condiviso (key={projectId || id}) */}
       <div className="flex-grow min-h-0 flex items-stretch overflow-hidden">
         {/* COLONNA 1 (Sinistra, collassabile senza popup) */}
         {isThreeColumnDesktop && leftPanelOpen && (
@@ -1866,168 +2664,339 @@ export function ReaderPage() {
             aria-label={t('studio.leftPanelAria')}
             data-testid="reader-left-column"
             tabIndex={0}
-            className="w-[256px] xl:w-[276px] shrink-0 bg-surface text-text border-r border-border p-3.5 flex flex-col gap-3 overflow-y-auto"
+            className="w-[264px] xl:w-[284px] shrink-0 bg-surface text-text border-r border-border p-3.5 flex flex-col gap-3 overflow-y-auto"
           >
-            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border">
-              <span className="text-sm font-semibold text-text">{t('reader.tocTitle')}</span>
-              <button
-                type="button"
-                aria-label={t('studio.closeLeftPanelAria')}
-                onClick={() => setLeftPanelOpen(false)}
-                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer"
-              >
-                <X size={17} strokeWidth={2} aria-hidden="true" />
-              </button>
-            </div>
+            {isProjectMode && project ? (
+              <div className="flex items-center gap-1 pb-1.5 border-b border-border">
+                <div className="flex-grow min-w-0 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-muted">
+                  <button
+                    type="button"
+                    data-testid="project-left-tab-sources"
+                    aria-pressed={leftColumnTab === 'sources'}
+                    onClick={() => setLeftColumnTab('sources')}
+                    className={`min-h-touch px-2 rounded-md border-0 text-xs truncate cursor-pointer ${
+                      leftColumnTab === 'sources'
+                        ? 'bg-surface text-text font-semibold shadow-raised'
+                        : 'bg-transparent text-text-muted font-medium'
+                    }`}
+                  >
+                    {t('projects.leftTabSources', { count: project.sources.length })}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="project-left-tab-toc"
+                    aria-pressed={leftColumnTab === 'toc'}
+                    onClick={() => setLeftColumnTab('toc')}
+                    className={`min-h-touch px-2 rounded-md border-0 text-xs truncate cursor-pointer ${
+                      leftColumnTab === 'toc'
+                        ? 'bg-surface text-text font-semibold shadow-raised'
+                        : 'bg-transparent text-text-muted font-medium'
+                    }`}
+                  >
+                    {t('projects.leftTabToc')}
+                  </button>
+                </div>
 
-            {/* Ricerca inline nel testo PDF (zero modale su desktop) */}
-            {isPdf && (
-              <div className="flex flex-col gap-2 pb-2.5 border-b border-border">
-                <form
-                  onSubmit={(e) => void handlePdfSearchSubmit(e)}
-                  className="flex items-center gap-1.5"
+                <button
+                  type="button"
+                  aria-label={t('studio.closeLeftPanelAria')}
+                  onClick={() => setLeftPanelOpen(false)}
+                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
                 >
-                  <label htmlFor={desktopSearchInputId} className="sr-only">
-                    {t('reader.searchSheetTitle')}
-                  </label>
-                  <input
-                    ref={desktopSearchInputRef}
-                    id={desktopSearchInputId}
-                    type="search"
-                    value={pdfSearchQuery}
-                    onChange={(e) => setPdfSearchQuery(e.target.value)}
-                    placeholder={t('reader.searchPlaceholder')}
-                    className="flex-grow min-w-0 min-h-touch px-2.5 rounded-lg bg-paper border border-border-strong text-xs text-text"
-                  />
-                  <Button type="submit" variant="primary" disabled={pdfSearching} className="px-3 text-xs">
-                    {t('reader.searchButton')}
-                  </Button>
-                </form>
-
-                {pdfSearchRan && pdfMatches.length === 0 ? (
-                  <p className="m-0 text-xs text-text-muted py-1">{t('reader.searchNoMatches')}</p>
-                ) : (
-                  pdfMatches.length > 0 && (
-                    <div className="flex flex-col gap-1.5 max-h-[210px] overflow-y-auto pr-0.5">
-                      {pdfMatches.map((m) => (
-                        <button
-                          key={`desk-match-${m.pageNumber}`}
-                          type="button"
-                          onClick={() => pdfRef.current?.goToPage(m.pageNumber)}
-                          className="min-h-touch p-2.5 rounded-lg bg-surface-muted border border-border text-left flex flex-col gap-0.5 cursor-pointer hover:bg-paper"
-                        >
-                          <span className="text-xs font-semibold text-ink">
-                            {t('reader.searchPageResult', { page: m.pageNumber })}
-                          </span>
-                          <span className="text-xs text-text line-clamp-2">{m.snippet}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )
-                )}
+                  <X size={17} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border">
+                <span className="text-sm font-semibold text-text">{t('reader.tocTitle')}</span>
+                <button
+                  type="button"
+                  aria-label={t('studio.closeLeftPanelAria')}
+                  onClick={() => setLeftPanelOpen(false)}
+                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer"
+                >
+                  <X size={17} strokeWidth={2} aria-hidden="true" />
+                </button>
               </div>
             )}
 
-            {/* Indice dei capitoli con pre-impostazione range Studio AI a 1 clic */}
-            <div className="flex flex-col gap-1">
-              {toc.length === 0 ? (
-                <p className="m-0 text-xs text-text-muted py-2">{t('reader.tocEmpty')}</p>
-              ) : (
-                toc.map((item, tocIdx) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isPdf && typeof item.pageNumber === 'number') {
-                          pdfRef.current?.goToPage(item.pageNumber);
-                        } else if (typeof item.sectionIndex === 'number') {
-                          ebookRef.current?.goToSection(item.sectionIndex);
-                        }
-                      }}
-                      className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+            {isProjectMode && leftColumnTab === 'sources' ? (
+              renderProjectSourcesList(false)
+            ) : (
+              <>
+                {/* Ricerca inline nel testo PDF (zero modale su desktop) */}
+                {isPdf && (
+                  <div className="flex flex-col gap-2 pb-2.5 border-b border-border">
+                    <form
+                      onSubmit={(e) => void handlePdfSearchSubmit(e)}
+                      className="flex items-center gap-1.5"
                     >
-                      <span className="truncate font-medium">{item.label}</span>
-                      {typeof item.pageNumber === 'number' && (
-                        <span className="text-[11px] text-text-muted shrink-0 tabular-nums">
-                          {item.pageNumber}
-                        </span>
-                      )}
-                    </button>
+                      <label htmlFor={desktopSearchInputId} className="sr-only">
+                        {t('reader.searchSheetTitle')}
+                      </label>
+                      <input
+                        ref={desktopSearchInputRef}
+                        id={desktopSearchInputId}
+                        type="search"
+                        value={pdfSearchQuery}
+                        onChange={(e) => setPdfSearchQuery(e.target.value)}
+                        placeholder={t('reader.searchPlaceholder')}
+                        className="flex-grow min-w-0 min-h-touch px-2.5 rounded-lg bg-paper border border-border-strong text-xs text-text"
+                      />
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={pdfSearching}
+                        className="px-3 text-xs"
+                      >
+                        {t('reader.searchButton')}
+                      </Button>
+                    </form>
 
-                    <button
-                      type="button"
-                      data-testid={`toc-use-range-${tocIdx}`}
-                      aria-label={`${t('studio.useChapterRange')}: ${item.label}`}
-                      title={t('studio.useChapterRange')}
-                      onClick={() => handleApplyTocRangeToStudio(tocIdx)}
-                      className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
-                    >
-                      <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-                    </button>
+                    {pdfSearchRan && pdfMatches.length === 0 ? (
+                      <p className="m-0 text-xs text-text-muted py-1">
+                        {t('reader.searchNoMatches')}
+                      </p>
+                    ) : (
+                      pdfMatches.length > 0 && (
+                        <div className="flex flex-col gap-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+                          {pdfMatches.map((m) => (
+                            <button
+                              key={`desk-match-${m.pageNumber}`}
+                              type="button"
+                              onClick={() => pdfRef.current?.goToPage(m.pageNumber)}
+                              className="min-h-touch p-2.5 rounded-lg bg-surface-muted border border-border text-left flex flex-col gap-0.5 cursor-pointer hover:bg-paper"
+                            >
+                              <span className="text-xs font-semibold text-ink">
+                                {t('reader.searchPageResult', { page: m.pageNumber })}
+                              </span>
+                              <span className="text-xs text-text line-clamp-2">{m.snippet}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )
+                    )}
                   </div>
-                ))
-              )}
-            </div>
+                )}
+
+                {/* Indice dei capitoli con pre-impostazione range Studio AI a 1 clic */}
+                <div className="flex flex-col gap-1">
+                  {toc.length === 0 ? (
+                    <p className="m-0 text-xs text-text-muted py-2">{t('reader.tocEmpty')}</p>
+                  ) : (
+                    toc.map((item, tocIdx) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isPdf && typeof item.pageNumber === 'number') {
+                              pdfRef.current?.goToPage(item.pageNumber);
+                            } else if (typeof item.sectionIndex === 'number') {
+                              ebookRef.current?.goToSection(item.sectionIndex);
+                            }
+                          }}
+                          className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+                        >
+                          <span className="truncate font-medium">{item.label}</span>
+                          {typeof item.pageNumber === 'number' && (
+                            <span className="text-[11px] text-text-muted shrink-0 tabular-nums">
+                              {item.pageNumber}
+                            </span>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid={`toc-use-range-${tocIdx}`}
+                          aria-label={`${t('studio.useChapterRange')}: ${item.label}`}
+                          title={t('studio.useChapterRange')}
+                          onClick={() => handleApplyTocRangeToStudio(tocIdx)}
+                          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
+                        >
+                          <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
           </aside>
         )}
 
-        {/* COLONNA 2 (Centro: superficie di lettura + SelectionToolbar + Popover Aa non modale) */}
+        {/* COLONNA 2 (Centro: tab sorgenti + superficie di lettura unica in RAM + SelectionToolbar + Popover Aa) */}
         <main className="flex-grow min-w-0 min-h-0 flex flex-col relative">
-          <Suspense fallback={<LoadingState />}>
-            {isPdf ? (
-              <LazyPdfReader
-                ref={pdfRef}
-                signedUrl={signedUrl!}
-                sizeBytes={contentSizeBytes}
-                layout={prefs.pdfLayout}
-                theme={prefs.theme}
-                zoomScale={zoomScale}
-                initialPage={initialLocator?.kind === 'pdf' ? initialLocator.page : 1}
-                highlights={highlights}
-                onLocationChange={handlePdfLocation}
-                onTocReady={setToc}
-                onContentReady={bumpReaderReady}
-                onToggleChrome={() => setChromeVisible((v) => !v)}
-                hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
-                onDismissActiveOverlay={handleDismissReaderOverlays}
-                onSelectionCapture={handleSelectionCapture}
-                onHighlightClick={handleHighlightClick}
-                snipMode={snipMode}
-                snipHintLabel={t('studio.snipOverlayHint')}
-                snipCancelLabel={t('annotations.cancel')}
-                onCancelSnip={() => setSnipMode(false)}
-                onSnipCapture={handleSnipCapture}
-                pageLabelTemplate={pageLabelTemplate}
-                errorLabel={t('reader.loadError')}
-              />
-            ) : (
-              <LazyEbookReader
-                ref={ebookRef}
-                signedUrl={signedUrl!}
-                originalFormat={doc.originalFormat}
-                documentTitle={doc.title}
-                documentLanguage={doc.language}
-                prefs={prefs}
-                initialLocator={initialLocator?.kind === 'ebook' ? initialLocator : null}
-                highlights={highlights}
-                onLocationChange={handleEbookLocation}
-                onTocReady={setToc}
-                onContentReady={bumpReaderReady}
-                onToggleChrome={() => setChromeVisible((v) => !v)}
-                hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
-                onDismissActiveOverlay={handleDismissReaderOverlays}
-                onSelectionCapture={handleSelectionCapture}
-                onHighlightClick={handleHighlightClick}
-                errorLabel={t('reader.loadError')}
-              />
-            )}
-          </Suspense>
+          {/* Barra compatta delle sorgenti al centro del tavolo di lettura (solo nei Progetti, F-111) */}
+          {isProjectMode && project && project.sources.length > 0 && (
+            <div
+              data-testid="project-center-tabs"
+              className="flex items-center gap-1.5 px-2.5 py-1 border-b overflow-x-auto shrink-0"
+              style={{ backgroundColor: palette.bar, borderColor: palette.border }}
+            >
+              {project.sources.map((src) => {
+                const isActive = src.documentId === id;
+                const TabIcon =
+                  src.renderKind === 'media'
+                    ? Video
+                    : src.renderKind === 'pdf' || src.originalFormat === 'pdf'
+                      ? FileText
+                      : BookOpen;
+                return (
+                  <button
+                    key={src.documentId}
+                    type="button"
+                    data-testid={`project-center-tab-${src.documentId}`}
+                    aria-current={isActive ? 'true' : undefined}
+                    onClick={() => handleSelectProjectSource(src.documentId)}
+                    className={`min-h-touch min-w-touch max-w-[240px] px-3 rounded-lg border text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                      isActive
+                        ? 'bg-surface text-ink border-ink font-semibold shadow-raised'
+                        : 'bg-transparent text-text-muted border-border hover:bg-surface'
+                    }`}
+                  >
+                    <TabIcon size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{src.title}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                data-testid="project-center-add-sources"
+                title={t('projects.manageSourcesButton')}
+                onClick={() => setSourcesModalOpen(true)}
+                className="min-h-touch min-w-touch px-2.5 rounded-lg border border-dashed border-border-strong bg-transparent hover:bg-surface text-xs font-semibold text-ink inline-flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                <span>{t('projects.addSourcesShort')}</span>
+              </button>
+            </div>
+          )}
+
+          {isProjectMode && project && project.sources.length === 0 ? (
+            <div
+              data-testid="project-empty-desk"
+              className="flex-grow min-h-0 flex flex-col items-center justify-center p-6 text-center gap-3"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-surface border border-border flex items-center justify-center text-ink">
+                <FolderKanban size={24} strokeWidth={2} aria-hidden="true" />
+              </div>
+              <h2 className="m-0 text-lg font-bold text-text">
+                {t('projects.emptyProjectDeskTitle')}
+              </h2>
+              <p className="m-0 text-sm text-text-muted max-w-md leading-relaxed">
+                {t('projects.emptyProjectDeskDescription')}
+              </p>
+              <Button
+                variant="primary"
+                data-testid="project-empty-add-sources"
+                onClick={() => setSourcesModalOpen(true)}
+              >
+                <Plus size={16} strokeWidth={2} aria-hidden="true" />
+                <span>{t('projects.manageSourcesButton')}</span>
+              </Button>
+            </div>
+          ) : sourceLoading || !doc || (!isMedia && !signedUrl) ? (
+            <div className="flex-grow min-h-0 flex items-center justify-center p-6">
+              <LoadingState />
+            </div>
+          ) : (
+            <div className="flex-grow min-h-0 flex flex-col relative overflow-y-auto">
+              <Suspense fallback={<LoadingState />}>
+                {isMedia ? (
+                  <LazyMediaReader
+                    key={id}
+                    ref={mediaRef}
+                    doc={doc}
+                    initialTimeMs={initialMediaTimeMs}
+                    hasOpenAiKey={hasOpenAiKey}
+                    hasAnyAiKey={hasAnyAiKey}
+                    highlights={highlights}
+                    onOpenAnnotations={() => toggleStudioTab('notebook')}
+                    onOpenStudio={() => {
+                      setAiInitialAction(null);
+                      toggleStudioTab('ai');
+                    }}
+                    onContentReady={bumpReaderReady}
+                    onPositionChange={(loc, nextProg) => {
+                      setProgress(nextProg);
+                      setCurrentMediaSeconds(Math.floor(loc.start_ms / 1000));
+                      schedulePositionSave(loc, nextProg);
+                    }}
+                    onSelectPassage={handleSelectionCapture}
+                    onSelectExistingHighlight={handleHighlightClick}
+                    onSummarizeChapter={(chapTitle, chapText) => {
+                      setLocationLabel(chapTitle);
+                      mediaChapterTextRef.current = chapText;
+                      setAiSelectionContext(null);
+                      setAiInitialAction('chapter_summary');
+                      setAiActionTriggerId((n) => n + 1);
+                      openStudioTab('tutor');
+                    }}
+                    onDocumentTranscriptReady={() => {
+                      void fetchDocument(id)
+                        .then((fresh) => setDoc(fresh))
+                        .catch(() => {});
+                    }}
+                  />
+                ) : isPdf ? (
+                  <LazyPdfReader
+                    key={id}
+                    ref={pdfRef}
+                    signedUrl={signedUrl!}
+                    sizeBytes={contentSizeBytes}
+                    layout={prefs.pdfLayout}
+                    theme={prefs.theme}
+                    zoomScale={zoomScale}
+                    initialPage={initialLocator?.kind === 'pdf' ? initialLocator.page : 1}
+                    highlights={highlights}
+                    onLocationChange={handlePdfLocation}
+                    onTocReady={setToc}
+                    onContentReady={bumpReaderReady}
+                    onToggleChrome={() => setChromeVisible((v) => !v)}
+                    hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
+                    onDismissActiveOverlay={handleDismissReaderOverlays}
+                    onSelectionCapture={handleSelectionCapture}
+                    onHighlightClick={handleHighlightClick}
+                    snipMode={snipMode}
+                    snipHintLabel={t('studio.snipOverlayHint')}
+                    snipCancelLabel={t('annotations.cancel')}
+                    onCancelSnip={() => setSnipMode(false)}
+                    onSnipCapture={handleSnipCapture}
+                    pageLabelTemplate={pageLabelTemplate}
+                    errorLabel={t('reader.loadError')}
+                  />
+                ) : (
+                  <LazyEbookReader
+                    key={id}
+                    ref={ebookRef}
+                    signedUrl={signedUrl!}
+                    originalFormat={doc.originalFormat}
+                    documentTitle={doc.title}
+                    documentLanguage={doc.language}
+                    prefs={prefs}
+                    initialLocator={initialLocator?.kind === 'ebook' ? initialLocator : null}
+                    highlights={highlights}
+                    onLocationChange={handleEbookLocation}
+                    onTocReady={setToc}
+                    onContentReady={bumpReaderReady}
+                    onToggleChrome={() => setChromeVisible((v) => !v)}
+                    hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
+                    onDismissActiveOverlay={handleDismissReaderOverlays}
+                    onSelectionCapture={handleSelectionCapture}
+                    onHighlightClick={handleHighlightClick}
+                    errorLabel={t('reader.loadError')}
+                  />
+                )}
+              </Suspense>
+            </div>
+          )}
 
           {/* Popover leggero ancorato Aa su desktop (zero velo modale, F-100) */}
-          {settingsOpen && isThreeColumnDesktop && (
+          {settingsOpen && isThreeColumnDesktop && doc && !isMedia && (
             <section
               ref={aaPopoverRef}
               aria-label={t('reader.settingsTitle')}
@@ -2049,7 +3018,7 @@ export function ReaderPage() {
             </section>
           )}
 
-          {(pendingSelection || editingHighlight) && (
+          {doc && (pendingSelection || editingHighlight) && (
             <SelectionToolbar
               activeColor={editingHighlight?.color ?? null}
               existingNote={editingHighlight?.note ?? null}
@@ -2080,7 +3049,7 @@ export function ReaderPage() {
           )}
         </main>
 
-        {/* COLONNA 3 (Destra: Studio | Tutor | Quaderno inline senza duplicazioni) */}
+        {/* COLONNA 3 (Destra: Studio | Tutor | Quaderno condiviso a livello di Progetto o Libro) */}
         {isThreeColumnDesktop && rightPanelOpen && (
           <aside
             aria-label={t('ai.panelAria')}
@@ -2089,13 +3058,15 @@ export function ReaderPage() {
           >
             <Suspense fallback={<LoadingState />}>
               <LazyStudioWorkspacePanel
+                key={isProjectMode ? projectId : id}
                 documentId={id}
-                documentLanguage={doc.language}
+                projectContext={projectWorkspaceContext}
+                documentLanguage={doc?.language ?? null}
                 renderKind={activeRenderKind}
                 currentUnit={currentStudioUnit}
                 totalUnits={totalStudioUnits}
                 readerReadyTick={readerReadyTick}
-                chapterTitle={locationLabel || doc.title}
+                chapterTitle={locationLabel || doc?.title || project?.title || ''}
                 activeTab={rightPanelTab}
                 onChangeTab={setRightPanelTab}
                 externalRangePreset={externalRangePreset}
@@ -2142,8 +3113,8 @@ export function ReaderPage() {
         )}
       </div>
 
-      {/* Barra inferiore con avanzamento e salto pagina (altezza bloccata h-[64px], zero oscillazioni) */}
-      {chromeVisible && (
+      {/* Barra inferiore con avanzamento e salto pagina (visibile per libri/PDF attivi) */}
+      {chromeVisible && doc && !isMedia && (
         <footer
           data-testid="reader-footer"
           className="h-[64px] px-3 sidebar:px-5 py-1.5 border-t flex flex-col justify-center gap-1 shrink-0"
@@ -2242,13 +3213,15 @@ export function ReaderPage() {
               <div className="h-[72vh] max-h-[75vh] flex flex-col overflow-hidden pr-0.5 relative">
                 <Suspense fallback={<LoadingState />}>
                   <LazyStudioWorkspacePanel
+                    key={isProjectMode ? projectId : id}
                     documentId={id}
-                    documentLanguage={doc.language}
+                    projectContext={projectWorkspaceContext}
+                    documentLanguage={doc?.language ?? null}
                     renderKind={activeRenderKind}
                     currentUnit={currentStudioUnit}
                     totalUnits={totalStudioUnits}
                     readerReadyTick={readerReadyTick}
-                    chapterTitle={locationLabel || doc.title}
+                    chapterTitle={locationLabel || doc?.title || project?.title || ''}
                     activeTab={rightPanelTab}
                     onChangeTab={setRightPanelTab}
                     externalRangePreset={externalRangePreset}
@@ -2301,214 +3274,253 @@ export function ReaderPage() {
             )}
           </BottomSheet>
 
-          <BottomSheet
-            open={annotationsOpen}
-            onOpenChange={setAnnotationsOpen}
-            title={t('annotations.panelTitle')}
-            closeLabel={t('reader.close')}
-          >
-            <div className="flex flex-col gap-3 max-h-[72vh] overflow-y-auto pr-1">
-              <div className="grid grid-cols-2 gap-1 p-1 bg-surface-muted rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setAnnotationTab('highlights')}
-                  className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer ${
-                    annotationTab === 'highlights'
-                      ? 'bg-surface text-text font-semibold shadow-raised'
-                      : 'bg-transparent text-text-muted font-medium'
-                  }`}
-                >
-                  {t('annotations.tabHighlights', { count: highlights.length })}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAnnotationTab('notes')}
-                  className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer ${
-                    annotationTab === 'notes'
-                      ? 'bg-surface text-text font-semibold shadow-raised'
-                      : 'bg-transparent text-text-muted font-medium'
-                  }`}
-                >
-                  {t('annotations.tabNotes', { count: notes.length })}
-                </button>
-              </div>
-
-              {annotationTab === 'highlights' ? (
-                <>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Chip active={colorFilter === 'all'} onClick={() => setColorFilter('all')}>
-                      {t('annotations.filterAll')}
-                    </Chip>
-                    {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
-                      <Chip
-                        key={col}
-                        active={colorFilter === col}
-                        onClick={() => setColorFilter(col)}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="w-3 h-3 rounded-full inline-block shrink-0"
-                          style={{
-                            borderRadius: '9999px',
-                            backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
-                          }}
-                        />
-                        <span>{t(`annotations.colors.${col}`)}</span>
-                      </Chip>
-                    ))}
-                  </div>
-
-                  {filteredHighlights.length === 0 ? (
-                    <p className="m-0 text-base-sm text-text-muted py-3">
-                      {highlights.length === 0
-                        ? t('annotations.emptyHighlights')
-                        : t('annotations.emptyColorHighlights')}
-                    </p>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {filteredHighlights.map((hl) => {
-                        const swatch =
-                          HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
-                        const locLabel = describeHighlightLocation(hl.locator, (p) =>
-                          t('reader.searchPageResult', { page: p })
-                        );
-                        return (
-                          <div
-                            key={hl.id}
-                            className="flex items-stretch gap-2 p-2.5 rounded-lg bg-surface border border-border"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                jumpToHighlightLocator(hl);
-                                setAnnotationsOpen(false);
-                              }}
-                              className="min-h-touch flex-grow flex gap-2.5 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="w-3 h-3 rounded-full shrink-0 mt-1"
-                                style={{ borderRadius: '9999px', backgroundColor: swatch }}
-                              />
-                              <span className="flex flex-col gap-1 min-w-0">
-                                <span className="font-serif text-base-sm leading-snug">
-                                  «{hl.quote}»
-                                </span>
-                                {hl.note && (
-                                  <span className="text-xs text-text p-1.5 rounded bg-surface-muted">
-                                    {hl.note}
-                                  </span>
-                                )}
-                                <span className="text-xs text-text-muted">{locLabel}</span>
-                              </span>
-                            </button>
-
-                            <Button
-                              variant="ghost"
-                              iconOnly
-                              aria-label={t('annotations.deleteHighlight')}
-                              onClick={() => handleDeleteHighlightById(hl.id)}
-                            >
-                              <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-                            </Button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="flex flex-col gap-2.5">
-                  <form
-                    onSubmit={(e) => void handleAddFreeNoteForm(e)}
-                    className="flex flex-col gap-2"
+          {!isProjectMode && doc && (
+            <BottomSheet
+              open={annotationsOpen}
+              onOpenChange={setAnnotationsOpen}
+              title={t('annotations.panelTitle')}
+              closeLabel={t('reader.close')}
+            >
+              <div className="flex flex-col gap-3 max-h-[72vh] overflow-y-auto pr-1">
+                <div className="grid grid-cols-2 gap-1 p-1 bg-surface-muted rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setAnnotationTab('highlights')}
+                    className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer ${
+                      annotationTab === 'highlights'
+                        ? 'bg-surface text-text font-semibold shadow-raised'
+                        : 'bg-transparent text-text-muted font-medium'
+                    }`}
                   >
-                    <label htmlFor={freeNoteId} className="sr-only">
-                      {t('annotations.freeNotePlaceholder')}
-                    </label>
-                    <textarea
-                      id={freeNoteId}
-                      rows={2}
-                      value={freeNoteDraft}
-                      onChange={(e) => setFreeNoteDraft(e.target.value)}
-                      placeholder={t('annotations.freeNotePlaceholder')}
-                      className="p-2.5 rounded-lg bg-surface border border-border-strong text-base text-text resize-none"
-                    />
-                    <div className="flex justify-end">
-                      <Button type="submit" variant="primary" disabled={!freeNoteDraft.trim()}>
-                        {t('annotations.addFreeNote')}
-                      </Button>
-                    </div>
-                  </form>
+                    {t('annotations.tabHighlights', { count: highlights.length })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAnnotationTab('notes')}
+                    className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer ${
+                      annotationTab === 'notes'
+                        ? 'bg-surface text-text font-semibold shadow-raised'
+                        : 'bg-transparent text-text-muted font-medium'
+                    }`}
+                  >
+                    {t('annotations.tabNotes', { count: notes.length })}
+                  </button>
+                </div>
 
-                  {notes.length === 0 ? (
-                    <p className="m-0 text-base-sm text-text-muted py-2">
-                      {t('documentDetail.tabs.emptyNotes')}
-                    </p>
-                  ) : (
-                    notes.map((n) => (
-                      <div
-                        key={n.id}
-                        className="p-3 rounded-lg bg-surface border border-border flex items-start justify-between gap-2"
-                      >
-                        <p className="m-0 text-base-sm text-text whitespace-pre-wrap">{n.body}</p>
-                        <Button
-                          variant="ghost"
-                          iconOnly
-                          aria-label={t('annotations.deleteNoteAria')}
-                          onClick={() => handleDeleteFreeNote(n.id)}
+                {annotationTab === 'highlights' ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Chip active={colorFilter === 'all'} onClick={() => setColorFilter('all')}>
+                        {t('annotations.filterAll')}
+                      </Chip>
+                      {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
+                        <Chip
+                          key={col}
+                          active={colorFilter === col}
+                          onClick={() => setColorFilter(col)}
                         >
-                          <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                          <span
+                            aria-hidden="true"
+                            className="w-3 h-3 rounded-full inline-block shrink-0"
+                            style={{
+                              borderRadius: '9999px',
+                              backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
+                            }}
+                          />
+                          <span>{t(`annotations.colors.${col}`)}</span>
+                        </Chip>
+                      ))}
+                    </div>
+
+                    {filteredHighlights.length === 0 ? (
+                      <p className="m-0 text-base-sm text-text-muted py-3">
+                        {highlights.length === 0
+                          ? t('annotations.emptyHighlights')
+                          : t('annotations.emptyColorHighlights')}
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {filteredHighlights.map((hl) => {
+                          const swatch =
+                            HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
+                          const locLabel = describeHighlightLocation(hl.locator, (p) =>
+                            t('reader.searchPageResult', { page: p })
+                          );
+                          return (
+                            <div
+                              key={hl.id}
+                              className="flex items-stretch gap-2 p-2.5 rounded-lg bg-surface border border-border"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  jumpToHighlightLocator(hl);
+                                  setAnnotationsOpen(false);
+                                }}
+                                className="min-h-touch flex-grow flex gap-2.5 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="w-3 h-3 rounded-full shrink-0 mt-1"
+                                  style={{ borderRadius: '9999px', backgroundColor: swatch }}
+                                />
+                                <span className="flex flex-col gap-1 min-w-0">
+                                  <span className="font-serif text-base-sm leading-snug">
+                                    «{hl.quote}»
+                                  </span>
+                                  {hl.note && (
+                                    <span className="text-xs text-text p-1.5 rounded bg-surface-muted">
+                                      {hl.note}
+                                    </span>
+                                  )}
+                                  <span className="text-xs text-text-muted">{locLabel}</span>
+                                </span>
+                              </button>
+
+                              <Button
+                                variant="ghost"
+                                iconOnly
+                                aria-label={t('annotations.deleteHighlight')}
+                                onClick={() => handleDeleteHighlightById(hl.id)}
+                              >
+                                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                              </Button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-2.5">
+                    <form
+                      onSubmit={(e) => void handleAddFreeNoteForm(e)}
+                      className="flex flex-col gap-2"
+                    >
+                      <label htmlFor={freeNoteId} className="sr-only">
+                        {t('annotations.freeNotePlaceholder')}
+                      </label>
+                      <textarea
+                        id={freeNoteId}
+                        rows={2}
+                        value={freeNoteDraft}
+                        onChange={(e) => setFreeNoteDraft(e.target.value)}
+                        placeholder={t('annotations.freeNotePlaceholder')}
+                        className="p-2.5 rounded-lg bg-surface border border-border-strong text-base text-text resize-none"
+                      />
+                      <div className="flex justify-end">
+                        <Button type="submit" variant="primary" disabled={!freeNoteDraft.trim()}>
+                          {t('annotations.addFreeNote')}
                         </Button>
                       </div>
-                    ))
-                  )}
-                </div>
-              )}
+                    </form>
 
-              <div className="pt-2 border-t border-border flex justify-end">
-                <a
-                  href={buildDocumentMarkdownExportUrl(doc.id)}
-                  download
-                  className="min-h-touch px-4 rounded-lg bg-surface text-text border border-border-strong no-underline text-base-sm font-medium inline-flex items-center gap-2 hover:bg-surface-muted"
-                >
-                  <FileDown size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>{t('annotations.exportMarkdown')}</span>
-                </a>
+                    {notes.length === 0 ? (
+                      <p className="m-0 text-base-sm text-text-muted py-2">
+                        {t('documentDetail.tabs.emptyNotes')}
+                      </p>
+                    ) : (
+                      notes.map((n) => (
+                        <div
+                          key={n.id}
+                          className="p-3 rounded-lg bg-surface border border-border flex items-start justify-between gap-2"
+                        >
+                          <p className="m-0 text-base-sm text-text whitespace-pre-wrap">{n.body}</p>
+                          <Button
+                            variant="ghost"
+                            iconOnly
+                            aria-label={t('annotations.deleteNoteAria')}
+                            onClick={() => handleDeleteFreeNote(n.id)}
+                          >
+                            <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                          </Button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-border flex justify-end">
+                  <a
+                    href={buildDocumentMarkdownExportUrl(doc.id)}
+                    download
+                    className="min-h-touch px-4 rounded-lg bg-surface text-text border border-border-strong no-underline text-base-sm font-medium inline-flex items-center gap-2 hover:bg-surface-muted"
+                  >
+                    <FileDown size={16} strokeWidth={2} aria-hidden="true" />
+                    <span>{t('annotations.exportMarkdown')}</span>
+                  </a>
+                </div>
               </div>
-            </div>
-          </BottomSheet>
+            </BottomSheet>
+          )}
 
           <BottomSheet
             open={tocOpen}
             onOpenChange={setTocOpen}
-            title={t('reader.tocTitle')}
+            title={
+              isProjectMode && project
+                ? t('projects.leftTabSources', { count: project.sources.length })
+                : t('reader.tocTitle')
+            }
             closeLabel={t('reader.close')}
           >
-            <div className="flex flex-col gap-1 max-h-[360px] overflow-y-auto">
-              {toc.length === 0 ? (
+            <div className="flex flex-col gap-2.5 max-h-[65vh] overflow-y-auto pr-0.5">
+              {isProjectMode && project && (
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-muted">
+                  <button
+                    type="button"
+                    aria-pressed={leftColumnTab === 'sources'}
+                    onClick={() => setLeftColumnTab('sources')}
+                    className={`min-h-touch px-2.5 rounded-md border-0 text-xs cursor-pointer ${
+                      leftColumnTab === 'sources'
+                        ? 'bg-surface text-text font-semibold shadow-raised'
+                        : 'bg-transparent text-text-muted font-medium'
+                    }`}
+                  >
+                    {t('projects.leftTabSources', { count: project.sources.length })}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={leftColumnTab === 'toc'}
+                    onClick={() => setLeftColumnTab('toc')}
+                    className={`min-h-touch px-2.5 rounded-md border-0 text-xs cursor-pointer ${
+                      leftColumnTab === 'toc'
+                        ? 'bg-surface text-text font-semibold shadow-raised'
+                        : 'bg-transparent text-text-muted font-medium'
+                    }`}
+                  >
+                    {t('projects.leftTabToc')}
+                  </button>
+                </div>
+              )}
+
+              {isProjectMode && leftColumnTab === 'sources' ? (
+                renderProjectSourcesList(true)
+              ) : toc.length === 0 ? (
                 <p className="m-0 text-base-sm text-text-muted py-3">{t('reader.tocEmpty')}</p>
               ) : (
-                toc.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (isPdf && typeof item.pageNumber === 'number') {
-                        pdfRef.current?.goToPage(item.pageNumber);
-                      } else if (typeof item.sectionIndex === 'number') {
-                        ebookRef.current?.goToSection(item.sectionIndex);
-                      }
-                      setTocOpen(false);
-                    }}
-                    className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <span className="truncate">{item.label}</span>
-                    {typeof item.pageNumber === 'number' && (
-                      <span className="text-sm text-text-muted shrink-0">{item.pageNumber}</span>
-                    )}
-                  </button>
-                ))
+                <div className="flex flex-col gap-1">
+                  {toc.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (isPdf && typeof item.pageNumber === 'number') {
+                          pdfRef.current?.goToPage(item.pageNumber);
+                        } else if (typeof item.sectionIndex === 'number') {
+                          ebookRef.current?.goToSection(item.sectionIndex);
+                        }
+                        setTocOpen(false);
+                      }}
+                      className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="truncate">{item.label}</span>
+                      {typeof item.pageNumber === 'number' && (
+                        <span className="text-sm text-text-muted shrink-0">{item.pageNumber}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           </BottomSheet>
@@ -2567,15 +3579,41 @@ export function ReaderPage() {
             </BottomSheet>
           )}
 
-          <BottomSheet
-            open={settingsOpen}
-            onOpenChange={setSettingsOpen}
-            title={t('reader.settingsTitle')}
-            closeLabel={t('reader.close')}
-          >
-            <div className="max-h-[70vh] overflow-y-auto pr-1">{renderReaderSettingsControls()}</div>
-          </BottomSheet>
+          {doc && !isMedia && (
+            <BottomSheet
+              open={settingsOpen}
+              onOpenChange={setSettingsOpen}
+              title={t('reader.settingsTitle')}
+              closeLabel={t('reader.close')}
+            >
+              <div className="max-h-[70vh] overflow-y-auto pr-1">{renderReaderSettingsControls()}</div>
+            </BottomSheet>
+          )}
         </>
+      )}
+
+      {/* Modale selezione e gestione sorgenti del progetto (lazy) */}
+      {isProjectMode && project && sourcesModalOpen && (
+        <Suspense fallback={null}>
+          <LazyProjectSourcesModal
+            open={sourcesModalOpen}
+            onOpenChange={setSourcesModalOpen}
+            initialProject={project}
+            onSaved={(updatedProject) => {
+              setProject(updatedProject);
+              void refreshProjectNotebook();
+              if (updatedProject.sources.length === 0) {
+                setActiveProjectDocId('');
+              } else if (
+                !updatedProject.sources.some((s) => s.documentId === activeProjectDocId)
+              ) {
+                const nextId =
+                  updatedProject.lastActiveDocumentId ?? updatedProject.sources[0]!.documentId;
+                handleSelectProjectSource(nextId);
+              }
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -11,6 +11,7 @@ import {
 interface StudioMindMapProps {
   payload: MindMapPayload;
   rangeLabel: string;
+  citationSources?: ReadonlyArray<{ documentId: string; title: string }>;
   onJumpCitation: (target: ParsedStudioCitation) => void;
   onSaveAsMarkdownNote: (markdown: string) => Promise<void>;
 }
@@ -24,6 +25,7 @@ interface StudioMindMapProps {
 export function StudioMindMap({
   payload,
   rangeLabel,
+  citationSources,
   onJumpCitation,
   onSaveAsMarkdownNote,
 }: StudioMindMapProps) {
@@ -60,7 +62,7 @@ export function StudioMindMap({
         {branches.map((branch) => {
           const isCollapsed = Boolean(collapsedIds[branch.id]);
           const children = Array.isArray(branch.children) ? branch.children : [];
-          const branchTarget = parseStudioCitation(branch.citation);
+          const branchTarget = parseStudioCitation(branch.citation, citationSources);
 
           return (
             <div
@@ -109,7 +111,7 @@ export function StudioMindMap({
               {!isCollapsed && children.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-3 ml-3 border-l border-border-strong">
                   {children.map((child) => {
-                    const childTarget = parseStudioCitation(child.citation);
+                    const childTarget = parseStudioCitation(child.citation, citationSources);
                     return (
                       <div
                         key={child.id}

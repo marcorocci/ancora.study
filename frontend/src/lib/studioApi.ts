@@ -16,7 +16,14 @@ export const MAX_STUDIO_RANGE_WORDS = 15_000;
 
 export type StudioToolKind = 'summary' | 'mindmap' | 'quiz' | 'flashcards';
 export type StudioArtifactKind = 'summary' | 'mindmap' | 'quiz';
-export type StudioRangeMode = 'page' | 'range' | 'chapter' | 'highlights' | 'selection';
+export type StudioRangeMode =
+  | 'page'
+  | 'range'
+  | 'chapter'
+  | 'highlights'
+  | 'selection'
+  | 'project_sources'
+  | 'project_highlights';
 
 export interface SummaryKeyPoint {
   heading: string;
@@ -73,7 +80,9 @@ export interface QuizPayload {
 
 export interface StudioArtifactItem {
   id: string;
-  documentId: string;
+  documentId: string | null;
+  projectId?: string | null;
+  sourceDocumentIds?: string[] | null;
   kind: StudioArtifactKind;
   title: string;
   rangeMode: StudioRangeMode;
@@ -94,6 +103,7 @@ export interface StudioProposedCard {
   front: string;
   back: string;
   citation: string;
+  sourceDocumentId?: string | null;
 }
 
 export type SummaryStyleOption = 'essentials' | 'deep' | 'formulas';
@@ -204,18 +214,33 @@ export function estimateStudioCostUsd(
 }
 
 export type ParsedStudioCitation =
-  | { kind: 'page'; page: number; label: string }
-  | { kind: 'section'; sectionIndex: number; label: string }
-  | { kind: 'media'; seconds: number; label: string };
+  | {
+      kind: 'page';
+      page: number;
+      label: string;
+      sourceIndex?: number;
+      sourceTitle?: string;
+      sourceDocumentId?: string;
+    }
+  | {
+      kind: 'section';
+      sectionIndex: number;
+      label: string;
+      sourceIndex?: number;
+      sourceTitle?: string;
+      sourceDocumentId?: string;
+    }
+  | {
+      kind: 'media';
+      seconds: number;
+      label: string;
+      sourceIndex?: number;
+      sourceTitle?: string;
+      sourceDocumentId?: string;
+    };
 
-/**
- * Estrae il bersaglio di salto da una citazione testuale `[p. 14]`, `[§ 2]` o `[13:14]`.
- */
-export function parseStudioCitation(raw: string | undefined | null): ParsedStudioCitation | null {
-  if (!raw) {
-    return null;
-  }
-  const clean = raw.trim().replace(/^\[|]$/g, '').trim();
+function parseBareUnitCitation(unitRaw: string): ParsedStudioCitation | null {
+  const clean = unitRaw.trim();
   const pageMatch = /^(?:p\.|pag\.|page)\s*(\d+)$/i.exec(clean);
   if (pageMatch?.[1]) {
     const p = Number.parseInt(pageMatch[1], 10);
@@ -239,6 +264,75 @@ export function parseStudioCitation(raw: string | undefined | null): ParsedStudi
     return { kind: 'media', seconds: totalSec, label: clean };
   }
   return null;
+}
+
+/**
+ * Estrae il bersaglio di salto da una citazione testuale `[p. 14]`, `[§ 2]`, `[13:14]`
+ * oppure multi-sorgente `[S1 · Cormen, p. 164]` / `[Cormen, p. 164]`.
+ */
+export function parseStudioCitation(
+  raw: string | undefined | null,
+  sources?: ReadonlyArray<{ documentId: string; title: string }>
+): ParsedStudioCitation | null {
+  if (!raw) {
+    return null;
+  }
+  const clean = raw.trim().replace(/^\[|]$/g, '').trim();
+  const direct = parseBareUnitCitation(clean);
+  if (direct) {
+    return direct;
+  }
+
+  const multiMatch =
+    /^(?:S(\d+)\s*[·:-]?\s*)?(?:(.+?),\s*)?((?:p\.|pag\.|page|§)\s*\d+|\d{1,2}:\d{2}(?::\d{2})?)$/i.exec(
+      clean
+    );
+  if (!multiMatch?.[3]) {
+    return null;
+  }
+  const unitParsed = parseBareUnitCitation(multiMatch[3]);
+  if (!unitParsed) {
+    return null;
+  }
+
+  const sourceIndex = multiMatch[1] ? Number.parseInt(multiMatch[1], 10) : undefined;
+  const rawTitle = multiMatch[2]?.trim() || undefined;
+  let resolvedDocId: string | undefined;
+  let resolvedTitle = rawTitle;
+
+  if (sources && sources.length > 0) {
+    if (sourceIndex !== undefined && sourceIndex >= 1 && sourceIndex <= sources.length) {
+      const matched = sources[sourceIndex - 1];
+      if (matched) {
+        resolvedDocId = matched.documentId;
+        resolvedTitle = resolvedTitle || matched.title;
+      }
+    } else if (rawTitle) {
+      const low = rawTitle.toLowerCase();
+      const matched = sources.find(
+        (s) => s.title.toLowerCase().includes(low) || low.includes(s.title.toLowerCase())
+      );
+      if (matched) {
+        resolvedDocId = matched.documentId;
+        resolvedTitle = matched.title;
+      }
+    }
+  }
+
+  const shortTitle =
+    resolvedTitle && resolvedTitle.length > 26
+      ? `${resolvedTitle.slice(0, 26).trim()}…`
+      : resolvedTitle;
+  const prefixLabel = shortTitle ?? (sourceIndex !== undefined ? `S${sourceIndex}` : undefined);
+  const fullLabel = prefixLabel ? `${prefixLabel} · ${unitParsed.label}` : unitParsed.label;
+
+  return {
+    ...unitParsed,
+    label: fullLabel,
+    ...(sourceIndex !== undefined ? { sourceIndex } : {}),
+    ...(resolvedTitle ? { sourceTitle: resolvedTitle } : {}),
+    ...(resolvedDocId ? { sourceDocumentId: resolvedDocId } : {}),
+  };
 }
 
 export function formatMindMapAsMarkdown(payload: MindMapPayload, rangeLabel: string): string {

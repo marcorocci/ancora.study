@@ -8,7 +8,7 @@ import java.util.Locale;
  * Riduzione del contesto inviato ai modelli (max ~2.000 parole attorno alla selezione, F-42, NF-11),
  * suddivisione dei capitoli lunghi (F-43) e risoluzione della lingua di risposta (F-49).
  */
-final class AiContextTextSplitter {
+public final class AiContextTextSplitter {
 
     private AiContextTextSplitter() {
     }
@@ -96,14 +96,14 @@ final class AiContextTextSplitter {
         return out.isEmpty() ? List.of(chapterText.trim()) : out;
     }
 
-    static int wordCount(String text) {
+    public static int wordCount(String text) {
         if (text == null || text.isBlank()) {
             return 0;
         }
         return text.trim().split("\\s+").length;
     }
 
-    static String limitWords(String text, int maxWords) {
+    public static String limitWords(String text, int maxWords) {
         if (text == null || text.isBlank() || maxWords <= 0) {
             return "";
         }

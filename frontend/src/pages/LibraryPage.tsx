@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  FolderKanban,
   Info,
   LayoutGrid,
   Link2,
@@ -18,8 +19,17 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { type ChangeEvent, type DragEvent, type FormEvent, useId, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import {
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+  lazy,
+  Suspense,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
@@ -51,6 +61,26 @@ import {
   probeClientMediaDurationSeconds,
 } from '../lib/mediaApi';
 import { type UploadProgressInfo, uploadFileMultipart } from '../lib/multipartUpload';
+import {
+  deleteProjectApi,
+  fetchProjectsApi,
+  type ProjectColor,
+  type ProjectItem,
+  PROJECTS_QUERY_KEY,
+} from '../lib/projectsApi';
+import { STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
+
+const LazyProjectSourcesModal = lazy(
+  () => import('../components/projects/ProjectSourcesModal')
+);
+
+const PROJECT_COLOR_HEX: Record<ProjectColor, string> = {
+  ink: '#1F3A5F',
+  amber: '#F2B544',
+  green: '#2E7D5B',
+  blue: '#3B76B8',
+  pink: '#C2547A',
+};
 
 type ViewMode = 'grid' | 'list';
 
@@ -84,6 +114,7 @@ export function LibraryPage() {
   const { t } = useI18n();
   const { user, refreshUser } = useAuth();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const desktopSearchId = useId();
@@ -97,6 +128,26 @@ export function LibraryPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [category, setCategory] = useState<LibraryCategoryFilter>('all');
+  const [projectsViewActive, setProjectsViewActive] = useState(
+    () => searchParams.get('section') === 'projects'
+  );
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<ProjectItem | null>(null);
+
+  const projectsQuery = useQuery({
+    queryKey: PROJECTS_QUERY_KEY,
+    queryFn: fetchProjectsApi,
+  });
+
+  const deleteProjectMut = useMutation({
+    mutationFn: (id: string) => deleteProjectApi(id),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: [...STUDY_STATS_QUERY_KEY] }),
+      ]);
+    },
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFormat, setSelectedFormat] = useState<string>('all');
   const [sortBy, setSortBy] = useState<LibrarySort>('last_read');
@@ -462,13 +513,14 @@ export function LibraryPage() {
         />
       </div>
 
-      {/* Riga filtri categoria, tag e ordinamento */}
+      {/* Riga filtri categoria, progetti, tag e ordinamento */}
       <div className="flex flex-wrap items-center gap-2">
         {categories.map((cat) => (
           <Chip
             key={cat.id}
-            active={category === cat.id && selectedTagIds.length === 0}
+            active={!projectsViewActive && category === cat.id && selectedTagIds.length === 0}
             onClick={() => {
+              setProjectsViewActive(false);
               setCategory(cat.id);
               if (cat.id === 'all' && selectedTagIds.length > 0) {
                 const next = new URLSearchParams(searchParams);
@@ -480,6 +532,29 @@ export function LibraryPage() {
             {cat.label}
           </Chip>
         ))}
+
+        <Chip
+          data-testid="library-filter-projects"
+          active={projectsViewActive}
+          onClick={() => setProjectsViewActive((prev) => !prev)}
+        >
+          {t('projects.categoryFilter', {
+            count: String(projectsQuery.data?.length ?? 0),
+          })}
+        </Chip>
+
+        <Button
+          variant="secondary"
+          data-testid="library-new-project"
+          onClick={() => {
+            setEditingProject(null);
+            setProjectModalOpen(true);
+          }}
+          className="rounded-pill px-3.5 text-base-sm"
+        >
+          <FolderKanban size={15} strokeWidth={2} aria-hidden="true" />
+          <span>{t('projects.newProjectButton')}</span>
+        </Button>
 
         {(tagsQuery.data ?? []).map((tag) => (
           <Chip
@@ -539,8 +614,124 @@ export function LibraryPage() {
         </div>
       </div>
 
-      {/* Contenuto libreria */}
-      {docsQuery.isLoading ? (
+      {/* Contenuto libreria o vista Progetti */}
+      {projectsViewActive ? (
+        projectsQuery.isLoading ? (
+          <LoadingState />
+        ) : (projectsQuery.data ?? []).length === 0 ? (
+          <EmptyState
+            icon={<FolderKanban size={22} strokeWidth={2} aria-hidden="true" />}
+            title={t('projects.emptyProjectsTitle')}
+            description={t('projects.emptyProjectsDescription')}
+            action={
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setEditingProject(null);
+                  setProjectModalOpen(true);
+                }}
+              >
+                <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+                <span>{t('projects.newProjectButton')}</span>
+              </Button>
+            }
+          />
+        ) : (
+          <section
+            data-testid="library-projects-section"
+            className="grid grid-cols-1 sidebar:grid-cols-2 gap-4"
+          >
+            {(projectsQuery.data ?? []).map((proj) => (
+              <article
+                key={proj.id}
+                data-testid={`project-card-${proj.id}`}
+                className="p-4 rounded-xl bg-surface border border-border shadow-raised flex flex-col gap-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex items-start gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 rounded-full shrink-0 mt-1.5"
+                      style={{ backgroundColor: PROJECT_COLOR_HEX[proj.color] ?? '#1F3A5F' }}
+                    />
+                    <div className="min-w-0">
+                      <h2 className="m-0 text-lg font-semibold text-text truncate">{proj.title}</h2>
+                      {proj.description && (
+                        <p className="m-0 mt-0.5 text-sm text-text-muted line-clamp-2">
+                          {proj.description}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-pill bg-surface-muted border border-border text-xs font-medium text-text-muted shrink-0">
+                    {t('projects.sourcesCountBadge', { count: String(proj.sourceCount) })}
+                  </span>
+                </div>
+
+                {proj.sources.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {proj.sources.slice(0, 5).map((src) => (
+                      <span
+                        key={src.documentId}
+                        className="px-2.5 py-1 rounded-pill bg-paper border border-border text-xs text-text truncate max-w-[220px]"
+                      >
+                        {src.title}
+                      </span>
+                    ))}
+                    {proj.sources.length > 5 && (
+                      <span className="px-2 py-1 rounded-pill bg-paper border border-border text-xs text-text-muted">
+                        +{proj.sources.length - 5}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-auto pt-2 border-t border-divider flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="secondary"
+                      data-testid={`project-edit-${proj.id}`}
+                      onClick={() => {
+                        setEditingProject(proj);
+                        setProjectModalOpen(true);
+                      }}
+                      className="text-sm px-3"
+                    >
+                      <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                      <span>{t('projects.manageSourcesButton')}</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      iconOnly
+                      data-testid={`project-delete-${proj.id}`}
+                      aria-label={`${t('projects.deleteProjectButton')} ${proj.title}`}
+                      onClick={() => {
+                        if (
+                          window.confirm(t('projects.deleteConfirm', { title: proj.title }))
+                        ) {
+                          deleteProjectMut.mutate(proj.id);
+                        }
+                      }}
+                    >
+                      <Trash2 size={17} strokeWidth={2} className="text-danger" aria-hidden="true" />
+                    </Button>
+                  </div>
+
+                  <Button variant="primary" asChild className="text-sm px-4">
+                    <Link
+                      to={`/projects/${encodeURIComponent(proj.id)}`}
+                      data-testid={`project-open-${proj.id}`}
+                      className="no-underline"
+                    >
+                      <span>{t('projects.openProjectButton')}</span>
+                    </Link>
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </section>
+        )
+      ) : docsQuery.isLoading ? (
         <LoadingState />
       ) : docsQuery.isError ? (
         <ErrorState onRetry={() => void docsQuery.refetch()} />
@@ -969,6 +1160,21 @@ export function LibraryPage() {
           )}
         </div>
       </BottomSheet>
+
+      {projectModalOpen && (
+        <Suspense fallback={null}>
+          <LazyProjectSourcesModal
+            open={projectModalOpen}
+            onOpenChange={setProjectModalOpen}
+            initialProject={editingProject}
+            onSaved={(saved, isNew) => {
+              if (isNew) {
+                navigate(`/projects/${encodeURIComponent(saved.id)}`);
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </main>
   );
 }

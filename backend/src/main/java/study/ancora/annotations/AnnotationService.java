@@ -249,7 +249,7 @@ public class AnnotationService {
         requireOwnedDocument(userId, documentId);
         return jdbcTemplate.query(
                 """
-                SELECT id, document_id, body, created_at, updated_at, deleted_at
+                SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
                 FROM notes
                 WHERE user_id = ? AND document_id = ? AND deleted_at IS NULL
                 ORDER BY created_at DESC, id ASC
@@ -490,16 +490,16 @@ public class AnnotationService {
         List<AnnotationDtos.NoteResponse> notes = jdbcTemplate.query(
                 includeDeleted
                         ? """
-                          SELECT id, document_id, body, created_at, updated_at, deleted_at
+                          SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
                           FROM notes
-                          WHERE user_id = ? AND updated_at > ?
+                          WHERE user_id = ? AND document_id IS NOT NULL AND updated_at > ?
                           ORDER BY updated_at ASC, id ASC
                           LIMIT ?
                           """
                         : """
-                          SELECT id, document_id, body, created_at, updated_at, deleted_at
+                          SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
                           FROM notes
-                          WHERE user_id = ? AND deleted_at IS NULL AND updated_at > ?
+                          WHERE user_id = ? AND document_id IS NOT NULL AND deleted_at IS NULL AND updated_at > ?
                           ORDER BY updated_at ASC, id ASC
                           LIMIT ?
                           """,
@@ -1222,7 +1222,7 @@ public class AnnotationService {
     private AnnotationDtos.NoteResponse requireActiveNote(UUID userId, UUID noteId) {
         List<AnnotationDtos.NoteResponse> rows = jdbcTemplate.query(
                 """
-                SELECT id, document_id, body, created_at, updated_at, deleted_at
+                SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
                 FROM notes
                 WHERE id = ? AND user_id = ? AND deleted_at IS NULL
                 """,
@@ -1239,7 +1239,7 @@ public class AnnotationService {
     private AnnotationDtos.NoteResponse findNoteIncludingDeleted(UUID userId, UUID noteId) {
         List<AnnotationDtos.NoteResponse> rows = jdbcTemplate.query(
                 """
-                SELECT id, document_id, body, created_at, updated_at, deleted_at
+                SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
                 FROM notes
                 WHERE id = ? AND user_id = ?
                 """,
@@ -1270,6 +1270,7 @@ public class AnnotationService {
         return new AnnotationDtos.NoteResponse(
                 rs.getObject("id", UUID.class),
                 rs.getObject("document_id", UUID.class),
+                rs.getObject("project_id", UUID.class),
                 rs.getString("body"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),

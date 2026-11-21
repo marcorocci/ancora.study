@@ -58,7 +58,9 @@ public final class AiDtos {
     }
 
     public record AiActionRequest(
-            @NotNull UUID documentId,
+            UUID documentId,
+            UUID projectId,
+            @Size(max = 32) String projectScopeMode,
             @NotBlank @Size(max = 32) String action,
             @Size(max = 20_000) String selection,
             @Size(max = 120_000) String context,
@@ -80,6 +82,7 @@ public final class AiDtos {
                 String chapterText,
                 String chapterTitle,
                 String question,
+                String imageDataUrl,
                 String targetLanguage,
                 String responseLanguage,
                 Map<String, Object> locator,
@@ -88,6 +91,41 @@ public final class AiDtos {
         ) {
             this(
                     documentId,
+                    null,
+                    null,
+                    action,
+                    selection,
+                    context,
+                    chapterText,
+                    chapterTitle,
+                    question,
+                    imageDataUrl,
+                    targetLanguage,
+                    responseLanguage,
+                    locator,
+                    provider,
+                    model
+            );
+        }
+
+        public AiActionRequest(
+                UUID documentId,
+                String action,
+                String selection,
+                String context,
+                String chapterText,
+                String chapterTitle,
+                String question,
+                String targetLanguage,
+                String responseLanguage,
+                Map<String, Object> locator,
+                String provider,
+                String model
+        ) {
+            this(
+                    documentId,
+                    null,
+                    null,
                     action,
                     selection,
                     context,
@@ -105,7 +143,8 @@ public final class AiDtos {
 
         @Override
         public String toString() {
-            return "AiActionRequest[documentId=" + documentId + ", action=" + action
+            return "AiActionRequest[documentId=" + documentId + ", projectId=" + projectId
+                    + ", projectScopeMode=" + projectScopeMode + ", action=" + action
                     + ", selection=[REDACTED], context=[REDACTED], question=[REDACTED], imageDataUrl=[REDACTED]]";
         }
     }

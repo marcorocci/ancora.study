@@ -64,6 +64,17 @@ public class ReviewService {
             UUID tagId,
             Integer limitParam
     ) {
+        return getReviewQueue(userId, documentId, tagId, null, limitParam);
+    }
+
+    @Transactional(readOnly = true)
+    public StudyDtos.ReviewQueueResponse getReviewQueue(
+            UUID userId,
+            UUID documentId,
+            UUID tagId,
+            UUID projectId,
+            Integer limitParam
+    ) {
         int limit = limitParam == null ? DEFAULT_QUEUE_LIMIT : Math.clamp(limitParam, 1, MAX_QUEUE_LIMIT);
         Instant now = Instant.now(clock);
         BigDecimal desiredRetention = resolveDesiredRetention(userId);
@@ -94,6 +105,11 @@ public class ReviewService {
             cardService.requireOwnedTag(userId, tagId);
             sql.append(" AND EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = c.document_id AND dt.tag_id = ?)");
             params.add(tagId);
+        }
+        if (projectId != null) {
+            cardService.requireOwnedProject(userId, projectId);
+            sql.append(" AND EXISTS (SELECT 1 FROM study_project_sources sps WHERE sps.document_id = c.document_id AND sps.project_id = ?)");
+            params.add(projectId);
         }
 
         sql.append(" ORDER BY c.due ASC, c.created_at ASC, c.id ASC");
@@ -226,8 +242,16 @@ public class ReviewService {
 
     @Transactional(readOnly = true)
     public StudyDtos.ReviewStatsResponse getReviewStats(UUID userId, UUID tagId) {
+        return getReviewStats(userId, tagId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public StudyDtos.ReviewStatsResponse getReviewStats(UUID userId, UUID tagId, UUID projectId) {
         if (tagId != null) {
             cardService.requireOwnedTag(userId, tagId);
+        }
+        if (projectId != null) {
+            cardService.requireOwnedProject(userId, projectId);
         }
 
         Instant now = Instant.now(clock);
@@ -253,6 +277,10 @@ public class ReviewService {
         if (tagId != null) {
             docSql.append(" AND EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = c.document_id AND dt.tag_id = ?)");
             docParams.add(tagId);
+        }
+        if (projectId != null) {
+            docSql.append(" AND EXISTS (SELECT 1 FROM study_project_sources sps WHERE sps.document_id = c.document_id AND sps.project_id = ?)");
+            docParams.add(projectId);
         }
         docSql.append("""
                  GROUP BY d.id, d.title, d.cover_key, d.render_kind

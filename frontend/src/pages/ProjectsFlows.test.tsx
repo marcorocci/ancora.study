@@ -1,0 +1,602 @@
+import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppRoutes } from '../App';
+import { AuthProvider, type MeProfile } from '../auth/AuthProvider';
+import { I18nProvider } from '../i18n/I18nProvider';
+import {
+  buildProjectMarkdownExportUrl,
+  createProjectApi,
+  createProjectNoteApi,
+  deleteProjectApi,
+  deleteProjectStudioArtifactApi,
+  fetchProjectApi,
+  fetchProjectNotebookApi,
+  fetchProjectsApi,
+  fetchProjectStudioArtifactsApi,
+  patchProjectApi,
+  patchProjectSourceApi,
+  type ProjectItem,
+  replaceProjectSourcesApi,
+} from '../lib/projectsApi';
+import { ThemeProvider } from '../theme/ThemeProvider';
+
+const USER_PROJ: MeProfile = {
+  id: '00000000-0000-0000-0000-000000000110',
+  email: 'progetti@ancora.study',
+  displayName: 'Marco',
+  emailVerified: true,
+  locale: 'it',
+  role: 'user',
+  plan: 'free',
+  storageUsedBytes: 4096,
+  storageQuotaBytes: 2 * 1024 * 1024 * 1024,
+  videoUsedBytes: 0,
+  videoQuotaBytes: 5 * 1024 * 1024 * 1024,
+  onboardingCompleted: true,
+  googleLinked: false,
+  createdAt: '2026-11-21T00:00:00Z',
+};
+
+async function buildTinyEpub(title: string, chapterBody: string): Promise<Uint8Array> {
+  const writer = new ZipWriter(new Uint8ArrayWriter());
+  await writer.add('mimetype', new TextReader('application/epub+zip'), {
+    level: 0,
+    useWebWorkers: false,
+  });
+  await writer.add(
+    'META-INF/container.xml',
+    new TextReader(
+      `<?xml version="1.0" encoding="UTF-8"?>
+      <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+        <rootfiles>
+          <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+        </rootfiles>
+      </container>`
+    ),
+    { level: 0, useWebWorkers: false }
+  );
+  await writer.add(
+    'OEBPS/content.opf',
+    new TextReader(
+      `<?xml version="1.0" encoding="UTF-8"?>
+      <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:identifier id="uid">urn:uuid:1111</dc:identifier>
+          <dc:title>${title}</dc:title>
+          <dc:language>it</dc:language>
+        </metadata>
+        <manifest>
+          <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine>
+          <itemref idref="ch1"/>
+        </spine>
+      </package>`
+    ),
+    { level: 0, useWebWorkers: false }
+  );
+  await writer.add(
+    'OEBPS/ch1.xhtml',
+    new TextReader(
+      `<?xml version="1.0" encoding="UTF-8"?>
+      <html xmlns="http://www.w3.org/1999/xhtml">
+        <head><title>${title}</title></head>
+        <body><h1>${title}</h1><p>${chapterBody}</p></body>
+      </html>`
+    ),
+    { level: 0, useWebWorkers: false }
+  );
+  return writer.close();
+}
+
+describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
+  const origInnerWidth = window.innerWidth;
+
+  beforeEach(() => {
+    document.cookie = 'XSRF-TOKEN=f10-csrf';
+    window.localStorage.setItem('ancora.locale', 'it');
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: 1280,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: origInnerWidth,
+    });
+  });
+
+  it('F_110_projectsApiCoversAllTypedEndpointsAndFallbacks', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/v1/projects') && method === 'GET') {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/projects') && method === 'POST') {
+        return new Response(JSON.stringify({ id: 'p1', title: 'Nuovo', sources: [] }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/projects/p1') && method === 'GET') {
+        return new Response(JSON.stringify({ id: 'p1', title: 'Nuovo', sources: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/projects/p1') && method === 'PATCH') {
+        return new Response(JSON.stringify({ id: 'p1', title: 'Rinominato', sources: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/projects/p1/sources') && method === 'PUT') {
+        return new Response(JSON.stringify({ id: 'p1', title: 'Rinominato', sources: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/projects/p1/sources/d1') && method === 'PATCH') {
+        return new Response(JSON.stringify({ id: 'p1', title: 'Rinominato', sources: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/projects/p1/notebook') && method === 'GET') {
+        return new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/projects/p1/notes') && method === 'POST') {
+        return new Response(JSON.stringify({ id: 'n1', body: 'Nota' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/projects/p1/studio/artifacts') && method === 'GET') {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    expect(await fetchProjectsApi()).toEqual([]);
+    expect((await createProjectApi({ title: 'Nuovo', documentIds: ['d1'] })).id).toBe('p1');
+    expect((await fetchProjectApi('p1')).id).toBe('p1');
+    expect((await patchProjectApi('p1', { title: 'Rinominato' })).title).toBe('Rinominato');
+    expect((await replaceProjectSourcesApi('p1', ['d1'])).id).toBe('p1');
+    expect((await patchProjectSourceApi('p1', 'd1', { aiEnabled: false })).id).toBe('p1');
+    expect(await fetchProjectNotebookApi('p1')).toEqual({
+      projectId: 'p1',
+      highlights: [],
+      cards: [],
+      notes: [],
+    });
+    expect((await createProjectNoteApi('p1', 'Nota')).id).toBe('n1');
+    expect(await fetchProjectStudioArtifactsApi('p1')).toEqual([]);
+    await deleteProjectStudioArtifactApi('p1', 'a1');
+    await deleteProjectApi('p1');
+    expect(buildProjectMarkdownExportUrl('p1')).toBe('/api/v1/projects/p1/export.md');
+  });
+
+  it('F_110_F_111_F_113_F_116_createsProjectFromLibrarySwitchesEpubSourcesInWorkspaceManagesNotesAndFiltersStudy', async () => {
+    const epubOne = await buildTinyEpub('Manuale Algoritmi', 'Capitolo su Merge Sort e Alberi');
+    const epubTwo = await buildTinyEpub('Appunti Grafi', 'Capitolo su Dijkstra e Bellman-Ford');
+
+    const docs = [
+      {
+        id: 'doc-1',
+        title: 'Manuale Algoritmi',
+        author: 'Cormen',
+        language: 'it',
+        originalFormat: 'epub',
+        renderKind: 'ebook',
+        status: 'ready',
+        sizeBytes: epubOne.byteLength,
+        pageCount: null,
+        durationMs: null,
+        hasCover: false,
+        readingProgress: 0.3,
+        tags: [{ id: 'tag-cs', name: 'informatica' }],
+        createdAt: '2026-11-21T08:00:00Z',
+        updatedAt: '2026-11-21T08:00:00Z',
+      },
+      {
+        id: 'doc-2',
+        title: 'Appunti Grafi',
+        author: 'Rossi',
+        language: 'it',
+        originalFormat: 'epub',
+        renderKind: 'ebook',
+        status: 'ready',
+        sizeBytes: epubTwo.byteLength,
+        pageCount: null,
+        durationMs: null,
+        hasCover: false,
+        readingProgress: 0.4,
+        tags: [{ id: 'tag-cs', name: 'informatica' }],
+        createdAt: '2026-11-21T08:05:00Z',
+        updatedAt: '2026-11-21T08:05:00Z',
+      },
+    ];
+
+    const projectsStore: ProjectItem[] = [];
+    const projNotes: Array<{
+      id: string;
+      documentId: string | null;
+      documentTitle: string | null;
+      projectId: string | null;
+      body: string;
+      createdAt: string;
+      updatedAt: string;
+    }> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = new URL(rawUrl, 'http://localhost');
+      const path = url.pathname;
+      const method = init?.method ?? 'GET';
+
+      if (rawUrl.includes('garage.local/one.epub')) {
+        const copy = new Uint8Array(epubOne.byteLength);
+        copy.set(epubOne);
+        return new Response(copy, {
+          status: 200,
+          headers: {
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(copy.byteLength),
+          },
+        });
+      }
+      if (rawUrl.includes('garage.local/two.epub')) {
+        const copy = new Uint8Array(epubTwo.byteLength);
+        copy.set(epubTwo);
+        return new Response(copy, {
+          status: 200,
+          headers: {
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(copy.byteLength),
+          },
+        });
+      }
+
+      if (path === '/api/v1/tags') {
+        return new Response(
+          JSON.stringify([{ id: 'tag-cs', name: 'informatica', documentCount: 2 }]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path === '/api/v1/documents' && method === 'GET') {
+        return new Response(JSON.stringify({ items: docs, totalCount: 2 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/projects' && method === 'GET') {
+        return new Response(JSON.stringify(projectsStore), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/projects' && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          title: string;
+          description?: string;
+          color?: ProjectItem['color'];
+          documentIds?: string[];
+        };
+        const selected = (body.documentIds ?? [])
+          .map((id) => docs.find((d) => d.id === id))
+          .filter(Boolean) as typeof docs;
+        const created: ProjectItem = {
+          id: 'proj-cs',
+          title: body.title,
+          description: body.description ?? null,
+          color: body.color ?? 'amber',
+          lastActiveDocumentId: selected[0]?.id ?? null,
+          sourceCount: selected.length,
+          aiEnabledCount: selected.length,
+          sources: selected.map((d, idx) => ({
+            documentId: d.id,
+            title: d.title,
+            author: d.author,
+            language: d.language,
+            originalFormat: 'epub',
+            renderKind: 'ebook',
+            status: 'ready',
+            pageCount: null,
+            durationMs: null,
+            hasCover: false,
+            position: idx,
+            aiEnabled: true,
+            readingProgress: 0.3,
+            addedAt: '2026-11-21T09:00:00Z',
+          })),
+          createdAt: '2026-11-21T09:00:00Z',
+          updatedAt: '2026-11-21T09:00:00Z',
+        };
+        projectsStore.splice(0, projectsStore.length, created);
+        return new Response(JSON.stringify(created), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/projects/proj-cs' && method === 'GET') {
+        return new Response(JSON.stringify(projectsStore[0]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path.startsWith('/api/v1/projects/proj-cs/sources/') && method === 'PATCH') {
+        const targetId = path.split('/').pop()!;
+        const patch = JSON.parse(String(init?.body ?? '{}')) as {
+          aiEnabled?: boolean;
+          markActive?: boolean;
+        };
+        const p = projectsStore[0]!;
+        if (typeof patch.aiEnabled === 'boolean') {
+          p.sources = p.sources.map((s) =>
+            s.documentId === targetId ? { ...s, aiEnabled: patch.aiEnabled! } : s
+          );
+          p.aiEnabledCount = p.sources.filter((s) => s.aiEnabled).length;
+        }
+        if (patch.markActive) {
+          p.lastActiveDocumentId = targetId;
+        }
+        return new Response(JSON.stringify(p), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/projects/proj-cs/notebook') {
+        return new Response(
+          JSON.stringify({
+            projectId: 'proj-cs',
+            highlights: [],
+            cards: [],
+            notes: projNotes,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path === '/api/v1/projects/proj-cs/notes' && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { body: string };
+        const n = {
+          id: 'pn-1',
+          documentId: null,
+          documentTitle: null,
+          projectId: 'proj-cs',
+          body: body.body,
+          createdAt: '2026-11-21T09:10:00Z',
+          updatedAt: '2026-11-21T09:10:00Z',
+        };
+        projNotes.unshift(n);
+        return new Response(JSON.stringify(n), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/notes/pn-1' && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { body: string };
+        return new Response(
+          JSON.stringify({
+            id: 'pn-1',
+            body: body.body,
+            updatedAt: '2026-11-21T09:12:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path === '/api/v1/notes/pn-1' && method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+
+      if (path === '/api/v1/projects/proj-cs/studio/artifacts') {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/documents/doc-1' || path === '/api/v1/documents/doc-2') {
+        const found = docs.find((d) => path.endsWith(d.id))!;
+        return new Response(JSON.stringify(found), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/documents/doc-1/content-url') {
+        return new Response(
+          JSON.stringify({
+            url: 'https://garage.local/one.epub',
+            renderKind: 'ebook',
+            originalFormat: 'epub',
+            sizeBytes: epubOne.byteLength,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path === '/api/v1/documents/doc-2/content-url') {
+        return new Response(
+          JSON.stringify({
+            url: 'https://garage.local/two.epub',
+            renderKind: 'ebook',
+            originalFormat: 'epub',
+            sizeBytes: epubTwo.byteLength,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path.endsWith('/position')) {
+        return new Response(
+          JSON.stringify({ locator: null, progress: 0.25, updatedAt: null }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path === '/api/v1/ai/keys') {
+        return new Response(
+          JSON.stringify({ keys: [], defaultProvider: null, defaultModel: null }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path === '/api/v1/settings' || path === '/api/v1/reader/preferences') {
+        return new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (path === '/api/v1/sync') {
+        return new Response(
+          JSON.stringify({
+            serverTime: '2026-11-21T09:15:00Z',
+            hasMore: false,
+            appliedOpIds: [],
+            highlights: [],
+            notes: [],
+            positions: [],
+            cards: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path === '/api/v1/review/stats') {
+        return new Response(
+          JSON.stringify({
+            dueNow: 2,
+            dueDocumentCount: 1,
+            estimatedMinutes: 2,
+            totalCards: 4,
+            reviewedToday: 1,
+            currentStreakDays: 2,
+            documents: [],
+            dailyReviews: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (path === '/api/v1/cards' || path.endsWith('/highlights') || path.endsWith('/notes')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(null, { status: 204 });
+    });
+
+    const user = userEvent.setup({ delay: null });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider initialPreference="light">
+          <I18nProvider initialLocale="it">
+            <AuthProvider initialUser={USER_PROJ}>
+              <MemoryRouter initialEntries={['/library']}>
+                <AppRoutes />
+              </MemoryRouter>
+            </AuthProvider>
+          </I18nProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+
+    // 1. Crea progetto dalla Libreria selezionando tutte le fonti col tag #informatica
+    const newProjBtn = await screen.findByTestId('library-new-project');
+    await user.click(newProjBtn);
+
+    expect(await screen.findByTestId('project-sources-modal')).toBeVisible();
+    await user.type(screen.getByTestId('project-title-input'), 'Corso Algoritmi');
+    await user.type(screen.getByTestId('project-description-input'), 'Manuale + appunti grafi');
+    await user.click(screen.getByTestId('project-color-amber'));
+    await user.click(await screen.findByTestId('project-picker-tag-tag-cs'));
+    await user.click(await screen.findByTestId('project-select-tag-docs'));
+    await user.click(screen.getByTestId('project-save-submit'));
+
+    // 2. Entra automaticamente in /projects/proj-cs con 3 colonne attive
+    expect(await screen.findByTestId('project-center-tabs')).toBeVisible();
+    expect(screen.getByTestId('reader-left-column')).toBeVisible();
+    expect(screen.getByTestId('ai-desktop-sidebar')).toBeVisible();
+
+    // Toggle [✓] su doc-2 nella colonna sinistra
+    const aiToggle2 = screen.getByTestId('project-source-ai-toggle-doc-2');
+    expect(aiToggle2).toHaveAttribute('aria-pressed', 'true');
+    await user.click(aiToggle2);
+    expect(aiToggle2).toHaveAttribute('aria-pressed', 'false');
+
+    // Cambia sorgente al centro cliccando Appunti Grafi senza smontare il pannello destro
+    await user.click(screen.getByTestId('project-center-tab-doc-2'));
+    await waitFor(() => {
+      expect(screen.getByTestId('project-center-tab-doc-2')).toHaveAttribute(
+        'aria-current',
+        'true'
+      );
+    });
+
+    // Passa a Indice nella colonna sinistra e torna a Sorgenti
+    await user.click(screen.getByTestId('project-left-tab-toc'));
+    await user.click(screen.getByTestId('project-left-tab-sources'));
+
+    // 3. Quaderno del progetto: crea, modifica ed elimina una nota generale di progetto
+    await user.click(await screen.findByTestId('studio-tab-notebook'));
+    await user.type(screen.getByTestId('notebook-free-note-input'), 'Nota di progetto iniziale');
+    await user.click(screen.getByRole('button', { name: /Aggiungi nota/i }));
+    expect(await screen.findByText('Nota di progetto iniziale')).toBeVisible();
+
+    await user.click(screen.getByTestId('notebook-edit-note-button'));
+    const editArea = screen.getByTestId('notebook-edit-note-textarea');
+    await user.clear(editArea);
+    await user.type(editArea, 'Nota di progetto aggiornata');
+    await user.click(screen.getByTestId('notebook-save-note-edit'));
+    expect(await screen.findByText('Nota di progetto aggiornata')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: /Elimina nota/i }));
+    await waitFor(() => {
+      expect(screen.queryByText('Nota di progetto aggiornata')).not.toBeInTheDocument();
+    });
+
+    // 4. Torna in Libreria, attiva la vista Progetti e poi verifica il filtro in Studio FSRS
+    await user.click(screen.getByRole('link', { name: /Libreria/i }));
+    await user.click(await screen.findByTestId('library-filter-projects'));
+    expect(await screen.findByRole('heading', { name: 'Corso Algoritmi' })).toBeVisible();
+
+    await user.click(screen.getByRole('link', { name: /Studio/i }));
+    const studyProjChip = await screen.findByTestId('study-project-proj-cs');
+    await user.click(studyProjChip);
+    expect(studyProjChip).toHaveAttribute('aria-pressed', 'true');
+  }, 30000);
+});

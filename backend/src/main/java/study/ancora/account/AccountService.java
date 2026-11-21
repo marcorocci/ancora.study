@@ -28,6 +28,7 @@ import study.ancora.ai.AiKeyAndUsageService;
 import study.ancora.ai.StudioAiService;
 import study.ancora.annotations.AnnotationService;
 import study.ancora.common.error.ApiProblemException;
+import study.ancora.projects.ProjectService;
 import study.ancora.storage.StorageProperties;
 import study.ancora.study.CardService;
 
@@ -54,6 +55,7 @@ public class AccountService {
     private final AnnotationService annotationService;
     private final AiKeyAndUsageService aiKeyAndUsageService;
     private final StudioAiService studioAiService;
+    private final ProjectService projectService;
     private final CardService cardService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -68,6 +70,7 @@ public class AccountService {
             AnnotationService annotationService,
             AiKeyAndUsageService aiKeyAndUsageService,
             StudioAiService studioAiService,
+            ProjectService projectService,
             CardService cardService,
             ObjectMapper objectMapper,
             Clock clock
@@ -81,6 +84,7 @@ public class AccountService {
         this.annotationService = annotationService;
         this.aiKeyAndUsageService = aiKeyAndUsageService;
         this.studioAiService = studioAiService;
+        this.projectService = projectService;
         this.cardService = cardService;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -253,6 +257,10 @@ public class AccountService {
             writeZipEntry(zos, "studio_artifacts.json",
                     objectMapper.writerWithDefaultPrettyPrinter()
                             .writeValueAsBytes(studioAiService.exportUserArtifacts(userId)));
+
+            writeZipEntry(zos, "projects.json",
+                    objectMapper.writerWithDefaultPrettyPrinter()
+                            .writeValueAsBytes(projectService.exportUserProjects(userId)));
 
             zos.finish();
             return baos.toByteArray();
