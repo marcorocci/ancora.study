@@ -2694,19 +2694,30 @@ export function ReaderPage() {
                             data-testid="project-header-title-btn"
                             title={t('projects.renameInlineHint')}
                             onClick={startInlineProjectTitleEdit}
-                            className="min-h-touch min-w-touch max-w-full px-2 -ml-2 rounded-md border border-transparent hover:border-border-strong bg-transparent text-left inline-flex items-center gap-1.5 cursor-text"
+                            className="group min-h-touch min-w-touch max-w-full p-0 border-0 bg-transparent text-left inline-flex items-start pt-0.5 cursor-text"
                             style={{ color: palette.text }}
                           >
-                            <span className="truncate">{project.title}</span>
-                            <Pencil
-                              size={13}
-                              strokeWidth={2}
-                              aria-hidden="true"
-                              className="opacity-55 shrink-0"
-                            />
+                            <span
+                              className={`px-2 py-0.5 -ml-2 rounded-md border border-transparent group-hover:border-border-strong inline-flex items-center gap-1.5 max-w-full leading-snug transition-colors ${
+                                prefs.theme === 'dark'
+                                  ? 'group-hover:bg-white/[0.06]'
+                                  : 'group-hover:bg-black/[0.04]'
+                              }`}
+                            >
+                              <span className="truncate">{project.title}</span>
+                              <Pencil
+                                size={13}
+                                strokeWidth={2}
+                                aria-hidden="true"
+                                className="opacity-55 shrink-0"
+                              />
+                            </span>
                           </button>
                         </h1>
-                        <span className="text-xs truncate -mt-1.5" style={{ color: palette.quiet }}>
+                        <span
+                          className="text-xs truncate -mt-3 leading-tight pointer-events-none"
+                          style={{ color: palette.quiet }}
+                        >
                           {doc
                             ? [
                                 doc.title,

@@ -2,7 +2,7 @@
 
 Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
 
-> **Stato del manuale (Fase 10 — Completo per l'MVP, la beta chiusa, il Workspace Studio AI e i Progetti Multi-Sorgente):** tutti i **12 capitoli** sono completi e operativi: prerequisiti, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, virtual host Apache con HTTPS/HSTS/CORS Range/SSE, primo avvio con Garage + Flyway `V1`–`V11` + LibreTranslate, verifiche su PC (inclusi il lettore a 3 colonne con Studio AI delimitato per range e i Progetti multi-sorgente con citazioni incrociate) e telefono, sicurezza e staging (`staging.ancora.study`), backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e procedura di ripristino provata passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
+> **Stato del manuale (Fase 10 — Completo per l'MVP, la beta chiusa, il Workspace Studio AI e i Progetti Multi-Sorgente):** tutti i **12 capitoli** sono completi e operativi con architettura di dominio separata (**`ancora.study`** e **`www.ancora.study`** per la **Landing Page pubblica**, **`app.ancora.study`** per la **Web App PWA + API**, **`files.ancora.study`** per lo storage S3 URL firmati, **`errors.ancora.study`** per GlitchTip e **`staging.ancora.study`** per lo staging): prerequisiti, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, virtual host Apache con HTTPS/HSTS/CORS Range/SSE, primo avvio con Garage + Flyway `V1`–`V11` + LibreTranslate, verifiche su PC e telefono, sicurezza e staging, backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e procedura di ripristino provata passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
 
 ### Quale configurazione Docker Compose usare?
 
@@ -79,8 +79,9 @@ Nel pannello DNS del registrar di **`ancora.study`**, imposta i seguenti record 
 
 | Nome / Host | Tipo | Valore | TTL | Scopo |
 | --- | --- | --- | --- | --- |
-| `@` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | App principale (`ancora.study`) |
-| `www` | `CNAME` | `ancora.study.` | 3600 | Redirect verso `ancora.study` |
+| `@` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Landing page pubblica (`ancora.study`) |
+| `www` | `CNAME` | `ancora.study.` | 3600 | Redirect `301` verso `ancora.study` |
+| `app` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Web App PWA e API (`app.ancora.study`) |
 | `files` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Storage S3 URL firmati (`files.ancora.study`) |
 | `staging` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Ambiente di prova (`staging.ancora.study`) |
 | `errors` | `A` | `<IP_PUBBLICO_VPS>` | 3600 | Cruscotto privato GlitchTip (`errors.ancora.study`) |
@@ -100,6 +101,7 @@ Dopo aver aggiunto il dominio `ancora.study` in **Mailgun Regione UE** (Capitolo
 
 ```bash
 dig +short A ancora.study
+dig +short A app.ancora.study
 dig +short A files.ancora.study
 dig +short A errors.ancora.study
 dig +short TXT ancora.study
@@ -126,11 +128,11 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 
 ### 3.2 Umami self-hosted senza cookie (`NF-44`)
 
-Umami gira in `infra/docker-compose.yml` (servizio `umami` sul database `umami`) e viene servito sotto `https://ancora.study/stats/` così non usa cookie né domini terzi (nessun banner cookie necessario).
+Umami gira in `infra/docker-compose.yml` (servizio `umami` sul database `umami`) e viene esposto in primo piano tramite proxy su `/stats/` sia su `https://app.ancora.study/stats/` sia su `https://ancora.study/stats/`, così non usa cookie né domini terzi (nessun banner cookie necessario).
 
 Dopo il primo avvio (Capitolo 6):
 1. Accedi all'interfaccia di amministrazione Umami (tramite tunnel SSH `ssh -L 3001:127.0.0.1:3001 utente@vps` aprendo `http://localhost:3001`, login iniziale `admin` / `umami`) e **cambia subito la password**.
-2. Aggiungi il sito `ancora.study`, copia il `Website ID` e imposta in `infra/.env`:
+2. Aggiungi il sito `app.ancora.study` (ed eventualmente un secondo profilo per la landing `ancora.study`), copia il `Website ID` dell'app e imposta in `infra/.env`:
    - `UMAMI_SCRIPT_URL=/stats/script.js`
    - `UMAMI_WEBSITE_ID=<uuid-generato-da-umami>`
 
@@ -155,14 +157,14 @@ Dopo il primo avvio (Capitolo 6):
    - **App name:** `Ancora` · **User support email:** la tua email.
    - **App domain:**
      - Application home page: `https://ancora.study`
-     - Application privacy policy link: `https://ancora.study/privacy`
-     - Application terms of service link: `https://ancora.study/terms`
-   - **Authorized domains:** `ancora.study`.
+     - Application privacy policy link: `https://app.ancora.study/privacy` *(oppure `https://ancora.study/privacy` quando presente sulla landing)*
+     - Application terms of service link: `https://app.ancora.study/terms` *(oppure `https://ancora.study/terms`)*
+   - **Authorized domains:** `ancora.study` *(autorizza automaticamente sia `ancora.study` sia i sottodomini `app.ancora.study` e `staging.ancora.study`)*.
    - **Scopes:** aggiungi **solo** gli scope standard non sensibili `openid`, `.../auth/userinfo.email` e `.../auth/userinfo.profile` *(il permesso per YouTube Data API verrà aggiunto nella Fase 7 come consenso incrementale solo quando l'utente collega il canale)*.
 3. Vai in **APIs & Services** → **Credentials** → **Create Credentials** → **OAuth client ID**:
    - **Application type:** *Web application* (`Ancora Web`).
-   - **Authorized JavaScript origins:** `https://ancora.study` (e `https://staging.ancora.study` se usi staging).
-   - **Authorized redirect URIs:** `https://ancora.study/api/v1/auth/google/callback` (e `https://staging.ancora.study/api/v1/auth/google/callback` per staging).
+   - **Authorized JavaScript origins:** `https://app.ancora.study` (e `https://staging.ancora.study` se usi staging).
+   - **Authorized redirect URIs:** `https://app.ancora.study/api/v1/auth/google/callback` (e `https://staging.ancora.study/api/v1/auth/google/callback` per staging).
 4. Copia `Client ID` e `Client Secret` in `/opt/ancora/infra/.env`:
    ```env
    GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
@@ -178,12 +180,12 @@ Ancora rispetta rigorosamente i Termini di Servizio di YouTube (`NF-14`): i vide
    - In **API restrictions**, seleziona **Restrict key** e limita la chiave esclusivamente a **YouTube Data API v3**.
    - Incolla la chiave in `/opt/ancora/infra/.env` alla voce `YOUTUBE_API_KEY=<chiave-api>`.
 3. Vai in **APIs & Services** → **Credentials**, apri il tuo client **OAuth 2.0 Web application** (`Ancora Web`) e aggiungi tra gli **Authorized redirect URIs**:
-   - `https://ancora.study/api/v1/integrations/youtube/callback`
+   - `https://app.ancora.study/api/v1/integrations/youtube/callback`
    - *(e `https://staging.ancora.study/api/v1/integrations/youtube/callback` se usi staging)*
 4. Vai in **APIs & Services** → **OAuth consent screen** → **Edit App** → **Scopes**:
    - Aggiungi lo scope `https://www.googleapis.com/auth/youtube.force-ssl` *(necessario per `captions.list` e `captions.download` sui video del proprio canale)*.
    - **Consenso incrementale:** Ancora **non** chiede mai questo permesso durante il normale *Continua con Google* (`F-06`), ma solo quando l'utente preme esplicitamente **Collega canale YouTube** in **Profilo** (`NF-14`). Alla disconnessione del canale, il backend revoca il token presso `https://oauth2.googleapis.com/revoke` e lo cancella dal database.
-   - **Nota sulla verifica Google:** finché l'app resta in stato *Testing*, aggiungi gli indirizzi Google autorizzati nell'elenco **Test users**; prima dell'apertura al pubblico oltre 100 utenti, invia la richiesta **Verify App** dalla schermata OAuth indicando l'informativa `https://ancora.study/privacy`.
+   - **Nota sulla verifica Google:** finché l'app resta in stato *Testing*, aggiungi gli indirizzi Google autorizzati nell'elenco **Test users**; prima dell'apertura al pubblico oltre 100 utenti, invia la richiesta **Verify App** dalla schermata OAuth indicando l'informativa `https://app.ancora.study/privacy` (o `https://ancora.study/privacy`).
 
 ---
 
@@ -258,12 +260,23 @@ sudo apache2ctl configtest
 
 **Risultato atteso:** `Syntax OK`.
 
-### 5.2 Emissione iniziale dei certificati Let's Encrypt (`certbot`)
+### 5.2 Preparazione cartella Landing Page ed emissione iniziale dei certificati Let's Encrypt (`certbot`)
 
-Crea prima due virtual host HTTP minimi temporanei oppure usa `certbot --apache` per ottenere i certificati di `ancora.study` e `files.ancora.study`:
+Crea la cartella statica `/var/www/ancora-landing` (dove potrai caricare in qualsiasi momento i file HTML/CSS/asset della tua landing page pubblica per `ancora.study`):
+
+```bash
+sudo mkdir -p /var/www/ancora-landing
+sudo chown -R ancora:www-data /var/www/ancora-landing
+sudo chmod 755 /var/www/ancora-landing
+```
+
+> **Nota comoda per il primo avvio:** finché in `/var/www/ancora-landing/` non è presente un file `index.html`, il VirtualHost `ancora.study.conf` reindirizza automaticamente in modo temporaneo (`302`) ogni visitatore di `https://ancora.study` verso `https://app.ancora.study/`. Non appena caricherai il tuo `index.html` in `/var/www/ancora-landing/`, Apache servirà istantaneamente la landing statica senza dover modificare né ricaricare la configurazione!
+
+Emetti ora i tre certificati TLS per la landing (`ancora.study` + `www.ancora.study`), la web app (`app.ancora.study`) e lo storage S3 (`files.ancora.study`):
 
 ```bash
 sudo certbot certonly --apache -d ancora.study -d www.ancora.study
+sudo certbot certonly --apache -d app.ancora.study
 sudo certbot certonly --apache -d files.ancora.study
 ```
 
@@ -271,26 +284,28 @@ sudo certbot certonly --apache -d files.ancora.study
 
 ```bash
 sudo ls -l /etc/letsencrypt/live/ancora.study/fullchain.pem
+sudo ls -l /etc/letsencrypt/live/app.ancora.study/fullchain.pem
 sudo ls -l /etc/letsencrypt/live/files.ancora.study/fullchain.pem
 ```
 
 ### 5.3 Attivazione dei VirtualHost di Ancora
 
-Copia i file pronti da `/opt/ancora/infra/apache/` in `/etc/apache2/sites-available/`:
+Copia i tre file pronti da `/opt/ancora/infra/apache/` in `/etc/apache2/sites-available/`:
 
 ```bash
 sudo cp /opt/ancora/infra/apache/ancora.study.conf /etc/apache2/sites-available/ancora.study.conf
+sudo cp /opt/ancora/infra/apache/app.ancora.study.conf /etc/apache2/sites-available/app.ancora.study.conf
 sudo cp /opt/ancora/infra/apache/files.ancora.study.conf /etc/apache2/sites-available/files.ancora.study.conf
 
-sudo a2ensite ancora.study.conf files.ancora.study.conf
+sudo a2ensite ancora.study.conf app.ancora.study.conf files.ancora.study.conf
 sudo apache2ctl configtest
 sudo systemctl reload apache2
 ```
 
-> **Punti chiave già configurati nei due file:**
-> - **Redirect 301 da HTTP a HTTPS** + header `Strict-Transport-Security: max-age=31536000; includeSubDomains` (`NF-01`).
-> - **Streaming SSE senza buffering** su `/api/v1/ai/actions` (`flushpackets=on`, `no-gzip`).
-> - **Supporto Range Request (`206 Partial Content`) e firme S3 integre** su `files.ancora.study` (`AllowEncodedSlashes NoDecode`, `nocanon`, `LimitRequestBody 2147483648` fino a 2 GB).
+> **Punti chiave già configurati nei tre file:**
+> - **`ancora.study.conf`:** serve la landing statica SEO da `/var/www/ancora-landing`, reindirizza `301` da `www.ancora.study` a `https://ancora.study`, espone `/stats/` per Umami senza cookie e fa fallback `302` su `https://app.ancora.study/` se `index.html` non è ancora presente.
+> - **`app.ancora.study.conf`:** reverse proxy della PWA (`127.0.0.1:3000`) e delle API (`127.0.0.1:8080`), **Redirect 301 HTTP → HTTPS** + `Strict-Transport-Security` (`NF-01`), **Streaming SSE senza buffering** su `/api/v1/ai/actions` (`flushpackets=on`, `no-gzip`).
+> - **`files.ancora.study.conf`:** **Supporto Range Request (`206 Partial Content`), CORS per `app.ancora.study` / `staging.ancora.study` e firme S3 integre** (`AllowEncodedSlashes NoDecode`, `nocanon`, `LimitRequestBody 2147483648` fino a 2 GB).
 
 **Risultato atteso:** `Syntax OK` e `reload` completato senza errori (`sudo systemctl status apache2` attivo).
 
@@ -358,7 +373,7 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 
 ### 6.4 Creazione / promozione del primo utente amministratore
 
-1. Apri `https://ancora.study/register`, registra il tuo account personale e conferma l'email cliccando sul link ricevuto.
+1. Apri `https://app.ancora.study/register`, registra il tuo account personale e conferma l'email cliccando sul link ricevuto.
 2. Promuovi il tuo account al ruolo `admin` direttamente in PostgreSQL:
    ```bash
    cd /opt/ancora
@@ -376,7 +391,7 @@ Esegui lo script di controllo `infra/scripts/check-health.sh`:
 
 ```bash
 cd /opt/ancora
-PUBLIC_DOMAIN=ancora.study ./infra/scripts/check-health.sh
+PUBLIC_DOMAIN=app.ancora.study ./infra/scripts/check-health.sh
 ```
 
 Oppure verifica manualmente ciascun punto:
@@ -388,21 +403,22 @@ sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/i
 # 2. Health check locale del backend (atteso: {"status":"UP"})
 curl -fsS http://127.0.0.1:8080/actuator/health && echo
 
-# 3. Redirect HTTP -> HTTPS (atteso: HTTP/1.1 301 Moved Permanently verso https://ancora.study/)
+# 3. Redirect HTTP -> HTTPS sia sulla landing sia sull'app (atteso: HTTP/1.1 301 Moved Permanently)
 curl -I http://ancora.study/
+curl -I http://app.ancora.study/
 
-# 4. HTTPS + HSTS + Health pubblico tramite Apache (atteso: HTTP/2 200 + strict-transport-security)
-curl -fsSI https://ancora.study/actuator/health
+# 4. HTTPS + HSTS + Health pubblico dell'app tramite Apache (atteso: HTTP/2 200 + strict-transport-security)
+curl -fsSI https://app.ancora.study/actuator/health
 
 # 5. Stato API v1 pubblico (googleOAuthEnabled: true se GOOGLE_CLIENT_ID è configurato)
-curl -fsS https://ancora.study/api/v1/system/status && echo
+curl -fsS https://app.ancora.study/api/v1/system/status && echo
 
 # 6. Pagine legali pubbliche raggiungibili prima della registrazione (NF-10)
-curl -fsSI https://ancora.study/privacy | head -n 1
-curl -fsSI https://ancora.study/terms | head -n 1
+curl -fsSI https://app.ancora.study/privacy | head -n 1
+curl -fsSI https://app.ancora.study/terms | head -n 1
 ```
 
-Inoltre verifica dal tuo telefono su `https://ancora.study`:
+Inoltre verifica dal tuo telefono su `https://app.ancora.study`:
 1. Registrazione con email → ricezione entro pochi secondi dell'email firmata DKIM da `noreply@ancora.study` (Mailgun UE) → clic sul link → scomparsa del banner di verifica.
 2. Recupero password da `/forgot-password` → ricezione link valido 1 ora → cambio password riuscito.
 3. Pulsante **Continua con Google** → redirect a Google → ritorno su `/library` (o `/register/complete-google` per un nuovo indirizzo Google).
@@ -414,9 +430,9 @@ Inoltre verifica dal tuo telefono su `https://ancora.study`:
      sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/infra/docker-compose.yml logs --tail=50 backend-worker
      ```
 5. **Lettori PDF ed Ebook, Range Request `206` e sincronizzazione posizione (`F-20`–`F-24`, `NF-06`, `NF-20`–`NF-22`, `NF-26`):**
-   - Apri un PDF e un EPUB da `https://ancora.study`: nella scheda **Rete / Network** degli Strumenti Sviluppatore verifica che le chiamate verso `https://files.ancora.study/ancora-files/...` usino l'header `Range: bytes=...` e ricevano `206 Partial Content` scaricando solo i blocchi da 64 KB o il singolo capitolo corrente.
+   - Apri un PDF e un EPUB da `https://app.ancora.study`: nella scheda **Rete / Network** degli Strumenti Sviluppatore verifica che le chiamate verso `https://files.ancora.study/ancora-files/...` usino l'header `Range: bytes=...` e ricevano `206 Partial Content` scaricando solo i blocchi da 64 KB o il singolo capitolo corrente.
    - Verifica che su un EPUB l'elemento `<iframe data-testid="ebook-sandbox-iframe">` abbia `sandbox="allow-same-origin"` (senza `allow-scripts`, `NF-06`).
-   - Avanza di qualche pagina sul telefono e imposta il tema **Seppia** da `Aa`; apri `https://ancora.study/library` sul PC e verifica che la card **Continua a leggere** riparta dallo stesso punto e con le stesse preferenze (`F-21`–`F-23`).
+   - Avanza di qualche pagina sul telefono e imposta il tema **Seppia** da `Aa`; apri `https://app.ancora.study/library` sul PC e verifica che la card **Continua a leggere** riparta dallo stesso punto e con le stesse preferenze (`F-21`–`F-23`).
 
 6. **Video, audio, trascrizione OpenAI BYOK, flashcard a minutaggio e Solo audio (`F-70`–`F-80`, `NF-13`, `NF-14`, `NF-27`, `NF-45`):**
    - Premi **+ Aggiungi** e carica un file `.mp4` o `.mp3` (anche insieme a un `.srt`/`.vtt` con lo stesso nome): entro pochi secondi `backend-worker` estrae la traccia audio Opus leggera (`~48 kbps`, `NF-27`) rendendo subito riproducibile il contenuto, e avvia in secondo piano la codifica H.264 `480p` con `+faststart` (`F-80`).
@@ -499,7 +515,7 @@ Per provare ogni rilascio con dati finti e chiavi di test senza toccare la produ
 2. Clona una seconda copia isolata in `/opt/ancora-staging`:
    ```bash
    sudo mkdir -p /opt/ancora-staging && sudo chown ancora:ancora /opt/ancora-staging
-   sudo -u ancora git clone https://github.com/TUO_UTENTE/ancora.study.git /opt/ancora-staging
+   sudo -u ancora git clone https://github.com/marcorocci/ancora.study.git /opt/ancora-staging
    cd /opt/ancora-staging
    sudo -u ancora ./infra/scripts/generate-env.sh
    ```
@@ -521,7 +537,7 @@ Per provare ogni rilascio con dati finti e chiavi di test senza toccare la produ
      --env-file /opt/ancora-staging/infra/.env \
      -f /opt/ancora-staging/infra/docker-compose.yml up -d --build
    ```
-5. Duplica i due VirtualHost Apache del Capitolo 5 puntando a `127.0.0.1:13000`, `127.0.0.1:18080` e `127.0.0.1:13900`, proteggi opzionalmente `staging.ancora.study` o limita la registrazione ai tuoi indirizzi di test e genera il certificato con `sudo certbot --apache -d staging.ancora.study -d files-staging.ancora.study`.
+5. Attiva `staging.ancora.study.conf` e duplica `files.ancora.study.conf` per `files-staging.ancora.study` puntando a `127.0.0.1:13000`, `127.0.0.1:18080` e `127.0.0.1:13900`, proteggi opzionalmente `staging.ancora.study` o limita la registrazione ai tuoi indirizzi di test e genera il certificato con `sudo certbot --apache -d staging.ancora.study -d files-staging.ancora.study`.
 
 ---
 
@@ -640,7 +656,7 @@ Se la VPS dovesse rompersi e dovessi ripartire da una macchina Ubuntu 24.04 puli
    sudo rm -rf /tmp/ancora-dr
    ```
 
-**Verifica:** apri `https://ancora.study`, accedi col tuo account e apri un PDF o una lezione già caricata prima del disastro.
+**Verifica:** apri `https://app.ancora.study`, accedi col tuo account e apri un PDF o una lezione già caricata prima del disastro.
 
 ---
 
@@ -735,7 +751,7 @@ echo "30 * * * * root /usr/local/bin/ancora-disk-check.sh" | sudo tee /etc/cron.
 
 - **Errori applicativi (`NF-43`):** apri `https://errors.ancora.study` (GlitchTip) e attiva nelle impostazioni del progetto gli avvisi email immediati per ogni nuova eccezione non gestita del backend o del frontend.
 - **Statistiche aggregate senza cookie (`NF-44`):** apri Umami per consultare visitatori e pagine viste senza tracciamento personale.
-- **Metriche della beta e salute operativa (`F-90`–`F-94`):** accedi con il tuo account amministratore su `https://ancora.study/admin` per controllare ritenzione a 7 giorni, carte al giorno, primo avvio completato, segnalazioni aperte e lavori falliti.
+- **Metriche della beta e salute operativa (`F-90`–`F-94`):** accedi con il tuo account amministratore su `https://app.ancora.study/admin` per controllare ritenzione a 7 giorni, carte al giorno, primo avvio completato, segnalazioni aperte e lavori falliti.
 
 ### 11.4 Ispezione della coda lavori e dei processi `ffmpeg` (`NF-45`)
 
@@ -789,13 +805,13 @@ sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/i
 - **Soluzione immediata:** la quota gratuita Google si azzera ogni giorno a mezzanotte Pacific Time (`09:00` ora italiana). Nel frattempo i video YouTube già salvati continuano a funzionare regolarmente tramite l'embed ufficiale e gli utenti possono sempre incollare la trascrizione dal pannello *«Mostra trascrizione»* di YouTube o caricare un file `.srt`/`.vtt` (`F-71`). Se il volume cresce oltre la beta, richiedi l'aumento quota gratuito nella Google Cloud Console (*IAM & Admin → Quotas → YouTube Data API v3*).
 
 ### 12.5 Trascrizione audio/video fallita
-1. Apri `https://ancora.study/admin` → **Lavori falliti** per leggere il motivo esatto senza mai esporre i contenuti dell'utente:
+1. Apri `https://app.ancora.study/admin` → **Lavori falliti** per leggere il motivo esatto senza mai esporre i contenuti dell'utente:
    - **`401 Unauthorized` / `429 Insufficient Quota` OpenAI:** la chiave API personale (BYOK) dell'utente è stata revocata o ha esaurito il credito prepagato OpenAI; l'utente può aggiornarla in **Profilo → AI e collegamenti** e riavviare la trascrizione.
    - **Timeout di processo (`WORKER_PROCESS_TIMEOUT`):** per lezioni molto lunghe su rete verso OpenAI rallentata, puoi alzare `WORKER_PROCESS_TIMEOUT=40m` in `infra/.env`, riavviare `backend-worker` e premere **Riprova** direttamente da `/admin` → **Lavori falliti** (`F-92`).
 
 ### 12.6 Le risposte AI in streaming (SSE) arrivano tutte alla fine invece che parola per parola
 - **Causa:** Apache o `mod_deflate` sta bufferizzando le risposte `text/event-stream`.
-- **Soluzione:** verifica nel VirtualHost Apache di `ancora.study` (Capitolo 5) che siano presenti la direttiva `ProxyPass /api/ http://127.0.0.1:8080/api/ flushpackets=on` e l'esclusione dalla compressione gzip per gli stream SSE:
+- **Soluzione:** verifica nel VirtualHost Apache di `app.ancora.study` (`app.ancora.study.conf`, Capitolo 5) che siano presenti la direttiva `ProxyPass http://127.0.0.1:8080/api/v1/ai/actions flushpackets=on` e l'esclusione dalla compressione gzip per gli stream SSE:
   ```apache
   SetEnvIfNoCase Request_URI "^/api/v1/ai/" no-gzip dont-vary
   ```
