@@ -1,0 +1,3342 @@
+import * as Dialog from '@radix-ui/react-dialog';
+import {
+  Check,
+  Eye,
+  EyeOff,
+  FileDown,
+  FileText,
+  GitBranch,
+  HelpCircle,
+  Layers,
+  Loader2,
+  MapPin,
+  Maximize2,
+  Pencil,
+  Settings2,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { Button } from '../components/ui/Button';
+import { Chip } from '../components/ui/Chip';
+import { useI18n } from '../i18n/I18nProvider';
+import {
+  type AiKeysListDto,
+  type AiModelOption,
+  type AiProviderId,
+  fetchAiModels,
+  type VisualSnipCapture,
+} from '../lib/aiApi';
+import { ApiError } from '../lib/api';
+import {
+  buildDocumentMarkdownExportUrl,
+  describeHighlightLocation,
+  HIGHLIGHT_SWATCHES,
+  type HighlightColor,
+  type HighlightItem,
+  type NoteItem,
+} from '../lib/annotationsApi';
+import {
+  type CardFormatOption,
+  countStudioWords,
+  deleteStudioArtifactApi,
+  doesCitationMatchCurrentUnit,
+  doesLocatorMatchCurrentUnit,
+  estimateStudioCostUsd,
+  extractNoteContextCitation,
+  fetchStudioArtifactsApi,
+  formatCurrentUnitCitation,
+  formatSummaryAsMarkdown,
+  generateStudioArtifactApi,
+  MAX_STUDIO_RANGE_MEDIA_SECONDS,
+  MAX_STUDIO_RANGE_PAGES,
+  MAX_STUDIO_RANGE_WORDS,
+  type MindMapPayload,
+  type MindmapDepthOption,
+  type ParsedStudioCitation,
+  parseStudioCitation,
+  type QuizDifficultyOption,
+  type QuizPayload,
+  type StudioArtifactItem,
+  type StudioProposedCard,
+  type StudioRangeMode,
+  type StudioToolKind,
+  type SummaryPayload,
+  type SummaryStyleOption,
+} from '../lib/studioApi';
+import type { CardItem, CardType } from '../lib/studyApi';
+import {
+  type ActiveChapterRangeInfo,
+  AiPanelContent,
+  type TutorScopeControl,
+  type TutorScopeMode,
+} from './AiPanel';
+import { MathMarkdownText, preloadKatex } from './MathMarkdownText';
+import { StudioMindMap } from './StudioMindMap';
+
+interface PendingStudioJob {
+  jobId: string;
+  kind: StudioToolKind;
+  rangeLabel: string;
+  controller: AbortController;
+}
+
+export type WorkspaceRightTab = 'ai' | 'tutor' | 'notebook';
+
+export interface ExternalRangePreset {
+  token: string;
+  mode: 'chapter' | 'range';
+  start: number;
+  end: number;
+  chapterTitle?: string;
+  targetTab?: 'ai' | 'tutor';
+}
+
+type OpenStudioViewer =
+  | { type: 'artifact'; artifactId: string }
+  | { type: 'deck' }
+  | { type: 'saved_cards' }
+  | null;
+
+type NotebookSectionFilter = 'all' | 'highlights' | 'cards' | 'notes';
+
+const PROVIDER_DISPLAY: Record<AiProviderId, string> = {
+  openrouter: 'OpenRouter',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+};
+
+const STUDIO_TOOL_PREFS_STORAGE_KEY = 'ancora_studio_tool_prefs_v1';
+
+interface StoredStudioToolPrefs {
+  summaryStyle: SummaryStyleOption;
+  mindmapDepth: MindmapDepthOption;
+  cardCount: 5 | 8 | 12;
+  cardFormat: CardFormatOption;
+  questionCount: 3 | 5 | 8;
+  quizDifficulty: QuizDifficultyOption;
+}
+
+const DEFAULT_STUDIO_TOOL_PREFS: StoredStudioToolPrefs = {
+  summaryStyle: 'deep',
+  mindmapDepth: 'detailed',
+  cardCount: 8,
+  cardFormat: 'mixed',
+  questionCount: 5,
+  quizDifficulty: 'exam',
+};
+
+function readStoredStudioToolPrefs(): StoredStudioToolPrefs {
+  if (typeof window === 'undefined') {
+    return DEFAULT_STUDIO_TOOL_PREFS;
+  }
+  try {
+    const raw = window.localStorage.getItem(STUDIO_TOOL_PREFS_STORAGE_KEY);
+    if (!raw) {
+      return DEFAULT_STUDIO_TOOL_PREFS;
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredStudioToolPrefs>;
+    return {
+      summaryStyle:
+        parsed.summaryStyle === 'essentials' || parsed.summaryStyle === 'formulas'
+          ? parsed.summaryStyle
+          : 'deep',
+      mindmapDepth: parsed.mindmapDepth === 'overview' ? 'overview' : 'detailed',
+      cardCount: parsed.cardCount === 5 || parsed.cardCount === 12 ? parsed.cardCount : 8,
+      cardFormat:
+        parsed.cardFormat === 'qa' || parsed.cardFormat === 'cloze' ? parsed.cardFormat : 'mixed',
+      questionCount:
+        parsed.questionCount === 3 || parsed.questionCount === 8 ? parsed.questionCount : 5,
+      quizDifficulty: parsed.quizDifficulty === 'recall' ? 'recall' : 'exam',
+    };
+  } catch {
+    return DEFAULT_STUDIO_TOOL_PREFS;
+  }
+}
+
+interface StudioWorkspacePanelProps {
+  documentId: string;
+  documentLanguage: string | null;
+  renderKind: 'pdf' | 'ebook' | 'media';
+  currentUnit: number;
+  totalUnits: number;
+  readerReadyTick?: number;
+  chapterTitle: string;
+  activeTab: WorkspaceRightTab;
+  onChangeTab: (tab: WorkspaceRightTab) => void;
+  externalRangePreset: ExternalRangePreset | null;
+  activeChapterRange?: ActiveChapterRangeInfo | null;
+  selectedQuote: string | null;
+  onClearSelection?: () => void;
+  activeSnip?: VisualSnipCapture | null;
+  onClearSnip?: () => void;
+  onStartSnip?: () => void;
+  initialAction?: 'explain' | 'suggest_cards' | 'chapter_summary' | null;
+  actionTriggerId?: number;
+  aiKeys: AiKeysListDto | null;
+  defaultResponseLanguage: string;
+  highlights: HighlightItem[];
+  notes: NoteItem[];
+  cards?: CardItem[];
+  colorFilter: HighlightColor | 'all';
+  onChangeColorFilter: (color: HighlightColor | 'all') => void;
+  extractUnitRangeText: (fromUnit: number, toUnit: number) => Promise<string>;
+  getActiveSectionText: () => string;
+  onJumpCitation: (target: ParsedStudioCitation) => void;
+  onJumpToHighlight: (hl: HighlightItem) => void;
+  onJumpToCard?: (card: CardItem) => void;
+  onSaveAsNote: (noteBody: string, attachToSelection: boolean) => Promise<void>;
+  onConfirmCard: (type: CardType, front: string, back: string) => Promise<void>;
+  onSaveStudioCard: (params: {
+    type: CardType;
+    front: string;
+    back: string;
+    citation: string;
+  }) => Promise<void>;
+  onUpdateCard?: (card: CardItem, front: string, back: string) => Promise<void>;
+  onDeleteCard?: (cardId: string) => void;
+  onAddFreeNote: (body: string) => Promise<void>;
+  onUpdateFreeNote: (note: NoteItem, nextBody: string) => Promise<void>;
+  onDeleteFreeNote: (noteId: string) => void;
+  onUpdateHighlightNote: (hl: HighlightItem, nextNote: string) => Promise<void>;
+  onDeleteHighlight: (highlightId: string) => void;
+  onClose: () => void;
+  hideCloseButton?: boolean;
+}
+
+/**
+ * Colonna destra snella + Modali centrate in stile NotebookLM (ADR 0002, F-100..F-107, NF-46):
+ * - Tab `Studio AI` e `Quaderno` sempre montati in memoria (cambio scheda in 0 ms senza glitch o refresh)
+ * - Popup modale centrato per `⚙️` Impostazioni Studio AI (Modello, Provider, Lingua risposta)
+ * - Pillola dell'Ambito compatta su 1 riga espandibile al clic + cache dell'ambito estratto
+ * - Flashcard salvate del libro sempre consultabili/modificabili nel lettore (Quaderno + Vista Mazzo)
+ * - Note libere contestuali alla pagina corrente (`[p. X]` attivabile/disattivabile con badge cliccabile)
+ */
+export function StudioWorkspacePanel({
+  documentId,
+  documentLanguage,
+  renderKind,
+  currentUnit,
+  totalUnits,
+  readerReadyTick = 0,
+  chapterTitle,
+  activeTab,
+  onChangeTab,
+  externalRangePreset,
+  activeChapterRange = null,
+  selectedQuote,
+  onClearSelection,
+  activeSnip = null,
+  onClearSnip,
+  onStartSnip,
+  initialAction,
+  actionTriggerId = 0,
+  aiKeys,
+  defaultResponseLanguage,
+  highlights,
+  notes,
+  cards = [],
+  colorFilter,
+  onChangeColorFilter,
+  extractUnitRangeText,
+  getActiveSectionText,
+  onJumpCitation,
+  onJumpToHighlight,
+  onJumpToCard,
+  onSaveAsNote,
+  onConfirmCard,
+  onSaveStudioCard,
+  onUpdateCard,
+  onDeleteCard,
+  onAddFreeNote,
+  onUpdateFreeNote,
+  onDeleteFreeNote,
+  onUpdateHighlightNote,
+  onDeleteHighlight,
+  onClose,
+  hideCloseButton = false,
+}: StudioWorkspacePanelProps) {
+  const { t, locale } = useI18n();
+  const modalRangeFromId = useId();
+  const modalRangeToId = useId();
+  const focusInputId = useId();
+  const freeNoteInputId = useId();
+  const settingsModelSelectId = useId();
+
+  const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
+  const hasAnyKey = keyList.length > 0;
+  const activeProvider: AiProviderId | null =
+    aiKeys?.defaultProvider ?? keyList[0]?.provider ?? null;
+
+  const [availableModels, setAvailableModels] = useState<AiModelOption[]>([]);
+  const [overrideModel, setOverrideModel] = useState<string>(aiKeys?.defaultModel ?? '');
+  const [overrideReplyLang, setOverrideReplyLang] = useState<string>(
+    defaultResponseLanguage || 'ui'
+  );
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+
+  // --- Stato Ambito AI (configurabile nel modale strumento) + Cache anti-refresh (F-101, NF-46) ---
+  const [rangeMode, setRangeMode] = useState<StudioRangeMode>('page');
+  const [rangeFrom, setRangeFrom] = useState<number>(() => Math.max(1, currentUnit));
+  const [rangeTo, setRangeTo] = useState<number>(() => Math.max(1, currentUnit));
+  const [chapterPresetTitle, setChapterPresetTitle] = useState<string | null>(null);
+  const [extractedRangeText, setExtractedRangeText] = useState<string>('');
+  const [extractingRange, setExtractingRange] = useState(false);
+  const lastExtractedKeyRef = useRef<string>('');
+  const hasExtractedTextRef = useRef<boolean>(false);
+  const sharedRangeCacheRef = useRef<Map<string, string>>(new Map());
+
+  // --- Stato Ambito dedicato al Tutor (Pillola Contesto stile NotebookLM, F-108, NF-46) ---
+  const [tutorRangeMode, setTutorRangeMode] = useState<TutorScopeMode>('page');
+  const [tutorRangeFrom, setTutorRangeFrom] = useState<number>(() => Math.max(1, currentUnit));
+  const [tutorRangeTo, setTutorRangeTo] = useState<number>(() => Math.max(1, currentUnit));
+  const [tutorChapterTitle, setTutorChapterTitle] = useState<string | null>(null);
+  const [tutorPinnedChapter, setTutorPinnedChapter] = useState(false);
+  const [tutorCustomText, setTutorCustomText] = useState<string>('');
+  const [tutorCustomExtracting, setTutorCustomExtracting] = useState(false);
+
+  // --- Stato Studio AI, Generazione in background stile NotebookLM & Modale «Studio Viewer» ---
+  const [toolPrefs, setToolPrefs] = useState<StoredStudioToolPrefs>(() =>
+    readStoredStudioToolPrefs()
+  );
+  const [configModalKind, setConfigModalKind] = useState<StudioToolKind | null>(null);
+  const [focusDraft, setFocusDraft] = useState<string>('');
+  const [artifacts, setArtifacts] = useState<StudioArtifactItem[]>([]);
+  const [unreadArtifactIds, setUnreadArtifactIds] = useState<Record<string, boolean>>({});
+  const [pendingJobs, setPendingJobs] = useState<PendingStudioJob[]>([]);
+  const pendingJobsRef = useRef<PendingStudioJob[]>([]);
+  const [openViewer, setOpenViewer] = useState<OpenStudioViewer>(null);
+  const [studioError, setStudioError] = useState<string | null>(null);
+  const [proposedDeck, setProposedDeck] = useState<StudioProposedCard[]>([]);
+  const [proposedDeckRangeLabel, setProposedDeckRangeLabel] = useState<string>('');
+  const [proposedDeckUnread, setProposedDeckUnread] = useState(false);
+  const [savedAllCount, setSavedAllCount] = useState<number | null>(null);
+  const [summarySavedIds, setSummarySavedIds] = useState<Record<string, boolean>>({});
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, Record<string, number>>>({});
+
+  // --- Stato Quaderno Inline: Filtri, Carte e Note contestuali (F-107) ---
+  const [notebookSectionFilter, setNotebookSectionFilter] = useState<NotebookSectionFilter>('all');
+  const [onlyCurrentPage, setOnlyCurrentPage] = useState(false);
+  const [attachNoteToCurrentUnit, setAttachNoteToCurrentUnit] = useState(true);
+  const [freeNoteDraft, setFreeNoteDraft] = useState('');
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editingNoteBody, setEditingNoteBody] = useState('');
+  const [editingHlId, setEditingHlId] = useState<string | null>(null);
+  const [editingHlNote, setEditingHlNote] = useState('');
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editingCardFront, setEditingCardFront] = useState('');
+  const [editingCardBack, setEditingCardBack] = useState('');
+
+  // Precarica KaTeX solo dopo che la prima pagina è già visibile (preserva NF-26 Slow 3G < 8s) o entrando in Tutor
+  useEffect(() => {
+    if (activeTab === 'tutor') {
+      void preloadKatex();
+      return;
+    }
+    if (readerReadyTick <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void preloadKatex();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [activeTab, readerReadyTick]);
+
+  useEffect(() => {
+    pendingJobsRef.current = pendingJobs;
+  }, [pendingJobs]);
+
+  useEffect(() => {
+    return () => {
+      for (const job of pendingJobsRef.current) {
+        job.controller.abort();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (aiKeys?.defaultModel && !overrideModel) {
+      setOverrideModel(aiKeys.defaultModel);
+    }
+  }, [aiKeys?.defaultModel, overrideModel]);
+
+  useEffect(() => {
+    setOverrideReplyLang(defaultResponseLanguage || 'ui');
+  }, [defaultResponseLanguage]);
+
+  // Carica una sola volta i modelli del provider attivo per il popup ⚙️ e la chat contestuale
+  useEffect(() => {
+    if (!hasAnyKey || !activeProvider) {
+      setAvailableModels([]);
+      return;
+    }
+    let cancelled = false;
+    fetchAiModels(activeProvider)
+      .then((res) => {
+        if (cancelled) {
+          return;
+        }
+        setAvailableModels(res.models);
+        const first = res.models[0];
+        setOverrideModel((prev) => prev || aiKeys?.defaultModel || first?.id || '');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProvider, aiKeys?.defaultModel, hasAnyKey]);
+
+  // Applica eventuale range pre-impostato dall'indice dei capitoli (colonna sinistra):
+  // se l'utente è già in Tutor aggiorna direttamente il Contesto Tutor, altrimenti Studio!
+  useEffect(() => {
+    if (!externalRangePreset) {
+      return;
+    }
+    if (externalRangePreset.targetTab === 'tutor') {
+      setTutorRangeMode('chapter');
+      setTutorRangeFrom(externalRangePreset.start);
+      setTutorRangeTo(externalRangePreset.end);
+      setTutorChapterTitle(externalRangePreset.chapterTitle ?? null);
+      setTutorPinnedChapter(true);
+      return;
+    }
+    setRangeMode(externalRangePreset.mode);
+    setRangeFrom(externalRangePreset.start);
+    setRangeTo(externalRangePreset.end);
+    setChapterPresetTitle(externalRangePreset.chapterTitle ?? null);
+  }, [externalRangePreset]);
+
+  // Quando l'utente gira pagina in modalità "Pagina corrente", mantiene riallineati gli input
+  useEffect(() => {
+    if (rangeMode === 'page') {
+      const safeUnit =
+        renderKind === 'media' ? Math.floor(currentUnit / 60) : Math.max(1, currentUnit);
+      setRangeFrom(safeUnit);
+      setRangeTo(renderKind === 'media' ? safeUnit + 5 : safeUnit);
+    }
+  }, [currentUnit, rangeMode, renderKind]);
+
+  useEffect(() => {
+    if (tutorRangeMode === 'page') {
+      const safeUnit =
+        renderKind === 'media' ? Math.floor(currentUnit / 60) : Math.max(1, currentUnit);
+      setTutorRangeFrom(safeUnit);
+      setTutorRangeTo(renderKind === 'media' ? safeUnit + 5 : safeUnit);
+    } else if (tutorRangeMode === 'chapter' && !tutorPinnedChapter && activeChapterRange) {
+      setTutorRangeFrom(activeChapterRange.start);
+      setTutorRangeTo(activeChapterRange.end);
+      setTutorChapterTitle(activeChapterRange.title);
+    }
+  }, [activeChapterRange, currentUnit, renderKind, tutorPinnedChapter, tutorRangeMode]);
+
+  // Caricamento iniziale non bloccante degli artefatti salvati (F-106, NF-26)
+  useEffect(() => {
+    if (!documentId) {
+      return;
+    }
+    let cancelled = false;
+    lastExtractedKeyRef.current = '';
+    hasExtractedTextRef.current = false;
+    sharedRangeCacheRef.current.clear();
+    fetchStudioArtifactsApi(documentId)
+      .then((items) => {
+        if (!cancelled) {
+          setArtifacts(items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [documentId]);
+
+  const computeScopeMeta = useCallback(
+    (
+      mode: StudioRangeMode,
+      fromVal: number,
+      toVal: number,
+      chTitle: string | null
+    ): {
+      label: string;
+      apiStart: number | null;
+      apiEnd: number | null;
+      guardrailError: string | null;
+    } => {
+      if (mode === 'highlights') {
+        return {
+          label: t('studio.modeHighlights', { count: highlights.length }),
+          apiStart: null,
+          apiEnd: null,
+          guardrailError: null,
+        };
+      }
+
+      if (renderKind === 'media') {
+        if (mode === 'page') {
+          const startSec = Math.max(0, currentUnit - 60);
+          const endSec = startSec + 300;
+          const fmt = (s: number) =>
+            `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+          return {
+            label: `${fmt(startSec)}–${fmt(endSec)}`,
+            apiStart: startSec,
+            apiEnd: endSec,
+            guardrailError: null,
+          };
+        }
+        const startMin = Math.max(0, Math.round(fromVal));
+        const endMin = Math.max(startMin, Math.round(toVal));
+        const spanMin = endMin - startMin;
+        const maxMinutes = Math.floor(MAX_STUDIO_RANGE_MEDIA_SECONDS / 60);
+        return {
+          label: `${startMin}:00–${endMin}:00`,
+          apiStart: startMin * 60,
+          apiEnd: endMin * 60,
+          guardrailError: spanMin > maxMinutes ? t('studio.guardrailTooManyMinutes') : null,
+        };
+      }
+
+      if (mode === 'page') {
+        const unitNum = Math.max(1, currentUnit);
+        const label =
+          renderKind === 'pdf'
+            ? t('reader.searchPageResult', { page: unitNum })
+            : `§ ${unitNum}`;
+        const apiIdx = renderKind === 'ebook' ? unitNum - 1 : unitNum;
+        return {
+          label,
+          apiStart: apiIdx,
+          apiEnd: apiIdx,
+          guardrailError: null,
+        };
+      }
+
+      const safeStart = Math.max(1, Math.round(fromVal));
+      const safeEnd = Math.max(safeStart, Math.round(toVal));
+      const span = safeEnd - safeStart + 1;
+      const baseLabel =
+        renderKind === 'pdf'
+          ? safeStart === safeEnd
+            ? `Pag. ${safeStart}`
+            : `Pag. ${safeStart}–${safeEnd}`
+          : safeStart === safeEnd
+            ? `§ ${safeStart}`
+            : `§ ${safeStart}–${safeEnd}`;
+      const fullLabel = chTitle ? `${chTitle} (${baseLabel})` : baseLabel;
+
+      return {
+        label: fullLabel,
+        apiStart: renderKind === 'ebook' ? safeStart - 1 : safeStart,
+        apiEnd: renderKind === 'ebook' ? safeEnd - 1 : safeEnd,
+        guardrailError:
+          span > MAX_STUDIO_RANGE_PAGES
+            ? t('studio.guardrailTooManyPages', {
+                max: MAX_STUDIO_RANGE_PAGES,
+                span,
+              })
+            : null,
+      };
+    },
+    [currentUnit, highlights.length, renderKind, t]
+  );
+
+  const computedRangeMeta = useMemo(
+    () => computeScopeMeta(rangeMode, rangeFrom, rangeTo, chapterPresetTitle),
+    [chapterPresetTitle, computeScopeMeta, rangeFrom, rangeMode, rangeTo]
+  );
+
+  const tutorRangeMeta = useMemo(
+    () => computeScopeMeta(tutorRangeMode, tutorRangeFrom, tutorRangeTo, tutorChapterTitle),
+    [computeScopeMeta, tutorChapterTitle, tutorRangeFrom, tutorRangeMode, tutorRangeTo]
+  );
+
+  // Estrazione reattiva del testo del solo range selezionato (NF-46):
+  // indipendente da activeTab e dotata di cache per azzerare glitch al cambio scheda!
+  useEffect(() => {
+    if (computedRangeMeta.guardrailError) {
+      lastExtractedKeyRef.current = '';
+      hasExtractedTextRef.current = false;
+      setExtractedRangeText('');
+      setExtractingRange(false);
+      return;
+    }
+
+    if (rangeMode === 'highlights') {
+      const joined = highlights
+        .map((hl) => {
+          const loc = describeHighlightLocation(hl.locator, (p) => `p. ${p}`);
+          const prefix = loc ? `[${loc}] ` : '';
+          const noteSuffix = hl.note?.trim() ? ` (${hl.note.trim()})` : '';
+          return `${prefix}${hl.quote}${noteSuffix}`;
+        })
+        .join('\n\n');
+      lastExtractedKeyRef.current = `hl:${highlights.length}:${joined.length}`;
+      hasExtractedTextRef.current = joined.trim().length > 0;
+      setExtractedRangeText(joined);
+      setExtractingRange(false);
+      return;
+    }
+
+    const startUnit =
+      computedRangeMeta.apiStart ?? (renderKind === 'ebook' ? Math.max(0, currentUnit - 1) : 1);
+    const endUnit = computedRangeMeta.apiEnd ?? startUnit;
+    const unitCacheKey = `${documentId}|${renderKind}|${startUnit}|${endUnit}`;
+    const extractionKey = `${unitCacheKey}|${rangeMode}`;
+
+    if (lastExtractedKeyRef.current === extractionKey && hasExtractedTextRef.current) {
+      setExtractingRange(false);
+      return;
+    }
+
+    const cachedTxt = sharedRangeCacheRef.current.get(unitCacheKey);
+    if (cachedTxt) {
+      lastExtractedKeyRef.current = extractionKey;
+      hasExtractedTextRef.current = true;
+      setExtractedRangeText(cachedTxt);
+      setExtractingRange(false);
+      return;
+    }
+
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let loadingBadgeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const runExtraction = (attempt: number) => {
+      if (!hasExtractedTextRef.current) {
+        setExtractingRange(true);
+      } else {
+        loadingBadgeTimer = setTimeout(() => {
+          if (!cancelled) {
+            setExtractingRange(true);
+          }
+        }, 180);
+      }
+
+      extractUnitRangeText(startUnit, endUnit)
+        .then((txt) => {
+          if (cancelled) {
+            return;
+          }
+          if (loadingBadgeTimer) {
+            clearTimeout(loadingBadgeTimer);
+            loadingBadgeTimer = null;
+          }
+          if (txt.trim()) {
+            sharedRangeCacheRef.current.set(unitCacheKey, txt);
+            lastExtractedKeyRef.current = extractionKey;
+            hasExtractedTextRef.current = true;
+            setExtractedRangeText(txt);
+            setExtractingRange(false);
+            return;
+          }
+          const activeDom = getActiveSectionText();
+          if (activeDom.trim()) {
+            const marker =
+              renderKind === 'pdf'
+                ? `[p. ${Math.max(1, currentUnit)}] `
+                : renderKind === 'ebook'
+                  ? `[§ ${Math.max(1, currentUnit)}] `
+                  : '[00:00] ';
+            const marked = `${marker}${activeDom}`;
+            sharedRangeCacheRef.current.set(unitCacheKey, marked);
+            lastExtractedKeyRef.current = extractionKey;
+            hasExtractedTextRef.current = true;
+            setExtractedRangeText(marked);
+            setExtractingRange(false);
+            return;
+          }
+          hasExtractedTextRef.current = false;
+          setExtractedRangeText('');
+          if (attempt < 5 && (totalUnits === 0 || readerReadyTick === 0 || attempt < 2)) {
+            retryTimer = setTimeout(() => runExtraction(attempt + 1), 280);
+          } else {
+            setExtractingRange(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            if (loadingBadgeTimer) {
+              clearTimeout(loadingBadgeTimer);
+            }
+            const fallback = getActiveSectionText();
+            hasExtractedTextRef.current = fallback.trim().length > 0;
+            setExtractedRangeText(fallback);
+            setExtractingRange(false);
+          }
+        });
+    };
+
+    const timer = setTimeout(() => runExtraction(0), 60);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
+      if (loadingBadgeTimer) {
+        clearTimeout(loadingBadgeTimer);
+      }
+    };
+  }, [
+    computedRangeMeta.apiEnd,
+    computedRangeMeta.apiStart,
+    computedRangeMeta.guardrailError,
+    currentUnit,
+    documentId,
+    extractUnitRangeText,
+    getActiveSectionText,
+    highlights,
+    rangeMode,
+    readerReadyTick,
+    renderKind,
+    totalUnits,
+  ]);
+
+  const tutorSharesStudioExtraction =
+    tutorRangeMode !== 'highlights' &&
+    rangeMode !== 'highlights' &&
+    !tutorRangeMeta.guardrailError &&
+    !computedRangeMeta.guardrailError &&
+    tutorRangeMeta.apiStart === computedRangeMeta.apiStart &&
+    tutorRangeMeta.apiEnd === computedRangeMeta.apiEnd;
+
+  // Estrazione dedicata per il Tutor solo quando l'utente ha scelto un ambito diverso da Studio (es. Capitolo / Intervallo / Sottolineature)
+  useEffect(() => {
+    if (tutorSharesStudioExtraction) {
+      setTutorCustomExtracting(false);
+      return;
+    }
+    if (tutorRangeMeta.guardrailError) {
+      setTutorCustomText('');
+      setTutorCustomExtracting(false);
+      return;
+    }
+    if (tutorRangeMode === 'highlights') {
+      const joined = highlights
+        .map((hl) => {
+          const loc = describeHighlightLocation(hl.locator, (p) => `p. ${p}`);
+          const prefix = loc ? `[${loc}] ` : '';
+          const noteSuffix = hl.note?.trim() ? ` (${hl.note.trim()})` : '';
+          return `${prefix}${hl.quote}${noteSuffix}`;
+        })
+        .join('\n\n');
+      setTutorCustomText(joined);
+      setTutorCustomExtracting(false);
+      return;
+    }
+
+    const startUnit =
+      tutorRangeMeta.apiStart ?? (renderKind === 'ebook' ? Math.max(0, currentUnit - 1) : 1);
+    const endUnit = tutorRangeMeta.apiEnd ?? startUnit;
+    const unitCacheKey = `${documentId}|${renderKind}|${startUnit}|${endUnit}`;
+    const cached = sharedRangeCacheRef.current.get(unitCacheKey);
+    if (cached) {
+      setTutorCustomText(cached);
+      setTutorCustomExtracting(false);
+      return;
+    }
+
+    let cancelled = false;
+    setTutorCustomExtracting(true);
+    extractUnitRangeText(startUnit, endUnit)
+      .then((txt) => {
+        if (cancelled) {
+          return;
+        }
+        if (txt.trim()) {
+          sharedRangeCacheRef.current.set(unitCacheKey, txt);
+          setTutorCustomText(txt);
+        } else {
+          setTutorCustomText(getActiveSectionText());
+        }
+        setTutorCustomExtracting(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTutorCustomText(getActiveSectionText());
+          setTutorCustomExtracting(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    currentUnit,
+    documentId,
+    extractUnitRangeText,
+    getActiveSectionText,
+    highlights,
+    renderKind,
+    tutorRangeMeta.apiEnd,
+    tutorRangeMeta.apiStart,
+    tutorRangeMeta.guardrailError,
+    tutorRangeMode,
+    tutorSharesStudioExtraction,
+  ]);
+
+  const rangeWordCount = useMemo(
+    () => countStudioWords(extractedRangeText),
+    [extractedRangeText]
+  );
+
+  const wordGuardrailError =
+    rangeWordCount > MAX_STUDIO_RANGE_WORDS
+      ? t('studio.guardrailTooManyWords', {
+          words: rangeWordCount,
+          max: MAX_STUDIO_RANGE_WORDS,
+        })
+      : null;
+
+  const activeGuardrailError = computedRangeMeta.guardrailError ?? wordGuardrailError;
+
+  const effectiveTutorText = tutorSharesStudioExtraction ? extractedRangeText : tutorCustomText;
+  const effectiveTutorExtracting = tutorSharesStudioExtraction
+    ? extractingRange
+    : tutorCustomExtracting;
+  const tutorWordCount = useMemo(
+    () => countStudioWords(effectiveTutorText),
+    [effectiveTutorText]
+  );
+  const tutorWordGuardrail =
+    tutorWordCount > MAX_STUDIO_RANGE_WORDS
+      ? t('studio.guardrailTooManyWords', {
+          words: tutorWordCount,
+          max: MAX_STUDIO_RANGE_WORDS,
+        })
+      : null;
+  const activeTutorGuardrailError = tutorRangeMeta.guardrailError ?? tutorWordGuardrail;
+
+  const handleSelectTutorMode = useCallback(
+    (nextMode: TutorScopeMode) => {
+      if (nextMode === 'page') {
+        setTutorPinnedChapter(false);
+        setTutorChapterTitle(null);
+        setTutorRangeMode('page');
+        return;
+      }
+      if (nextMode === 'chapter') {
+        if (activeChapterRange) {
+          setTutorPinnedChapter(false);
+          setTutorChapterTitle(activeChapterRange.title);
+          setTutorRangeFrom(activeChapterRange.start);
+          setTutorRangeTo(activeChapterRange.end);
+          setTutorRangeMode('chapter');
+        }
+        return;
+      }
+      if (nextMode === 'highlights') {
+        setTutorPinnedChapter(false);
+        setTutorChapterTitle(null);
+        setTutorRangeMode('highlights');
+        return;
+      }
+      if (tutorRangeMode !== 'range') {
+        const start =
+          renderKind === 'media' ? Math.floor(currentUnit / 60) : Math.max(1, currentUnit);
+        const maxCap =
+          renderKind === 'media'
+            ? start + 10
+            : totalUnits > 0
+              ? Math.min(totalUnits, start + 4)
+              : start + 4;
+        setTutorPinnedChapter(false);
+        setTutorChapterTitle(null);
+        setTutorRangeFrom(start);
+        setTutorRangeTo(maxCap);
+        setTutorRangeMode('range');
+      }
+    },
+    [activeChapterRange, currentUnit, renderKind, totalUnits, tutorRangeMode]
+  );
+
+  const handleChangeTutorRange = useCallback((nextFrom: number, nextTo: number) => {
+    setTutorPinnedChapter(false);
+    setTutorChapterTitle(null);
+    setTutorRangeMode('range');
+    setTutorRangeFrom(nextFrom);
+    setTutorRangeTo(nextTo);
+  }, []);
+
+  const tutorScopeControl = useMemo<TutorScopeControl>(
+    () => ({
+      renderKind,
+      mode: tutorRangeMode,
+      label: tutorRangeMeta.label,
+      wordCount: tutorWordCount,
+      extracting: effectiveTutorExtracting,
+      guardrailError: activeTutorGuardrailError,
+      rangeFrom: tutorRangeFrom,
+      rangeTo: tutorRangeTo,
+      totalUnits,
+      highlightsCount: highlights.length,
+      activeChapterRange,
+      onSelectMode: handleSelectTutorMode,
+      onChangeRange: handleChangeTutorRange,
+    }),
+    [
+      activeChapterRange,
+      activeTutorGuardrailError,
+      effectiveTutorExtracting,
+      handleChangeTutorRange,
+      handleSelectTutorMode,
+      highlights.length,
+      renderKind,
+      totalUnits,
+      tutorRangeFrom,
+      tutorRangeMeta.label,
+      tutorRangeMode,
+      tutorRangeTo,
+      tutorWordCount,
+    ]
+  );
+
+  const effectiveModel = overrideModel || aiKeys?.defaultModel || '';
+  const estimatedCost = useMemo(
+    () => estimateStudioCostUsd(rangeWordCount, activeProvider, effectiveModel),
+    [activeProvider, effectiveModel, rangeWordCount]
+  );
+
+  const activeLangDisplay =
+    overrideReplyLang === 'ui'
+      ? locale === 'it'
+        ? t('ai.langIt')
+        : t('ai.langEn')
+      : overrideReplyLang === 'content'
+        ? documentLanguage || locale
+        : overrideReplyLang === 'it'
+          ? t('ai.langIt')
+          : t('ai.langEn');
+
+  const updateToolPrefs = useCallback((patch: Partial<StoredStudioToolPrefs>) => {
+    setToolPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(STUDIO_TOOL_PREFS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignora errori storage in navigazione privata
+      }
+      return next;
+    });
+  }, []);
+
+  const getToolDisplayName = useCallback(
+    (kind: StudioToolKind) =>
+      kind === 'summary'
+        ? t('studio.toolSummary')
+        : kind === 'mindmap'
+          ? t('studio.toolMindmap')
+          : kind === 'flashcards'
+            ? t('studio.toolFlashcards')
+            : t('studio.toolQuiz'),
+    [t]
+  );
+
+  const handleCancelPendingJob = useCallback((jobId: string) => {
+    setPendingJobs((prev) => {
+      const target = prev.find((j) => j.jobId === jobId);
+      target?.controller.abort();
+      return prev.filter((j) => j.jobId !== jobId);
+    });
+  }, []);
+
+  // Generazione asincrona in background stile NotebookLM:
+  // chiude subito il modale, mostra l'elemento in elaborazione tra i Materiali generati
+  // e lo rende cliccabile al completamento senza aprire automaticamente la vista ampia.
+  const handleGenerateStudioTool = useCallback(
+    async (kind: StudioToolKind) => {
+      if (!hasAnyKey || !activeProvider || activeGuardrailError || rangeWordCount === 0) {
+        return;
+      }
+
+      const rangeModeSnapshot = rangeMode;
+      const rangeLabelSnapshot = computedRangeMeta.label;
+      const apiStartSnapshot = computedRangeMeta.apiStart;
+      const apiEndSnapshot = computedRangeMeta.apiEnd;
+      const rangeTextSnapshot = extractedRangeText;
+      const replyLangSnapshot = overrideReplyLang || 'ui';
+      const providerSnapshot = activeProvider;
+      const modelSnapshot = effectiveModel || undefined;
+      const prefsSnapshot = { ...toolPrefs };
+      const focusSnapshot = focusDraft.trim() || undefined;
+
+      const controller = new AbortController();
+      const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+      setStudioError(null);
+      setSavedAllCount(null);
+      setConfigModalKind(null);
+      setFocusDraft('');
+      setPendingJobs((prev) => [
+        { jobId, kind, rangeLabel: rangeLabelSnapshot, controller },
+        ...prev,
+      ]);
+
+      try {
+        const res = await generateStudioArtifactApi(
+          documentId,
+          {
+            kind,
+            rangeMode: rangeModeSnapshot,
+            rangeLabel: rangeLabelSnapshot,
+            rangeStart: apiStartSnapshot,
+            rangeEnd: apiEndSnapshot,
+            rangeText: rangeTextSnapshot,
+            responseLanguage: replyLangSnapshot,
+            provider: providerSnapshot,
+            model: modelSnapshot,
+            options: {
+              summaryStyle: prefsSnapshot.summaryStyle,
+              mindmapDepth: prefsSnapshot.mindmapDepth,
+              cardCount: prefsSnapshot.cardCount,
+              cardFormat: prefsSnapshot.cardFormat,
+              questionCount: prefsSnapshot.questionCount,
+              quizDifficulty: prefsSnapshot.quizDifficulty,
+              focusPrompt: focusSnapshot,
+            },
+          },
+          controller.signal
+        );
+
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        if (kind === 'flashcards') {
+          setProposedDeck(res.proposedCards ?? []);
+          setProposedDeckRangeLabel(rangeLabelSnapshot);
+          setProposedDeckUnread(true);
+        } else if (res.artifact) {
+          const created = res.artifact;
+          setArtifacts((prev) => [created, ...prev.filter((a) => a.id !== created.id)]);
+          setUnreadArtifactIds((prev) => ({ ...prev, [created.id]: true }));
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setStudioError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+        }
+      } finally {
+        setPendingJobs((prev) => prev.filter((j) => j.jobId !== jobId));
+      }
+    },
+    [
+      activeGuardrailError,
+      activeProvider,
+      computedRangeMeta.apiEnd,
+      computedRangeMeta.apiStart,
+      computedRangeMeta.label,
+      documentId,
+      effectiveModel,
+      extractedRangeText,
+      focusDraft,
+      hasAnyKey,
+      overrideReplyLang,
+      rangeMode,
+      rangeWordCount,
+      t,
+      toolPrefs,
+    ]
+  );
+
+  const handleDeleteArtifact = async (artifactId: string) => {
+    setArtifacts((prev) => prev.filter((a) => a.id !== artifactId));
+    setUnreadArtifactIds((prev) => {
+      if (!prev[artifactId]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[artifactId];
+      return next;
+    });
+    if (openViewer?.type === 'artifact' && openViewer.artifactId === artifactId) {
+      setOpenViewer(null);
+    }
+    try {
+      await deleteStudioArtifactApi(documentId, artifactId);
+    } catch {
+      // Mantiene rimozione ottimistica
+    }
+  };
+
+  const handleSaveAllProposedCards = async () => {
+    if (proposedDeck.length === 0) {
+      return;
+    }
+    const snapshot = [...proposedDeck];
+    setProposedDeck([]);
+    setProposedDeckUnread(false);
+    setOpenViewer(null);
+    for (const card of snapshot) {
+      await onSaveStudioCard({
+        type: card.type === 'cloze' ? 'cloze' : 'qa',
+        front: card.front,
+        back: card.back,
+        citation: card.citation,
+      });
+    }
+    setSavedAllCount(snapshot.length);
+  };
+
+  const handleTurnQuizMistakesIntoCards = (quiz: QuizPayload, answers: Record<string, number>) => {
+    const cardsFromMistakes: StudioProposedCard[] = [];
+    for (const q of quiz.questions ?? []) {
+      const chosen = answers[q.id];
+      if (typeof chosen === 'number' && chosen !== q.correctIndex) {
+        const rightAnswer = q.options[q.correctIndex] ?? '';
+        cardsFromMistakes.push({
+          type: 'qa',
+          front: q.question,
+          back: `${rightAnswer}${q.explanation ? ` — ${q.explanation}` : ''}`,
+          citation: q.citation,
+        });
+      }
+    }
+    if (cardsFromMistakes.length > 0) {
+      setProposedDeck((prev) => [...cardsFromMistakes, ...prev]);
+      setSavedAllCount(null);
+      setOpenViewer({ type: 'deck' });
+    }
+  };
+
+  const handleModalJumpCitation = (target: ParsedStudioCitation) => {
+    setOpenViewer(null);
+    onJumpCitation(target);
+  };
+
+  const currentUnitContext = useMemo(
+    () => formatCurrentUnitCitation(renderKind, currentUnit),
+    [currentUnit, renderKind]
+  );
+
+  const handleNotebookFreeNoteSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = freeNoteDraft.trim();
+    if (!trimmed) {
+      return;
+    }
+    setFreeNoteDraft('');
+    const alreadyPrefixed = /^\[(?:p\.|pag\.|page|§|\d{1,2}:\d{2})/i.test(trimmed);
+    const finalBody =
+      attachNoteToCurrentUnit && !alreadyPrefixed
+        ? `${currentUnitContext.bracketTag} ${trimmed}`
+        : trimmed;
+    await onAddFreeNote(finalBody);
+  };
+
+  const activeBookCards = useMemo(
+    () => cards.filter((c) => !c.deletedAt),
+    [cards]
+  );
+
+  const filteredHighlights = useMemo(() => {
+    return highlights.filter((h) => {
+      if (colorFilter !== 'all' && h.color !== colorFilter) {
+        return false;
+      }
+      if (onlyCurrentPage && !doesLocatorMatchCurrentUnit(h.locator, renderKind, currentUnit)) {
+        return false;
+      }
+      return true;
+    });
+  }, [colorFilter, currentUnit, highlights, onlyCurrentPage, renderKind]);
+
+  const filteredCards = useMemo(() => {
+    if (!onlyCurrentPage) {
+      return activeBookCards;
+    }
+    return activeBookCards.filter((c) =>
+      doesLocatorMatchCurrentUnit(c.locator, renderKind, currentUnit)
+    );
+  }, [activeBookCards, currentUnit, onlyCurrentPage, renderKind]);
+
+  const enrichedNotes = useMemo(
+    () =>
+      notes.map((n) => ({
+        note: n,
+        ...extractNoteContextCitation(n.body),
+      })),
+    [notes]
+  );
+
+  const filteredNotes = useMemo(() => {
+    if (!onlyCurrentPage) {
+      return enrichedNotes;
+    }
+    return enrichedNotes.filter((item) =>
+      doesCitationMatchCurrentUnit(item.citation, renderKind, currentUnit)
+    );
+  }, [currentUnit, enrichedNotes, onlyCurrentPage, renderKind]);
+
+  const totalNotebookCount = highlights.length + activeBookCards.length + notes.length;
+
+  const currentModeLabel =
+    renderKind === 'pdf'
+      ? t('studio.modeCurrentPage')
+      : renderKind === 'ebook'
+        ? t('studio.modeCurrentSection')
+        : t('studio.modeCurrentWindow');
+
+  const fromFieldLabel =
+    renderKind === 'pdf'
+      ? t('studio.fromPageLabel')
+      : renderKind === 'ebook'
+        ? t('studio.fromSectionLabel')
+        : t('studio.fromMinuteLabel');
+  const toFieldLabel =
+    renderKind === 'pdf'
+      ? t('studio.toPageLabel')
+      : renderKind === 'ebook'
+        ? t('studio.toSectionLabel')
+        : t('studio.toMinuteLabel');
+
+  const isInitialBootPending =
+    rangeMode === 'page' && rangeWordCount === 0 && (extractingRange || totalUnits === 0);
+  const gridButtonsDisabled = !hasAnyKey || isInitialBootPending;
+  const confirmGenerateDisabled =
+    !hasAnyKey || extractingRange || Boolean(activeGuardrailError) || rangeWordCount === 0;
+
+  const totalMaterialsCount =
+    pendingJobs.length + (proposedDeck.length > 0 ? 1 : 0) + artifacts.length;
+
+  const activeModalArtifact =
+    openViewer?.type === 'artifact'
+      ? artifacts.find((a) => a.id === openViewer.artifactId) ?? null
+      : null;
+
+  const viewerModalTitle =
+    openViewer?.type === 'deck'
+      ? t('studio.proposedDeckTitle', { count: proposedDeck.length })
+      : openViewer?.type === 'saved_cards'
+        ? t('studio.savedCardsModalTitle', { count: activeBookCards.length })
+        : activeModalArtifact?.title ?? '';
+
+  const viewerModalSubtitle =
+    openViewer?.type === 'deck'
+      ? proposedDeckRangeLabel || computedRangeMeta.label
+      : openViewer?.type === 'saved_cards'
+        ? chapterTitle
+        : activeModalArtifact?.rangeLabel ?? '';
+
+  const isViewerModalOpen =
+    openViewer !== null &&
+    (openViewer.type === 'deck' ||
+      openViewer.type === 'saved_cards' ||
+      activeModalArtifact !== null);
+
+  const showHighlightsSection =
+    notebookSectionFilter === 'all' || notebookSectionFilter === 'highlights';
+  const showCardsSection =
+    notebookSectionFilter === 'all' || notebookSectionFilter === 'cards';
+  const showNotesSection =
+    notebookSectionFilter === 'all' || notebookSectionFilter === 'notes';
+
+  return (
+    <div className="flex flex-col gap-3 flex-1 min-h-0 h-full overflow-hidden relative text-text">
+      {/* Barra superiore a 3 tab senza duplicazioni: Studio | Tutor | Quaderno + ⚙️ + Chiudi */}
+      <div className="flex items-center gap-1 pb-2 border-b border-border shrink-0">
+        <div
+          role="tablist"
+          aria-label={t('ai.panelAria')}
+          className="flex-grow min-w-0 grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-muted"
+        >
+          <button
+            type="button"
+            role="tab"
+            data-testid="studio-tab-ai"
+            aria-selected={activeTab === 'ai'}
+            onClick={() => onChangeTab('ai')}
+            className={`min-h-touch px-1.5 rounded-md border-0 text-xs truncate cursor-pointer ${
+              activeTab === 'ai'
+                ? 'bg-surface text-text font-semibold shadow-raised'
+                : 'bg-transparent text-text-muted font-medium'
+            }`}
+          >
+            {t('studio.tabStudioShort')}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-testid="studio-tab-tutor"
+            aria-selected={activeTab === 'tutor'}
+            onClick={() => onChangeTab('tutor')}
+            className={`min-h-touch px-1.5 rounded-md border-0 text-xs inline-flex items-center justify-center gap-1 truncate cursor-pointer ${
+              activeTab === 'tutor'
+                ? 'bg-surface text-text font-semibold shadow-raised'
+                : 'bg-transparent text-text-muted font-medium'
+            }`}
+          >
+            <span className="truncate">{t('studio.tabTutor')}</span>
+            {activeSnip && (
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ borderRadius: '9999px', backgroundColor: '#F2B544' }}
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-testid="studio-tab-notebook"
+            aria-selected={activeTab === 'notebook'}
+            onClick={() => onChangeTab('notebook')}
+            className={`min-h-touch px-1.5 rounded-md border-0 text-xs truncate cursor-pointer ${
+              activeTab === 'notebook'
+                ? 'bg-surface text-text font-semibold shadow-raised'
+                : 'bg-transparent text-text-muted font-medium'
+            }`}
+          >
+            {totalNotebookCount > 0
+              ? `${t('studio.tabNotebookShort')} (${totalNotebookCount})`
+              : t('studio.tabNotebookShort')}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          data-testid="studio-ai-settings-toggle"
+          aria-label={t('studio.aiOptionsAria')}
+          aria-haspopup="dialog"
+          aria-expanded={aiSettingsOpen}
+          onClick={() => setAiSettingsOpen(true)}
+          className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer shrink-0 ${
+            aiSettingsOpen
+              ? 'bg-surface-muted text-ink'
+              : 'bg-transparent text-text-muted hover:text-text'
+          }`}
+        >
+          <Settings2 size={17} strokeWidth={2} aria-hidden="true" />
+        </button>
+
+        {!hideCloseButton && (
+          <button
+            type="button"
+            aria-label={t('ai.closePanelAria')}
+            onClick={onClose}
+            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text cursor-pointer shrink-0"
+          >
+            <X size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* --- TAB 1: STUDIO (Solo generatori e materiali generati, zero duplicazioni) --- */}
+      <div
+        className={
+          activeTab === 'ai'
+            ? 'flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-0.5 relative'
+            : 'hidden'
+        }
+      >
+        {/* Stato senza chiave BYOK visibile subito anche in Studio (F-48) */}
+        {!hasAnyKey && activeTab === 'ai' && (
+          <div
+            data-testid="ai-no-key-banner"
+            className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
+          >
+            <strong className="text-sm font-semibold text-text">{t('ai.noKeyTitle')}</strong>
+            <p className="m-0 text-xs leading-relaxed text-text-muted">
+              {t('ai.noKeyDescription')}
+            </p>
+            <Button variant="primary" asChild className="self-start text-sm">
+              <Link to="/profile" className="no-underline">
+                {t('ai.noKeyAction')}
+              </Link>
+            </Button>
+          </div>
+        )}
+
+        {/* Eventuale pillola compatta su 1 riga quando l'utente ha pre-selezionato un capitolo dall'Indice */}
+        {chapterPresetTitle && (
+          <div
+            data-testid="studio-active-scope-chip"
+            className="pl-3 pr-1 py-0.5 rounded-xl bg-surface-muted border border-border flex items-center justify-between gap-2 shrink-0"
+          >
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink min-w-0 truncate">
+              <Sparkles size={13} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">{computedRangeMeta.label}</span>
+            </span>
+            <button
+              type="button"
+              aria-label={t('studio.resetScopeAria')}
+              title={t('studio.resetScopeAria')}
+              onClick={() => {
+                setChapterPresetTitle(null);
+                setRangeMode('page');
+              }}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+            >
+              <X size={15} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {/* 1. Griglia compatta 2x2 dei Generatori Studio: clic apre la Modale di Configurazione dedicata (F-102..F-105) */}
+        <section aria-label={t('studio.toolsHeading')} className="flex flex-col gap-2 shrink-0">
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                {
+                  kind: 'summary' as const,
+                  icon: FileText,
+                  title: t('studio.toolSummary'),
+                  sub:
+                    toolPrefs.summaryStyle === 'essentials'
+                      ? t('studio.summaryStyleEssentials')
+                      : toolPrefs.summaryStyle === 'formulas'
+                        ? t('studio.summaryStyleFormulas')
+                        : t('studio.summaryStyleDeep'),
+                },
+                {
+                  kind: 'mindmap' as const,
+                  icon: GitBranch,
+                  title: t('studio.toolMindmap'),
+                  sub:
+                    toolPrefs.mindmapDepth === 'overview'
+                      ? t('studio.mindmapDepthOverview')
+                      : t('studio.mindmapDepthDetailed'),
+                },
+                {
+                  kind: 'flashcards' as const,
+                  icon: Layers,
+                  title: t('studio.toolFlashcards'),
+                  sub: `${t('studio.cardCountBadge', { count: toolPrefs.cardCount })} · ${
+                    toolPrefs.cardFormat === 'qa'
+                      ? t('studio.cardFormatQa')
+                      : toolPrefs.cardFormat === 'cloze'
+                        ? t('studio.cardFormatCloze')
+                        : t('studio.cardFormatMixed')
+                  }`,
+                },
+                {
+                  kind: 'quiz' as const,
+                  icon: HelpCircle,
+                  title: t('studio.toolQuiz'),
+                  sub: `${t('studio.quizCountBadge', { count: toolPrefs.questionCount })} · ${
+                    toolPrefs.quizDifficulty === 'recall'
+                      ? t('studio.quizDiffShortRecall')
+                      : t('studio.quizDiffShortExam')
+                  }`,
+                },
+              ] as const
+            ).map((tool) => {
+              const Icon = tool.icon;
+              const isRunning = pendingJobs.some((j) => j.kind === tool.kind);
+              return (
+                <button
+                  key={tool.kind}
+                  type="button"
+                  data-testid={`studio-gen-${tool.kind}`}
+                  aria-haspopup="dialog"
+                  disabled={gridButtonsDisabled}
+                  onClick={() => {
+                    setStudioError(null);
+                    setConfigModalKind(tool.kind);
+                  }}
+                  className="min-h-touch p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-left flex flex-col gap-0.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-text">
+                    {isRunning ? (
+                      <Loader2 size={15} className="animate-spin text-ink shrink-0" />
+                    ) : (
+                      <Icon size={15} strokeWidth={2} className="text-ink shrink-0" />
+                    )}
+                    <span className="truncate">{tool.title}</span>
+                  </span>
+                  <span className="text-[11px] text-text-muted leading-snug line-clamp-1">
+                    {tool.sub}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {studioError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs"
+            >
+              {studioError}
+            </div>
+          )}
+
+          {savedAllCount !== null && (
+            <div
+              role="status"
+              data-testid="studio-saved-all-banner"
+              className="p-2.5 rounded-lg border border-border bg-surface-muted text-xs font-semibold text-ink flex items-center justify-between gap-2"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Check size={15} strokeWidth={2} aria-hidden="true" />
+                <span>{t('studio.savedAllFeedback', { count: savedAllCount })}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onChangeTab('notebook')}
+                className="min-h-touch px-2.5 rounded-md bg-surface border border-border text-xs font-semibold text-ink cursor-pointer shrink-0"
+              >
+                {t('studio.openInNotebookLink')}
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* 2. Sezione unificata «Materiali generati» stile NotebookLM:
+             - elementi in lavorazione non cliccabili con spinner (studio-generating-item)
+             - mazzo carte proposto e artefatti pronti cliccabili per aprire studio-viewer-modal */}
+        {totalMaterialsCount > 0 ? (
+          <section data-testid="studio-materials-list" className="flex flex-col gap-1.5 shrink-0">
+            <span className="text-xs font-semibold text-text-muted">
+              {t('studio.artifactsHeading', { count: totalMaterialsCount })}
+            </span>
+
+            {pendingJobs.map((job) => {
+              const toolLabel = getToolDisplayName(job.kind);
+              return (
+                <div
+                  key={job.jobId}
+                  data-testid="studio-generating-item"
+                  data-tool-kind={job.kind}
+                  aria-busy="true"
+                  className="rounded-xl border border-border-strong bg-surface-muted flex items-center justify-between gap-2 pl-3 pr-1 py-1.5"
+                >
+                  <span className="min-w-0 flex-grow flex items-center gap-2.5 py-1">
+                    <Loader2
+                      size={16}
+                      strokeWidth={2}
+                      className="animate-spin text-ink shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex flex-col">
+                      <span className="text-xs font-semibold text-text truncate">
+                        {t('studio.generatingItemTitle', { tool: toolLabel })}
+                      </span>
+                      <span className="text-[11px] text-text-muted truncate">
+                        {t('studio.generatingItemSub', { range: job.rangeLabel })}
+                      </span>
+                    </span>
+                  </span>
+
+                  <button
+                    type="button"
+                    data-testid="studio-cancel-generation"
+                    aria-label={t('studio.cancelGenerationAria', { tool: toolLabel })}
+                    title={t('studio.cancelGenerationAria', { tool: toolLabel })}
+                    onClick={() => handleCancelPendingJob(job.jobId)}
+                    className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-danger cursor-pointer shrink-0"
+                  >
+                    <X size={15} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+
+            {proposedDeck.length > 0 && (
+              <div
+                data-testid="studio-deck-summary-row"
+                className="p-2 rounded-xl border border-amber bg-surface flex items-center justify-between gap-2"
+              >
+                <button
+                  type="button"
+                  data-testid="studio-open-deck-modal"
+                  onClick={() => {
+                    setProposedDeckUnread(false);
+                    setOpenViewer({ type: 'deck' });
+                  }}
+                  className="min-h-touch flex-grow min-w-0 flex items-center gap-2 bg-transparent border-0 text-left cursor-pointer text-text px-1"
+                >
+                  <Layers size={16} className="text-ink shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-grow flex flex-col">
+                    <span className="text-xs font-semibold truncate inline-flex items-center gap-1.5">
+                      <span className="truncate">
+                        {t('studio.proposedDeckTitle', { count: proposedDeck.length })}
+                      </span>
+                      {proposedDeckUnread && (
+                        <span
+                          data-testid="studio-unread-dot"
+                          aria-hidden="true"
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ borderRadius: '9999px', backgroundColor: '#F2B544' }}
+                        />
+                      )}
+                    </span>
+                    <span className="text-[11px] text-ink font-medium truncate">
+                      {proposedDeckRangeLabel
+                        ? `${proposedDeckRangeLabel} · ${t('studio.reviewDeckButton')}`
+                        : t('studio.reviewDeckButton')}
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleSaveAllProposedCards()}
+                  className="min-h-touch px-3 rounded-md border-0 text-xs font-semibold cursor-pointer shrink-0"
+                  style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+                >
+                  {t('studio.saveAllCards', { count: proposedDeck.length })}
+                </button>
+              </div>
+            )}
+
+            {artifacts.map((art) => {
+              const KindIcon =
+                art.kind === 'mindmap'
+                  ? GitBranch
+                  : art.kind === 'quiz'
+                    ? HelpCircle
+                    : FileText;
+              const isUnread = Boolean(unreadArtifactIds[art.id]);
+              return (
+                <div
+                  key={art.id}
+                  data-testid="studio-artifact-card"
+                  className={`rounded-xl border bg-surface hover:bg-surface-muted flex items-center gap-1 px-2 py-1 ${
+                    isUnread ? 'border-amber' : 'border-border'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-testid="studio-open-artifact-modal"
+                    title={t('studio.openViewerAria', { title: art.title })}
+                    onClick={() => {
+                      if (isUnread) {
+                        setUnreadArtifactIds((prev) => {
+                          const next = { ...prev };
+                          delete next[art.id];
+                          return next;
+                        });
+                      }
+                      setOpenViewer({ type: 'artifact', artifactId: art.id });
+                    }}
+                    className="min-h-touch flex-grow min-w-0 flex items-center gap-2.5 text-left bg-transparent border-0 cursor-pointer text-text px-1"
+                  >
+                    <KindIcon size={16} strokeWidth={2} className="text-ink shrink-0" />
+                    <span className="min-w-0 flex-grow flex flex-col">
+                      <span className="text-xs font-semibold truncate inline-flex items-center gap-1.5">
+                        <span className="truncate">{art.title}</span>
+                        {isUnread && (
+                          <span
+                            data-testid="studio-unread-dot"
+                            aria-hidden="true"
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ borderRadius: '9999px', backgroundColor: '#F2B544' }}
+                          />
+                        )}
+                      </span>
+                      <span className="text-[11px] text-text-muted truncate">
+                        {art.rangeLabel}
+                      </span>
+                    </span>
+                    <Maximize2
+                      size={14}
+                      strokeWidth={2}
+                      className="text-text-muted shrink-0"
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="studio-delete-artifact"
+                    aria-label={t('studio.deleteArtifactAria', { title: art.title })}
+                    onClick={() => void handleDeleteArtifact(art.id)}
+                    className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-danger cursor-pointer shrink-0"
+                  >
+                    <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+        ) : (
+          hasAnyKey && (
+            <div className="p-3 rounded-xl border border-border bg-surface-muted text-xs text-text-muted leading-relaxed shrink-0">
+              {t('studio.emptyArtifactsHint')}
+            </div>
+          )
+        )}
+      </div>
+
+      {/* --- TAB 2: TUTOR CONTESTUALE & SNIPPING TOOL MATEMATICO/VISIVO (Decisioni 1A & 2A, F-108) --- */}
+      <div
+        data-testid="studio-tutor-view"
+        className={
+          activeTab === 'tutor'
+            ? 'flex flex-col flex-1 min-h-0 overflow-hidden relative'
+            : 'hidden'
+        }
+      >
+        <AiPanelContent
+          documentId={documentId}
+          documentLanguage={documentLanguage}
+          chapterTitle={chapterTitle}
+          currentUnitLabel={tutorRangeMeta.label}
+          tutorScope={tutorScopeControl}
+          selectedQuote={selectedQuote}
+          onClearSelection={onClearSelection}
+          activeSnip={activeSnip}
+          onClearSnip={onClearSnip}
+          onStartSnip={renderKind === 'pdf' ? onStartSnip : undefined}
+          onJumpToSnipPage={(pageNum) =>
+            onJumpCitation({ kind: 'page', page: pageNum, label: `p. ${pageNum}` })
+          }
+          initialAction={initialAction}
+          actionTriggerId={actionTriggerId}
+          aiKeys={aiKeys}
+          defaultResponseLanguage={overrideReplyLang}
+          externalModel={effectiveModel}
+          externalReplyLang={overrideReplyLang}
+          getActiveSectionText={() => effectiveTutorText || getActiveSectionText()}
+          onSaveAsNote={onSaveAsNote}
+          onConfirmCard={onConfirmCard}
+          onClose={onClose}
+          hideHeader
+          compactStudioMode
+          isTabActive={activeTab === 'tutor'}
+        />
+      </div>
+
+      {/* --- TAB 3: QUADERNO INLINE (Unica casa di Sottolineature, Carte salvate e Note, zero duplicazioni) --- */}
+      <div
+        data-testid="studio-notebook-view"
+        className={
+          activeTab === 'notebook'
+            ? 'flex flex-col gap-2.5 flex-1 min-h-0 overflow-hidden relative'
+            : 'hidden'
+        }
+      >
+        <div className="flex flex-col gap-3.5 flex-1 min-h-0 overflow-y-auto pr-0.5 relative">
+        {/* Filtri categoria + filtro rapido Pagina corrente */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Chip
+            active={notebookSectionFilter === 'all'}
+            onClick={() => setNotebookSectionFilter('all')}
+          >
+            {t('studio.filterAllItems')}
+          </Chip>
+          <Chip
+            active={notebookSectionFilter === 'highlights'}
+            data-testid="notebook-filter-highlights"
+            onClick={() => setNotebookSectionFilter('highlights')}
+          >
+            {t('studio.filterHighlightsChip', { count: highlights.length })}
+          </Chip>
+          <Chip
+            active={notebookSectionFilter === 'cards'}
+            data-testid="notebook-filter-cards"
+            onClick={() => setNotebookSectionFilter('cards')}
+          >
+            {t('studio.filterCardsChip', { count: activeBookCards.length })}
+          </Chip>
+          <Chip
+            active={notebookSectionFilter === 'notes'}
+            data-testid="notebook-filter-notes"
+            onClick={() => setNotebookSectionFilter('notes')}
+          >
+            {t('studio.filterNotesChip', { count: notes.length })}
+          </Chip>
+          <Chip
+            active={onlyCurrentPage}
+            data-testid="notebook-filter-current-page"
+            onClick={() => setOnlyCurrentPage((v) => !v)}
+          >
+            <MapPin size={12} strokeWidth={2} aria-hidden="true" />
+            <span>
+              {t('studio.filterCurrentPageOnly', { unit: currentUnitContext.shortLabel })}
+            </span>
+          </Chip>
+        </div>
+
+        {/* Sottolineature */}
+        {showHighlightsSection && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Chip active={colorFilter === 'all'} onClick={() => onChangeColorFilter('all')}>
+                {t('annotations.filterAll')}
+              </Chip>
+              {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
+                <Chip
+                  key={col}
+                  active={colorFilter === col}
+                  onClick={() => onChangeColorFilter(col)}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-3 h-3 rounded-full inline-block shrink-0"
+                    style={{
+                      borderRadius: '9999px',
+                      backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
+                    }}
+                  />
+                  <span>{t(`annotations.colors.${col}`)}</span>
+                </Chip>
+              ))}
+            </div>
+
+            <span className="text-xs font-semibold text-text-muted">
+              {t('annotations.tabHighlights', { count: filteredHighlights.length })}
+            </span>
+
+            {filteredHighlights.length === 0 ? (
+              <p className="m-0 text-xs text-text-muted py-1.5">
+                {highlights.length === 0
+                  ? t('annotations.emptyHighlights')
+                  : t('annotations.emptyColorHighlights')}
+              </p>
+            ) : (
+              filteredHighlights.map((hl) => {
+                const swatch =
+                  HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
+                const locLabel = describeHighlightLocation(hl.locator, (p) =>
+                  t('reader.searchPageResult', { page: p })
+                );
+                const isEditingHl = editingHlId === hl.id;
+
+                return (
+                  <div
+                    key={hl.id}
+                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-2"
+                  >
+                    <div className="flex items-start gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onJumpToHighlight(hl)}
+                        className="min-h-touch flex-grow flex items-start gap-2.5 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-3 h-3 rounded-full shrink-0 mt-1"
+                          style={{ borderRadius: '9999px', backgroundColor: swatch }}
+                        />
+                        <span className="flex flex-col gap-1 min-w-0">
+                          <span className="font-serif text-xs leading-relaxed">«{hl.quote}»</span>
+                          {!isEditingHl && hl.note && (
+                            <span className="text-xs text-text p-1.5 rounded bg-surface-muted">
+                              {hl.note}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-text-muted">{locLabel}</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label={`${t('annotations.editNoteAria')} · ${locLabel}`}
+                        onClick={() => {
+                          setEditingHlId(hl.id);
+                          setEditingHlNote(hl.note ?? '');
+                        }}
+                        className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                      >
+                        <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                      </button>
+
+                      <Button
+                        variant="ghost"
+                        iconOnly
+                        aria-label={t('annotations.deleteHighlight')}
+                        onClick={() => onDeleteHighlight(hl.id)}
+                      >
+                        <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                      </Button>
+                    </div>
+
+                    {isEditingHl && (
+                      <div className="flex flex-col gap-2 pt-1 border-t border-border">
+                        <textarea
+                          rows={2}
+                          aria-label={t('annotations.notePlaceholder')}
+                          value={editingHlNote}
+                          onChange={(e) => setEditingHlNote(e.target.value)}
+                          className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingHlId(null)}
+                            className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                          >
+                            {t('studio.cancelInlineEdit')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void onUpdateHighlightNote(hl, editingHlNote);
+                              setEditingHlId(null);
+                            }}
+                            className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer"
+                          >
+                            {t('studio.saveInlineEdit')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Flashcard salvate del libro (sempre consultabili e modificabili nel lettore!) */}
+        {showCardsSection && (notebookSectionFilter === 'cards' || activeBookCards.length > 0) && (
+          <div className="pt-2 border-t border-border flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-text-muted">
+                {t('studio.filterCardsChip', { count: filteredCards.length })}
+              </span>
+              {activeBookCards.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="notebook-open-saved-cards-modal"
+                  onClick={() => setOpenViewer({ type: 'saved_cards' })}
+                  className="min-h-touch px-2.5 rounded-md bg-transparent border-0 text-xs font-semibold text-ink cursor-pointer inline-flex items-center gap-1"
+                >
+                  <Maximize2 size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>{t('studio.reviewDeckButton')}</span>
+                </button>
+              )}
+            </div>
+
+            {filteredCards.length === 0 ? (
+              <p className="m-0 text-xs text-text-muted py-1">{t('studio.emptyBookCards')}</p>
+            ) : (
+              filteredCards.map((card, cardIdx) => {
+                const isEditingC = editingCardId === card.id;
+                const cardLocLabel =
+                  card.locationLabel ||
+                  describeHighlightLocation(card.locator, (p) =>
+                    t('reader.searchPageResult', { page: p })
+                  );
+
+                return (
+                  <div
+                    key={card.id}
+                    data-testid="notebook-card-item"
+                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-2"
+                  >
+                    {isEditingC ? (
+                      <div className="flex flex-col gap-2">
+                        <input
+                          type="text"
+                          data-testid="notebook-edit-card-front"
+                          aria-label={`${t('ai.cardFrontLabel')} ${cardIdx + 1}`}
+                          value={editingCardFront}
+                          onChange={(e) => setEditingCardFront(e.target.value)}
+                          className="min-h-touch px-2.5 rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                        />
+                        <textarea
+                          rows={2}
+                          data-testid="notebook-edit-card-back"
+                          aria-label={`${t('ai.cardBackLabel')} ${cardIdx + 1}`}
+                          value={editingCardBack}
+                          onChange={(e) => setEditingCardBack(e.target.value)}
+                          className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingCardId(null)}
+                            className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                          >
+                            {t('studio.cancelInlineEdit')}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="notebook-save-card-edit"
+                            disabled={!editingCardFront.trim() || !editingCardBack.trim()}
+                            onClick={() => {
+                              void onUpdateCard?.(
+                                card,
+                                editingCardFront.trim(),
+                                editingCardBack.trim()
+                              );
+                              setEditingCardId(null);
+                            }}
+                            className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {t('studio.saveInlineEdit')}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onJumpToCard?.(card)}
+                          className="min-h-touch flex-grow min-w-0 flex flex-col gap-1 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
+                        >
+                          <span className="text-xs font-semibold text-text leading-snug">
+                            {card.front}
+                          </span>
+                          <span className="text-xs text-text-muted leading-relaxed line-clamp-3">
+                            {card.back}
+                          </span>
+                          {cardLocLabel && (
+                            <span className="text-[11px] font-semibold text-ink">
+                              {cardLocLabel} ↗
+                            </span>
+                          )}
+                        </button>
+
+                        {onUpdateCard && (
+                          <button
+                            type="button"
+                            data-testid="notebook-edit-card-button"
+                            aria-label={`${t('studio.editCardAria')} ${cardIdx + 1}`}
+                            onClick={() => {
+                              setEditingCardId(card.id);
+                              setEditingCardFront(card.front);
+                              setEditingCardBack(card.back);
+                            }}
+                            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                          >
+                            <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                          </button>
+                        )}
+
+                        {onDeleteCard && (
+                          <Button
+                            variant="ghost"
+                            iconOnly
+                            aria-label={`${t('studio.deleteCardAria')} ${cardIdx + 1}`}
+                            onClick={() => onDeleteCard(card.id)}
+                          >
+                            <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Note libere con contesto pagina leggero attivabile/disattivabile */}
+        {showNotesSection && (
+          <div className="pt-2 border-t border-border flex flex-col gap-2.5">
+            <span className="text-xs font-semibold text-text-muted">
+              {t('annotations.tabNotes', { count: filteredNotes.length })}
+            </span>
+
+            <form
+              onSubmit={(e) => void handleNotebookFreeNoteSubmit(e)}
+              className="flex flex-col gap-2 relative"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="notebook-note-context-toggle"
+                  title={t('studio.noteContextToggleAria')}
+                  aria-pressed={attachNoteToCurrentUnit}
+                  onClick={() => setAttachNoteToCurrentUnit((v) => !v)}
+                  className={`min-h-touch px-2.5 rounded-pill border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                    attachNoteToCurrentUnit
+                      ? 'bg-surface-muted border-ink text-ink font-semibold'
+                      : 'bg-surface border-border text-text-muted'
+                  }`}
+                >
+                  <MapPin size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    {attachNoteToCurrentUnit
+                      ? t('studio.noteContextActive', { unit: currentUnitContext.shortLabel })
+                      : t('studio.noteContextDetached')}
+                  </span>
+                </button>
+              </div>
+
+              <label htmlFor={freeNoteInputId} className="sr-only">
+                {t('annotations.freeNotePlaceholder')}
+              </label>
+              <textarea
+                id={freeNoteInputId}
+                data-testid="notebook-free-note-input"
+                rows={2}
+                value={freeNoteDraft}
+                onChange={(e) => setFreeNoteDraft(e.target.value)}
+                placeholder={t('annotations.freeNotePlaceholder')}
+                className="p-2.5 rounded-lg bg-surface border border-border-strong text-xs text-text resize-none"
+              />
+              <div className="flex justify-end">
+                <Button type="submit" variant="primary" disabled={!freeNoteDraft.trim()}>
+                  {t('annotations.addFreeNote')}
+                </Button>
+              </div>
+            </form>
+
+            {filteredNotes.length === 0 ? (
+              <p className="m-0 text-xs text-text-muted py-1">
+                {t('documentDetail.tabs.emptyNotes')}
+              </p>
+            ) : (
+              filteredNotes.map(({ note: n, citation, cleanBody }, noteIdx) => {
+                const isEditing = editingNoteId === n.id;
+                return (
+                  <div
+                    key={n.id}
+                    data-testid="notebook-note-card"
+                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-2"
+                  >
+                    {isEditing ? (
+                      <>
+                        <textarea
+                          rows={3}
+                          data-testid="notebook-edit-note-textarea"
+                          aria-label={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
+                          value={editingNoteBody}
+                          onChange={(e) => setEditingNoteBody(e.target.value)}
+                          className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingNoteId(null)}
+                            className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                          >
+                            {t('studio.cancelInlineEdit')}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="notebook-save-note-edit"
+                            disabled={!editingNoteBody.trim()}
+                            onClick={() => {
+                              void onUpdateFreeNote(n, editingNoteBody.trim());
+                              setEditingNoteId(null);
+                            }}
+                            className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {t('studio.saveInlineEdit')}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="flex-grow min-w-0 flex flex-col gap-1.5 py-0.5">
+                          {citation && (
+                            <div>
+                              <button
+                                type="button"
+                                data-testid="notebook-note-page-badge"
+                                onClick={() => onJumpCitation(citation)}
+                                className="min-h-touch min-w-touch px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
+                              >
+                                <MapPin size={12} strokeWidth={2} aria-hidden="true" />
+                                <span>{citation.label} ↗</span>
+                              </button>
+                            </div>
+                          )}
+                          <MathMarkdownText text={cleanBody} className="text-xs" />
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="notebook-edit-note-button"
+                          aria-label={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
+                          onClick={() => {
+                            setEditingNoteId(n.id);
+                            setEditingNoteBody(n.body);
+                          }}
+                          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                        >
+                          <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                        <Button
+                          variant="ghost"
+                          iconOnly
+                          aria-label={t('annotations.deleteNoteAria')}
+                          onClick={() => onDeleteFreeNote(n.id)}
+                        >
+                          <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+        </div>
+
+        <div className="pt-2 border-t border-border flex justify-end shrink-0">
+          <a
+            href={buildDocumentMarkdownExportUrl(documentId)}
+            download
+            className="min-h-touch px-3.5 rounded-lg bg-surface text-text border border-border-strong no-underline text-xs font-semibold inline-flex items-center gap-2 hover:bg-surface-muted"
+          >
+            <FileDown size={15} strokeWidth={2} aria-hidden="true" />
+            <span>{t('annotations.exportMarkdown')}</span>
+          </a>
+        </div>
+      </div>
+
+      {/* --- MODALE DI CONFIGURAZIONE E CONFERMA PER OGNI AZIONE STUDIO (OPZIONE B) --- */}
+      <Dialog.Root
+        open={configModalKind !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setConfigModalKind(null);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-overlay z-[60]" />
+          <Dialog.Content
+            data-testid="studio-tool-config-modal"
+            className="fixed z-[70] left-3 right-3 bottom-3 top-auto sidebar:left-1/2 sidebar:right-auto sidebar:bottom-auto sidebar:top-1/2 sidebar:w-[min(92vw,520px)] sidebar:-translate-x-1/2 sidebar:-translate-y-1/2 max-h-[88vh] overflow-y-auto bg-paper text-text border border-border-strong rounded-2xl shadow-floating p-5 flex flex-col gap-4 focus:outline-none"
+          >
+            {configModalKind && (
+              <>
+                <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-border">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <Dialog.Title className="m-0 text-lg font-bold text-text">
+                      {t('studio.configModalTitle', {
+                        tool: getToolDisplayName(configModalKind),
+                      })}
+                    </Dialog.Title>
+                    <Dialog.Description className="m-0 text-xs text-text-muted leading-snug">
+                      {t('studio.configModalSubtitle')}
+                    </Dialog.Description>
+                  </div>
+
+                  <Dialog.Close asChild>
+                    <Button variant="ghost" iconOnly aria-label={t('reader.close')}>
+                      <X size={19} strokeWidth={2} aria-hidden="true" />
+                    </Button>
+                  </Dialog.Close>
+                </div>
+
+                {/* 1. Controllo e ritocco rapido dell'Ambito pagine direttamente nel modale */}
+                <div className="p-3 rounded-xl bg-surface border border-border flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-text">
+                      {t('studio.rangeTitle')}
+                    </span>
+                    <span
+                      data-testid="studio-modal-range-preview"
+                      className="text-xs font-semibold text-ink tabular-nums"
+                    >
+                      {computedRangeMeta.label} ·{' '}
+                      {extractingRange
+                        ? t('studio.extractingRange')
+                        : t('studio.wordsAndCost', {
+                            words: rangeWordCount,
+                            cost: estimatedCost,
+                          })}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    <Chip
+                      active={rangeMode === 'page'}
+                      onClick={() => {
+                        setChapterPresetTitle(null);
+                        setRangeMode('page');
+                      }}
+                    >
+                      {currentModeLabel}
+                    </Chip>
+                    <Chip
+                      active={rangeMode === 'range' || rangeMode === 'chapter'}
+                      onClick={() => {
+                        if (rangeMode !== 'range' && rangeMode !== 'chapter') {
+                          const start =
+                            renderKind === 'media'
+                              ? Math.floor(currentUnit / 60)
+                              : Math.max(1, currentUnit);
+                          const maxCap =
+                            renderKind === 'media'
+                              ? start + 10
+                              : totalUnits > 0
+                                ? Math.min(totalUnits, start + 4)
+                                : start + 4;
+                          setRangeFrom(start);
+                          setRangeTo(maxCap);
+                          setRangeMode('range');
+                        }
+                      }}
+                    >
+                      {t('studio.modeRange')}
+                    </Chip>
+                    <Chip
+                      active={rangeMode === 'highlights'}
+                      onClick={() => {
+                        setChapterPresetTitle(null);
+                        setRangeMode('highlights');
+                      }}
+                    >
+                      {t('studio.modeHighlights', { count: highlights.length })}
+                    </Chip>
+                  </div>
+
+                  {(rangeMode === 'range' || rangeMode === 'chapter') && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <label htmlFor={modalRangeFromId} className="text-xs text-text-muted">
+                        {fromFieldLabel}
+                      </label>
+                      <input
+                        id={modalRangeFromId}
+                        data-testid="studio-modal-range-from"
+                        type="number"
+                        min={renderKind === 'media' ? 0 : 1}
+                        max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
+                        value={rangeFrom}
+                        onChange={(e) => {
+                          const val = Number.parseInt(e.target.value || '1', 10);
+                          setChapterPresetTitle(null);
+                          setRangeMode('range');
+                          if (Number.isFinite(val)) {
+                            setRangeFrom(val);
+                            if (val > rangeTo) {
+                              setRangeTo(val);
+                            }
+                          }
+                        }}
+                        className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                      />
+
+                      <label htmlFor={modalRangeToId} className="text-xs text-text-muted">
+                        {toFieldLabel}
+                      </label>
+                      <input
+                        id={modalRangeToId}
+                        data-testid="studio-modal-range-to"
+                        type="number"
+                        min={renderKind === 'media' ? 0 : 1}
+                        max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
+                        value={rangeTo}
+                        onChange={(e) => {
+                          const val = Number.parseInt(e.target.value || '1', 10);
+                          setChapterPresetTitle(null);
+                          setRangeMode('range');
+                          if (Number.isFinite(val)) {
+                            setRangeTo(val);
+                          }
+                        }}
+                        className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                      />
+
+                      {renderKind !== 'media' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const start = Math.max(1, rangeFrom);
+                              const cap =
+                                totalUnits > 0 ? Math.min(totalUnits, start + 4) : start + 4;
+                              setRangeTo(cap);
+                            }}
+                            className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-paper text-xs font-medium text-text cursor-pointer"
+                          >
+                            {t('studio.presetPlus5')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const start = Math.max(1, rangeFrom);
+                              const cap =
+                                totalUnits > 0 ? Math.min(totalUnits, start + 9) : start + 9;
+                              setRangeTo(cap);
+                            }}
+                            className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-paper text-xs font-medium text-text cursor-pointer"
+                          >
+                            {t('studio.presetPlus10')}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {activeGuardrailError && (
+                    <div
+                      role="alert"
+                      data-testid="studio-range-guardrail"
+                      className="p-2.5 rounded-lg border border-danger-border bg-paper text-danger text-xs leading-relaxed"
+                    >
+                      {activeGuardrailError}
+                    </div>
+                  )}
+
+                  {!activeGuardrailError && !extractingRange && rangeWordCount === 0 && (
+                    <p className="m-0 text-xs text-text-muted leading-relaxed">
+                      {t('studio.emptyRangeHint')}
+                    </p>
+                  )}
+                </div>
+
+                {/* 2. Opzioni didattiche specifiche per lo strumento selezionato */}
+                {configModalKind === 'summary' && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-xs font-semibold text-text">
+                      {t('studio.summaryStyleLabel')}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'essentials' as const, label: t('studio.summaryStyleEssentials') },
+                          { id: 'deep' as const, label: t('studio.summaryStyleDeep') },
+                          { id: 'formulas' as const, label: t('studio.summaryStyleFormulas') },
+                        ] as const
+                      ).map((opt) => (
+                        <Chip
+                          key={opt.id}
+                          data-testid={`studio-opt-summary-${opt.id}`}
+                          active={toolPrefs.summaryStyle === opt.id}
+                          onClick={() => updateToolPrefs({ summaryStyle: opt.id })}
+                        >
+                          {opt.label}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {configModalKind === 'mindmap' && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-xs font-semibold text-text">
+                      {t('studio.mindmapDepthLabel')}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'overview' as const, label: t('studio.mindmapDepthOverview') },
+                          { id: 'detailed' as const, label: t('studio.mindmapDepthDetailed') },
+                        ] as const
+                      ).map((opt) => (
+                        <Chip
+                          key={opt.id}
+                          data-testid={`studio-opt-mindmap-${opt.id}`}
+                          active={toolPrefs.mindmapDepth === opt.id}
+                          onClick={() => updateToolPrefs({ mindmapDepth: opt.id })}
+                        >
+                          {opt.label}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {configModalKind === 'flashcards' && (
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.cardCountLabel')}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([5, 8, 12] as const).map((cnt) => (
+                          <Chip
+                            key={cnt}
+                            data-testid={`studio-opt-cards-count-${cnt}`}
+                            active={toolPrefs.cardCount === cnt}
+                            onClick={() => updateToolPrefs({ cardCount: cnt })}
+                          >
+                            {t('studio.cardCountBadge', { count: cnt })}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.cardFormatLabel')}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'mixed' as const, label: t('studio.cardFormatMixed') },
+                            { id: 'qa' as const, label: t('studio.cardFormatQa') },
+                            { id: 'cloze' as const, label: t('studio.cardFormatCloze') },
+                          ] as const
+                        ).map((opt) => (
+                          <Chip
+                            key={opt.id}
+                            data-testid={`studio-opt-cards-format-${opt.id}`}
+                            active={toolPrefs.cardFormat === opt.id}
+                            onClick={() => updateToolPrefs({ cardFormat: opt.id })}
+                          >
+                            {opt.label}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {configModalKind === 'quiz' && (
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.quizCountLabel')}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([3, 5, 8] as const).map((cnt) => (
+                          <Chip
+                            key={cnt}
+                            data-testid={`studio-opt-quiz-count-${cnt}`}
+                            active={toolPrefs.questionCount === cnt}
+                            onClick={() => updateToolPrefs({ questionCount: cnt })}
+                          >
+                            {t('studio.quizCountBadge', { count: cnt })}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.quizDiffLabel')}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'recall' as const, label: t('studio.quizDiffRecall') },
+                            { id: 'exam' as const, label: t('studio.quizDiffExam') },
+                          ] as const
+                        ).map((opt) => (
+                          <Chip
+                            key={opt.id}
+                            data-testid={`studio-opt-quiz-diff-${opt.id}`}
+                            active={toolPrefs.quizDifficulty === opt.id}
+                            onClick={() => updateToolPrefs({ quizDifficulty: opt.id })}
+                          >
+                            {opt.label}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Focus su misura opzionale (solo per questa generazione) */}
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={focusInputId} className="text-xs font-semibold text-text">
+                    {t('studio.focusLabel')}
+                  </label>
+                  <textarea
+                    id={focusInputId}
+                    data-testid="studio-tool-focus-input"
+                    rows={2}
+                    maxLength={300}
+                    value={focusDraft}
+                    onChange={(e) => setFocusDraft(e.target.value)}
+                    placeholder={t('studio.focusPlaceholder')}
+                    className="p-2.5 rounded-lg bg-surface border border-border-strong text-xs text-text resize-none"
+                  />
+                </div>
+
+                {studioError && (
+                  <div
+                    role="alert"
+                    className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs"
+                  >
+                    {studioError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+                  <span className="text-[11px] text-text-muted">
+                    {activeProvider ? PROVIDER_DISPLAY[activeProvider] : t('ai.noKeyBadge')} ·{' '}
+                    {activeLangDisplay}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <Button variant="secondary" onClick={() => setConfigModalKind(null)}>
+                      {t('studio.cancelInlineEdit')}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      data-testid="studio-tool-confirm-generate"
+                      disabled={confirmGenerateDisabled}
+                      onClick={() => void handleGenerateStudioTool(configModalKind)}
+                    >
+                      <span>
+                        {t('studio.confirmGenerateButton', {
+                          tool: getToolDisplayName(configModalKind),
+                        })}
+                      </span>
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* --- POPUP MODALE CENTRATO «IMPOSTAZIONI STUDIO AI» (⚙️) --- */}
+      <Dialog.Root open={aiSettingsOpen} onOpenChange={setAiSettingsOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-overlay z-[60]" />
+          <Dialog.Content
+            data-testid="studio-ai-settings-modal"
+            className="fixed z-[70] left-3 right-3 bottom-3 top-auto sidebar:left-1/2 sidebar:right-auto sidebar:bottom-auto sidebar:top-1/2 sidebar:w-[min(92vw,440px)] sidebar:-translate-x-1/2 sidebar:-translate-y-1/2 bg-paper text-text border border-border-strong rounded-2xl shadow-floating p-5 flex flex-col gap-4 focus:outline-none"
+          >
+            <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-border">
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <Dialog.Title className="m-0 text-lg font-bold text-text">
+                  {t('studio.aiSettingsTitle')}
+                </Dialog.Title>
+                <Dialog.Description className="m-0 text-xs text-text-muted leading-snug">
+                  {t('studio.aiSettingsDescription')}
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <Button variant="ghost" iconOnly aria-label={t('reader.close')}>
+                  <X size={19} strokeWidth={2} aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-surface border border-border">
+              <span
+                data-testid="ai-provider-badge"
+                className="text-xs font-semibold text-text px-2.5 py-1 rounded-pill bg-surface-muted border border-border"
+              >
+                {activeProvider
+                  ? t('ai.providerBadge', { provider: PROVIDER_DISPLAY[activeProvider] })
+                  : t('ai.noKeyBadge')}
+              </span>
+              <Link
+                to="/profile"
+                onClick={() => setAiSettingsOpen(false)}
+                className="min-h-touch px-2.5 inline-flex items-center text-xs font-semibold text-ink underline"
+              >
+                {t('studio.manageApiKeysLink')}
+              </Link>
+            </div>
+
+            {hasAnyKey && availableModels.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor={settingsModelSelectId}
+                  className="text-xs font-semibold text-text"
+                >
+                  {t('profile.defaultModelLabel')}
+                </label>
+                <select
+                  id={settingsModelSelectId}
+                  data-testid="ai-panel-model-select"
+                  value={effectiveModel}
+                  onChange={(e) => setOverrideModel(e.target.value)}
+                  className="min-h-touch w-full px-3 rounded-lg border border-border-strong bg-surface text-sm text-text"
+                >
+                  {availableModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold text-text">
+                {t('ai.responseLanguageLabel')}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { value: 'ui', label: t('ai.langUi') },
+                    { value: 'content', label: t('ai.langContent') },
+                    { value: 'it', label: t('ai.langIt') },
+                    { value: 'en', label: t('ai.langEn') },
+                  ] as const
+                ).map((opt) => (
+                  <Chip
+                    key={opt.value}
+                    active={overrideReplyLang === opt.value}
+                    onClick={() => setOverrideReplyLang(opt.value)}
+                  >
+                    {opt.label}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <p className="m-0 text-xs text-text-muted leading-relaxed">
+              {t('ai.privacyFooter', { lang: activeLangDisplay })}
+            </p>
+
+            <div className="flex justify-end pt-1">
+              <Button variant="primary" onClick={() => setAiSettingsOpen(false)}>
+                {t('studio.doneButton')}
+              </Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* --- MODALE AMPIA CENTRATA «STUDIO VIEWER» IN STILE NOTEBOOKLM --- */}
+      <Dialog.Root
+        open={isViewerModalOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setOpenViewer(null);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-overlay z-[60]" />
+          <Dialog.Content
+            aria-describedby={undefined}
+            data-testid="studio-viewer-modal"
+            className="fixed z-[70] left-2 right-2 bottom-2 top-auto sidebar:left-1/2 sidebar:right-auto sidebar:bottom-auto sidebar:top-1/2 sidebar:w-[min(92vw,880px)] sidebar:-translate-x-1/2 sidebar:-translate-y-1/2 max-h-[88vh] bg-paper text-text border border-border-strong rounded-2xl shadow-floating p-5 sidebar:p-6 flex flex-col gap-4 focus:outline-none"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-border shrink-0">
+              <div className="min-w-0 flex flex-col gap-0.5">
+                <Dialog.Title className="m-0 text-lg sidebar:text-xl font-bold text-text truncate">
+                  {viewerModalTitle}
+                </Dialog.Title>
+                <span className="text-xs text-text-muted">{viewerModalSubtitle}</span>
+              </div>
+
+              <Dialog.Close asChild>
+                <Button variant="ghost" iconOnly aria-label={t('studio.closeViewerAria')}>
+                  <X size={20} strokeWidth={2} aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
+            </div>
+
+            <div className="overflow-y-auto pr-1 flex flex-col gap-4">
+              {openViewer?.type === 'deck' && (
+                <section data-testid="studio-proposed-deck" className="flex flex-col gap-3.5">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProposedDeck([]);
+                        setOpenViewer(null);
+                      }}
+                      className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                    >
+                      {t('studio.discardAllCards')}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="studio-save-all-cards"
+                      onClick={() => void handleSaveAllProposedCards()}
+                      className="min-h-touch px-4 rounded-md border-0 text-xs font-semibold cursor-pointer"
+                      style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+                    >
+                      {t('studio.saveAllCards', { count: proposedDeck.length })}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {proposedDeck.map((card, idx) => {
+                      const citTarget = parseStudioCitation(card.citation);
+                      return (
+                        <div
+                          key={`deck-card-${idx}`}
+                          className="p-3.5 rounded-xl bg-surface border border-border flex flex-col gap-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                              {card.type === 'cloze'
+                                ? t('annotations.cardTypeCloze')
+                                : t('annotations.cardTypeQa')}
+                            </span>
+                            {citTarget && (
+                              <button
+                                type="button"
+                                data-testid="studio-citation-jump"
+                                onClick={() => handleModalJumpCitation(citTarget)}
+                                className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer"
+                              >
+                                {citTarget.label}
+                              </button>
+                            )}
+                          </div>
+
+                          <input
+                            type="text"
+                            aria-label={`${t('ai.cardFrontLabel')} ${idx + 1}`}
+                            value={card.front}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setProposedDeck((prev) =>
+                                prev.map((c, i) => (i === idx ? { ...c, front: v } : c))
+                              );
+                            }}
+                            className="min-h-touch px-3 rounded-md border border-border-strong bg-paper text-sm font-medium text-text"
+                          />
+                          <textarea
+                            rows={3}
+                            aria-label={`${t('ai.cardBackLabel')} ${idx + 1}`}
+                            value={card.back}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setProposedDeck((prev) =>
+                                prev.map((c, i) => (i === idx ? { ...c, back: v } : c))
+                              );
+                            }}
+                            className="p-2.5 rounded-md border border-border-strong bg-paper text-sm text-text resize-none"
+                          />
+                          <div className="flex justify-end gap-2 mt-auto">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextLen = proposedDeck.length - 1;
+                                setProposedDeck((prev) => prev.filter((_, i) => i !== idx));
+                                if (nextLen <= 0) {
+                                  setOpenViewer(null);
+                                }
+                              }}
+                              className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                            >
+                              {t('ai.discardCard')}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="studio-save-single-card"
+                              onClick={() => {
+                                const nextLen = proposedDeck.length - 1;
+                                void onSaveStudioCard({
+                                  type: card.type === 'cloze' ? 'cloze' : 'qa',
+                                  front: card.front,
+                                  back: card.back,
+                                  citation: card.citation,
+                                });
+                                setProposedDeck((prev) => prev.filter((_, i) => i !== idx));
+                                if (nextLen <= 0) {
+                                  setOpenViewer(null);
+                                }
+                              }}
+                              className="min-h-touch px-3.5 rounded-md border-0 text-xs font-semibold cursor-pointer"
+                              style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+                            >
+                              {t('ai.saveCardButton')}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {openViewer?.type === 'saved_cards' && (
+                <SavedBookCardsModalBody
+                  cards={activeBookCards}
+                  renderKind={renderKind}
+                  currentUnit={currentUnit}
+                  currentUnitLabel={currentUnitContext.shortLabel}
+                  onJumpToCard={(card) => {
+                    setOpenViewer(null);
+                    onJumpToCard?.(card);
+                  }}
+                  onUpdateCard={onUpdateCard}
+                  onDeleteCard={onDeleteCard}
+                />
+              )}
+
+              {activeModalArtifact?.kind === 'summary' && (
+                <SummaryArtifactBody
+                  payload={activeModalArtifact.payload as SummaryPayload}
+                  rangeLabel={activeModalArtifact.rangeLabel}
+                  saved={Boolean(summarySavedIds[activeModalArtifact.id])}
+                  onJumpCitation={handleModalJumpCitation}
+                  onSaveAsNote={async () => {
+                    const md = formatSummaryAsMarkdown(
+                      activeModalArtifact.payload as SummaryPayload,
+                      activeModalArtifact.rangeLabel
+                    );
+                    await onSaveAsNote(md, false);
+                    setSummarySavedIds((prev) => ({ ...prev, [activeModalArtifact.id]: true }));
+                  }}
+                />
+              )}
+
+              {activeModalArtifact?.kind === 'mindmap' && (
+                <StudioMindMap
+                  payload={activeModalArtifact.payload as MindMapPayload}
+                  rangeLabel={activeModalArtifact.rangeLabel}
+                  onJumpCitation={handleModalJumpCitation}
+                  onSaveAsMarkdownNote={(md) => onSaveAsNote(md, false)}
+                />
+              )}
+
+              {activeModalArtifact?.kind === 'quiz' && (
+                <QuizArtifactBody
+                  payload={activeModalArtifact.payload as QuizPayload}
+                  answers={quizAnswers[activeModalArtifact.id] ?? {}}
+                  onSelectOption={(questionId, optionIdx) =>
+                    setQuizAnswers((prev) => ({
+                      ...prev,
+                      [activeModalArtifact.id]: {
+                        ...(prev[activeModalArtifact.id] ?? {}),
+                        [questionId]: optionIdx,
+                      },
+                    }))
+                  }
+                  onJumpCitation={handleModalJumpCitation}
+                  onTurnMistakesIntoCards={() =>
+                    handleTurnQuizMistakesIntoCards(
+                      activeModalArtifact.payload as QuizPayload,
+                      quizAnswers[activeModalArtifact.id] ?? {}
+                    )
+                  }
+                />
+              )}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>
+  );
+}
+
+function SavedBookCardsModalBody({
+  cards,
+  renderKind,
+  currentUnit,
+  currentUnitLabel,
+  onJumpToCard,
+  onUpdateCard,
+  onDeleteCard,
+}: {
+  cards: CardItem[];
+  renderKind: 'pdf' | 'ebook' | 'media';
+  currentUnit: number;
+  currentUnitLabel: string;
+  onJumpToCard: (card: CardItem) => void;
+  onUpdateCard?: (card: CardItem, front: string, back: string) => Promise<void>;
+  onDeleteCard?: (cardId: string) => void;
+}) {
+  const { t } = useI18n();
+  const [pageOnly, setPageOnly] = useState(false);
+  const [hideBacks, setHideBacks] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [frontDraft, setFrontDraft] = useState('');
+  const [backDraft, setBackDraft] = useState('');
+
+  const visibleCards = useMemo(() => {
+    if (!pageOnly) {
+      return cards;
+    }
+    return cards.filter((c) => doesLocatorMatchCurrentUnit(c.locator, renderKind, currentUnit));
+  }, [cards, currentUnit, pageOnly, renderKind]);
+
+  return (
+    <div data-testid="studio-saved-cards-modal-view" className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Chip active={!pageOnly} onClick={() => setPageOnly(false)}>
+            {t('studio.filterAllItems')} ({cards.length})
+          </Chip>
+          <Chip active={pageOnly} onClick={() => setPageOnly((v) => !v)}>
+            {t('studio.filterCurrentPageOnly', { unit: currentUnitLabel })}
+          </Chip>
+        </div>
+
+        <button
+          type="button"
+          data-testid="studio-toggle-card-backs"
+          onClick={() => {
+            setHideBacks((v) => !v);
+            setRevealedIds({});
+          }}
+          className="min-h-touch px-3 rounded-lg border border-border bg-surface text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          {hideBacks ? (
+            <>
+              <Eye size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('studio.showCardBacks')}</span>
+            </>
+          ) : (
+            <>
+              <EyeOff size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('studio.hideCardBacks')}</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {visibleCards.length === 0 ? (
+        <p className="m-0 text-sm text-text-muted py-4 text-center">{t('studio.emptyBookCards')}</p>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {visibleCards.map((card, idx) => {
+            const locLabel =
+              card.locationLabel ||
+              describeHighlightLocation(card.locator, (p) =>
+                t('reader.searchPageResult', { page: p })
+              );
+            const isEditing = editingId === card.id;
+            const isBackVisible = !hideBacks || Boolean(revealedIds[card.id]);
+
+            return (
+              <div
+                key={card.id}
+                className="p-3.5 rounded-xl bg-surface border border-border flex flex-col gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    {card.type === 'cloze'
+                      ? t('annotations.cardTypeCloze')
+                      : t('annotations.cardTypeQa')}
+                  </span>
+
+                  <div className="flex items-center gap-1">
+                    {locLabel && (
+                      <button
+                        type="button"
+                        onClick={() => onJumpToCard(card)}
+                        className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer"
+                      >
+                        {locLabel} ↗
+                      </button>
+                    )}
+                    {onUpdateCard && !isEditing && (
+                      <button
+                        type="button"
+                        aria-label={`${t('studio.editCardAria')} ${idx + 1}`}
+                        onClick={() => {
+                          setEditingId(card.id);
+                          setFrontDraft(card.front);
+                          setBackDraft(card.back);
+                        }}
+                        className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer"
+                      >
+                        <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    )}
+                    {onDeleteCard && (
+                      <Button
+                        variant="ghost"
+                        iconOnly
+                        aria-label={`${t('studio.deleteCardAria')} ${idx + 1}`}
+                        onClick={() => onDeleteCard(card.id)}
+                      >
+                        <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {isEditing ? (
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="text"
+                      aria-label={`${t('ai.cardFrontLabel')} ${idx + 1}`}
+                      value={frontDraft}
+                      onChange={(e) => setFrontDraft(e.target.value)}
+                      className="min-h-touch px-3 rounded-md border border-border-strong bg-paper text-sm font-medium text-text"
+                    />
+                    <textarea
+                      rows={3}
+                      aria-label={`${t('ai.cardBackLabel')} ${idx + 1}`}
+                      value={backDraft}
+                      onChange={(e) => setBackDraft(e.target.value)}
+                      className="p-2.5 rounded-md border border-border-strong bg-paper text-sm text-text resize-none"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                      >
+                        {t('studio.cancelInlineEdit')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!frontDraft.trim() || !backDraft.trim()}
+                        onClick={() => {
+                          void onUpdateCard?.(card, frontDraft.trim(), backDraft.trim());
+                          setEditingId(null);
+                        }}
+                        className="min-h-touch px-3.5 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('studio.saveInlineEdit')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <strong className="text-sm font-semibold text-text leading-snug">
+                      {card.front}
+                    </strong>
+                    {isBackVisible ? (
+                      <p className="m-0 p-2.5 rounded-lg bg-paper border border-border text-xs text-text leading-relaxed whitespace-pre-wrap">
+                        {card.back}
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRevealedIds((prev) => ({ ...prev, [card.id]: true }))
+                        }
+                        className="min-h-touch px-3 rounded-lg border border-dashed border-border-strong bg-surface-muted text-xs font-medium text-ink cursor-pointer"
+                      >
+                        {t('studio.revealBackHint')}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SummaryArtifactBody({
+  payload,
+  saved,
+  onJumpCitation,
+  onSaveAsNote,
+}: {
+  payload: SummaryPayload;
+  rangeLabel: string;
+  saved: boolean;
+  onJumpCitation: (target: ParsedStudioCitation) => void;
+  onSaveAsNote: () => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const points = Array.isArray(payload.keyPoints) ? payload.keyPoints : [];
+  const terms = Array.isArray(payload.keyTerms) ? payload.keyTerms : [];
+
+  return (
+    <div data-testid="studio-summary-view" className="flex flex-col gap-4">
+      {payload.overview && (
+        <div className="text-sm sidebar:text-base leading-relaxed text-text font-reading p-3.5 rounded-xl bg-surface border border-border">
+          <MathMarkdownText text={payload.overview} />
+        </div>
+      )}
+
+      {points.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            {t('studio.keyPointsHeading')}
+          </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {points.map((pt, idx) => {
+              const target = parseStudioCitation(pt.citation);
+              return (
+                <div
+                  key={`kp-${idx}`}
+                  className="p-3 rounded-xl bg-surface border border-border flex items-start justify-between gap-2.5"
+                >
+                  <div className="min-w-0 flex flex-col gap-1">
+                    <strong className="text-sm font-semibold text-text">{pt.heading}</strong>
+                    <MathMarkdownText text={pt.detail} className="text-xs text-text-muted" />
+                  </div>
+                  {target && (
+                    <button
+                      type="button"
+                      data-testid="studio-citation-jump"
+                      onClick={() => onJumpCitation(target)}
+                      className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer shrink-0"
+                    >
+                      {target.label}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {terms.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            {t('studio.keyTermsHeading')}
+          </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {terms.map((kt, idx) => {
+              const target = parseStudioCitation(kt.citation);
+              return (
+                <div
+                  key={`kt-${idx}`}
+                  className="p-2.5 rounded-xl bg-surface border border-border flex items-center justify-between gap-2"
+                >
+                  <span className="text-xs text-text leading-relaxed">
+                    <strong>{kt.term}:</strong> {kt.definition}
+                  </span>
+                  {target && (
+                    <button
+                      type="button"
+                      data-testid="studio-citation-jump"
+                      onClick={() => onJumpCitation(target)}
+                      className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer shrink-0"
+                    >
+                      {target.label}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => void onSaveAsNote()}
+          className="min-h-touch px-4 inline-flex items-center gap-1.5 rounded-md border border-ink bg-surface text-ink text-xs font-semibold cursor-pointer"
+        >
+          {saved ? (
+            <>
+              <Check size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('ai.savedAsNoteFeedback')}</span>
+            </>
+          ) : (
+            <>
+              <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('studio.saveSummaryAsNote')}</span>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function QuizArtifactBody({
+  payload,
+  answers,
+  onSelectOption,
+  onJumpCitation,
+  onTurnMistakesIntoCards,
+}: {
+  payload: QuizPayload;
+  answers: Record<string, number>;
+  onSelectOption: (questionId: string, optionIdx: number) => void;
+  onJumpCitation: (target: ParsedStudioCitation) => void;
+  onTurnMistakesIntoCards: () => void;
+}) {
+  const { t } = useI18n();
+  const questions = Array.isArray(payload.questions) ? payload.questions : [];
+  let answeredCount = 0;
+  let correctCount = 0;
+  let wrongCount = 0;
+
+  for (const q of questions) {
+    const chosen = answers[q.id];
+    if (typeof chosen === 'number') {
+      answeredCount++;
+      if (chosen === q.correctIndex) {
+        correctCount++;
+      } else {
+        wrongCount++;
+      }
+    }
+  }
+
+  return (
+    <div data-testid="studio-quiz-view" className="flex flex-col gap-3.5">
+      <div className="flex items-center justify-between text-xs font-medium text-text-muted">
+        <span>
+          {t('studio.quizProgress', {
+            answered: answeredCount,
+            total: questions.length,
+            correct: correctCount,
+          })}
+        </span>
+      </div>
+
+      {questions.map((q, qIdx) => {
+        const chosen = answers[q.id];
+        const hasAnswered = typeof chosen === 'number';
+        const isCorrect = hasAnswered && chosen === q.correctIndex;
+        const citTarget = parseStudioCitation(q.citation);
+
+        return (
+          <div
+            key={q.id}
+            data-testid={`studio-quiz-question-${qIdx}`}
+            className="p-3.5 rounded-xl bg-surface border border-border flex flex-col gap-2.5"
+          >
+            <div className="text-sm font-semibold text-text leading-snug">
+              <MathMarkdownText text={`${qIdx + 1}. ${q.question}`} />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {(q.options ?? []).map((opt, optIdx) => {
+                const isSelected = chosen === optIdx;
+                const isRightOption = optIdx === q.correctIndex;
+                let borderClass = 'border-border bg-paper text-text hover:bg-surface-muted';
+                if (hasAnswered) {
+                  if (isRightOption) {
+                    borderClass = 'border-ink-solid bg-surface font-semibold text-ink';
+                  } else if (isSelected) {
+                    borderClass = 'border-danger bg-surface text-danger';
+                  }
+                }
+
+                return (
+                  <button
+                    key={`${q.id}-opt-${optIdx}`}
+                    type="button"
+                    data-testid={`quiz-option-${qIdx}-${optIdx}`}
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectOption(q.id, optIdx)}
+                    className={`min-h-touch px-3.5 py-2.5 rounded-lg border text-left text-xs cursor-pointer flex items-center justify-between gap-2 ${borderClass}`}
+                  >
+                    <span>{opt}</span>
+                    {hasAnswered && isRightOption && (
+                      <span className="text-[11px] font-semibold shrink-0">
+                        ✓ {t('studio.quizCorrectBadge')}
+                      </span>
+                    )}
+                    {hasAnswered && isSelected && !isRightOption && (
+                      <span className="text-[11px] font-semibold shrink-0">
+                        {t('studio.quizWrongBadge')}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {hasAnswered && (
+              <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
+                <div className="text-xs text-text-muted leading-relaxed min-w-0">
+                  <MathMarkdownText text={`${isCorrect ? '✓ ' : ''}${q.explanation}`} />
+                </div>
+                {citTarget && (
+                  <button
+                    type="button"
+                    data-testid="studio-citation-jump"
+                    onClick={() => onJumpCitation(citTarget)}
+                    className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer shrink-0"
+                  >
+                    {citTarget.label}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {wrongCount > 0 && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            data-testid="studio-quiz-mistakes-to-cards"
+            onClick={onTurnMistakesIntoCards}
+            className="min-h-touch px-4 rounded-md border-0 text-xs font-semibold cursor-pointer"
+            style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+          >
+            {t('studio.quizTurnMistakesIntoCards', { count: wrongCount })}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default StudioWorkspacePanel;

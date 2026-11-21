@@ -139,6 +139,20 @@ Ogni requisito ha un ID e un criterio di accettazione verificabile. I valori num
 | F-48 | Senza chiave configurata le azioni AI restano visibili ma disattivate | Un messaggio spiega come aggiungere una chiave |
 | F-49 | Lingua delle risposte AI: lingua dell'interfaccia (predefinita), lingua del contenuto o una lingua scelta; modificabile anche per la singola richiesta | Con interfaccia in italiano e libro in inglese, Spiega risponde in italiano; cambiando l'impostazione risponde in inglese |
 
+### Workspace Studio AI e lettura a 3 colonne
+
+| ID | Requisito | Criterio di accettazione |
+| --- | --- | --- |
+| F-100 | Su desktop (`>= 1024 px`) il lettore si organizza in un workspace a 3 colonne apribili/chiudibili tramite i pulsanti `Indice`, `Sottolineature` e `AI`: colonna sinistra con ricerca e indice, colonna centrale col libro/video (rendering PDF double-buffered senza sfarfallio, gestione puntatore «1° clic pulisce selezione/menu, 2° clic commuta le barre» e strumento di ritaglio rettangolare `✂️`) e popover `Aa`, colonna destra snella con 3 tab nette senza duplicazioni (**Studio**, **Tutor**, **Quaderno**) mantenute in memoria senza refresh, popup modale `⚙️` per le opzioni AI e modali ampie centrate per Studio Viewer e Tutor espanso; su mobile (`< 1024 px`) restano i fogli dal basso | I pulsanti aprono/chiudono le colonne; il doppio clic seleziona parole anche a fine riga senza girare pagina; il cambio tab non ricarica il pannello né allunga il footer |
+| F-101 | Selettore esplicito dell'ambito AI dentro il modale di configurazione di ciascuno strumento Studio (senza specchietto duplicato nella colonna `Studio`): scelta tra Pagina/Sezione corrente (predefinita), Intervallo (`Da pag. X a Y` / `Da § X a Y` / `Da mm:ss a mm:ss` o capitolo pre-impostato dall'indice) o Solo sottolineature, con conteggio parole e stima preventiva del costo; premendo `Genera` il modale si chiude subito e l'elemento lavora in background in *Materiali generati* fino a diventare cliccabile | Cliccando uno strumento la pagina corrente è già pronta; cambiando l'intervallo si aggiornano parole e costo; `Genera` chiude il modale, mostra lo stato di lavorazione in lista e non apre popup forzati a fine lavoro |
+| F-102 | Riassunto strutturato del range selezionato tramite modale di configurazione pre-invio (scelta taglio *Essenziale*, *Approfondito* o *Formule e teoremi* + focus su misura opzionale): panoramica, punti chiave e termini essenziali con citazioni (`[p. X]`, `[§ X]` o `[mm:ss]`) cliccabili | Si sceglie taglio/focus senza toccare le impostazioni generali; una volta pronto in lista, un clic apre il viewer e `[p. X]` porta al punto citato |
+| F-103 | Mappa concettuale interattiva del range selezionato tramite modale di configurazione (profondità *Panoramica* o *Dettagliata* + focus opzionale): nodo radice, rami e sotto-nodi espandibili con citazioni cliccabili e salvataggio come nota Markdown | La mappa viene generata in background, si esplora nel viewer al clic senza librerie esterne pesanti e i riferimenti aprono il punto citato |
+| F-104 | Studio per ricordare — Mazzo di flashcard dal range tramite modale di configurazione (`5 / 8 / 12` carte, formato *Misto / Solo D/R / Solo Cloze* + focus opzionale): generato in background in *Materiali generati*, revisionabile al clic con salvataggio singolo o `Salva tutte` (`F-46`) e archiviazione esclusiva nel **Quaderno** con modalità allenamento copri-retro | Nessuna carta entra nello Studio senza conferma; una volta salvate, le carte vivono nel Quaderno dove sono filtrabili per pagina, allenabili e modificabili |
+| F-105 | Studio per ricordare — Mini-quiz interattivo («Mettimi alla prova») tramite modale di configurazione (`3 / 5 / 8` domande, livello *Base* o *Esame* + focus opzionale): generato in background, verifica immediata al clic, spiegazione con citazione cliccabile e pulsante «Trasforma errori in flashcard» | Dopo aver aperto il quiz pronto e risposto, l'utente vede subito esito e spiegazione e può convertire gli errori in flashcard proposte |
+| F-106 | Persistenza degli artefatti dello Studio AI (riassunti, mappe, quiz) per utente e documento con indicazione del range usato, eliminazione singola ed esportazione nell'archivio dati GDPR (`F-05`) | Riaprendo il libro gli artefatti salvati sono subito consultabili; `POST /me/export` include `studio_artifacts.json` |
+| F-107 | Quaderno inline nella colonna destra (unica casa del patrimonio salvato dall'utente): filtri per categoria (`Tutto`, `Sottolineature`, `Carte`, `Note`), pallini colore circolari e `Solo pagina corrente`, note libere con contesto pagina attivabile/disattivabile (`[p. X]` con badge cliccabile), modifica inline senza popup ed esportazione Markdown | Note contestuali, sottolineature e carte si filtrano, modificano e aprono alla pagina citata direttamente dal Quaderno |
+| F-108 | **Tutor AI contestuale & Snipping Tool matematico/visivo**: scheda dedicata `Tutor` (espandibile a scelta in modale ampia) dotata di **pillola «Contesto» cliccabile stile NotebookLM** (`Pagina corrente`, `Capitolo attuale` a 1 clic, `Intervallo` con `+3/+5 pag.` o `Sottolineature`, entro i limiti `NF-46` + collegamento diretto `✨` dall'Indice), composer chat unificato (`<textarea>` + pulsante dinamico `Invio ↔ Stop`), chip rapidi neutri che popolano l'input box senza auto-inviare e **ritaglio rettangolare ad alta risoluzione (`2× DPI`)** dal canvas PDF (`✂️ Ritaglia`, stile Snipping Tool); invia l'immagine via Vision BYOK insieme al contesto testuale selezionato (`imageDataUrl` redatto nei log `NF-12`) e renderizza tutte le espressioni LaTeX (anche annidate in grassetti/elenchi es. `**$Q[1 : n]$**`, `$Q.\text{size}$`) con `KaTeX` locale pre-caricato in chunk lazy (`NF-20`, `NF-23`) | La pillola Contesto in Tutor si apre al clic per cambiare ambito o capitolo; tracciando un rettangolo su una formula PDF si apre il Tutor con anteprima e chip neutri, la freccia invia e diventa Stop durante lo streaming, e le equazioni sono renderizzate tipograficamente |
+
 ### Studio e ripasso
 
 | ID | Requisito | Criterio di accettazione |
@@ -218,6 +232,7 @@ Le regole di sicurezza e di banda valgono per ogni fase, non sono un passaggio f
 | NF-12 | I log non contengono il testo dei libri, le trascrizioni né le domande all'AI | Revisione dei log in CI con un test dedicato |
 | NF-13 | L'informativa cita l'invio dell'audio a OpenAI per la trascrizione, solo su richiesta dell'utente | Consenso esplicito alla prima trascrizione |
 | NF-14 | Token OAuth di Google cifrati come le chiavi BYOK (NF-04); permesso YouTube revocabile dall'app | Scollegando il canale il token viene cancellato e revocato presso Google |
+| NF-46 | Guardrail sul perimetro inviato all'AI: nessuna azione invia mai l'intero libro oltre la soglia di sicurezza; ogni generazione dello Studio AI richiede un range esplicito e rifiuta sul client e sul server richieste vuote o superiori a 25 pagine (30 minuti per media) o 15.000 parole | Test automatici verificano il rifiuto `400` oltre 25 pagine o 15.000 parole e l'assenza di invio integrale su libri lunghi |
 
 ### Poca banda e prestazioni
 
@@ -263,9 +278,9 @@ Quattro aree principali: Libreria, Studio, Cerca, Profilo. Sul telefono sono in 
 | Primo avvio | Tre passi: carica un libro o un video, fai una sottolineatura, crea una carta (F-62) | Saltabile |
 | Libreria | Copertine in griglia o lista con barra di avanzamento; filtri per tag, formato e tipo (libri, documenti, video); ordinamento; stato di elaborazione | Pulsante + per caricare un file o incollare un link YouTube o di un file |
 | Dettaglio contenuto | Metadati, tag, sottolineature e carte collegate, Leggi o Guarda, Esporta | Si apre dalla libreria |
-| Lettore PDF ed ebook | Schermo intero; un tocco al centro mostra le barre: in alto titolo e Indietro, in basso avanzamento, indice, impostazioni del testo, sottolineature, AI | Menu a comparsa sulla selezione del testo |
-| Lettore video | Player in alto (a sinistra su desktop), trascrizione sotto (a destra) con la riga corrente evidenziata; capitoli, velocità, solo audio | Stesso menu di selezione dei libri |
-| Pannello AI | Foglio dal basso sul telefono, colonna a destra su desktop; mostra il passaggio usato; Salva come nota, Crea carta | Risposta in streaming con Stop |
+| Lettore PDF ed ebook | Su telefono a schermo intero con barre a scomparsa e fogli dal basso; su desktop (`>= 1024 px`) workspace a 3 colonne senza popup modali: sinistra indice + ricerca, centro libro + popover `Aa`, destra Studio AI + Quaderno | Menu a comparsa sulla selezione del testo |
+| Lettore video | Player in alto (a sinistra su desktop), trascrizione sotto (al centro/destra) con la riga corrente evidenziata; capitoli, velocità, solo audio, Studio AI sul range di trascrizione | Stesso menu di selezione dei libri |
+| Pannello AI e Studio | Foglio dal basso sul telefono, colonna persistente a destra su desktop (`Studio AI` + `Quaderno`); selettore esplicito del range, Riassunto, Mappa interattiva, Mazzo Flashcard e Mini-Quiz, oltre alle azioni in streaming con Stop | Mostra sempre range/passaggio usato e stima preventiva |
 | Studio | Carte di oggi, Inizia ripasso, filtri per libro e tag, riepilogo degli ultimi 30 giorni | Schermata di partenza se ci sono carte da ripassare |
 | Sessione di ripasso | Una carta per schermata, tocco per girarla, quattro pulsanti grandi in basso, Apri nel libro o nel video | Usabile con una mano |
 | Cerca | Un campo; risultati raggruppati per contenuti, sottolineature, note e trascrizioni (F-35) | Un tocco porta al punto esatto |
@@ -309,6 +324,7 @@ Qui c'è cosa devono contenere i documenti legali e come l'app li applica; i tes
 | Account Free inattivi | Email di avviso dopo 12 mesi senza accessi e 30 giorni prima della scadenza; file cancellati dopo 13 mesi, esportazione possibile fino ad allora (F-08) |
 | Log applicativi | 30 giorni |
 | Registro d'uso AI, senza testo | 24 mesi |
+| Artefatti Studio AI (riassunti, mappe, quiz) | Finché l'account o il contenuto esistono (eliminabili in qualsiasi momento dall'utente; inclusi in `POST /me/export`) |
 | Segnalazioni e richieste di rimozione | 24 mesi |
 | Token di verifica e reset | Cancellati alla scadenza |
 
@@ -383,6 +399,7 @@ Nel PDF i `rects` servono solo a disegnare in fretta; se il testo non coincide, 
 | highlights, notes, transcript\_segments (indici) | colonna tsv con la configurazione della lingua del documento, indice GIN | Ricerca globale (F-35, NF-34) |
 | translation\_cache | id, user\_id, text\_hash, source\_lang, target\_lang, engine (ai, libretranslate), translation, created\_at | Cache per utente (mai condivisa tra utenti), F-36 |
 | user\_settings (traduzione) | translate\_to (lingua dell'interfaccia di base) | F-36 |
+| `study_artifacts` | `id`, `user_id`, `document_id`, `kind` (`summary`, `mindmap`, `quiz`), `title`, `range_mode` (`page`, `range`, `chapter`, `highlights`, `selection`), `range_label`, `range_start`, `range_end`, `payload` jsonb, `provider`, `model`, `word_count`, `input_tokens`, `output_tokens`, `created_at`, `updated_at` | Artefatti dello Studio AI per libro con `ON DELETE CASCADE` (F-102–F-106) |
 
 Le trascrizioni AI si registrano in `ai_requests` con `action` = `transcribe` e i secondi di audio. Ancora per video e audio:
 
@@ -445,6 +462,9 @@ Tutte le rotte sono sotto `/api/v1` e sono descritte in OpenAPI (springdoc). Gli
 | GET /admin/takedowns, POST /admin/takedowns, PATCH /admin/takedowns/{id} | Richieste di rimozione | F-93 |
 | GET /admin/metrics | Metriche aggregate della beta | F-94 |
 | POST /translate | Traduce la selezione: corpo con documentId, text, from, to; risposta con traduzione, definizione (parola singola) e motore usato | F-36 |
+| `GET /documents/{id}/studio/artifacts` | Elenco degli artefatti Studio AI salvati per il contenuto | F-106 |
+| `POST /documents/{id}/studio/generate` | Genera sul range delimitato riassunto, mappa concettuale, mazzo flashcard (proposte) o mini-quiz | F-101–F-106, NF-46 |
+| `DELETE /documents/{id}/studio/artifacts/{artifactId}` | Elimina un artefatto Studio AI del contenuto | F-106 |
 
 Il caricamento di video e audio usa le stesse rotte `/uploads` dei documenti (F-72).
 
@@ -604,6 +624,15 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 - [x] Primo avvio guidato e Segnala un problema; beta chiusa con 5–10 utenti reali
 
 **Fatto quando:** i beta tester usano l'app per due settimane senza bug bloccanti. Requisiti: F-60–F-63, F-90–F-94, NF-30, NF-31, NF-40.
+
+### Fase 9 — Workspace di lettura a 3 colonne e Studio AI (stile NotebookLM)
+
+- [x] Lettore a 3 colonne collassabili senza popup modali su desktop (`>= 1024 px`): ricerca + indice inline a sinistra, libro/video + popover `Aa` al centro, **Studio AI** + **Quaderno** inline a destra; continuità dei fogli dal basso su mobile (`< 1024 px`) (ADR 0002)
+- [x] Selettore esplicito del range AI (Pagina/Sezione corrente, Intervallo di pagine/minutaggio o capitolo, Solo sottolineature) con conteggio parole, stima preventiva del costo e guardrail rigidi client + server (`<= 25` pagine / `<= 30` min / `<= 15.000` parole; mai invio dell'intero libro)
+- [x] Riassunto strutturato e Mappa concettuale interattiva nativa (`< 3 KB`) con citazioni `[p. X]` / `[§ X]` / `[mm:ss]` cliccabili per saltare al punto esatto e salvataggio in `study_artifacts` (incluso in esportazione GDPR `F-05`)
+- [x] Studio per ricordare sul range: generazione mazzo Flashcard con revisione inline e `Salva tutte` nel mazzo FSRS (`F-46`), più Mini-Quiz interattivo con spiegazioni ancorate e `Trasforma errori in flashcard`; modifica inline delle note nel Quaderno
+
+**Fatto quando:** su un libro multipagina l'utente seleziona un intervallo di pagine nello Studio AI senza aprire popup modali, genera riassunto, mappa concettuale interattiva, mazzo flashcard e mini-quiz con citazioni `[p. X]` cliccabili che portano alla pagina giusta, salva le carte confermate nello Studio FSRS, e i test automatici verificano il blocco oltre i limiti del range (`NF-46`), il budget bundle (`NF-20`) e l'accessibilità WCAG 2.1 AA (`NF-30`, `NF-31`). Requisiti: F-100–F-107, NF-46.
 
 ### Dopo l'MVP, in quest'ordine
 

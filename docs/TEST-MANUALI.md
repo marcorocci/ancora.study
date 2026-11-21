@@ -258,3 +258,40 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
   - [ ] in **Richieste di rimozione** prova la procedura formale su un documento di test (*Registra e nascondi* → avviso email → *Ripristina contenuto* oppure *Rimuovi definitivamente*, `F-93`).
 - [ ] Fai rivedere i testi definitivi di `/privacy` e `/terms` prima dell'apertura esterna e verifica sulla VPS che `/var/log/ancora-backup.log` riporti ogni notte `[OK]` sia per `backup-restic.sh` (locale 14gg + storage esterno UE 30gg) sia per `restore-verify-restic.sh` (`NF-10`, `NF-40`).
 - [ ] Invita **5–10 beta tester reali** (amici e studenti) e monitora l'utilizzo reale per **2 settimane** consecutive azzerando ogni eventuale segnalazione bloccante prima del lancio pubblico.
+
+---
+
+## Fase 9 — Workspace di lettura a 3 colonne e Studio AI (`F-100`–`F-107`, `NF-46`, `ADR 0002`)
+
+**Obiettivo ("Fatto quando"):** su un libro multipagina l'utente seleziona un intervallo di pagine nello Studio AI senza aprire popup modali, genera riassunto, mappa concettuale interattiva, mazzo flashcard e mini-quiz con citazioni `[p. X]` cliccabili che portano alla pagina giusta, salva le carte confermate nello Studio FSRS, e i guardrail impediscono sempre l'invio dell'intero libro oltre soglia.
+
+### A. Layout a 3 colonne + Modale ampia «Studio Viewer» stile NotebookLM (`F-100`, `F-107`)
+- [ ] Apri un libro multipagina (es. *Introduction to Algorithms*) su PC (`>= 1024 px`):
+  - [ ] verifica le **3 colonne affiancate**: **Indice + Ricerca** a sinistra, **Libro** al centro, **Studio AI + Quaderno** snello a destra;
+  - [ ] verifica che i pulsanti **Indice**, **Sottolineature e note** e **AI** funzionino come **toggle apri/chiudi** delle rispettive colonne e che il cambio scheda **Studio AI ↔ Quaderno** sia istantaneo senza sfarfallii o ricalcoli;
+  - [ ] fai doppio clic su una parola anche vicina al margine destro della riga: la parola viene selezionata senza cambiare pagina; poi fai **1 clic** sul foglio: la selezione e il menu di traduzione scompaiono senza attivare il full screen, mentre un **2° clic** successivo nasconde/mostra le barre;
+  - [ ] clicca l'icona ingranaggio **`⚙️`** per aprire il **popup centrato Impostazioni Studio AI** (Modello, Provider, Lingua risposta);
+  - [ ] nel **Quaderno** verifica i filtri (`Tutto`, `Sottolineature`, `Carte`, `Note`, `Solo p. X`), le **flashcard salvate del libro** consultabili anche nel lettore e la creazione di una **nota libera legata alla pagina corrente** (`📍 Legata a p. X` con badge cliccabile `p. X ↗`, `F-107`).
+- [ ] Apri lo stesso libro su smartphone (`390 px`): verifica che indice, `Aa`, sottolineature e Studio AI restino comodi fogli dal basso (`BottomSheet`) usabili con il pollice (`NF-30`).
+
+### B. Ambito nel Modale di Configurazione e Guardrail contro l'invio dell'intero libro (`F-101`, `NF-46`)
+- [ ] Nella scheda **Studio** verifica che in cima ci siano direttamente i **4 generatori** senza specchietti ridondanti dell'ambito; cliccando uno strumento si apre il **modale dedicato di configurazione**:
+  - [ ] al primo avvio la **Pagina corrente** è già attiva con conteggio parole e costo stimato;
+  - [ ] nel modale puoi passare a `Intervallo` o `Sottolineature` (oppure pre-impostare un capitolo cliccando la scintilla nell'**Indice** a sinistra);
+  - [ ] impostando un intervallo superiore a **25 pagine** (es. `Da pag. 1` `A pag. 40`) compare l'avviso rosso di blocco e il tasto `Genera` si disattiva (`NF-46`).
+
+### C. Generazione in Background stile NotebookLM + «Studio Viewer» (`F-102`–`F-106`, `F-46`, `F-05`)
+- [ ] Con chiave BYOK attiva, clicca ciascuno dei 4 strumenti (**Riassunto**, **Mappa**, **Mazzo Carte**, **Mettimi alla prova**), scegli le opzioni didattiche (ed eventuale focus su misura) e premi **Genera**:
+  - [ ] il modale di configurazione **si chiude subito**, e in **Materiali generati** compare la riga in lavorazione con spinner (non cliccabile finché elabora);
+  - [ ] al termine **non si apre alcun popup forzato**: la riga diventa cliccabile con indicatore *Nuovo*; cliccandola si apre la **modale ampia centrata «Studio Viewer»** e un clic su `[p. X]` chiude la vista portando il lettore alla pagina citata (`F-106`).
+
+### D. Separazione `Studio | Tutor | Quaderno`, Composer Tutor e Snipping Tool Matematico/Visivo (`F-107`, `F-108`)
+- [ ] Verifica nella colonna destra le **3 tab separate senza duplicazioni**:
+  - [ ] **Studio** contiene solo i 4 generatori e i materiali generati (le carte salvate vivono esclusivamente in **Quaderno**, e cliccando **Quaderno** il footer in basso resta immobile senza allungarsi);
+  - [ ] nel menu di selezione testo e nei filtri del **Quaderno** tutti i pallini colore sono perfettamente **circolari**.
+- [ ] Testa il **Tutor AI**, la **Pillola «Contesto»** e lo **Snipping Tool (`✂️ Ritaglia`)**:
+  - [ ] in **Tutor** clicca la pillola **`📍 Pagina X ▾`** in alto: verifica la scelta rapida tra **Pagina corrente**, **Capitolo attuale** (1 clic se presente l'indice), **Intervallo** (`Da pag. … A pag. …`, `+3` / `+5 pag.` e blocco `NF-46` oltre `25` pagine) e **Sottolineature**, oltre all'aggiornamento diretto cliccando `✨` su un capitolo nell'**Indice** a sinistra mentre sei in **Tutor**;
+  - [ ] clicca **`✂️`** nella barra superiore (o **`Ritaglia area`** dentro **Tutor**) e traccia un rettangolo su una formula o figura del PDF: al rilascio si apre **Tutor** con la miniatura nitida `[p. X]` e i 3 chip (*Decifra formula passo-passo*, *Spiega figura / grafico*, *Spiega pseudocodice*) **tutti non preselezionati**;
+  - [ ] clicca **Decifra formula passo-passo**: il testo entra nell'**input box** (`<textarea>` unificata) senza partire da solo; premi Invio o clicca la **freccia** a destra (che durante la risposta diventa il tasto **Stop `■`**) e verifica che anche formule come `$Q[1 : n]$` e `$Q.\text{size}$` dentro elenchi/grassetti siano tutte renderizzate da `KaTeX` e salvabili nel **Quaderno**.
+
+

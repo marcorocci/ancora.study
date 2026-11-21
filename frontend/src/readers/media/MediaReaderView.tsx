@@ -51,6 +51,9 @@ const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 export interface MediaReaderHandle {
   seekToMs: (ms: number) => void;
+  getCurrentSeconds: () => number;
+  getDurationSeconds: () => number;
+  extractRangeText: (fromSeconds: number, toSeconds: number) => Promise<string>;
 }
 
 export interface MediaReaderViewProps {
@@ -60,6 +63,8 @@ export interface MediaReaderViewProps {
   hasAnyAiKey: boolean;
   highlights: HighlightItem[];
   onOpenAnnotations: () => void;
+  onOpenStudio?: () => void;
+  onContentReady?: () => void;
   onPositionChange: (locator: MediaHighlightLocator, progress: number) => void;
   onSelectPassage: (selection: {
     quote: string;
@@ -83,6 +88,8 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     hasAnyAiKey,
     highlights,
     onOpenAnnotations,
+    onOpenStudio,
+    onContentReady,
     onPositionChange,
     onSelectPassage,
     onSelectExistingHighlight,
@@ -169,12 +176,38 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     [doc.durationMs, durationMs, isYouTube, onPositionChange]
   );
 
+  const extractRangeText = useCallback(
+    async (fromSeconds: number, toSeconds: number): Promise<string> => {
+      const startMs = Math.max(0, Math.round(fromSeconds * 1000));
+      const endMs = Math.max(startMs, Math.min(startMs + 1_800_000, Math.round(toSeconds * 1000)));
+      const inRange = segments.filter((s) => s.endMs >= startMs && s.startMs <= endMs);
+      if (inRange.length > 0) {
+        return inRange
+          .map((s) => `[${formatTimestampMs(s.startMs)}] ${s.text.trim()}`)
+          .join('\n');
+      }
+      try {
+        const win = await fetchTranscriptWindowApi(doc.id, startMs, endMs + 1000, 600);
+        return win.segments
+          .map((s) => `[${formatTimestampMs(s.startMs)}] ${s.text.trim()}`)
+          .join('\n');
+      } catch {
+        return '';
+      }
+    },
+    [doc.id, segments]
+  );
+
   useImperativeHandle(
     ref,
     () => ({
       seekToMs,
+      getCurrentSeconds: () => Math.max(0, Math.floor(currentTimeMs / 1000)),
+      getDurationSeconds: () =>
+        Math.max(0, Math.floor((durationMs > 0 ? durationMs : (doc.durationMs ?? 0)) / 1000)),
+      extractRangeText,
     }),
-    [seekToMs]
+    [currentTimeMs, doc.durationMs, durationMs, extractRangeText, seekToMs]
   );
 
   // Caricamento iniziale a blocchi di minutaggio (NF-24) e capitoli (F-79)
@@ -192,10 +225,13 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       setSegments(win.segments);
       setNextFromMs(win.nextFromMs);
       setChapters(chList);
+      if (win.segments.length > 0) {
+        onContentReady?.();
+      }
     } catch {
       // Mantiene stato documento iniziale
     }
-  }, [doc.id]);
+  }, [doc.id, onContentReady]);
 
   useEffect(() => {
     void loadInitialTranscriptAndChapters();
@@ -572,6 +608,19 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
         >
           <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
         </button>
+
+        {onOpenStudio && (
+          <button
+            type="button"
+            data-testid="reader-ai-button"
+            onClick={onOpenStudio}
+            className="min-h-touch px-3 inline-flex items-center justify-center gap-1.5 rounded-md border-0 text-sm font-medium cursor-pointer shrink-0"
+            style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
+          >
+            <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+            <span>{t('ai.headerButton')}</span>
+          </button>
+        )}
       </header>
 
       {/* Corpo principale: colonna singola su telefono, player a sinistra + trascrizione a destra su desktop (SPEC riga 267) */}

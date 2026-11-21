@@ -38,9 +38,16 @@ public class AiActionStreamService {
 
     private static final Logger log = LoggerFactory.getLogger(AiActionStreamService.class);
 
+    public static final int MAX_STUDIO_RANGE_PAGES = 25;
+    public static final int MAX_STUDIO_RANGE_MEDIA_SECONDS = 1800;
+    public static final int MAX_STUDIO_RANGE_WORDS = 15_000;
+
     private static final Set<String> ALLOWED_ACTIONS = Set.of(
             "explain", "summarize", "translate", "ask", "chapter_summary", "chapter_questions"
     );
+
+    private static final java.util.regex.Pattern VALID_IMAGE_DATA_URL =
+            java.util.regex.Pattern.compile("^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\\r\\n]+$");
 
     private final AiKeyAndUsageService keyService;
     private final JdbcTemplate jdbcTemplate;
@@ -88,9 +95,7 @@ public class AiActionStreamService {
         AiKeyAndUsageService.ResolvedKey resolved =
                 keyService.requireResolvedKey(userId, request.provider(), request.model());
 
-        String body = AiContextTextSplitter.firstPresent(
-                request.chapterText(), doc.getExtractedText(), doc.getTitle()
-        );
+        String body = resolveBoundedChapterText(request.chapterText(), doc);
         List<String> slices = AiContextTextSplitter.chunkChapterByWords(body, aiProperties.chapterChunkWords());
         int words = AiContextTextSplitter.wordCount(body);
         int chunks = Math.max(1, slices.size());
@@ -124,13 +129,16 @@ public class AiActionStreamService {
         AiKeyAndUsageService.ResolvedKey resolved =
                 keyService.requireResolvedKey(userId, request.provider(), request.model());
 
+        String normalizedImageDataUrl = normalizeImageDataUrl(request.imageDataUrl());
+        boolean hasImageSnip = normalizedImageDataUrl != null;
+
         boolean chapterAction = "chapter_summary".equals(action) || "chapter_questions".equals(action);
-        if (!chapterAction && (request.selection() == null || request.selection().isBlank())) {
+        if (!chapterAction && !hasImageSnip && (request.selection() == null || request.selection().isBlank())) {
             throw new ApiProblemException(
                     HttpStatus.BAD_REQUEST,
                     "selection-required",
                     "Selezione richiesta",
-                    "Evidenzia o seleziona un brano per questa azione."
+                    "Evidenzia un brano o ritaglia un'area della pagina per questa azione."
             );
         }
         if ("ask".equals(action) && (request.question() == null || request.question().isBlank())) {
@@ -138,7 +146,7 @@ public class AiActionStreamService {
                     HttpStatus.BAD_REQUEST,
                     "question-required",
                     "Domanda richiesta",
-                    "Inserisci la domanda da porre sul passaggio."
+                    "Inserisci la domanda da porre sul passaggio o sul ritaglio."
             );
         }
 
@@ -157,10 +165,11 @@ public class AiActionStreamService {
         List<String> slices;
         String boundedCtx;
         String shownPassage;
+        String effectiveSelection = (request.selection() != null && !request.selection().isBlank())
+                ? request.selection().trim()
+                : "[Ritaglio visivo]";
         if (chapterAction) {
-            String fullChapter = AiContextTextSplitter.firstPresent(
-                    request.chapterText(), doc.getExtractedText(), doc.getTitle()
-            );
+            String fullChapter = resolveBoundedChapterText(request.chapterText(), doc);
             slices = AiContextTextSplitter.chunkChapterByWords(fullChapter, aiProperties.chapterChunkWords());
             String title = AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle());
             shownPassage = title + " — " + AiContextTextSplitter.limitWords(fullChapter, 28)
@@ -169,11 +178,11 @@ public class AiActionStreamService {
         } else {
             slices = List.of();
             boundedCtx = AiContextTextSplitter.boundedSelectionContext(
-                    request.selection(),
+                    effectiveSelection,
                     request.context(),
                     aiProperties.maxSelectionContextWords()
             );
-            shownPassage = request.selection().trim();
+            shownPassage = effectiveSelection;
         }
 
         UUID reqId = UUID.randomUUID();
@@ -249,9 +258,10 @@ public class AiActionStreamService {
                 } else {
                     promptSpec = buildSelectionPrompt(
                             action,
-                            request.selection().trim(),
+                            effectiveSelection,
                             boundedCtx,
                             request.question(),
+                            normalizedImageDataUrl,
                             targetLang,
                             replyLang,
                             doc.getTitle(),
@@ -259,6 +269,8 @@ public class AiActionStreamService {
                     );
                 }
 
+                java.util.concurrent.atomic.AtomicInteger emittedChars =
+                        new java.util.concurrent.atomic.AtomicInteger(0);
                 AiProvider.AiStreamResult outcome = resolved.provider().streamCompletion(
                         resolved.decryptedKey(),
                         promptSpec,
@@ -266,6 +278,7 @@ public class AiActionStreamService {
                             if (aborted.get()) {
                                 throw new AiStreamCancelledException();
                             }
+                            emittedChars.addAndGet(chunk.length());
                             try {
                                 writeEvent(emitter, "delta", new AiDtos.AiStreamDeltaEvent(chunk));
                             } catch (IOException ioEx) {
@@ -278,6 +291,21 @@ public class AiActionStreamService {
 
                 inTokens += outcome.inputTokens();
                 outTokens += outcome.outputTokens();
+
+                if (!outcome.stopped() && !aborted.get() && emittedChars.get() == 0) {
+                    keyService.recordRequest(
+                            reqId, userId, doc.getId(), action,
+                            resolved.provider().providerId(), resolved.model(),
+                            inTokens, outTokens, null, "failed"
+                    );
+                    sendErrorEvent(
+                            emitter,
+                            "empty-ai-response",
+                            "Il modello non ha prodotto testo visibile (potrebbe aver esaurito i token nel ragionamento interno). Riprova o scegli un modello più rapido in ⚙️."
+                    );
+                    return;
+                }
+
                 String status = (outcome.stopped() || aborted.get()) ? "stopped" : "succeeded";
 
                 keyService.recordRequest(
@@ -397,28 +425,100 @@ public class AiActionStreamService {
                 ));
     }
 
+    static String resolveBoundedChapterText(String explicitChapterText, DocumentEntity doc) {
+        if (explicitChapterText != null && !explicitChapterText.isBlank()) {
+            String trimmed = explicitChapterText.trim();
+            int words = AiContextTextSplitter.wordCount(trimmed);
+            if (words > MAX_STUDIO_RANGE_WORDS) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "range-too-large",
+                        "Intervallo troppo esteso",
+                        "Il testo selezionato (" + words + " parole) supera il limite di sicurezza di "
+                                + MAX_STUDIO_RANGE_WORDS + " parole. Riduci l'intervallo di pagine o il capitolo."
+                );
+            }
+            return trimmed;
+        }
+        String extracted = doc.getExtractedText();
+        if (extracted != null && !extracted.isBlank()) {
+            int words = AiContextTextSplitter.wordCount(extracted);
+            if (words > MAX_STUDIO_RANGE_WORDS) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "range-too-large",
+                        "Seleziona un intervallo di pagine",
+                        "Il documento completo (" + words + " parole) supera il limite di sicurezza di "
+                                + MAX_STUDIO_RANGE_WORDS + " parole: scegli una pagina, un capitolo o un intervallo nello Studio AI."
+                );
+            }
+            return extracted.trim();
+        }
+        return doc.getTitle();
+    }
+
+    private static String normalizeImageDataUrl(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (!VALID_IMAGE_DATA_URL.matcher(trimmed).matches()) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-image-snip",
+                    "Immagine del ritaglio non valida",
+                    "Il ritaglio deve essere in formato PNG, JPEG o WebP valido."
+            );
+        }
+        if (trimmed.startsWith("data:image/jpg;")) {
+            return "data:image/jpeg;" + trimmed.substring("data:image/jpg;".length());
+        }
+        return trimmed;
+    }
+
     private static AiProvider.AiPromptSpec buildSelectionPrompt(
             String action,
             String selection,
             String boundedCtx,
             String question,
+            String imageDataUrl,
             String targetLang,
             String replyLang,
             String docTitle,
             String model
     ) {
         String langName = AiContextTextSplitter.langLabel("translate".equals(action) ? targetLang : replyLang);
-        String sys = "Assistente di studio Ancora: dai del tu, frasi chiare e fedeli al brano. Rispondi solo in " + langName + ".";
+        boolean hasImage = imageDataUrl != null && !imageDataUrl.isBlank();
+        String sys = "Sei il Tutor universitario di Ancora: dai del tu, spiega con chiarezza rigorosa e intuitiva rimanendo fedele al libro. "
+                + "Quando scrivi formule, simboli o equazioni matematiche usa SEMPRE la sintassi LaTeX standard ($...$ in linea e $$...$$ per blocchi di equazioni). "
+                + "Rispondi solo in " + langName + ".";
+
+        if (hasImage) {
+            String userInstruction = switch (action) {
+                case "summarize" -> "Sintetizza in punti chiari il contenuto matematico o concettuale mostrato nel ritaglio visivo allegato.";
+                case "translate" -> "Traduci e trascrivi fedelmente in " + langName + " il testo e le notazioni presenti nel ritaglio visivo allegato.";
+                case "ask" -> "Rispondi a questa richiesta osservando attentamente il ritaglio visivo allegato:\n«" + question.trim() + "»";
+                default -> "Analizza e spiega passo-passo la formula matematica, il teorema, la figura o lo pseudocodice mostrato nel ritaglio visivo allegato, chiarendo il significato di ogni simbolo.";
+            };
+            String usr = userInstruction
+                    + "\n\nLibro: " + docTitle
+                    + "\nRiferimento: " + selection
+                    + (!boundedCtx.isBlank() && !boundedCtx.equals(selection)
+                    ? "\nContesto testuale della pagina (utile per la notazione dei simboli):\n" + boundedCtx
+                    : "");
+            return new AiProvider.AiPromptSpec(model, sys, usr, imageDataUrl, 4096, 0.25);
+        }
+
         String verb = switch (action) {
-            case "explain" -> "Spiega il senso e l'importanza di questo brano:";
-            case "summarize" -> "Sintetizza in pochi punti questo brano:";
+            case "explain" -> "Spiega passo-passo il senso, i concetti chiave ed eventuali formule di questo brano:";
+            case "summarize" -> "Sintetizza in pochi punti chiari questo brano:";
             case "translate" -> "Traduci fedelmente in " + langName + " questo brano:";
             case "ask" -> "Rispondi a «" + question.trim() + "» a partire da questo brano:";
             default -> "Commenta questo brano:";
         };
         String usr = verb + "\n\nLibro: " + docTitle + "\nSelezione:\n«" + selection + "»"
                 + (!boundedCtx.isBlank() && !boundedCtx.equals(selection) ? "\n\nContesto vicino:\n" + boundedCtx : "");
-        return new AiProvider.AiPromptSpec(model, sys, usr, 900, 0.3);
+        return new AiProvider.AiPromptSpec(model, sys, usr, null, 4096, 0.3);
     }
 
     private static AiProvider.AiPromptSpec buildChapterPrompt(
@@ -429,11 +529,11 @@ public class AiActionStreamService {
             String model
     ) {
         String langName = AiContextTextSplitter.langLabel(replyLang);
-        String sys = "Assistente di studio Ancora: dai del tu, stile limpido. Rispondi solo in " + langName + ".";
+        String sys = "Tutor di studio Ancora: dai del tu, stile limpido, usa LaTeX ($...$, $$...$$) per eventuali formule. Rispondi solo in " + langName + ".";
         String verb = "chapter_questions".equals(action)
                 ? "Scrivi 5 domande di verifica con sintetica risposta per «" + chapterHeading + "»:"
                 : "Scrivi un riassunto ordinato dei punti chiave di «" + chapterHeading + "»:";
-        return new AiProvider.AiPromptSpec(model, sys, verb + "\n\n" + content, 1100, 0.3);
+        return new AiProvider.AiPromptSpec(model, sys, verb + "\n\n" + content, null, 4096, 0.3);
     }
 
     private List<AiDtos.ProposedCardDto> parseCardList(String content, String quote) {

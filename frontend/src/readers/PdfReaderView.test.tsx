@@ -205,4 +205,113 @@ describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerc
 
     expect(await screen.findByTestId('pdf-text-layer-1')).toBeInTheDocument();
   });
+
+  it('F_100_preventsPageTurnOnRightEdgeWordDoubleClickDismissesOverlayOnFirstClickAndKeepsPdfLoadedOnUrlRefresh', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(new Uint8Array(1024), { status: 206 }));
+    const ref = createRef<PdfReaderHandle>();
+    const onLocationChange = vi.fn();
+    const onToggleChrome = vi.fn();
+    const onDismissActiveOverlay = vi.fn();
+
+    const { rerender } = render(
+      <PdfReaderView
+        ref={ref}
+        signedUrl="https://garage.local/clrs.pdf?X-Amz-Signature=sig-1"
+        sizeBytes={20 * 1024 * 1024}
+        layout="paginated"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        hasActiveOverlay
+        onDismissActiveOverlay={onDismissActiveOverlay}
+        onLocationChange={onLocationChange}
+        onTocReady={() => {}}
+        onToggleChrome={onToggleChrome}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    const textLayer = await screen.findByTestId('pdf-text-layer-1');
+    const viewport = screen.getByTestId('pdf-reader-viewport');
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 800,
+      right: 1000,
+      bottom: 800,
+      toJSON: () => ({}),
+    });
+
+    // 1. Con selezione/toolbar attiva (hasActiveOverlay = true), il 1° clic chiude solo il menu senza fullscreen!
+    fireEvent.mouseDown(viewport, { clientX: 500, clientY: 400 });
+    fireEvent.click(viewport, { clientX: 500, clientY: 400, detail: 1 });
+    expect(onDismissActiveOverlay).toHaveBeenCalledTimes(1);
+    await new Promise((r) => setTimeout(r, 270));
+    expect(onToggleChrome).not.toHaveBeenCalled();
+
+    // 2. A stato pulito (hasActiveOverlay = false), il doppio clic su una parola a estrema destra (x = 940, ratio = 0.94)
+    // NON cambia pagina né attiva il full screen!
+    rerender(
+      <PdfReaderView
+        ref={ref}
+        signedUrl="https://garage.local/clrs.pdf?X-Amz-Signature=sig-1"
+        sizeBytes={20 * 1024 * 1024}
+        layout="paginated"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        hasActiveOverlay={false}
+        onDismissActiveOverlay={onDismissActiveOverlay}
+        onLocationChange={onLocationChange}
+        onTocReady={() => {}}
+        onToggleChrome={onToggleChrome}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    const wordSpan = textLayer.querySelector('span')!;
+    fireEvent.mouseDown(wordSpan, { clientX: 940, clientY: 300 });
+    fireEvent.click(wordSpan, { clientX: 940, clientY: 300, detail: 1 });
+    fireEvent.click(wordSpan, { clientX: 940, clientY: 300, detail: 2 });
+    fireEvent.doubleClick(wordSpan, { clientX: 940, clientY: 300 });
+    await new Promise((r) => setTimeout(r, 270));
+
+    expect(ref.current!.getCurrentPage()).toBe(1);
+    expect(onToggleChrome).not.toHaveBeenCalled();
+
+    // 3. Avanza a pagina 2 e rinnova la firma S3 (4 min): la pagina resta 2 e i nuovi chunk usano la nuova firma!
+    act(() => {
+      ref.current!.goToPage(2);
+    });
+    expect(await screen.findByTestId('pdf-text-layer-2')).toBeInTheDocument();
+
+    rerender(
+      <PdfReaderView
+        ref={ref}
+        signedUrl="https://garage.local/clrs.pdf?X-Amz-Signature=sig-renewed-2"
+        sizeBytes={20 * 1024 * 1024}
+        layout="paginated"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        hasActiveOverlay={false}
+        onDismissActiveOverlay={onDismissActiveOverlay}
+        onLocationChange={onLocationChange}
+        onTocReady={() => {}}
+        onToggleChrome={onToggleChrome}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    expect(ref.current!.getCurrentPage()).toBe(2);
+    expect(fetchSpy).toHaveBeenCalled();
+  });
 });

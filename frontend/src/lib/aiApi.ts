@@ -65,6 +65,14 @@ export interface AiStreamDoneDto {
   status: 'succeeded' | 'stopped' | 'failed';
 }
 
+export interface VisualSnipCapture {
+  id: string;
+  imageDataUrl: string;
+  pageNumber: number;
+  citation: string;
+  pageContextText: string;
+}
+
 export interface AiActionPayload {
   documentId: string;
   action: AiActionType;
@@ -73,6 +81,7 @@ export interface AiActionPayload {
   chapterText?: string;
   chapterTitle?: string;
   question?: string;
+  imageDataUrl?: string;
   targetLanguage?: string;
   responseLanguage?: string;
   locator?: Record<string, unknown>;

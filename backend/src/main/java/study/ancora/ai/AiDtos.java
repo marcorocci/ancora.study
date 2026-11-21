@@ -61,20 +61,52 @@ public final class AiDtos {
             @NotNull UUID documentId,
             @NotBlank @Size(max = 32) String action,
             @Size(max = 20_000) String selection,
-            @Size(max = 60_000) String context,
+            @Size(max = 120_000) String context,
             @Size(max = 500_000) String chapterText,
             @Size(max = 300) String chapterTitle,
             @Size(max = 2_000) String question,
+            @Size(max = 2_200_000) String imageDataUrl,
             @Size(max = 16) String targetLanguage,
             @Size(max = 16) String responseLanguage,
             Map<String, Object> locator,
             @Size(max = 32) String provider,
             @Size(max = 128) String model
     ) {
+        public AiActionRequest(
+                UUID documentId,
+                String action,
+                String selection,
+                String context,
+                String chapterText,
+                String chapterTitle,
+                String question,
+                String targetLanguage,
+                String responseLanguage,
+                Map<String, Object> locator,
+                String provider,
+                String model
+        ) {
+            this(
+                    documentId,
+                    action,
+                    selection,
+                    context,
+                    chapterText,
+                    chapterTitle,
+                    question,
+                    null,
+                    targetLanguage,
+                    responseLanguage,
+                    locator,
+                    provider,
+                    model
+            );
+        }
+
         @Override
         public String toString() {
             return "AiActionRequest[documentId=" + documentId + ", action=" + action
-                    + ", selection=[REDACTED], context=[REDACTED], question=[REDACTED]]";
+                    + ", selection=[REDACTED], context=[REDACTED], question=[REDACTED], imageDataUrl=[REDACTED]]";
         }
     }
 

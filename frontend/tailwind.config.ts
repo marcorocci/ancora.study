@@ -15,7 +15,17 @@ const spaceMap: Record<string, string> = {
   '6': `${tokens.space[8]}px`,   // 24px
   '7': `${tokens.space[9]}px`,   // 28px
   '8': `${tokens.space[10]}px`,  // 32px
+  '9': '36px',
   '10': `${tokens.space[11]}px`, // 40px
+  '11': '44px',
+  '12': '48px',
+  '14': '56px',
+  '16': '64px',
+  '20': '80px',
+  '24': '96px',
+  '32': '128px',
+  '36': '144px',
+  '40': '160px',
   touch: tokens.size['touch-min'],
   header: tokens.size.header,
   tabbar: tokens.size.tabbar,
@@ -117,12 +127,14 @@ const config: Config = {
     spacing: spaceMap,
     borderRadius: {
       none: '0px',
+      xs: '4px',
       sm: tokens.radius.sm,
       md: tokens.radius.md,
       lg: tokens.radius.lg,
       xl: tokens.radius.xl,
       sheet: tokens.radius.sheet,
       pill: tokens.radius.pill,
+      full: '9999px',
     },
     boxShadow: {
       none: 'none',

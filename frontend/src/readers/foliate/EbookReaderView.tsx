@@ -32,6 +32,9 @@ export interface EbookReaderHandle {
   nextPage: () => void;
   prevPage: () => void;
   getActiveText: () => string;
+  getCurrentSectionIndex: () => number;
+  getSectionCount: () => number;
+  extractRangeText: (fromSectionIndex: number, toSectionIndex: number) => Promise<string>;
 }
 
 interface EbookReaderViewProps {
@@ -48,7 +51,10 @@ interface EbookReaderViewProps {
     chapterLabel: string
   ) => void;
   onTocReady: (toc: TocItem[]) => void;
+  onContentReady?: () => void;
   onToggleChrome: () => void;
+  hasActiveOverlay?: boolean;
+  onDismissActiveOverlay?: () => void;
   onSelectionCapture?: (selection: {
     quote: string;
     locator: EbookHighlightLocator;
@@ -88,7 +94,10 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       highlights = [],
       onLocationChange,
       onTocReady,
+      onContentReady,
       onToggleChrome,
+      hasActiveOverlay = false,
+      onDismissActiveOverlay,
       onSelectionCapture,
       onHighlightClick,
       errorLabel,
@@ -99,6 +108,10 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     const viewportRef = useRef<HTMLDivElement | null>(null);
     const bookRef = useRef<RangeEbookBook | null>(null);
     const pendingCfiRef = useRef<string | null>(initialLocator?.cfi ?? null);
+    const hasActiveOverlayRef = useRef(hasActiveOverlay);
+    hasActiveOverlayRef.current = hasActiveOverlay;
+    const onDismissActiveOverlayRef = useRef(onDismissActiveOverlay);
+    onDismissActiveOverlayRef.current = onDismissActiveOverlay;
 
     const [sectionIndex, setSectionIndex] = useState<number>(() => {
       const parsed = parseEpubCfi(initialLocator?.cfi);
@@ -533,6 +546,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       }
       paintChapterHighlights();
       emitCurrentPosition(sectionIndex, sectionCount, pageInSection, pagesInSection, chapterTitle);
+      onContentReady?.();
     }, [
       ready,
       sectionIndex,
@@ -543,6 +557,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       prefs.layout,
       prefs.margin,
       emitCurrentPosition,
+      onContentReady,
       paintChapterHighlights,
     ]);
 
@@ -608,6 +623,32 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       return (main?.textContent ?? '').replace(/\s+/g, ' ').trim();
     }, []);
 
+    const extractRangeText = useCallback(
+      async (fromSectionIndex: number, toSectionIndex: number): Promise<string> => {
+        const book = bookRef.current;
+        if (!book || book.sectionCount <= 0) {
+          const active = getActiveText();
+          return active ? `[§ ${sectionIndex + 1}] ${active}` : '';
+        }
+        const maxIdx = book.sectionCount - 1;
+        const start = Math.max(0, Math.min(maxIdx, Math.round(fromSectionIndex)));
+        const rawEnd = Math.max(start, Math.min(maxIdx, Math.round(toSectionIndex)));
+        const end = Math.min(rawEnd, start + 24);
+        const parts: string[] = [];
+
+        for (let idx = start; idx <= end; idx++) {
+          const loaded = await book.loadSection(idx);
+          const parsed = new DOMParser().parseFromString(loaded.bodyHtml, 'text/html');
+          const clean = (parsed.body?.textContent ?? '').replace(/\s+/g, ' ').trim();
+          if (clean) {
+            parts.push(`[§ ${idx + 1}] ${clean}`);
+          }
+        }
+        return parts.join('\n\n');
+      },
+      [getActiveText, sectionIndex]
+    );
+
     useImperativeHandle(
       ref,
       () => ({
@@ -616,8 +657,20 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         nextPage,
         prevPage,
         getActiveText,
+        getCurrentSectionIndex: () => sectionIndex,
+        getSectionCount: () => sectionCount,
+        extractRangeText,
       }),
-      [goToSection, jumpToCfi, nextPage, prevPage, getActiveText]
+      [
+        goToSection,
+        jumpToCfi,
+        nextPage,
+        prevPage,
+        getActiveText,
+        sectionIndex,
+        sectionCount,
+        extractRangeText,
+      ]
     );
 
     // Gestione selezione testo mouse/touch (F-30) e navigazione ai lati/centro/swipe (F-24)
@@ -632,7 +685,26 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
 
       let touchStartX = 0;
       let touchStartY = 0;
+      let downX = 0;
+      let downY = 0;
+      let hadOverlayOrSelection = false;
       let selectionDebounce: ReturnType<typeof setTimeout> | null = null;
+      let singleClickTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const cancelSingleClickTimer = () => {
+        if (singleClickTimer) {
+          clearTimeout(singleClickTimer);
+          singleClickTimer = null;
+        }
+      };
+
+      const onMouseDown = (e: MouseEvent) => {
+        downX = e.clientX;
+        downY = e.clientY;
+        const sel = doc.getSelection();
+        const hadSel = Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
+        hadOverlayOrSelection = Boolean(hasActiveOverlayRef.current || hadSel);
+      };
 
       const captureActiveSelection = () => {
         if (!onSelectionCapture) {
@@ -704,8 +776,17 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       };
 
       const onClick = (e: MouseEvent) => {
+        if (e.detail > 1) {
+          cancelSingleClickTimer();
+          return;
+        }
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) {
+          cancelSingleClickTimer();
+          return;
+        }
         const sel = doc.getSelection();
-        if (sel && sel.toString().trim().length > 0) {
+        if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+          cancelSingleClickTimer();
           return;
         }
         const target = e.target as HTMLElement | null;
@@ -733,19 +814,42 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           }
         }
 
+        if (hadOverlayOrSelection || hasActiveOverlayRef.current) {
+          cancelSingleClickTimer();
+          doc.getSelection()?.removeAllRanges();
+          onDismissActiveOverlayRef.current?.();
+          return;
+        }
+
         const width = Math.max(1, viewportRef.current?.clientWidth ?? window.innerWidth);
         const ratio = e.clientX / width;
-        if (ratio <= 0.25) {
-          prevPage();
-        } else if (ratio >= 0.75) {
-          nextPage();
-        } else {
-          onToggleChrome();
-        }
+        const action: 'prev' | 'next' | 'chrome' =
+          ratio <= 0.1 ? 'prev' : ratio >= 0.9 ? 'next' : 'chrome';
+
+        cancelSingleClickTimer();
+        singleClickTimer = setTimeout(() => {
+          singleClickTimer = null;
+          const activeSel = doc.getSelection();
+          if (
+            (activeSel && !activeSel.isCollapsed && activeSel.toString().trim().length > 0) ||
+            hasActiveOverlayRef.current
+          ) {
+            return;
+          }
+          if (action === 'prev') {
+            prevPage();
+          } else if (action === 'next') {
+            nextPage();
+          } else {
+            onToggleChrome();
+          }
+        }, 240);
       };
 
       doc.addEventListener('selectionchange', onSelectionChange);
+      doc.addEventListener('mousedown', onMouseDown);
       doc.addEventListener('mouseup', onMouseUp);
+      doc.addEventListener('dblclick', cancelSingleClickTimer);
       doc.addEventListener('touchstart', onTouchStart, { passive: true });
       doc.addEventListener('touchend', onTouchEnd, { passive: true });
       doc.addEventListener('click', onClick);
@@ -754,8 +858,11 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         if (selectionDebounce) {
           clearTimeout(selectionDebounce);
         }
+        cancelSingleClickTimer();
         doc.removeEventListener('selectionchange', onSelectionChange);
+        doc.removeEventListener('mousedown', onMouseDown);
         doc.removeEventListener('mouseup', onMouseUp);
+        doc.removeEventListener('dblclick', cancelSingleClickTimer);
         doc.removeEventListener('touchstart', onTouchStart);
         doc.removeEventListener('touchend', onTouchEnd);
         doc.removeEventListener('click', onClick);

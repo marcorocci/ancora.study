@@ -2,7 +2,7 @@
 
 Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
 
-> **Stato del manuale (Fase 8 — Completo per l'MVP e la beta chiusa):** tutti i **12 capitoli** sono completi e operativi: prerequisiti, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, virtual host Apache con HTTPS/HSTS/CORS Range/SSE, primo avvio con Garage + Flyway `V1`–`V9` + LibreTranslate, verifiche su PC e telefono, sicurezza e staging (`staging.ancora.study`), backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e procedura di ripristino provata passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
+> **Stato del manuale (Fase 9 — Completo per l'MVP, la beta chiusa e il Workspace Studio AI):** tutti i **12 capitoli** sono completi e operativi: prerequisiti, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, virtual host Apache con HTTPS/HSTS/CORS Range/SSE, primo avvio con Garage + Flyway `V1`–`V10` + LibreTranslate, verifiche su PC (incluso il lettore a 3 colonne con Studio AI delimitato per range) e telefono, sicurezza e staging (`staging.ancora.study`), backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e procedura di ripristino provata passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
 
 ### Quale configurazione Docker Compose usare?
 
