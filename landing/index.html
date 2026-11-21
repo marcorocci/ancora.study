@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ancora — Il libro al centro. Studio multi-sorgente, AI citata e ripasso FSRS</title>
+  <meta name="description" content="Leggi PDF pesanti, EPUB e videolezioni al centro dello schermo, unisci più fonti in Progetti di studio, ritaglia formule matematiche col Tutor AI e ricorda davvero con FSRS. Server in UE." />
+  <link rel="canonical" href="https://ancora.study/" />
+  <link rel="alternate" hreflang="it" href="https://ancora.study/" />
+  <link rel="alternate" hreflang="en" href="https://ancora.study/en/" />
+  <link rel="alternate" hreflang="x-default" href="https://ancora.study/" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Ancora" />
+  <meta property="og:locale" content="it_IT" />
+  <meta property="og:title" content="Ancora — Il libro al centro. Studio multi-sorgente, AI citata e ripasso FSRS" />
+  <meta property="og:description" content="Leggi PDF pesanti, EPUB e videolezioni al centro dello schermo, unisci più fonti in Progetti di studio, ritaglia formule matematiche col Tutor AI e ricorda davvero con FSRS. Server in UE." />
+  <meta property="og:url" content="https://ancora.study/" />
+  <meta property="og:image" content="https://ancora.study/og-cover.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Ancora — Il libro al centro. Studio multi-sorgente, AI citata e ripasso FSRS" />
+  <meta name="twitter:description" content="Leggi PDF pesanti, EPUB e videolezioni al centro dello schermo, unisci più fonti in Progetti di studio, ritaglia formule matematiche col Tutor AI e ricorda davvero con FSRS. Server in UE." />
+  <meta name="twitter:image" content="https://ancora.study/og-cover.svg" />
+  <script>(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Ancora","applicationCategory":"EducationalApplication","operatingSystem":"Web, iOS, Android, Windows, macOS, Linux","url":"https://ancora.study/","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"description":"Leggi PDF pesanti, EPUB e videolezioni al centro dello schermo, unisci più fonti in Progetti di studio, ritaglia formule matematiche col Tutor AI e ricorda davvero con FSRS. Server in UE."},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Cosa cambia concretamente rispetto a ChatGPT o NotebookLM?","acceptedAnswer":{"@type":"Answer","text":"In ChatGPT o NotebookLM carichi file in una scatola nera e parli con una chat separata dal testo. In Ancora il libro o la lezione video sono aperti davanti a te al centro dello schermo: sottolinei, scorri, cambi fonte nel Progetto, vedi esattamente quale pagina viene letta dall’AI, salti tra documenti con citazioni verificabili e trasformi subito i concetti in flashcard FSRS."}},{"@type":"Question","name":"Posso usare Ancora gratis anche senza collegare una chiave AI?","acceptedAnswer":{"@type":"Answer","text":"Assolutamente sì. Lettori PDF/EPUB/DOCX, player video/audio con sottotitoli .srt/.vtt, Progetti multi-sorgente, ricerca full-text, sottolineature, note, creazione manuale di flashcard, algoritmo di ripasso FSRS offline ed esportazione Markdown funzionano al 100% gratuitamente senza alcuna chiave API."}},{"@type":"Question","name":"Come funziona la modalità BYOK (chiave propria) e quanto si spende?","acceptedAnswer":{"@type":"Answer","text":"Nel Profilo puoi incollare una chiave personale di OpenRouter, OpenAI o Anthropic (custodita cifrata AES-256-GCM sul server e revocabile in un clic). Prima di ogni generazione su capitoli lunghi o più fonti vedi la stima preventiva: con modelli moderni come GPT-4o mini o Gemini Flash riassumere un capitolo costa tipicamente meno di mezzo centesimo di euro."}},{"@type":"Question","name":"Dove vengono ospitati i miei libri e come tutelate la privacy in Italia e UE?","acceptedAnswer":{"@type":"Answer","text":"Tutti i database, i file caricati e i backup cifrati risiedono su server nell’Unione Europea nel pieno rispetto del GDPR (Reg. UE 2016/679) e del Codice Privacy italiano. Non vendiamo dati a terzi, non usiamo cookie pubblicitari e nessun altro utente può vedere i tuoi file."}},{"@type":"Question","name":"Funziona su iPad, Android, iPhone e quando sono in treno senza connessione?","acceptedAnswer":{"@type":"Answer","text":"Sì: Ancora è una Web App progressiva (PWA) installabile sulla schermata Home di iOS, iPadOS, Android, Windows, macOS e Linux. Le sessioni di ripasso FSRS e le annotazioni funzionano anche offline e si sincronizzano automaticamente appena torni in rete."}},{"@type":"Question","name":"I miei appunti restano bloccati dentro Ancora?","acceptedAnswer":{"@type":"Answer","text":"Mai. Con un clic esporti il Quaderno di ogni libro o dell’intero Progetto in formato Markdown (.md) pulito con citazioni e pagine, pronto per Obsidian, Notion o la stampa, oppure scarichi l’intero archivio ZIP con note e flashcard CSV."}}]}]</script>
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  
+  <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
+    Salta al contenuto principale
+  </a>
+  <header class="sticky top-0 z-30 border-b border-border bg-paper/95 backdrop-blur-md">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-3">
+      <a href="/" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-2.5 no-underline" aria-label="Ancora — Home">
+        <svg width="28" height="28" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+        <span class="font-reading text-2xl font-semibold text-ink tracking-tight">ancora</span>
+      </a>
+
+      <nav aria-label="Navigazione principale" class="hidden desktop:flex items-center gap-1">
+        <a href="#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Perché Ancora</a>
+        <a href="#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Progetti Multi-Fonte</a>
+        <a href="#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Come funziona</a>
+        <a href="#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Prezzi</a>
+        <a href="#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">FAQ</a>
+      </nav>
+
+      <div class="flex items-center gap-1.5">
+        <a
+          href="/en/"
+          data-testid="locale-switch"
+          title="Switch to English"
+          aria-label="EN — Switch to English"
+          class="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >EN</a>
+
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          aria-label="Cambia tema chiaro o scuro"
+          title="Cambia tema chiaro o scuro"
+          class="min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text hover:bg-surface-muted cursor-pointer transition-colors"
+        >
+          <svg class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+        </button>
+
+        <a
+          href="https://app.ancora.study/login"
+          data-app-path="/login"
+          data-testid="nav-signin-cta"
+          class="hidden sidebar:inline-flex min-h-touch px-3.5 items-center justify-center rounded-lg border border-border-strong bg-surface text-sm font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >Accedi</a>
+
+        <a
+          href="https://app.ancora.study/register"
+          data-app-path="/register"
+          data-testid="nav-register-cta"
+          class="min-h-touch px-4 inline-flex items-center justify-center rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline transition-colors"
+        >Inizia gratis</a>
+
+        <button
+          type="button"
+          data-testid="mobile-menu-toggle"
+          aria-expanded="false"
+          aria-controls="mobile-nav-drawer"
+          aria-label="Apri o chiudi il menu di navigazione"
+          class="desktop:hidden min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text cursor-pointer"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-nav-drawer" hidden class="desktop:hidden border-t border-border bg-surface px-4 py-3">
+      <div class="flex flex-col gap-1">
+        <a href="#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Perché Ancora</a>
+        <a href="#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Progetti Multi-Fonte</a>
+        <a href="#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Come funziona</a>
+        <a href="#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Prezzi</a>
+        <a href="#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">FAQ</a>
+        <a href="https://app.ancora.study/login" data-app-path="/login" class="sidebar:hidden min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">Accedi →</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="flex-grow">
+    <!-- HERO EDITORIALE -->
+    <section class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-12 pb-10 sidebar:pt-16 sidebar:pb-14 text-center flex flex-col items-center gap-6">
+      <span class="px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
+        Server nell’Unione Europea · PDF, EPUB, DOCX, Video e YouTube
+      </span>
+
+      <h1 class="m-0 font-reading text-3xl sidebar:text-5xl desktop:text-[54px] font-semibold leading-[1.15] tracking-tight text-text max-w-4xl">
+        Il libro resta al centro.
+        <span class="block text-ink mt-1">Tutto il tuo studio vive intorno.</span>
+      </h1>
+
+      <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted max-w-3xl">
+        Non l’ennesima chat che nasconde le fonti dietro un riassunto opaco: in Ancora leggi manuali da 200 MB, dispense e videolezioni in un unico Workspace a 3 colonne, incroci più sorgenti con citazioni cliccabili al rigo esatto e trasformi ciò che studi in memoria duratura con FSRS.
+      </p>
+
+      <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+        <a
+          href="https://app.ancora.study/register"
+          data-app-path="/register"
+          data-testid="hero-register-cta"
+          class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline shadow-raised transition-colors inline-flex items-center gap-2"
+        >Crea account gratuito <span aria-hidden="true">→</span></a>
+
+        <a
+          href="#workspace-demo"
+          data-testid="hero-demo-cta"
+          class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-base font-semibold text-text no-underline transition-colors inline-flex items-center gap-2"
+        >Prova il workspace qui sotto <span aria-hidden="true">↓</span></a>
+      </div>
+
+      <p class="m-0 text-xs text-text-muted">Piano Free incluso (2 GB documenti + 5 GB media) · Nessuna carta richiesta · Esportazione Markdown libera</p>
+    </section>
+
+    <!-- MOCKUP INTERATTIVO HTML/CSS DEL WORKSPACE A 3 COLONNE -->
+    
+  <section id="workspace-demo" aria-label="Anteprima interattiva del Workspace a 3 colonne di Ancora" class="max-w-6xl mx-auto px-4 sidebar:px-6 pb-16 sidebar:pb-24">
+    <!-- Tablist interattiva a 4 modalità (target >= 44x44 px) -->
+    <div role="tablist" aria-label="Modalità del workspace interattivo" class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-4 gap-2 mb-4">
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-projects"
+        data-demo-tab="projects"
+        data-testid="demo-tab-projects"
+        aria-selected="true"
+        aria-controls="demo-panel-projects"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-[#1F3A5F] text-white border-[#1F3A5F] dark:bg-[#8FB3E0] dark:text-[#121417] dark:border-[#8FB3E0]"
+      >1. Progetti Multi-Sorgente</button>
+
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-snip"
+        data-demo-tab="snip"
+        data-testid="demo-tab-snip"
+        aria-selected="false"
+        aria-controls="demo-panel-snip"
+        tabindex="-1"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+      >2. Ritaglio Formule ✂️</button>
+
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-studio"
+        data-demo-tab="studio"
+        data-testid="demo-tab-studio"
+        aria-selected="false"
+        aria-controls="demo-panel-studio"
+        tabindex="-1"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+      >3. Mappe &amp; Quiz AI</button>
+
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-fsrs"
+        data-demo-tab="fsrs"
+        data-testid="demo-tab-fsrs"
+        aria-selected="false"
+        aria-controls="demo-panel-fsrs"
+        tabindex="-1"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+      >4. Ripasso FSRS Offline</button>
+    </div>
+
+    <!-- Cornice realistica del Workspace a 3 colonne -->
+    <div class="rounded-2xl border border-border-strong bg-surface shadow-floating overflow-hidden">
+      <!-- Barra superiore del Progetto (fedele al vero ReaderPage) -->
+      <div class="min-h-[56px] px-4 py-2 bg-surface-muted border-b border-border flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-3.5 h-3.5 rounded-full bg-[#7CC47F] ring-2 ring-black/10 shrink-0" aria-hidden="true"></span>
+          <div class="min-w-0 flex flex-col gap-[2px]">
+            <div class="text-sm font-semibold text-text truncate flex items-center gap-1.5">
+              <span>Esame Algoritmi — Sessione Estiva</span>
+              <span class="text-xs text-text-muted" aria-hidden="true">✎</span>
+            </div>
+            <div id="demo-header-subtitle" class="text-xs text-text-muted truncate" data-sub-cormen="Introduction to Algorithms · Pag. 658 di 1312 · 50%" data-sub-slides="Slide Corso Grafi · Pag. 14 di 38 · 37%">
+              Introduction to Algorithms · Pag. 658 di 1312 · 50%
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 text-xs font-medium text-text-muted">
+          <span class="px-2.5 py-1 rounded-md border border-border bg-surface text-text">100%</span>
+          <span class="px-2.5 py-1 rounded-md border border-border bg-surface text-text">✂️</span>
+          <span class="px-2.5 py-1 rounded-md border border-border bg-surface text-text">Aa</span>
+          <span class="px-2.5 py-1 rounded-md bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] font-semibold">✨ AI</span>
+        </div>
+      </div>
+
+      <!-- PANNELLO 1: PROGETTI MULTI-SORGENTE -->
+      <div id="demo-panel-projects" role="tabpanel" aria-labelledby="demo-tab-projects" data-demo-panel="projects" class="grid grid-cols-1 desktop:grid-cols-12">
+        <!-- Colonna 1: Sorgenti (3) -->
+        <div class="desktop:col-span-3 border-b desktop:border-b-0 desktop:border-r border-border p-4 bg-surface flex flex-col gap-2.5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-text-muted">Sorgenti (3)</div>
+
+          <button
+            type="button"
+            data-demo-source="cormen"
+            data-testid="demo-source-cormen"
+            class="min-h-touch p-2.5 rounded-xl border border-ink bg-surface-muted text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold text-text truncate">✓ Introduction to Algorithms</span>
+              <span class="block text-[11px] text-text-muted">PDF · 1312 pag.</span>
+            </span>
+            <span data-active-pill="cormen" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-tint text-amber-text shrink-0">Attiva</span>
+          </button>
+
+          <button
+            type="button"
+            data-demo-source="slides"
+            data-testid="demo-source-slides"
+            class="min-h-touch p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold text-text truncate">✓ Slide Corso Grafi</span>
+              <span class="block text-[11px] text-text-muted">PDF · 38 pag.</span>
+            </span>
+            <span data-active-pill="slides" hidden class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-tint text-amber-text shrink-0">Attiva</span>
+          </button>
+
+          <div class="p-2.5 rounded-xl border border-border bg-surface flex items-center justify-between gap-2">
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold text-text truncate">✓ Lezione Dijkstra — Prof. Rossi</span>
+              <span class="block text-[11px] text-text-muted">YouTube · 42 min</span>
+            </span>
+          </div>
+
+          <div class="mt-auto pt-2 text-[11px] font-medium text-ink">
+            + Carica file o link al volo nel progetto
+          </div>
+        </div>
+
+        <!-- Colonna 2: Pagina PDF centrale -->
+        <div class="desktop:col-span-5 border-b desktop:border-b-0 desktop:border-r border-border p-5 bg-paper flex flex-col justify-between gap-4">
+          <div id="demo-doc-cormen" class="rounded-xl border border-border bg-surface p-5 shadow-card flex flex-col gap-3">
+            <div class="font-reading text-base font-semibold text-text">24.3 Algoritmo di Dijkstra su grafi pesati non negativi</div>
+            <p class="m-0 font-reading text-sm leading-relaxed text-text">L’algoritmo mantiene un insieme S di vertici i cui pesi dei cammini minimi dalla sorgente s sono già stati determinati definitivamente.</p>
+            <p class="m-0 font-reading text-sm leading-relaxed text-text">
+              <span class="hl-yellow">Ad ogni iterazione estrae il vertice u ∈ V − S con stima minima d[u] tramite una coda di priorità e rilassa tutti gli archi uscenti (u, v):</span>
+            </p>
+            <div class="p-3 rounded-lg bg-surface-muted border border-border font-mono text-xs text-text">
+              se d[v] &gt; d[u] + w(u, v)  ⇒  aggiorna d[v] ← d[u] + w(u, v)
+            </div>
+          </div>
+
+          <div id="demo-doc-slides" hidden class="rounded-xl border border-border bg-surface p-5 shadow-card flex flex-col gap-3">
+            <div class="font-reading text-base font-semibold text-text">Slide 14 — Implementazione pratica con Heap Binario vs Fibonacci</div>
+            <p class="m-0 font-reading text-sm leading-relaxed text-text">
+              <span class="hl-green">Nelle prove scritte d’esame utilizziamo sempre lo Heap Binario: ogni operazione Decrease-Key richiede O(log V) e il costo complessivo risulta O((V + E) log V).</span>
+            </p>
+            <p class="m-0 font-reading text-sm leading-relaxed text-text">Attenzione: in presenza anche di un solo arco con peso negativo, l’invariante golosa diamentralmente cade; occorre passare a Bellman-Ford.</p>
+          </div>
+
+          <div class="flex items-center justify-between text-xs text-text-muted pt-1">
+            <span id="demo-cross-toast" class="font-medium text-ink" data-toast-slides="Salto incrociato: aperto «Slide Corso Grafi» a pag. 14" data-toast-cormen="Salto incrociato: aperto «Introduction to Algorithms» a pag. 658">Clicca una citazione per vedere il salto automatico tra libri senza chiudere il Tutor!</span>
+            <span class="px-2 py-1 rounded-md border border-border bg-surface font-medium text-text shrink-0">[📄] [▤]</span>
+          </div>
+        </div>
+
+        <!-- Colonna 3: Tutor Multi-Sorgente con citazioni cliccabili -->
+        <div class="desktop:col-span-4 p-4 bg-surface flex flex-col gap-3">
+          <div class="px-2.5 py-1.5 rounded-lg bg-amber-tint text-amber-text text-xs font-semibold">
+            Contesto: Sorgenti [✓] (3) · Manuale + Slide + Video
+          </div>
+          <div class="p-3 rounded-xl bg-surface-muted text-xs font-medium text-text">
+            «Quale coda di priorità devo usare all’esame scritto e perché?»
+          </div>
+          <div class="text-xs leading-relaxed text-text flex flex-col gap-2">
+            <p class="m-0">Il manuale generale analizza il limite teorico con Heap di Fibonacci, ma le slide del corso specificano chiaramente la convenzione d’esame:</p>
+            <ul class="m-0 pl-4 flex flex-col gap-1.5">
+              <li>Usa lo Heap Binario con complessità totale O((V + E) log V) e aggiornamento Decrease-Key in O(log V)</li>
+              <li>Verifica sempre prima l’assenza di archi negativi: altrimenti Dijkstra produce distanze errate</li>
+            </ul>
+          </div>
+          <div class="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              data-demo-jump="slides"
+              data-testid="demo-cite-slides"
+              class="min-h-touch px-3 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs font-semibold text-ink text-left cursor-pointer transition-colors"
+            >📖 Slide Corso Grafi · p. 14 ↗</button>
+            <button
+              type="button"
+              data-demo-jump="cormen"
+              data-testid="demo-cite-cormen"
+              class="min-h-touch px-3 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs font-semibold text-ink text-left cursor-pointer transition-colors"
+            >📘 Introduction to Algorithms · p. 658 ↗</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANNELLO 2: RITAGLIO FORMULE ✂️ & TUTOR MATEMATICO -->
+      <div id="demo-panel-snip" role="tabpanel" aria-labelledby="demo-tab-snip" data-demo-panel="snip" hidden class="grid grid-cols-1 desktop:grid-cols-12">
+        <div class="desktop:col-span-7 border-b desktop:border-b-0 desktop:border-r border-border p-6 bg-paper flex flex-col gap-4">
+          <div class="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">
+            ✂️ Ritaglio matematico ✂️ inviato al Tutor visivo
+          </div>
+          <div class="rounded-xl border border-border bg-surface p-6 shadow-card flex flex-col gap-4">
+            <div class="font-reading text-base font-semibold text-text">4.5 Il Teorema Master per le ricorrenze divide-et-impera</div>
+            <div class="p-4 rounded-xl border-2 border-dashed border-[#F2B544] bg-amber-tint/40 flex flex-col gap-1.5">
+              <span class="text-[11px] font-semibold uppercase tracking-wide text-amber-text">Area ritagliata a pag. 97</span>
+              <div class="font-reading text-xl font-semibold text-text">T(n) = 2 T(n / 2) + Θ(n log n)</div>
+            </div>
+          </div>
+        </div>
+        <div class="desktop:col-span-5 p-6 bg-surface flex flex-col justify-between gap-4">
+          <div class="flex flex-col gap-2.5">
+            <div class="text-sm font-semibold text-text">Spiegazione passo-passo della formula ritagliata</div>
+            <p class="m-0 text-xs leading-relaxed text-text p-2.5 rounded-lg bg-surface-muted">1. Confrontiamo f(n) = n log n con n^(log_b a) = n^(log_2 2) = n¹.</p>
+            <p class="m-0 text-xs leading-relaxed text-text p-2.5 rounded-lg bg-surface-muted">2. Poiché f(n) = Θ(n¹ · log¹ n), ricadiamo nella versione estesa del Caso 2 del Teorema Master (k = 1).</p>
+            <p class="m-0 text-xs leading-relaxed font-semibold text-ink p-2.5 rounded-lg bg-paper border border-border">3. Soluzione asintotica chiusa: T(n) = Θ(n log² n).</p>
+          </div>
+          <div class="px-3 py-2 rounded-lg bg-amber-tint text-amber-text text-xs font-semibold">
+            ✓ Salvato nel Quaderno con miniatura e link [p. 97 ↗]
+          </div>
+        </div>
+      </div>
+
+      <!-- PANNELLO 3: MAPPE CONCETTUALI & MINI-QUIZ INTERATTIVO -->
+      <div id="demo-panel-studio" role="tabpanel" aria-labelledby="demo-tab-studio" data-demo-panel="studio" hidden class="grid grid-cols-1 desktop:grid-cols-12">
+        <div class="desktop:col-span-6 border-b desktop:border-b-0 desktop:border-r border-border p-6 bg-paper flex flex-col gap-4">
+          <div class="px-3 py-1.5 rounded-lg bg-amber-tint text-amber-text text-xs font-semibold self-start">
+            Ambito controllato: Sorgenti [✓] (3) · ~1.840 parole · stima ~$0.003 USD
+          </div>
+          <div class="text-sm font-semibold text-text">Mappa concettuale multi-sorgente</div>
+          <div class="rounded-xl border border-border bg-surface p-4 flex flex-col gap-2.5 text-xs">
+            <div class="px-3 py-2 rounded-lg bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] font-semibold self-start">
+              Cammini Minimi da Sorgente Singola
+            </div>
+            <div class="pl-5 border-l-2 border-border-strong flex flex-col gap-2">
+              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
+                ├─ Pesi w(u,v) ≥ 0 → <strong>Dijkstra + Heap Binario</strong> · O((V + E) log V) [Slide · p. 14]
+              </div>
+              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
+                ├─ Limite teorico → <strong>Heap di Fibonacci</strong> · O(V log V + E) [Manuale · p. 662]
+              </div>
+              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
+                └─ Pesi negativi ammessi → <strong>Bellman-Ford</strong> · O(V · E) [Manuale · p. 651]
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="desktop:col-span-6 p-6 bg-surface flex flex-col gap-3">
+          <div class="text-sm font-semibold text-text">Mini-quiz di autovalutazione (clicca una risposta)</div>
+          <p class="m-0 text-xs font-medium text-text">Perché Dijkstra fallisce se esiste un arco (u, v) con peso negativo?</p>
+          <div class="flex flex-col gap-2">
+            <button type="button" data-quiz-option="wrong" class="min-h-touch px-3.5 py-2 rounded-lg border border-border bg-paper hover:bg-surface-muted text-xs text-left text-text cursor-pointer transition-colors">
+              A. Perché la coda di priorità va in ciclo infinito sugli archi uscenti
+            </button>
+            <button type="button" data-quiz-option="correct" data-testid="demo-quiz-correct" class="min-h-touch px-3.5 py-2 rounded-lg border border-border bg-paper hover:bg-surface-muted text-xs text-left text-text cursor-pointer transition-colors">
+              B. Perché assume che aggiungere archi futuri non possa mai ridurre un cammino già chiuso in S
+            </button>
+            <button type="button" data-quiz-option="wrong" class="min-h-touch px-3.5 py-2 rounded-lg border border-border bg-paper hover:bg-surface-muted text-xs text-left text-text cursor-pointer transition-colors">
+              C. Perché richiede che il grafo sia aciclico orientato (DAG)
+            </button>
+          </div>
+          <div
+            id="demo-quiz-feedback"
+            hidden
+            data-msg-wrong="Non esatto: riprova osservando l’invariante dell’insieme S a pag. 658."
+            data-msg-right="Esatto! L’invariante golosa assume pesi w(u,v) ≥ 0. Fonte verificata: [Manuale · p. 658 ↗] e [Slide · p. 14 ↗]."
+            class="p-3 rounded-lg border border-border bg-surface-muted text-xs font-semibold text-text"
+          ></div>
+        </div>
+      </div>
+
+      <!-- PANNELLO 4: RIPASSO FSRS ANCHE OFFLINE -->
+      <div id="demo-panel-fsrs" role="tabpanel" aria-labelledby="demo-tab-fsrs" data-demo-panel="fsrs" hidden class="p-6 bg-paper">
+        <div class="max-w-2xl mx-auto rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Sessione FSRS · 4 minuti stimati · Funziona anche offline</span>
+            <span class="text-xs text-text-muted">Progetto: Esame Algoritmi · Da «Slide Corso Grafi»</span>
+          </div>
+
+          <div class="p-4 rounded-xl bg-surface-muted border border-border font-reading text-base leading-relaxed text-text">
+            Qual è la complessità di Dijkstra con {{Heap Binario}} su lista di adiacenza e quale vincolo sui pesi richiede?
+          </div>
+
+          <div id="demo-fsrs-answer" hidden class="p-4 rounded-xl border border-ink bg-paper text-sm leading-relaxed text-text flex flex-col gap-2">
+            <div class="font-semibold text-ink">Complessità O((V + E) log V), purché tutti i pesi degli archi siano non negativi: w(u, v) ≥ 0.</div>
+            <div class="text-xs font-semibold text-text-muted">📖 Apri nel libro · pag. 14 ↗</div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              id="demo-fsrs-toggle"
+              data-testid="demo-fsrs-toggle"
+              data-label-show="Mostra risposta"
+              data-label-hide="Nascondi risposta"
+              class="min-h-touch px-4 rounded-lg bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold cursor-pointer"
+            >Mostra risposta</button>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2.5 py-1.5 rounded-lg border border-border bg-surface-muted text-xs font-medium text-text">Ripeti · 10m</span><span class="px-2.5 py-1.5 rounded-lg border border-border bg-surface-muted text-xs font-medium text-text">Difficile · 2g</span><span class="px-2.5 py-1.5 rounded-lg border border-border bg-surface-muted text-xs font-medium text-text">Bene · 6g</span><span class="px-2.5 py-1.5 rounded-lg border border-border bg-surface-muted text-xs font-medium text-text">Facile · 15g</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+    <!-- PERCHÉ ANCORA È DIVERSA (6 CARD EDITORIALI) -->
+    <section id="differenza" class="border-t border-divider bg-surface py-16 sidebar:py-24">
+      <div class="max-w-6xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="max-w-3xl flex flex-col gap-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Oltre i lettori passivi e le chat opache</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text leading-tight">Perché Ancora è diversa da NotebookLM, ChatGPT e dai normali lettori PDF</h2>
+          <p class="m-0 text-base text-text-muted leading-relaxed">Studiare per un esame universitario o una ricerca non significa farsi fare un riassunto generico, ma padroneggiare le pagine vere dei tuoi testi.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-3 gap-5">
+          
+            <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-3">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Lettura istantanea</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">PDF da 200 MB aperti subito, in pagina singola o scorrimento continuo</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Grazie allo streaming HTTP Range e alla virtualizzazione delle pagine, apri tomi universitari in meno di due secondi su PC, tablet e smartphone, ritrovando sempre il rigo esatto.</p>
+            </article>
+            <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-3">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Progetti Multi-Sorgente</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Manuale, slide del docente e videolezioni nello stesso tavolo di lavoro</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Cambi libro a sinistra con un clic senza mai smontare il Tutor o il Quaderno a destra. Le citazioni incrociate aprono da sole il documento citato alla pagina o al minuto giusto.</p>
+            </article>
+            <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-3">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Zero allucinazioni fuori contesto</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Decidi tu al millimetro cosa legge l’intelligenza artificiale</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Pagina corrente, capitolo, intervallo di pagine, sole sottolineature o sorgenti spuntate [✓] del progetto: vedi numero di parole e costo stimato prima di generare.</p>
+            </article>
+            <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-3">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">STEM &amp; Formule</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Mirino di ritaglio ✂️ per equazioni, grafici e tabelle complesse</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Quando il testo di un PDF scientifico non basta, ritagli un rettangolo attorno a una dimostrazione o a un circuito e ottieni spiegazioni nitide passo-passo in simboli matematici.</p>
+            </article>
+            <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-3">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Video &amp; Audio sincronizzati</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Trascrizioni cliccabili parola per parola e modalità solo-audio leggera</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Importa lezioni MP4/MP3 o link YouTube, salta al secondo esatto dalla trascrizione, sottolinea il parlato come fosse un libro e ascolta in Opus 48 kbps anche sotto rete mobile debole.</p>
+            </article>
+            <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-3">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Memoria FSRS scientifica</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Dal passaggio evidenziato alla flashcard programmata in 2 tocchi</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">L’algoritmo FSRS (Free Spaced Repetition Scheduler) calcola il momento ideale prima che tu dimentichi. Ripassi in coda anche in treno senza rete e torni sempre alla pagina originale.</p>
+            </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- IL FLUSSO DI STUDIO IN 4 PASSI -->
+    <section id="flusso" class="border-t border-divider bg-paper py-16 sidebar:py-24">
+      <div class="max-w-6xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="max-w-3xl flex flex-col gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Il metodo completo</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text leading-tight">Dal primo capitolo letto al giorno dell’esame, senza cambiare 5 app</h2>
+        </div>
+
+        <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-4 gap-5">
+          
+            <div class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col gap-3">
+              <span class="font-reading text-2xl font-semibold text-ink">01</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">Raccogli le tue fonti</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Carica PDF, EPUB, DOCX, audio, video o link YouTube nella Libreria — oppure importali direttamente al volo dentro un nuovo Progetto d’esame.</p>
+            </div>
+            <div class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col gap-3">
+              <span class="font-reading text-2xl font-semibold text-ink">02</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">Leggi, sottolinea e traduci</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Evidenzia in 4 colori pastello, scrivi note a margine, traduci passaggi in un tocco e ritaglia formule o schemi senza mai perdere la concentrazione.</p>
+            </div>
+            <div class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col gap-3">
+              <span class="font-reading text-2xl font-semibold text-ink">03</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">Sintetizza e mettiti alla prova</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Genera riassunti strutturati, mappe concettuali navigabili, mazzi di flashcard e mini-quiz d’esame ancorati alle pagine reali con link [p. X ↗].</p>
+            </div>
+            <div class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col gap-3">
+              <span class="font-reading text-2xl font-semibold text-ink">04</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">Fissa nella memoria ed esporta</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Completa la sessione giornaliera FSRS da 5 minuti su telefono o PC ed esporta quando vuoi l’intero Quaderno del libro o del progetto in Markdown (.md) pulito.</p>
+            </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRIVACY UE, BYOK & PORTABILITÀ MARKDOWN -->
+    <section id="privacy-byok" class="border-t border-divider bg-surface py-16 sidebar:py-24">
+      <div class="max-w-6xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="max-w-3xl flex flex-col gap-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Privacy europea &amp; trasparenza totale</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text leading-tight">I tuoi libri, i tuoi appunti e le tue chiavi restano sotto il tuo controllo</h2>
+          <p class="m-0 text-base text-text-muted leading-relaxed">Ancora nasce in Italia con un principio semplice: nessun lock-in sui tuoi appunti, nessuna profilazione pubblicitaria e costi AI trasparenti al centesimo.</p>
+        </div>
+
+        <div class="grid grid-cols-1 desktop:grid-cols-3 gap-5">
+          
+            <div class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">Infrastruttura nell’Unione Europea e conformità GDPR</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Database, file di studio e backup cifrati risiedono su server nell’Unione Europea. Ogni utente accede esclusivamente alla propria libreria tramite URL firmati temporanei.</p>
+            </div>
+            <div class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">Chiave AI personale (BYOK) cifrata AES-256-GCM</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Colleghi la tua chiave OpenRouter, OpenAI o Anthropic: paghi solo il consumo vivo del provider (spesso pochi millesimi di euro a capitolo), senza abbonamenti AI gonfiati.</p>
+            </div>
+            <div class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">Portabilità aperta in Markdown (.md) e archivio ZIP</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">Scarichi in qualsiasi istante sottolineature, note e sintesi in Markdown ordinato per capitolo o per Progetto (perfetto per Obsidian e Notion), oltre all’export completo GDPR.</p>
+            </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PIANI E PREZZI (OPZIONE 1: PIANO FREE APERTO + PRO IN ARRIVO) -->
+    <section id="prezzi" class="border-t border-divider bg-paper py-16 sidebar:py-24">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="text-center max-w-2xl mx-auto flex flex-col gap-2.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Semplice e onesto</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text">Inizia gratis oggi, con tutti gli strumenti di studio sbloccati</h2>
+          <p class="m-0 text-base text-text-muted">Nessun periodo di prova che blocca i tuoi appunti dopo 7 giorni: il piano Free è completo per studiare davvero.</p>
+        </div>
+
+        <div class="grid grid-cols-1 desktop:grid-cols-2 gap-6 items-stretch">
+          <!-- Piano Free -->
+          <div class="rounded-2xl border-2 border-ink bg-surface p-7 shadow-card flex flex-col justify-between gap-6">
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="m-0 font-reading text-2xl font-semibold text-text">Piano Free</h3>
+                <span class="px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Disponibile subito</span>
+              </div>
+              <div class="flex items-baseline gap-2">
+                <span class="font-reading text-4xl font-semibold text-text">0 €</span>
+                <span class="text-xs text-text-muted">per sempre · nessuna carta richiesta</span>
+              </div>
+              <p class="m-0 text-sm text-text-muted">Tutto il workspace di lettura, Progetti multi-sorgente, FSRS e AI con chiave propria (BYOK).</p>
+              <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-2">
+                <li class="text-sm text-text flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>2 GB per libri e documenti (fino a 200 MB per singolo file PDF/EPUB/DOCX)</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>5 GB per videolezioni e audio (fino a 2 ore per file) + link YouTube</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Progetti di studio multi-sorgente, sottolineature e Quaderno illimitati</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Studio AI, Tutor matematico ✂️ e trascrizioni con la tua chiave API (BYOK)</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Ripasso programmato FSRS anche offline su smartphone, tablet e PC</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Esportazione Markdown (.md) e archivio completo dati ZIP sempre inclusi</span></li>
+              </ul>
+            </div>
+
+            <a
+              href="https://app.ancora.study/register"
+              data-app-path="/register"
+              data-testid="pricing-free-cta"
+              class="min-h-touch px-5 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-center text-sm font-semibold no-underline transition-colors inline-flex items-center justify-center"
+            >Crea il tuo account gratis →</a>
+          </div>
+
+          <!-- Piano Pro (In arrivo) -->
+          <div class="rounded-2xl border border-border-strong bg-surface-muted p-7 flex flex-col justify-between gap-6">
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="m-0 font-reading text-2xl font-semibold text-text">Piano Pro</h3>
+                <span class="px-3 py-1 rounded-full border border-border-strong bg-surface text-xs font-semibold text-text">In arrivo</span>
+              </div>
+              <div class="flex items-baseline gap-2">
+                <span class="font-reading text-3xl font-semibold text-text">Prossimamente</span>
+              </div>
+              <span class="text-xs text-text-muted -mt-2">pensato per corsi intensivi e archivi ampi</span>
+              <p class="m-0 text-sm text-text-muted">Più spazio cloud per intere lauree e dottorati, con crediti AI opzionali già pronti all’uso.</p>
+              <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-2">
+                <li class="text-sm text-text flex items-start gap-2"><span class="text-ink font-bold shrink-0" aria-hidden="true">•</span><span>30 GB per libri, manuali e pubblicazioni scientifiche</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-ink font-bold shrink-0" aria-hidden="true">•</span><span>50 GB per videolezioni registrate e corsi completi</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-ink font-bold shrink-0" aria-hidden="true">•</span><span>Quota AI e trascrizioni opzionale inclusa (senza dover creare chiavi API)</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-ink font-bold shrink-0" aria-hidden="true">•</span><span>Piena compatibilità continua anche con le tue chiavi personali BYOK</span></li><li class="text-sm text-text flex items-start gap-2"><span class="text-ink font-bold shrink-0" aria-hidden="true">•</span><span>Nessun vincolo: se torni a Free i tuoi appunti e flashcard restano esportabili</span></li>
+              </ul>
+            </div>
+
+            <a
+              href="https://app.ancora.study/register"
+              data-app-path="/register"
+              class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-paper text-center text-sm font-semibold text-text no-underline transition-colors inline-flex items-center justify-center"
+            >Inizia ora col Piano Free</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="border-t border-divider bg-surface py-16 sidebar:py-24">
+      <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
+        <div class="flex flex-col gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Domande frequenti</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text">Tutto quello che serve sapere prima di iniziare</h2>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          
+            <details class="rounded-xl border border-border bg-paper overflow-hidden">
+              <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+                <span>Cosa cambia concretamente rispetto a ChatGPT o NotebookLM?</span>
+                <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+              </summary>
+              <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+                In ChatGPT o NotebookLM carichi file in una scatola nera e parli con una chat separata dal testo. In Ancora il libro o la lezione video sono aperti davanti a te al centro dello schermo: sottolinei, scorri, cambi fonte nel Progetto, vedi esattamente quale pagina viene letta dall’AI, salti tra documenti con citazioni verificabili e trasformi subito i concetti in flashcard FSRS.
+              </div>
+            </details>
+            <details class="rounded-xl border border-border bg-paper overflow-hidden">
+              <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+                <span>Posso usare Ancora gratis anche senza collegare una chiave AI?</span>
+                <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+              </summary>
+              <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+                Assolutamente sì. Lettori PDF/EPUB/DOCX, player video/audio con sottotitoli .srt/.vtt, Progetti multi-sorgente, ricerca full-text, sottolineature, note, creazione manuale di flashcard, algoritmo di ripasso FSRS offline ed esportazione Markdown funzionano al 100% gratuitamente senza alcuna chiave API.
+              </div>
+            </details>
+            <details class="rounded-xl border border-border bg-paper overflow-hidden">
+              <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+                <span>Come funziona la modalità BYOK (chiave propria) e quanto si spende?</span>
+                <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+              </summary>
+              <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+                Nel Profilo puoi incollare una chiave personale di OpenRouter, OpenAI o Anthropic (custodita cifrata AES-256-GCM sul server e revocabile in un clic). Prima di ogni generazione su capitoli lunghi o più fonti vedi la stima preventiva: con modelli moderni come GPT-4o mini o Gemini Flash riassumere un capitolo costa tipicamente meno di mezzo centesimo di euro.
+              </div>
+            </details>
+            <details class="rounded-xl border border-border bg-paper overflow-hidden">
+              <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+                <span>Dove vengono ospitati i miei libri e come tutelate la privacy in Italia e UE?</span>
+                <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+              </summary>
+              <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+                Tutti i database, i file caricati e i backup cifrati risiedono su server nell’Unione Europea nel pieno rispetto del GDPR (Reg. UE 2016/679) e del Codice Privacy italiano. Non vendiamo dati a terzi, non usiamo cookie pubblicitari e nessun altro utente può vedere i tuoi file.
+              </div>
+            </details>
+            <details class="rounded-xl border border-border bg-paper overflow-hidden">
+              <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+                <span>Funziona su iPad, Android, iPhone e quando sono in treno senza connessione?</span>
+                <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+              </summary>
+              <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+                Sì: Ancora è una Web App progressiva (PWA) installabile sulla schermata Home di iOS, iPadOS, Android, Windows, macOS e Linux. Le sessioni di ripasso FSRS e le annotazioni funzionano anche offline e si sincronizzano automaticamente appena torni in rete.
+              </div>
+            </details>
+            <details class="rounded-xl border border-border bg-paper overflow-hidden">
+              <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+                <span>I miei appunti restano bloccati dentro Ancora?</span>
+                <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+              </summary>
+              <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+                Mai. Con un clic esporti il Quaderno di ogni libro o dell’intero Progetto in formato Markdown (.md) pulito con citazioni e pagine, pronto per Obsidian, Notion o la stampa, oppure scarichi l’intero archivio ZIP con note e flashcard CSV.
+              </div>
+            </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA FINALE -->
+    <section class="border-t border-divider bg-paper py-16 sidebar:py-20">
+      <div class="max-w-4xl mx-auto px-4 sidebar:px-6 text-center flex flex-col items-center gap-5">
+        <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text max-w-2xl">Metti ordine tra libri, slide e lezioni già da oggi.</h2>
+        <p class="m-0 text-base text-text-muted max-w-xl">Apri il tuo primo progetto di studio in meno di un minuto su app.ancora.study — gratuito, privato ed europeo.</p>
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <a
+            href="https://app.ancora.study/register"
+            data-app-path="/register"
+            class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline inline-flex items-center"
+          >Inizia gratis su Ancora →</a>
+          <a
+            href="https://app.ancora.study/login"
+            data-app-path="/login"
+            class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-sm font-semibold text-text no-underline inline-flex items-center"
+          >Hai già un account? Accedi</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  
+  <footer class="border-t border-border bg-surface-muted">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-12 grid grid-cols-1 sidebar:grid-cols-12 gap-8">
+      <div class="sidebar:col-span-5 flex flex-col gap-3">
+        <a href="/" class="min-h-touch self-start inline-flex items-center gap-2.5 no-underline">
+          <svg width="26" height="26" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+          <span class="font-reading text-2xl font-semibold text-ink">ancora</span>
+        </a>
+        <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">Il libro al centro. Leggi, collega le fonti, ricorda nel tempo.</p>
+        <p class="m-0 text-xs text-text-muted">© 2026 Ancora (ancora.study). Server nell’Unione Europea.</p>
+      </div>
+
+      <div class="sidebar:col-span-4 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Privacy &amp; Note legali (Italia / UE)</div>
+        <a href="/privacy.html" data-testid="footer-privacy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Informativa Privacy (GDPR)</a>
+        <a href="/cookie-policy.html" data-testid="footer-cookie-policy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Cookie Policy</a>
+        <a href="/terms.html" data-testid="footer-terms-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Termini d’uso</a>
+        <button
+          type="button"
+          data-open-cookie-prefs="true"
+          data-testid="footer-cookie-preferences"
+          class="min-h-touch self-start inline-flex items-center bg-transparent border-0 p-0 text-sm font-semibold text-ink hover:underline cursor-pointer"
+        >Preferenze cookie</button>
+      </div>
+
+      <div class="sidebar:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Contatti</div>
+        <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
+        <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
+        <a href="/en/" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Switch to English (EN)</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Banner Cookie & Privacy conforme alle Linee Guida del Garante Privacy italiano (10 giugno 2021):
+       - Pari evidenza grafica tra «Rifiuta» e «Accetta tutti»
+       - Pulsante ✕ in alto a destra che mantiene le impostazioni di default (= solo tecnici necessari)
+       - Pannello granulare «Personalizza» e blocco preventivo di qualsiasi script statistico -->
+  <aside
+    id="cookie-banner"
+    data-testid="cookie-banner"
+    aria-label="Informativa sui cookie e preferenze privacy"
+    hidden
+    class="fixed bottom-0 inset-x-0 z-50 p-3 sidebar:p-4 pointer-events-none"
+  >
+    <div class="max-w-4xl mx-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-4 sidebar:p-6 pointer-events-auto flex flex-col gap-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex flex-col gap-1.5">
+          <h2 class="m-0 font-reading text-lg font-semibold text-text">Informativa sull’uso dei cookie e scelte di privacy</h2>
+          <p class="m-0 text-xs sidebar:text-sm leading-relaxed text-text-muted">
+            Sul sito pubblico <strong>ancora.study</strong> utilizziamo strumenti tecnici strettamente necessari per memorizzare la tua scelta e il tema grafico, e — <strong>solo previo tuo consenso</strong> — statistiche aggregate anonime ospitate in UE (Umami, senza cookie pubblicitari né profilazione). Chiudendo questo banner con la <strong>✕</strong> o scegliendo <strong>«Rifiuta»</strong> continuerai la navigazione esclusivamente con gli strumenti tecnici necessari. Per tutti i dettagli consulta l’<a href="/privacy.html" data-inline-link="true" class="underline font-semibold text-ink">Informativa Privacy</a> e la <a href="/cookie-policy.html" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          id="cookie-close-x"
+          data-testid="cookie-close-x"
+          aria-label="Chiudi e continua solo con i cookie tecnici strettamente necessari"
+          title="Chiudi e continua solo con i cookie tecnici strettamente necessari"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-surface-muted text-text hover:bg-paper cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+
+      <!-- Pannello granulare espandibile «Personalizza» -->
+      <div id="cookie-customize-panel" data-testid="cookie-customize-panel" hidden class="rounded-xl border border-border bg-paper p-4 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 pb-3 border-b border-divider">
+          <div class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Strumenti tecnici strettamente necessari</span>
+            <span class="text-xs text-text-muted leading-relaxed">Indispensabili per ricordare questa preferenza sui cookie, la lingua/tema scelti e, sull’applicazione app.ancora.study, mantenere l’accesso sicuro (sessione e protezione CSRF). Non richiedono consenso ai sensi dell’art. 122 D.Lgs. 196/2003.</span>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-surface-muted border border-border text-xs font-semibold text-text shrink-0">
+            Sempre attivi
+          </span>
+        </div>
+
+        <label for="cookie-analytics-checkbox" class="flex items-start justify-between gap-3 cursor-pointer">
+          <span class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Misurazione statistica aggregata (Umami self-hosted in UE)</span>
+            <span class="text-xs text-text-muted leading-relaxed">Ci aiuta a capire in forma aggregata quali sezioni della pagina vengono lette, senza cookie di terze parti e senza mai tracciarti su altri siti.</span>
+          </span>
+          <span class="min-h-touch min-w-touch inline-flex items-center justify-center shrink-0">
+            <input
+              id="cookie-analytics-checkbox"
+              data-testid="cookie-analytics-checkbox"
+              type="checkbox"
+              class="w-5 h-5 accent-[#1F3A5F] cursor-pointer"
+            />
+          </span>
+        </label>
+      </div>
+
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti -->
+      <div class="flex flex-wrap items-center justify-end gap-2.5">
+        <button
+          type="button"
+          id="cookie-customize-btn"
+          data-testid="cookie-customize-btn"
+          aria-expanded="false"
+          aria-controls="cookie-customize-panel"
+          class="min-h-touch px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors mr-auto"
+        >Personalizza</button>
+
+        <button
+          type="button"
+          id="cookie-save-prefs-btn"
+          data-testid="cookie-save-prefs-btn"
+          hidden
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+        >Salva le mie scelte</button>
+
+        <button
+          type="button"
+          id="cookie-reject-btn"
+          data-testid="cookie-reject-btn"
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+        >Rifiuta</button>
+
+        <button
+          type="button"
+          id="cookie-accept-btn"
+          data-testid="cookie-accept-btn"
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors"
+        >Accetta tutti</button>
+      </div>
+    </div>
+  </aside>
+
+  <div
+    id="cookie-toast"
+    data-testid="cookie-toast"
+    role="status"
+    aria-live="polite"
+    hidden
+    data-saved-msg="Preferenze privacy salvate correttamente."
+    class="fixed bottom-4 right-4 z-40 px-4 py-2.5 rounded-xl bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold shadow-raised"
+  >Preferenze privacy salvate correttamente.</div>
+</body>
+</html>

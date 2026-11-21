@@ -1,0 +1,1004 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { LANDING_COPY } from '../src/i18n/landingCopy.mjs';
+import { LEGAL_COPY } from '../src/i18n/legalCopy.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const rootDir = resolve(__dirname, '..');
+
+const defaultAppUrl = (process.env.VITE_APP_URL || 'https://app.ancora.study').replace(/\/+$/, '');
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderLogoSvg(size = 28) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>`;
+}
+
+function renderHead({
+  lang,
+  title,
+  description,
+  canonical,
+  itHref,
+  enHref,
+  ogLocale,
+  jsonLd = null,
+}) {
+  const themeBootScript = `(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();`;
+  return `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(title)}</title>
+  <meta name="description" content="${escapeHtml(description)}" />
+  <link rel="canonical" href="${canonical}" />
+  <link rel="alternate" hreflang="it" href="https://ancora.study${itHref}" />
+  <link rel="alternate" hreflang="en" href="https://ancora.study${enHref}" />
+  <link rel="alternate" hreflang="x-default" href="https://ancora.study${itHref}" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Ancora" />
+  <meta property="og:locale" content="${ogLocale}" />
+  <meta property="og:title" content="${escapeHtml(title)}" />
+  <meta property="og:description" content="${escapeHtml(description)}" />
+  <meta property="og:url" content="${canonical}" />
+  <meta property="og:image" content="https://ancora.study/og-cover.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${escapeHtml(title)}" />
+  <meta name="twitter:description" content="${escapeHtml(description)}" />
+  <meta name="twitter:image" content="https://ancora.study/og-cover.svg" />
+  <script>${themeBootScript}</script>
+  ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>` : ''}
+  <script type="module" src="/src/main.ts"></script>
+</head>`;
+}
+
+function renderNavbar(c, localeSwitchHref, isHome = true) {
+  const prefix = isHome ? '' : c.paths.home;
+  return `
+  <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
+    ${escapeHtml(c.nav.skipToContent)}
+  </a>
+  <header class="sticky top-0 z-30 border-b border-border bg-paper/95 backdrop-blur-md">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-3">
+      <a href="${c.paths.home}" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-2.5 no-underline" aria-label="Ancora — Home">
+        ${renderLogoSvg(28)}
+        <span class="font-reading text-2xl font-semibold text-ink tracking-tight">ancora</span>
+      </a>
+
+      <nav aria-label="${escapeHtml(c.nav.ariaLabel)}" class="hidden desktop:flex items-center gap-1">
+        <a href="${prefix}#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.difference)}</a>
+        <a href="${prefix}#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.projects)}</a>
+        <a href="${prefix}#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.workflow)}</a>
+        <a href="${prefix}#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.pricing)}</a>
+        <a href="${prefix}#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.faq)}</a>
+      </nav>
+
+      <div class="flex items-center gap-1.5">
+        <a
+          href="${localeSwitchHref}"
+          data-testid="locale-switch"
+          title="${escapeHtml(c.localeSwitchTitle)}"
+          aria-label="${escapeHtml(c.localeSwitchLabel)} — ${escapeHtml(c.localeSwitchTitle)}"
+          class="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >${escapeHtml(c.localeSwitchLabel)}</a>
+
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          aria-label="${escapeHtml(c.nav.themeToggleAria)}"
+          title="${escapeHtml(c.nav.themeToggleAria)}"
+          class="min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text hover:bg-surface-muted cursor-pointer transition-colors"
+        >
+          <svg class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+        </button>
+
+        <a
+          href="${defaultAppUrl}/login"
+          data-app-path="/login"
+          data-testid="nav-signin-cta"
+          class="hidden sidebar:inline-flex min-h-touch px-3.5 items-center justify-center rounded-lg border border-border-strong bg-surface text-sm font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >${escapeHtml(c.nav.signIn)}</a>
+
+        <a
+          href="${defaultAppUrl}/register"
+          data-app-path="/register"
+          data-testid="nav-register-cta"
+          class="min-h-touch px-4 inline-flex items-center justify-center rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline transition-colors"
+        >${escapeHtml(c.nav.startFree)}</a>
+
+        <button
+          type="button"
+          data-testid="mobile-menu-toggle"
+          aria-expanded="false"
+          aria-controls="mobile-nav-drawer"
+          aria-label="${escapeHtml(c.nav.mobileMenuAria)}"
+          class="desktop:hidden min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text cursor-pointer"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-nav-drawer" hidden class="desktop:hidden border-t border-border bg-surface px-4 py-3">
+      <div class="flex flex-col gap-1">
+        <a href="${prefix}#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.difference)}</a>
+        <a href="${prefix}#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.projects)}</a>
+        <a href="${prefix}#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.workflow)}</a>
+        <a href="${prefix}#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.pricing)}</a>
+        <a href="${prefix}#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.faq)}</a>
+        <a href="${defaultAppUrl}/login" data-app-path="/login" class="sidebar:hidden min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">${escapeHtml(c.nav.signIn)} →</a>
+      </div>
+    </div>
+  </header>`;
+}
+
+function renderInteractiveShowcase(c) {
+  const s = c.showcase;
+  return `
+  <section id="workspace-demo" aria-label="${escapeHtml(s.sectionAria)}" class="max-w-6xl mx-auto px-4 sidebar:px-6 pb-16 sidebar:pb-24">
+    <!-- Tablist interattiva a 4 modalità (target >= 44x44 px) -->
+    <div role="tablist" aria-label="${escapeHtml(s.tabsAria)}" class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-4 gap-2 mb-4">
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-projects"
+        data-demo-tab="projects"
+        data-testid="demo-tab-projects"
+        aria-selected="true"
+        aria-controls="demo-panel-projects"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-[#1F3A5F] text-white border-[#1F3A5F] dark:bg-[#8FB3E0] dark:text-[#121417] dark:border-[#8FB3E0]"
+      >${escapeHtml(s.tabs.projects)}</button>
+
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-snip"
+        data-demo-tab="snip"
+        data-testid="demo-tab-snip"
+        aria-selected="false"
+        aria-controls="demo-panel-snip"
+        tabindex="-1"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+      >${escapeHtml(s.tabs.snip)}</button>
+
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-studio"
+        data-demo-tab="studio"
+        data-testid="demo-tab-studio"
+        aria-selected="false"
+        aria-controls="demo-panel-studio"
+        tabindex="-1"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+      >${escapeHtml(s.tabs.studio)}</button>
+
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-fsrs"
+        data-demo-tab="fsrs"
+        data-testid="demo-tab-fsrs"
+        aria-selected="false"
+        aria-controls="demo-panel-fsrs"
+        tabindex="-1"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+      >${escapeHtml(s.tabs.fsrs)}</button>
+    </div>
+
+    <!-- Cornice realistica del Workspace a 3 colonne -->
+    <div class="rounded-2xl border border-border-strong bg-surface shadow-floating overflow-hidden">
+      <!-- Barra superiore del Progetto (fedele al vero ReaderPage) -->
+      <div class="min-h-[56px] px-4 py-2 bg-surface-muted border-b border-border flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-3.5 h-3.5 rounded-full bg-[#7CC47F] ring-2 ring-black/10 shrink-0" aria-hidden="true"></span>
+          <div class="min-w-0 flex flex-col gap-[2px]">
+            <div class="text-sm font-semibold text-text truncate flex items-center gap-1.5">
+              <span>${escapeHtml(s.projectHeaderTitle)}</span>
+              <span class="text-xs text-text-muted" aria-hidden="true">✎</span>
+            </div>
+            <div id="demo-header-subtitle" class="text-xs text-text-muted truncate" data-sub-cormen="${escapeHtml(s.projectSubCormen)}" data-sub-slides="${escapeHtml(s.projectSubSlides)}">
+              ${escapeHtml(s.projectSubCormen)}
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 text-xs font-medium text-text-muted">
+          <span class="px-2.5 py-1 rounded-md border border-border bg-surface text-text">100%</span>
+          <span class="px-2.5 py-1 rounded-md border border-border bg-surface text-text">✂️</span>
+          <span class="px-2.5 py-1 rounded-md border border-border bg-surface text-text">Aa</span>
+          <span class="px-2.5 py-1 rounded-md bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] font-semibold">✨ AI</span>
+        </div>
+      </div>
+
+      <!-- PANNELLO 1: PROGETTI MULTI-SORGENTE -->
+      <div id="demo-panel-projects" role="tabpanel" aria-labelledby="demo-tab-projects" data-demo-panel="projects" class="grid grid-cols-1 desktop:grid-cols-12">
+        <!-- Colonna 1: Sorgenti (3) -->
+        <div class="desktop:col-span-3 border-b desktop:border-b-0 desktop:border-r border-border p-4 bg-surface flex flex-col gap-2.5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-text-muted">${escapeHtml(s.sourcesHeader)}</div>
+
+          <button
+            type="button"
+            data-demo-source="cormen"
+            data-testid="demo-source-cormen"
+            class="min-h-touch p-2.5 rounded-xl border border-ink bg-surface-muted text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold text-text truncate">✓ ${escapeHtml(s.source1Title)}</span>
+              <span class="block text-[11px] text-text-muted">${escapeHtml(s.source1Meta)}</span>
+            </span>
+            <span data-active-pill="cormen" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-tint text-amber-text shrink-0">${escapeHtml(s.activeBadge)}</span>
+          </button>
+
+          <button
+            type="button"
+            data-demo-source="slides"
+            data-testid="demo-source-slides"
+            class="min-h-touch p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold text-text truncate">✓ ${escapeHtml(s.source2Title)}</span>
+              <span class="block text-[11px] text-text-muted">${escapeHtml(s.source2Meta)}</span>
+            </span>
+            <span data-active-pill="slides" hidden class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-tint text-amber-text shrink-0">${escapeHtml(s.activeBadge)}</span>
+          </button>
+
+          <div class="p-2.5 rounded-xl border border-border bg-surface flex items-center justify-between gap-2">
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold text-text truncate">✓ ${escapeHtml(s.source3Title)}</span>
+              <span class="block text-[11px] text-text-muted">${escapeHtml(s.source3Meta)}</span>
+            </span>
+          </div>
+
+          <div class="mt-auto pt-2 text-[11px] font-medium text-ink">
+            ${escapeHtml(s.uploadOnFlyBadge)}
+          </div>
+        </div>
+
+        <!-- Colonna 2: Pagina PDF centrale -->
+        <div class="desktop:col-span-5 border-b desktop:border-b-0 desktop:border-r border-border p-5 bg-paper flex flex-col justify-between gap-4">
+          <div id="demo-doc-cormen" class="rounded-xl border border-border bg-surface p-5 shadow-card flex flex-col gap-3">
+            <div class="font-reading text-base font-semibold text-text">${escapeHtml(s.pdfHeadingCormen)}</div>
+            <p class="m-0 font-reading text-sm leading-relaxed text-text">${escapeHtml(s.pdfBodyCormen1)}</p>
+            <p class="m-0 font-reading text-sm leading-relaxed text-text">
+              <span class="hl-yellow">${escapeHtml(s.pdfBodyCormen2)}</span>
+            </p>
+            <div class="p-3 rounded-lg bg-surface-muted border border-border font-mono text-xs text-text">
+              ${escapeHtml(s.pdfFormulaCormen)}
+            </div>
+          </div>
+
+          <div id="demo-doc-slides" hidden class="rounded-xl border border-border bg-surface p-5 shadow-card flex flex-col gap-3">
+            <div class="font-reading text-base font-semibold text-text">${escapeHtml(s.pdfHeadingSlides)}</div>
+            <p class="m-0 font-reading text-sm leading-relaxed text-text">
+              <span class="hl-green">${escapeHtml(s.pdfBodySlides1)}</span>
+            </p>
+            <p class="m-0 font-reading text-sm leading-relaxed text-text">${escapeHtml(s.pdfBodySlides2)}</p>
+          </div>
+
+          <div class="flex items-center justify-between text-xs text-text-muted pt-1">
+            <span id="demo-cross-toast" class="font-medium text-ink" data-toast-slides="${escapeHtml(s.crossJumpToastSlides)}" data-toast-cormen="${escapeHtml(s.crossJumpToastCormen)}">${escapeHtml(s.crossJumpHint)}</span>
+            <span class="px-2 py-1 rounded-md border border-border bg-surface font-medium text-text shrink-0">[📄] [▤]</span>
+          </div>
+        </div>
+
+        <!-- Colonna 3: Tutor Multi-Sorgente con citazioni cliccabili -->
+        <div class="desktop:col-span-4 p-4 bg-surface flex flex-col gap-3">
+          <div class="px-2.5 py-1.5 rounded-lg bg-amber-tint text-amber-text text-xs font-semibold">
+            ${escapeHtml(s.tutorScopePill)}
+          </div>
+          <div class="p-3 rounded-xl bg-surface-muted text-xs font-medium text-text">
+            «${escapeHtml(s.tutorQuestion)}»
+          </div>
+          <div class="text-xs leading-relaxed text-text flex flex-col gap-2">
+            <p class="m-0">${escapeHtml(s.tutorAnswerIntro)}</p>
+            <ul class="m-0 pl-4 flex flex-col gap-1.5">
+              <li>${escapeHtml(s.tutorBullet1)}</li>
+              <li>${escapeHtml(s.tutorBullet2)}</li>
+            </ul>
+          </div>
+          <div class="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              data-demo-jump="slides"
+              data-testid="demo-cite-slides"
+              class="min-h-touch px-3 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs font-semibold text-ink text-left cursor-pointer transition-colors"
+            >📖 ${escapeHtml(s.citeSlidesBtn)}</button>
+            <button
+              type="button"
+              data-demo-jump="cormen"
+              data-testid="demo-cite-cormen"
+              class="min-h-touch px-3 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs font-semibold text-ink text-left cursor-pointer transition-colors"
+            >📘 ${escapeHtml(s.citeCormenBtn)}</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANNELLO 2: RITAGLIO FORMULE ✂️ & TUTOR MATEMATICO -->
+      <div id="demo-panel-snip" role="tabpanel" aria-labelledby="demo-tab-snip" data-demo-panel="snip" hidden class="grid grid-cols-1 desktop:grid-cols-12">
+        <div class="desktop:col-span-7 border-b desktop:border-b-0 desktop:border-r border-border p-6 bg-paper flex flex-col gap-4">
+          <div class="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">
+            ✂️ ${escapeHtml(s.snipBadge)}
+          </div>
+          <div class="rounded-xl border border-border bg-surface p-6 shadow-card flex flex-col gap-4">
+            <div class="font-reading text-base font-semibold text-text">${escapeHtml(s.snipPdfHeading)}</div>
+            <div class="p-4 rounded-xl border-2 border-dashed border-[#F2B544] bg-amber-tint/40 flex flex-col gap-1.5">
+              <span class="text-[11px] font-semibold uppercase tracking-wide text-amber-text">${escapeHtml(s.snipBoxLabel)}</span>
+              <div class="font-reading text-xl font-semibold text-text">${escapeHtml(s.snipFormula)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="desktop:col-span-5 p-6 bg-surface flex flex-col justify-between gap-4">
+          <div class="flex flex-col gap-2.5">
+            <div class="text-sm font-semibold text-text">${escapeHtml(s.snipTutorTitle)}</div>
+            <p class="m-0 text-xs leading-relaxed text-text p-2.5 rounded-lg bg-surface-muted">${escapeHtml(s.snipStep1)}</p>
+            <p class="m-0 text-xs leading-relaxed text-text p-2.5 rounded-lg bg-surface-muted">${escapeHtml(s.snipStep2)}</p>
+            <p class="m-0 text-xs leading-relaxed font-semibold text-ink p-2.5 rounded-lg bg-paper border border-border">${escapeHtml(s.snipStep3)}</p>
+          </div>
+          <div class="px-3 py-2 rounded-lg bg-amber-tint text-amber-text text-xs font-semibold">
+            ✓ ${escapeHtml(s.snipSaveBtn)}
+          </div>
+        </div>
+      </div>
+
+      <!-- PANNELLO 3: MAPPE CONCETTUALI & MINI-QUIZ INTERATTIVO -->
+      <div id="demo-panel-studio" role="tabpanel" aria-labelledby="demo-tab-studio" data-demo-panel="studio" hidden class="grid grid-cols-1 desktop:grid-cols-12">
+        <div class="desktop:col-span-6 border-b desktop:border-b-0 desktop:border-r border-border p-6 bg-paper flex flex-col gap-4">
+          <div class="px-3 py-1.5 rounded-lg bg-amber-tint text-amber-text text-xs font-semibold self-start">
+            ${escapeHtml(s.studioScopeBadge)}
+          </div>
+          <div class="text-sm font-semibold text-text">${escapeHtml(s.mindmapTitle)}</div>
+          <div class="rounded-xl border border-border bg-surface p-4 flex flex-col gap-2.5 text-xs">
+            <div class="px-3 py-2 rounded-lg bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] font-semibold self-start">
+              Cammini Minimi da Sorgente Singola
+            </div>
+            <div class="pl-5 border-l-2 border-border-strong flex flex-col gap-2">
+              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
+                ├─ Pesi w(u,v) ≥ 0 → <strong>Dijkstra + Heap Binario</strong> · O((V + E) log V) [Slide · p. 14]
+              </div>
+              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
+                ├─ Limite teorico → <strong>Heap di Fibonacci</strong> · O(V log V + E) [Manuale · p. 662]
+              </div>
+              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
+                └─ Pesi negativi ammessi → <strong>Bellman-Ford</strong> · O(V · E) [Manuale · p. 651]
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="desktop:col-span-6 p-6 bg-surface flex flex-col gap-3">
+          <div class="text-sm font-semibold text-text">${escapeHtml(s.quizTitle)}</div>
+          <p class="m-0 text-xs font-medium text-text">${escapeHtml(s.quizQuestion)}</p>
+          <div class="flex flex-col gap-2">
+            <button type="button" data-quiz-option="wrong" class="min-h-touch px-3.5 py-2 rounded-lg border border-border bg-paper hover:bg-surface-muted text-xs text-left text-text cursor-pointer transition-colors">
+              ${escapeHtml(s.quizOptA)}
+            </button>
+            <button type="button" data-quiz-option="correct" data-testid="demo-quiz-correct" class="min-h-touch px-3.5 py-2 rounded-lg border border-border bg-paper hover:bg-surface-muted text-xs text-left text-text cursor-pointer transition-colors">
+              ${escapeHtml(s.quizOptB)}
+            </button>
+            <button type="button" data-quiz-option="wrong" class="min-h-touch px-3.5 py-2 rounded-lg border border-border bg-paper hover:bg-surface-muted text-xs text-left text-text cursor-pointer transition-colors">
+              ${escapeHtml(s.quizOptC)}
+            </button>
+          </div>
+          <div
+            id="demo-quiz-feedback"
+            hidden
+            data-msg-wrong="${escapeHtml(s.quizFeedbackWrong)}"
+            data-msg-right="${escapeHtml(s.quizFeedbackRight)}"
+            class="p-3 rounded-lg border border-border bg-surface-muted text-xs font-semibold text-text"
+          ></div>
+        </div>
+      </div>
+
+      <!-- PANNELLO 4: RIPASSO FSRS ANCHE OFFLINE -->
+      <div id="demo-panel-fsrs" role="tabpanel" aria-labelledby="demo-tab-fsrs" data-demo-panel="fsrs" hidden class="p-6 bg-paper">
+        <div class="max-w-2xl mx-auto rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(s.fsrsBadge)}</span>
+            <span class="text-xs text-text-muted">${escapeHtml(s.fsrsDeckLabel)}</span>
+          </div>
+
+          <div class="p-4 rounded-xl bg-surface-muted border border-border font-reading text-base leading-relaxed text-text">
+            ${escapeHtml(s.fsrsQuestion)}
+          </div>
+
+          <div id="demo-fsrs-answer" hidden class="p-4 rounded-xl border border-ink bg-paper text-sm leading-relaxed text-text flex flex-col gap-2">
+            <div class="font-semibold text-ink">${escapeHtml(s.fsrsAnswer)}</div>
+            <div class="text-xs font-semibold text-text-muted">📖 ${escapeHtml(s.fsrsOpenBook)}</div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              id="demo-fsrs-toggle"
+              data-testid="demo-fsrs-toggle"
+              data-label-show="${escapeHtml(s.fsrsRevealBtn)}"
+              data-label-hide="${escapeHtml(s.fsrsHideBtn)}"
+              class="min-h-touch px-4 rounded-lg bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold cursor-pointer"
+            >${escapeHtml(s.fsrsRevealBtn)}</button>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${s.fsrsRatings
+                .map(
+                  (r) =>
+                    `<span class="px-2.5 py-1.5 rounded-lg border border-border bg-surface-muted text-xs font-medium text-text">${escapeHtml(r)}</span>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderFooterAndCookieBanner(c) {
+  const cb = c.cookieBanner;
+  return `
+  <footer class="border-t border-border bg-surface-muted">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-12 grid grid-cols-1 sidebar:grid-cols-12 gap-8">
+      <div class="sidebar:col-span-5 flex flex-col gap-3">
+        <a href="${c.paths.home}" class="min-h-touch self-start inline-flex items-center gap-2.5 no-underline">
+          ${renderLogoSvg(26)}
+          <span class="font-reading text-2xl font-semibold text-ink">ancora</span>
+        </a>
+        <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">${escapeHtml(c.footer.tagline)}</p>
+        <p class="m-0 text-xs text-text-muted">${escapeHtml(c.footer.copyright)}</p>
+      </div>
+
+      <div class="sidebar:col-span-4 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">${escapeHtml(c.footer.colLegal)}</div>
+        <a href="${c.paths.privacy}" data-testid="footer-privacy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.privacyLink)}</a>
+        <a href="${c.paths.cookies}" data-testid="footer-cookie-policy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.cookiePolicyLink)}</a>
+        <a href="${c.paths.terms}" data-testid="footer-terms-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.termsLink)}</a>
+        <button
+          type="button"
+          data-open-cookie-prefs="true"
+          data-testid="footer-cookie-preferences"
+          class="min-h-touch self-start inline-flex items-center bg-transparent border-0 p-0 text-sm font-semibold text-ink hover:underline cursor-pointer"
+        >${escapeHtml(c.footer.cookiePrefsBtn)}</button>
+      </div>
+
+      <div class="sidebar:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">${escapeHtml(c.footer.colContacts)}</div>
+        <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
+        <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
+        <a href="${c.localeSwitchHref}" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(c.localeSwitchTitle)} (${escapeHtml(c.localeSwitchLabel)})</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Banner Cookie & Privacy conforme alle Linee Guida del Garante Privacy italiano (10 giugno 2021):
+       - Pari evidenza grafica tra «Rifiuta» e «Accetta tutti»
+       - Pulsante ✕ in alto a destra che mantiene le impostazioni di default (= solo tecnici necessari)
+       - Pannello granulare «Personalizza» e blocco preventivo di qualsiasi script statistico -->
+  <aside
+    id="cookie-banner"
+    data-testid="cookie-banner"
+    aria-label="${escapeHtml(cb.regionAria)}"
+    hidden
+    class="fixed bottom-0 inset-x-0 z-50 p-3 sidebar:p-4 pointer-events-none"
+  >
+    <div class="max-w-4xl mx-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-4 sidebar:p-6 pointer-events-auto flex flex-col gap-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex flex-col gap-1.5">
+          <h2 class="m-0 font-reading text-lg font-semibold text-text">${escapeHtml(cb.title)}</h2>
+          <p class="m-0 text-xs sidebar:text-sm leading-relaxed text-text-muted">
+            ${cb.bodyHtml}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          id="cookie-close-x"
+          data-testid="cookie-close-x"
+          aria-label="${escapeHtml(cb.closeAria)}"
+          title="${escapeHtml(cb.closeAria)}"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-surface-muted text-text hover:bg-paper cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+
+      <!-- Pannello granulare espandibile «Personalizza» -->
+      <div id="cookie-customize-panel" data-testid="cookie-customize-panel" hidden class="rounded-xl border border-border bg-paper p-4 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 pb-3 border-b border-divider">
+          <div class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">${escapeHtml(cb.necessaryTitle)}</span>
+            <span class="text-xs text-text-muted leading-relaxed">${escapeHtml(cb.necessaryDesc)}</span>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-surface-muted border border-border text-xs font-semibold text-text shrink-0">
+            ${escapeHtml(cb.necessaryBadge)}
+          </span>
+        </div>
+
+        <label for="cookie-analytics-checkbox" class="flex items-start justify-between gap-3 cursor-pointer">
+          <span class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">${escapeHtml(cb.analyticsTitle)}</span>
+            <span class="text-xs text-text-muted leading-relaxed">${escapeHtml(cb.analyticsDesc)}</span>
+          </span>
+          <span class="min-h-touch min-w-touch inline-flex items-center justify-center shrink-0">
+            <input
+              id="cookie-analytics-checkbox"
+              data-testid="cookie-analytics-checkbox"
+              type="checkbox"
+              class="w-5 h-5 accent-[#1F3A5F] cursor-pointer"
+            />
+          </span>
+        </label>
+      </div>
+
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti -->
+      <div class="flex flex-wrap items-center justify-end gap-2.5">
+        <button
+          type="button"
+          id="cookie-customize-btn"
+          data-testid="cookie-customize-btn"
+          aria-expanded="false"
+          aria-controls="cookie-customize-panel"
+          class="min-h-touch px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors mr-auto"
+        >${escapeHtml(cb.customizeBtn)}</button>
+
+        <button
+          type="button"
+          id="cookie-save-prefs-btn"
+          data-testid="cookie-save-prefs-btn"
+          hidden
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+        >${escapeHtml(cb.savePrefsBtn)}</button>
+
+        <button
+          type="button"
+          id="cookie-reject-btn"
+          data-testid="cookie-reject-btn"
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+        >${escapeHtml(cb.rejectBtn)}</button>
+
+        <button
+          type="button"
+          id="cookie-accept-btn"
+          data-testid="cookie-accept-btn"
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors"
+        >${escapeHtml(cb.acceptBtn)}</button>
+      </div>
+    </div>
+  </aside>
+
+  <div
+    id="cookie-toast"
+    data-testid="cookie-toast"
+    role="status"
+    aria-live="polite"
+    hidden
+    data-saved-msg="${escapeHtml(cb.savedFeedback)}"
+    class="fixed bottom-4 right-4 z-40 px-4 py-2.5 rounded-xl bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold shadow-raised"
+  >${escapeHtml(cb.savedFeedback)}</div>`;
+}
+
+function renderHomePage(locale) {
+  const c = LANDING_COPY[locale];
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'Ancora',
+      applicationCategory: 'EducationalApplication',
+      operatingSystem: 'Web, iOS, Android, Windows, macOS, Linux',
+      url: 'https://ancora.study/',
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'EUR',
+      },
+      description: c.meta.description,
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: c.faq.items.map((item) => ({
+        '@type': 'Question',
+        name: item.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.a,
+        },
+      })),
+    },
+  ];
+
+  return `${renderHead({
+    lang: c.lang,
+    title: c.meta.title,
+    description: c.meta.description,
+    canonical: c.meta.canonical,
+    itHref: '/',
+    enHref: '/en/',
+    ogLocale: c.meta.ogLocale,
+    jsonLd,
+  })}
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  ${renderNavbar(c, c.localeSwitchHref, true)}
+
+  <main id="main-content" class="flex-grow">
+    <!-- HERO EDITORIALE -->
+    <section class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-12 pb-10 sidebar:pt-16 sidebar:pb-14 text-center flex flex-col items-center gap-6">
+      <span class="px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
+        ${escapeHtml(c.hero.eyebrow)}
+      </span>
+
+      <h1 class="m-0 font-reading text-3xl sidebar:text-5xl desktop:text-[54px] font-semibold leading-[1.15] tracking-tight text-text max-w-4xl">
+        ${escapeHtml(c.hero.titleLine1)}
+        <span class="block text-ink mt-1">${escapeHtml(c.hero.titleLine2)}</span>
+      </h1>
+
+      <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted max-w-3xl">
+        ${escapeHtml(c.hero.subtitle)}
+      </p>
+
+      <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+        <a
+          href="${defaultAppUrl}/register"
+          data-app-path="/register"
+          data-testid="hero-register-cta"
+          class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline shadow-raised transition-colors inline-flex items-center gap-2"
+        >${escapeHtml(c.hero.ctaPrimary)} <span aria-hidden="true">→</span></a>
+
+        <a
+          href="#workspace-demo"
+          data-testid="hero-demo-cta"
+          class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-base font-semibold text-text no-underline transition-colors inline-flex items-center gap-2"
+        >${escapeHtml(c.hero.ctaSecondary)} <span aria-hidden="true">↓</span></a>
+      </div>
+
+      <p class="m-0 text-xs text-text-muted">${escapeHtml(c.hero.trustNote)}</p>
+    </section>
+
+    <!-- MOCKUP INTERATTIVO HTML/CSS DEL WORKSPACE A 3 COLONNE -->
+    ${renderInteractiveShowcase(c)}
+
+    <!-- PERCHÉ ANCORA È DIVERSA (6 CARD EDITORIALI) -->
+    <section id="differenza" class="border-t border-divider bg-surface py-16 sidebar:py-24">
+      <div class="max-w-6xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="max-w-3xl flex flex-col gap-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">${escapeHtml(c.difference.eyebrow)}</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text leading-tight">${escapeHtml(c.difference.title)}</h2>
+          <p class="m-0 text-base text-text-muted leading-relaxed">${escapeHtml(c.difference.subtitle)}</p>
+        </div>
+
+        <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-3 gap-5">
+          ${c.difference.cards
+            .map(
+              (card) => `
+            <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-3">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(card.tag)}</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">${escapeHtml(card.title)}</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(card.body)}</p>
+            </article>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+
+    <!-- IL FLUSSO DI STUDIO IN 4 PASSI -->
+    <section id="flusso" class="border-t border-divider bg-paper py-16 sidebar:py-24">
+      <div class="max-w-6xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="max-w-3xl flex flex-col gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">${escapeHtml(c.workflow.eyebrow)}</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text leading-tight">${escapeHtml(c.workflow.title)}</h2>
+        </div>
+
+        <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-4 gap-5">
+          ${c.workflow.steps
+            .map(
+              (step) => `
+            <div class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col gap-3">
+              <span class="font-reading text-2xl font-semibold text-ink">${escapeHtml(step.num)}</span>
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">${escapeHtml(step.title)}</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(step.body)}</p>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+
+    <!-- PRIVACY UE, BYOK & PORTABILITÀ MARKDOWN -->
+    <section id="privacy-byok" class="border-t border-divider bg-surface py-16 sidebar:py-24">
+      <div class="max-w-6xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="max-w-3xl flex flex-col gap-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">${escapeHtml(c.trust.eyebrow)}</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text leading-tight">${escapeHtml(c.trust.title)}</h2>
+          <p class="m-0 text-base text-text-muted leading-relaxed">${escapeHtml(c.trust.lead)}</p>
+        </div>
+
+        <div class="grid grid-cols-1 desktop:grid-cols-3 gap-5">
+          ${c.trust.pillars
+            .map(
+              (p) => `
+            <div class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">${escapeHtml(p.title)}</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(p.body)}</p>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+
+    <!-- PIANI E PREZZI (OPZIONE 1: PIANO FREE APERTO + PRO IN ARRIVO) -->
+    <section id="prezzi" class="border-t border-divider bg-paper py-16 sidebar:py-24">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="text-center max-w-2xl mx-auto flex flex-col gap-2.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">${escapeHtml(c.pricing.eyebrow)}</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text">${escapeHtml(c.pricing.title)}</h2>
+          <p class="m-0 text-base text-text-muted">${escapeHtml(c.pricing.subtitle)}</p>
+        </div>
+
+        <div class="grid grid-cols-1 desktop:grid-cols-2 gap-6 items-stretch">
+          <!-- Piano Free -->
+          <div class="rounded-2xl border-2 border-ink bg-surface p-7 shadow-card flex flex-col justify-between gap-6">
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="m-0 font-reading text-2xl font-semibold text-text">${escapeHtml(c.pricing.free.name)}</h3>
+                <span class="px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(c.pricing.free.badge)}</span>
+              </div>
+              <div class="flex items-baseline gap-2">
+                <span class="font-reading text-4xl font-semibold text-text">${escapeHtml(c.pricing.free.price)}</span>
+                <span class="text-xs text-text-muted">${escapeHtml(c.pricing.free.period)}</span>
+              </div>
+              <p class="m-0 text-sm text-text-muted">${escapeHtml(c.pricing.free.description)}</p>
+              <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-2">
+                ${c.pricing.free.features
+                  .map(
+                    (f) =>
+                      `<li class="text-sm text-text flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>${escapeHtml(f)}</span></li>`
+                  )
+                  .join('')}
+              </ul>
+            </div>
+
+            <a
+              href="${defaultAppUrl}/register"
+              data-app-path="/register"
+              data-testid="pricing-free-cta"
+              class="min-h-touch px-5 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-center text-sm font-semibold no-underline transition-colors inline-flex items-center justify-center"
+            >${escapeHtml(c.pricing.free.cta)} →</a>
+          </div>
+
+          <!-- Piano Pro (In arrivo) -->
+          <div class="rounded-2xl border border-border-strong bg-surface-muted p-7 flex flex-col justify-between gap-6">
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="m-0 font-reading text-2xl font-semibold text-text">${escapeHtml(c.pricing.pro.name)}</h3>
+                <span class="px-3 py-1 rounded-full border border-border-strong bg-surface text-xs font-semibold text-text">${escapeHtml(c.pricing.pro.badge)}</span>
+              </div>
+              <div class="flex items-baseline gap-2">
+                <span class="font-reading text-3xl font-semibold text-text">${escapeHtml(c.pricing.pro.price)}</span>
+              </div>
+              <span class="text-xs text-text-muted -mt-2">${escapeHtml(c.pricing.pro.period)}</span>
+              <p class="m-0 text-sm text-text-muted">${escapeHtml(c.pricing.pro.description)}</p>
+              <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-2">
+                ${c.pricing.pro.features
+                  .map(
+                    (f) =>
+                      `<li class="text-sm text-text flex items-start gap-2"><span class="text-ink font-bold shrink-0" aria-hidden="true">•</span><span>${escapeHtml(f)}</span></li>`
+                  )
+                  .join('')}
+              </ul>
+            </div>
+
+            <a
+              href="${defaultAppUrl}/register"
+              data-app-path="/register"
+              class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-paper text-center text-sm font-semibold text-text no-underline transition-colors inline-flex items-center justify-center"
+            >${escapeHtml(c.pricing.pro.cta)}</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="border-t border-divider bg-surface py-16 sidebar:py-24">
+      <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
+        <div class="flex flex-col gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">${escapeHtml(c.faq.eyebrow)}</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text">${escapeHtml(c.faq.title)}</h2>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          ${c.faq.items
+            .map(
+              (item) => `
+            <details class="rounded-xl border border-border bg-paper overflow-hidden">
+              <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+                <span>${escapeHtml(item.q)}</span>
+                <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+              </summary>
+              <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+                ${escapeHtml(item.a)}
+              </div>
+            </details>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA FINALE -->
+    <section class="border-t border-divider bg-paper py-16 sidebar:py-20">
+      <div class="max-w-4xl mx-auto px-4 sidebar:px-6 text-center flex flex-col items-center gap-5">
+        <h2 class="m-0 font-reading text-2xl sidebar:text-4xl font-semibold text-text max-w-2xl">${escapeHtml(c.finalCta.title)}</h2>
+        <p class="m-0 text-base text-text-muted max-w-xl">${escapeHtml(c.finalCta.subtitle)}</p>
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <a
+            href="${defaultAppUrl}/register"
+            data-app-path="/register"
+            class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline inline-flex items-center"
+          >${escapeHtml(c.finalCta.primary)} →</a>
+          <a
+            href="${defaultAppUrl}/login"
+            data-app-path="/login"
+            class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-sm font-semibold text-text no-underline inline-flex items-center"
+          >${escapeHtml(c.finalCta.secondary)}</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  ${renderFooterAndCookieBanner(c)}
+</body>
+</html>
+`;
+}
+
+function renderLegalTable(cols, rows) {
+  return `
+  <div class="border border-border rounded-xl overflow-hidden">
+    <table class="w-full table-fixed border-collapse text-xs sidebar:text-sm break-words">
+      <thead>
+        <tr class="border-b border-divider bg-surface-muted text-[11px] sidebar:text-xs uppercase text-text-muted">
+          ${cols.map((col) => `<th class="p-2.5 sidebar:p-3 text-left font-semibold">${escapeHtml(col)}</th>`).join('')}
+        </tr>
+      </thead>
+      <tbody>
+        ${rows
+          .map(
+            (row) => `
+          <tr class="border-b border-divider last:border-b-0">
+            ${row
+              .map(
+                (cell, idx) =>
+                  `<td class="p-2.5 sidebar:p-3 align-top ${idx === 0 ? 'font-medium text-text' : 'text-text-muted'}">${escapeHtml(cell)}</td>`
+              )
+              .join('')}
+          </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function renderLegalPage(locale, kind) {
+  const c = LANDING_COPY[locale];
+  const l = LEGAL_COPY[locale];
+  const doc = l[kind];
+  const pathKey = kind === 'cookies' ? 'cookies' : kind;
+  const itHref = LANDING_COPY.it.paths[pathKey];
+  const enHref = LANDING_COPY.en.paths[pathKey];
+  const switchHref = locale === 'it' ? enHref : itHref;
+  const canonical = `https://ancora.study${c.paths[pathKey]}`;
+
+  let extraContent = '';
+  if (kind === 'privacy') {
+    extraContent = `
+      <section class="flex flex-col gap-3">
+        <h2 class="m-0 font-reading text-xl font-semibold text-text">${escapeHtml(doc.providersTitle)}</h2>
+        ${renderLegalTable(doc.providersCols, doc.providers)}
+      </section>
+      <section class="flex flex-col gap-3">
+        <h2 class="m-0 font-reading text-xl font-semibold text-text">${escapeHtml(doc.retentionTitle)}</h2>
+        ${renderLegalTable(doc.retentionCols, doc.retentions)}
+      </section>`;
+  } else if (kind === 'cookies') {
+    extraContent = `
+      <div>
+        <button
+          type="button"
+          data-open-cookie-prefs="true"
+          data-testid="cookie-page-open-prefs"
+          class="min-h-touch px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-sm font-semibold cursor-pointer"
+        >${escapeHtml(l.openCookieModalBtn)}</button>
+      </div>
+      <section class="flex flex-col gap-3">
+        <h2 class="m-0 font-reading text-xl font-semibold text-text">${escapeHtml(doc.tableTitle)}</h2>
+        ${renderLegalTable(doc.tableCols, doc.rows)}
+      </section>`;
+  }
+
+  return `${renderHead({
+    lang: c.lang,
+    title: doc.metaTitle,
+    description: doc.metaDescription,
+    canonical,
+    itHref,
+    enHref,
+    ogLocale: c.meta.ogLocale,
+  })}
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  ${renderNavbar(c, switchHref, false)}
+
+  <main id="main-content" class="flex-grow max-w-4xl w-full mx-auto px-4 sidebar:px-6 py-10 sidebar:py-14">
+    <div class="mb-4">
+      <a href="${c.paths.home}" class="min-h-touch px-3 -ml-3 inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">
+        ← ${escapeHtml(l.backHome)}
+      </a>
+    </div>
+
+    <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-10 shadow-card flex flex-col gap-6">
+      <header class="flex flex-col gap-1.5 border-b border-divider pb-5">
+        <h1 class="m-0 font-reading text-3xl sidebar:text-4xl font-semibold text-text">${escapeHtml(doc.title)}</h1>
+        <span class="text-xs text-text-muted">${escapeHtml(l.lastUpdated)}</span>
+      </header>
+
+      <p class="m-0 text-base leading-relaxed text-text">${escapeHtml(doc.intro)}</p>
+
+      ${doc.sections
+        .map(
+          (sec) => `
+        <section class="flex flex-col gap-2">
+          <h2 class="m-0 font-reading text-xl font-semibold text-text">${escapeHtml(sec.title)}</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">${escapeHtml(sec.body)}</p>
+        </section>`
+        )
+        .join('')}
+
+      ${extraContent}
+    </article>
+  </main>
+
+  ${renderFooterAndCookieBanner(c)}
+</body>
+</html>
+`;
+}
+
+const filesToGenerate = [
+  ['index.html', renderHomePage('it')],
+  ['en/index.html', renderHomePage('en')],
+  ['privacy.html', renderLegalPage('it', 'privacy')],
+  ['en/privacy.html', renderLegalPage('en', 'privacy')],
+  ['cookie-policy.html', renderLegalPage('it', 'cookies')],
+  ['en/cookie-policy.html', renderLegalPage('en', 'cookies')],
+  ['terms.html', renderLegalPage('it', 'terms')],
+  ['en/terms.html', renderLegalPage('en', 'terms')],
+];
+
+for (const [relPath, html] of filesToGenerate) {
+  const fullPath = resolve(rootDir, relPath);
+  mkdirSync(dirname(fullPath), { recursive: true });
+  writeFileSync(fullPath, html, 'utf8');
+}
+console.log(`[landing] Generate ${filesToGenerate.length} pagine HTML statiche (IT + EN + Privacy/Cookie/Termini).`);

@@ -6,6 +6,10 @@ frontend/dist
 frontend/coverage
 frontend/playwright-report
 frontend/test-results
+landing/node_modules
+landing/dist
+landing/playwright-report
+landing/test-results
 backend/target
 infra/data
 .env

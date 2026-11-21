@@ -33,6 +33,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $AppPort = if ($env:LOCAL_APP_PORT) { $env:LOCAL_APP_PORT } else { '3000' }
+$LandingPort = if ($env:LOCAL_LANDING_PORT) { $env:LOCAL_LANDING_PORT } else { '3002' }
 $MailPort = if ($env:LOCAL_MAILPIT_PORT) { $env:LOCAL_MAILPIT_PORT } else { '8026' }
 
 for ($i = 0; $i -lt 20; $i++) {
@@ -47,6 +48,7 @@ for ($i = 0; $i -lt 20; $i++) {
 Write-Host ""
 Write-Host "==============================================================" -ForegroundColor Green
 Write-Host " Ancora (modalità Docker Compose isolata) pronta:" -ForegroundColor Green
+Write-Host "   - Landing Page:   http://127.0.0.1:$LandingPort"
 Write-Host "   - App Web + PWA:  http://127.0.0.1:$AppPort"
 Write-Host "   - Mailpit (email): http://127.0.0.1:$MailPort"
 Write-Host "   - Swagger UI:     http://127.0.0.1:$AppPort/swagger-ui.html"

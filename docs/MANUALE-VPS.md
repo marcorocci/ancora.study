@@ -10,9 +10,9 @@ Nel repository trovi **tre file Compose separati** dentro `infra/`, ognuno con v
 
 | File in `infra/` | Dove e quando si usa | Cosa avvia in Docker | Come si avvia / guida |
 | --- | --- | --- | --- |
-| **`docker-compose.yml`** | **Produzione e Staging sulla VPS** (questo manuale) | Stack completo (`postgres`, `garage`, `backend-api`, `backend-worker`, `frontend`, `redis`, `glitchtip`, `umami`, `libretranslate`) dietro Apache con HTTPS | Capitoli **4–6** di questo manuale |
-| **`docker-compose.local.yml`** | **PC locale — app intera isolata in Docker** (per usare o collaudare l'app senza Apache e senza dipendenze sul PC) | `frontend` PWA + gateway Nginx (`:3000`), `backend-api`, `backend-worker` (`ffmpeg`/`pandoc`/`qpdf` inclusi), `postgres` (`:5433`), `garage` + `garage-init` automatico (`:3910`), `mailpit` (`:8026`) e `libretranslate` opzionale (`--profile translate`) | `.\infra\scripts\start-docker.cmd` ([README.md](../README.md)) |
-| **`docker-compose.dev.yml`** | **PC locale — sviluppo con hot-reload** (quando modifichi codice Java/React) | Solo servizi di supporto (`postgres` `:5432`, `garage` `:3900`, `mailpit` `:8025`, `wiremock` `:8089`); Backend e Frontend girano sul PC | `.\infra\scripts\start-dev.cmd` ([README.md](../README.md)) |
+| **`docker-compose.yml`** | **Produzione e Staging sulla VPS** (questo manuale) | Stack completo (`postgres`, `garage`, `backend-api`, `backend-worker`, `frontend`, `landing`, `redis`, `glitchtip`, `umami`, `libretranslate`) dietro Apache con HTTPS | Capitoli **4–6** di questo manuale |
+| **`docker-compose.local.yml`** | **PC locale — app intera isolata in Docker** (per usare o collaudare l'app senza Apache e senza dipendenze sul PC) | `landing` (`:3002`), `frontend` PWA + gateway Nginx (`:3000`), `backend-api`, `backend-worker` (`ffmpeg`/`pandoc`/`qpdf` inclusi), `postgres` (`:5433`), `garage` + `garage-init` automatico (`:3910`), `mailpit` (`:8026`) e `libretranslate` opzionale (`--profile translate`) | `.\infra\scripts\start-docker.cmd` ([README.md](../README.md)) |
+| **`docker-compose.dev.yml`** | **PC locale — sviluppo con hot-reload** (quando modifichi codice Java/React/Landing) | Solo servizi di supporto (`postgres` `:5432`, `garage` `:3900`, `mailpit` `:8025`, `wiremock` `:8089`); Backend (`:8080`), App (`:5173`) e Landing (`:5174`) girano sul PC | `.\infra\scripts\start-dev.cmd` ([README.md](../README.md)) |
 
 ---
 
@@ -59,14 +59,15 @@ Ancora espone le sue porte **esclusivamente su `127.0.0.1`** (mai su `0.0.0.0`) 
 | Porta locale (`127.0.0.1`) | Servizio Ancora | Variabile `.env` se vuoi cambiarla |
 | --- | --- | --- |
 | `8080` | Backend API Spring Boot | `API_PORT` |
-| `3000` | Frontend statico Nginx | `FRONTEND_PORT` |
+| `3000` | Frontend Web App PWA Nginx (`app.ancora.study`) | `FRONTEND_PORT` |
+| `3002` | Landing Page statica Nginx (`ancora.study` / `www.ancora.study`) | `LANDING_PORT` |
 | `3900` | Garage S3 API (`files.ancora.study`) | `GARAGE_S3_PORT` |
 | `3903` | Garage Admin (solo locale) | `GARAGE_ADMIN_PORT` |
 | `8000` | GlitchTip (`errors.ancora.study`) | `GLITCHTIP_PORT` |
 | `3001` | Umami (`/stats/` o sottodominio) | `UMAMI_PORT` |
 
 ```bash
-sudo ss -tulpn | grep -E ':(8080|3000|3900|3903|8000|3001)\b' || echo "Tutte le porte sono libere"
+sudo ss -tulpn | grep -E ':(8080|3000|3002|3900|3903|8000|3001)\b' || echo "Tutte le porte sono libere"
 ```
 
 Se una porta fosse già usata da Calibre o da un altro tuo servizio (ad esempio `8080`), ti basterà cambiare il valore corrispondente in `/opt/ancora/infra/.env` e nella riga `ProxyPass` del file Apache (Capitolo 5).
@@ -260,17 +261,9 @@ sudo apache2ctl configtest
 
 **Risultato atteso:** `Syntax OK`.
 
-### 5.2 Preparazione cartella Landing Page ed emissione iniziale dei certificati Let's Encrypt (`certbot`)
+### 5.2 Emissione iniziale dei certificati Let's Encrypt (`certbot`)
 
-Crea la cartella statica `/var/www/ancora-landing` (dove potrai caricare in qualsiasi momento i file HTML/CSS/asset della tua landing page pubblica per `ancora.study`):
-
-```bash
-sudo mkdir -p /var/www/ancora-landing
-sudo chown -R ancora:www-data /var/www/ancora-landing
-sudo chmod 755 /var/www/ancora-landing
-```
-
-> **Nota comoda per il primo avvio:** finché in `/var/www/ancora-landing/` non è presente un file `index.html`, il VirtualHost `ancora.study.conf` reindirizza automaticamente in modo temporaneo (`302`) ogni visitatore di `https://ancora.study` verso `https://app.ancora.study/`. Non appena caricherai il tuo `index.html` in `/var/www/ancora-landing/`, Apache servirà istantaneamente la landing statica senza dover modificare né ricaricare la configurazione!
+La Landing Page (`ancora.study` + `www.ancora.study`, in Italiano e Inglese con Privacy/Cookie Policy conformi al Garante Privacy) viene compilata e servita direttamente dal micro-container `landing` (`127.0.0.1:3002`) in `docker-compose.yml`: non occorre copiare file manualmente in `/var/www/`.
 
 Emetti ora i tre certificati TLS per la landing (`ancora.study` + `www.ancora.study`), la web app (`app.ancora.study`) e lo storage S3 (`files.ancora.study`):
 
@@ -303,7 +296,7 @@ sudo systemctl reload apache2
 ```
 
 > **Punti chiave già configurati nei tre file:**
-> - **`ancora.study.conf`:** serve la landing statica SEO da `/var/www/ancora-landing`, reindirizza `301` da `www.ancora.study` a `https://ancora.study`, espone `/stats/` per Umami senza cookie e fa fallback `302` su `https://app.ancora.study/` se `index.html` non è ancora presente.
+> - **`ancora.study.conf`:** reverse proxy verso il container statico `landing` (`127.0.0.1:3002`, IT `/` + EN `/en/` + Privacy/Cookie Policy/Termini senza Service Worker), redirect canonico `301` da `www.ancora.study` a `https://ancora.study` ed endpoint `/stats/` per Umami (caricato solo previo consenso cookie).
 > - **`app.ancora.study.conf`:** reverse proxy della PWA (`127.0.0.1:3000`) e delle API (`127.0.0.1:8080`), **Redirect 301 HTTP → HTTPS** + `Strict-Transport-Security` (`NF-01`), **Streaming SSE senza buffering** su `/api/v1/ai/actions` (`flushpackets=on`, `no-gzip`).
 > - **`files.ancora.study.conf`:** **Supporto Range Request (`206 Partial Content`), CORS per `app.ancora.study` / `staging.ancora.study` e firme S3 integre** (`AllowEncodedSlashes NoDecode`, `nocanon`, `LimitRequestBody 2147483648` fino a 2 GB).
 

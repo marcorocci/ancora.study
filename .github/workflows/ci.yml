@@ -96,6 +96,15 @@ jobs:
         working-directory: frontend
         run: pnpm run test:e2e
 
+      - name: Landing Page (IT/EN, Garante Cookie/Privacy, Bundle <= 20 KB, Playwright + axe)
+        working-directory: landing
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run build
+          pnpm run check:bundle
+          pnpm run test:e2e
+
   infra:
     name: Infra (Docker Compose & Restic Backup/Restore Drill)
     runs-on: ubuntu-24.04
