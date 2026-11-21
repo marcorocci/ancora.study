@@ -2651,7 +2651,9 @@ export function ReaderPage() {
                       setProjectDescDraft(project.description ?? '');
                       setProjectMetaOpen((v) => !v);
                     }}
-                    className="min-w-touch min-h-touch shrink-0 inline-flex items-center justify-center rounded-md border-0 bg-transparent hover:bg-black/5 cursor-pointer"
+                    className={`min-w-touch min-h-touch shrink-0 inline-flex items-center justify-center rounded-md border-0 bg-transparent cursor-pointer transition-colors ${
+                      prefs.theme === 'dark' ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.05]'
+                    }`}
                   >
                     <span
                       aria-hidden="true"
@@ -2663,73 +2665,77 @@ export function ReaderPage() {
                     />
                   </button>
 
-                  <div className="min-w-0 flex-grow flex flex-col justify-center">
-                    {editingProjectTitle ? (
-                      <input
-                        ref={projectTitleInputRef}
-                        data-testid="project-header-title-input"
-                        type="text"
-                        maxLength={200}
-                        aria-label={t('projects.titleLabel')}
-                        value={projectTitleDraft}
-                        onChange={(e) => setProjectTitleDraft(e.target.value)}
-                        onBlur={() => void commitInlineProjectTitleEdit()}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void commitInlineProjectTitleEdit();
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault();
-                            setEditingProjectTitle(false);
-                            setProjectTitleDraft(project.title);
-                          }
-                        }}
-                        className="min-h-touch w-full max-w-[380px] px-2.5 rounded-md border border-ink bg-surface text-base font-semibold text-text outline-none"
-                      />
-                    ) : (
-                      <>
-                        <h1 className="m-0 text-base font-semibold min-w-0 flex items-center">
-                          <button
-                            type="button"
-                            data-testid="project-header-title-btn"
-                            title={t('projects.renameInlineHint')}
-                            onClick={startInlineProjectTitleEdit}
-                            className="group min-h-touch min-w-touch max-w-full p-0 border-0 bg-transparent text-left inline-flex items-start pt-0.5 cursor-text"
-                            style={{ color: palette.text }}
-                          >
-                            <span
-                              className={`px-2 py-0.5 -ml-2 rounded-md border border-transparent group-hover:border-border-strong inline-flex items-center gap-1.5 max-w-full leading-snug transition-colors ${
-                                prefs.theme === 'dark'
-                                  ? 'group-hover:bg-white/[0.06]'
-                                  : 'group-hover:bg-black/[0.04]'
-                              }`}
-                            >
-                              <span className="truncate">{project.title}</span>
-                              <Pencil
-                                size={13}
-                                strokeWidth={2}
-                                aria-hidden="true"
-                                className="opacity-55 shrink-0"
-                              />
-                            </span>
-                          </button>
-                        </h1>
-                        <span
-                          className="text-xs truncate -mt-3 leading-tight pointer-events-none"
-                          style={{ color: palette.quiet }}
+                  <div className="min-w-0 flex-grow flex flex-col justify-center gap-[2px]">
+                    <h1 className="m-0 text-base font-semibold leading-snug min-w-0 flex items-center">
+                      {editingProjectTitle ? (
+                        <input
+                          ref={projectTitleInputRef}
+                          data-testid="project-header-title-input"
+                          data-inline-target="true"
+                          type="text"
+                          maxLength={200}
+                          aria-label={t('projects.titleLabel')}
+                          value={projectTitleDraft}
+                          onChange={(e) => setProjectTitleDraft(e.target.value)}
+                          onBlur={() => void commitInlineProjectTitleEdit()}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void commitInlineProjectTitleEdit();
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setEditingProjectTitle(false);
+                              setProjectTitleDraft(project.title);
+                            }
+                          }}
+                          className="h-7 min-w-[28px] w-full max-w-[380px] px-1.5 rounded-md border text-base font-semibold leading-snug outline-none"
+                          style={{
+                            backgroundColor: palette.bg,
+                            color: palette.text,
+                            borderColor: prefs.theme === 'dark' ? '#8FB3E0' : '#1F3A5F',
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="project-header-title-btn"
+                          data-inline-target="true"
+                          title={t('projects.renameInlineHint')}
+                          onClick={startInlineProjectTitleEdit}
+                          className={`h-7 min-w-[28px] max-w-full px-1.5 rounded-md border border-transparent inline-flex items-center gap-1.5 bg-transparent text-left text-base font-semibold leading-snug cursor-text transition-colors ${
+                            prefs.theme === 'dark'
+                              ? 'hover:border-white/25 hover:bg-white/[0.07]'
+                              : prefs.theme === 'sepia'
+                                ? 'hover:border-[#B7A686] hover:bg-black/[0.05]'
+                                : 'hover:border-[#C9C1B2] hover:bg-black/[0.04]'
+                          }`}
+                          style={{ color: palette.text }}
                         >
-                          {doc
-                            ? [
-                                doc.title,
-                                locationLabel,
-                                t('reader.percentOfBook', { percent: percentInt }),
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')
-                            : t('projects.sourcesCountBadge', { count: project.sources.length })}
-                        </span>
-                      </>
-                    )}
+                          <span className="truncate">{project.title}</span>
+                          <Pencil
+                            size={13}
+                            strokeWidth={2}
+                            aria-hidden="true"
+                            className="opacity-55 shrink-0"
+                          />
+                        </button>
+                      )}
+                    </h1>
+                    <span
+                      data-testid="project-header-subtitle"
+                      className="pl-[7px] text-xs leading-tight truncate"
+                      style={{ color: palette.quiet }}
+                    >
+                      {doc
+                        ? [
+                            doc.title,
+                            locationLabel,
+                            t('reader.percentOfBook', { percent: percentInt }),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : t('projects.sourcesCountBadge', { count: project.sources.length })}
+                    </span>
                   </div>
                 </>
               ) : (

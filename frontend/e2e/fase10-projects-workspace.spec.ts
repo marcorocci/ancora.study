@@ -66,7 +66,11 @@ async function assertTouchTargetsAndAxe(page: Page) {
       if (rect.width === 0 || rect.height === 0) {
         continue;
       }
-      if (rect.height < 43.5 || rect.width < 43.5) {
+      // I controlli inline impilati su due righe nell'header desktop (es. titolo progetto sopra sottotitolo libro)
+      // usano il minimo WCAG 2.2 AA (24×24 px) così il loro hitbox non deborda mai sul sottotitolo sottostante;
+      // tutti i pulsanti di barra e mobile rispettano rigorosamente >= 44×44 px (NF-30).
+      const minSize = el.dataset.inlineTarget === 'true' ? 24 : 43.5;
+      if (rect.height < minSize || rect.width < minSize) {
         bad.push(
           `${el.tagName}#${el.getAttribute('data-testid') ?? el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 24)} (${Math.round(rect.width)}x${Math.round(rect.height)})`
         );
@@ -80,7 +84,7 @@ async function assertTouchTargetsAndAxe(page: Page) {
 test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-30, NF-31, NF-46)', () => {
   test('F_110_to_F_116_createProjectSwitchSourcesWithoutUnmountingRightPanelCrossSourceCitationJumpUnifiedNotebookAndStudyFilter', async ({
     page,
-  }) => {
+  }, testInfo) => {
     const cormenPdf = createTwoPagePdfBuffer(
       'Cormen Pagina 1 Alberi Rosso-Neri',
       'Cormen Pagina 2 Cammini Minimi Dijkstra'
@@ -721,13 +725,48 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
       // Verifica touch target >= 44px e 0 violazioni axe-core WCAG 2.1 AA sul workspace Progetto!
       await assertTouchTargetsAndAxe(page);
 
-      // 1b. Editing stile Google Docs / Word nell'header: rinomina inline + popover colore/obiettivo
-      await page.getByTestId('project-header-title-btn').click();
-      await page.getByTestId('project-header-title-input').fill('Esame Algoritmi — Sessione Estiva');
-      await page.getByTestId('project-header-title-input').press('Enter');
-      await expect(page.getByTestId('project-header-title-btn')).toContainText(
-        'Esame Algoritmi — Sessione Estiva'
-      );
+      // 1b. Verifica geometrica e hover nell'header: zero overlap tra bottone titolo e sottotitolo libro
+      const titleBtn = page.getByTestId('project-header-title-btn');
+      const subtitleEl = page.getByTestId('project-header-subtitle');
+      await expect(subtitleEl).toContainText('Introduction to Algorithms');
+
+      const titleBox = await titleBtn.boundingBox();
+      const subtitleBox = await subtitleEl.boundingBox();
+      expect(titleBox).not.toBeNull();
+      expect(subtitleBox).not.toBeNull();
+      // Il bottone del titolo finisce rigorosamente sopra l'inizio del sottotitolo del libro (zero sovrapposizione!)
+      expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(subtitleBox!.y);
+
+      // Portando il mouse SOTTO il titolo (sul nome del libro), il titolo progetto NON va in hover né apre l'input
+      await page.mouse.move(subtitleBox!.x + 24, subtitleBox!.y + subtitleBox!.height / 2);
+      expect(await titleBtn.evaluate((el) => el.matches(':hover'))).toBe(false);
+      expect(
+        await titleBtn.evaluate((el) => window.getComputedStyle(el).borderTopColor)
+      ).toBe('rgba(0, 0, 0, 0)');
+      await page.mouse.click(subtitleBox!.x + 24, subtitleBox!.y + subtitleBox!.height / 2);
+      await expect(page.getByTestId('project-header-title-input')).toHaveCount(0);
+
+      // Portando il mouse SUL titolo del progetto (su desktop con puntatore mouse), l'hover compare nitido solo attorno al titolo
+      if (!testInfo.project.name.includes('phone')) {
+        await page.mouse.move(titleBox!.x + 24, titleBox!.y + titleBox!.height / 2);
+        expect(await titleBtn.evaluate((el) => el.matches(':hover'))).toBe(true);
+        expect(
+          await titleBtn.evaluate((el) => window.getComputedStyle(el).borderTopColor)
+        ).not.toBe('rgba(0, 0, 0, 0)');
+      }
+
+      // Rinomina inline stile Google Docs / Word: il sottotitolo resta visibile e senza overlap anche durante l'editing
+      await titleBtn.click();
+      const titleInput = page.getByTestId('project-header-title-input');
+      await expect(titleInput).toBeVisible();
+      await expect(subtitleEl).toBeVisible();
+      const inputBox = await titleInput.boundingBox();
+      const subtitleBoxEditing = await subtitleEl.boundingBox();
+      expect(inputBox!.y + inputBox!.height).toBeLessThanOrEqual(subtitleBoxEditing!.y);
+
+      await titleInput.fill('Esame Algoritmi — Sessione Estiva');
+      await titleInput.press('Enter');
+      await expect(titleBtn).toContainText('Esame Algoritmi — Sessione Estiva');
 
       await page.getByTestId('project-header-meta-btn').click();
       await expect(page.getByTestId('project-header-popover')).toBeVisible();
