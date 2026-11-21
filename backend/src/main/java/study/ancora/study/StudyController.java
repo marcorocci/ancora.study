@@ -45,12 +45,13 @@ public class StudyController {
     // --- Flashcard (F-50, F-51, F-46) ---
 
     @GetMapping("/cards")
-    @Operation(summary = "Elenco delle flashcard dell'utente, filtrabile per libro o per tag (F-50, F-53)")
+    @Operation(summary = "Elenco delle flashcard dell'utente, filtrabile per libro, tag o progetto (F-50, F-53, F-116)")
     public List<StudyDtos.CardResponse> listCards(
             @RequestParam(name = "document", required = false) UUID documentId,
-            @RequestParam(name = "tag", required = false) UUID tagId
+            @RequestParam(name = "tag", required = false) UUID tagId,
+            @RequestParam(name = "project", required = false) UUID projectId
     ) {
-        return cardService.listCards(CurrentUser.requireUserId(), documentId, tagId);
+        return cardService.listCards(CurrentUser.requireUserId(), documentId, tagId, projectId);
     }
 
     @PostMapping("/cards")
@@ -79,13 +80,14 @@ public class StudyController {
     // --- Ripasso giornaliero FSRS e statistiche (F-52, F-53, F-55) ---
 
     @GetMapping("/review/queue")
-    @Operation(summary = "Coda delle carte in scadenza, alternate tra libri se si filtra per tag (F-52, F-53)")
+    @Operation(summary = "Coda delle carte in scadenza, alternate tra libri se si filtra per tag o progetto (F-52, F-53, F-116)")
     public StudyDtos.ReviewQueueResponse getReviewQueue(
             @RequestParam(name = "document", required = false) UUID documentId,
             @RequestParam(name = "tag", required = false) UUID tagId,
+            @RequestParam(name = "project", required = false) UUID projectId,
             @RequestParam(name = "limit", required = false) Integer limit
     ) {
-        return reviewService.getReviewQueue(CurrentUser.requireUserId(), documentId, tagId, limit);
+        return reviewService.getReviewQueue(CurrentUser.requireUserId(), documentId, tagId, projectId, limit);
     }
 
     @PostMapping("/review/{cardId}")
@@ -98,11 +100,12 @@ public class StudyController {
     }
 
     @GetMapping("/review/stats")
-    @Operation(summary = "Riepilogo carte in scadenza oggi, per contenuto e storico degli ultimi 30 giorni (F-55)")
+    @Operation(summary = "Riepilogo carte in scadenza oggi, per contenuto e storico degli ultimi 30 giorni (F-55, F-116)")
     public StudyDtos.ReviewStatsResponse getReviewStats(
-            @RequestParam(name = "tag", required = false) UUID tagId
+            @RequestParam(name = "tag", required = false) UUID tagId,
+            @RequestParam(name = "project", required = false) UUID projectId
     ) {
-        return reviewService.getReviewStats(CurrentUser.requireUserId(), tagId);
+        return reviewService.getReviewStats(CurrentUser.requireUserId(), tagId, projectId);
     }
 
     // --- Notifiche Web Push VAPID e disattivazione email in un tocco (F-56, F-57) ---

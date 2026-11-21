@@ -58,7 +58,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: api
       APP_ENV: ${APP_ENV:-production}
-      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://ancora.study}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://app.ancora.study}
       APP_FILES_URL: ${APP_FILES_URL:-https://files.ancora.study}
       DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-ancora}
       DB_USER: ${DB_USER:-ancora}
@@ -79,9 +79,9 @@ services:
       ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-admin@ancora.study}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_REDIRECT_URI: ${APP_PUBLIC_URL:-https://ancora.study}/api/v1/auth/google/callback
+      GOOGLE_REDIRECT_URI: ${APP_PUBLIC_URL:-https://app.ancora.study}/api/v1/auth/google/callback
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
-      YOUTUBE_OAUTH_REDIRECT_URI: ${APP_PUBLIC_URL:-https://ancora.study}/api/v1/integrations/youtube/callback
+      YOUTUBE_OAUTH_REDIRECT_URI: ${APP_PUBLIC_URL:-https://app.ancora.study}/api/v1/integrations/youtube/callback
       OPENAI_TRANSCRIBE_MODEL: ${OPENAI_TRANSCRIBE_MODEL:-gpt-4o-transcribe}
       TRANSCRIBE_COST_PER_MINUTE_USD: ${TRANSCRIBE_COST_PER_MINUTE_USD:-0.0045}
       LIBRETRANSLATE_URL: ${LIBRETRANSLATE_URL:-http://libretranslate:5000}
@@ -115,7 +115,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: worker
       APP_ENV: ${APP_ENV:-production}
-      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://ancora.study}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://app.ancora.study}
       DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-ancora}
       DB_USER: ${DB_USER:-ancora}
       DB_PASSWORD: ${DB_PASSWORD:?Imposta DB_PASSWORD nel file .env}

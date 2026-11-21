@@ -56,11 +56,22 @@ public final class AnnotationDtos {
     public record NoteResponse(
             UUID id,
             UUID documentId,
+            UUID projectId,
             String body,
             Instant createdAt,
             Instant updatedAt,
             Instant deletedAt
     ) {
+        public NoteResponse(
+                UUID id,
+                UUID documentId,
+                String body,
+                Instant createdAt,
+                Instant updatedAt,
+                Instant deletedAt
+        ) {
+            this(id, documentId, null, body, createdAt, updatedAt, deletedAt);
+        }
     }
 
     public record CreateNoteRequest(

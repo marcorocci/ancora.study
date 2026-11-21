@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi';
 
 type KatexModule = typeof import('katex');
 
@@ -68,6 +69,8 @@ interface MathMarkdownTextProps {
   text: string;
   className?: string;
   testId?: string;
+  citationSources?: ReadonlyArray<{ documentId: string; title: string }>;
+  onJumpCitation?: (citation: ParsedStudioCitation) => void;
 }
 
 type BlockSegment =
@@ -153,7 +156,9 @@ function renderInlineMathNode(
 function renderInlineNodes(
   line: string,
   katexMod: KatexModule | null,
-  keyPrefix: string
+  keyPrefix: string,
+  citationSources?: ReadonlyArray<{ documentId: string; title: string }>,
+  onJumpCitation?: (citation: ParsedStudioCitation) => void
 ): ReactNode[] {
   const atoms: ReactNode[] = [];
   let atomSeq = 0;
@@ -166,7 +171,7 @@ function renderInlineNodes(
 
   // Passata 1: tokenizza formule inline e code span prima dell'enfasi Markdown
   const atomicPattern =
-    /`\$([^`\n]+?)\$`|`\\\(([^`\n]+?)\\\)`|`([^`\n]+)`|\\\(([^\n]+?)\\\)|\$(?!\s*\$)([^$\n]+?)\$(?!\d)/g;
+    /`\$([^`\n]+?)\$`|`\\\(([^`\n]+?)\\\)`|`([^`\n]+)`|\\\(([^\n]+?)\\\)|\$(?!\s*\$)([^$\n]+?)\$(?!\d)|\[([^\[\]\n]{3,90})\]/g;
 
   const tokenizedLine = line.replace(
     atomicPattern,
@@ -176,8 +181,29 @@ function renderInlineNodes(
       backtickParenMath: string | undefined,
       codeSpan: string | undefined,
       parenMath: string | undefined,
-      dollarMath: string | undefined
+      dollarMath: string | undefined,
+      bracketCandidate: string | undefined
     ) => {
+      if (bracketCandidate !== undefined) {
+        if (!onJumpCitation) {
+          return fullMatch;
+        }
+        const parsedCit = parseStudioCitation(bracketCandidate, citationSources);
+        if (!parsedCit) {
+          return fullMatch;
+        }
+        return pushAtom(
+          <button
+            key={`${keyPrefix}-cit-${atomSeq++}`}
+            type="button"
+            data-testid="inline-citation-jump"
+            onClick={() => onJumpCitation(parsedCit)}
+            className="min-h-touch min-w-touch px-2.5 py-1 mx-0.5 my-0.5 inline-flex items-center justify-center rounded-pill bg-amber-tint text-amber-text border border-border text-xs font-semibold cursor-pointer align-middle"
+          >
+            {parsedCit.label} ↗
+          </button>
+        );
+      }
       if (backtickDollarMath !== undefined || backtickParenMath !== undefined) {
         const expr = (backtickDollarMath ?? backtickParenMath ?? '').trim();
         if (!expr || looksLikeProseCurrencySpan(expr)) {
@@ -270,7 +296,13 @@ function renderInlineNodes(
  * Renderer leggero per testo di studio, pseudocodice e formule matematiche LaTeX ($...$, $$...$$).
  * Carica KaTeX on-demand in chunk separato solo in presenza di delimitatori matematici (NF-20, NF-23).
  */
-export function MathMarkdownText({ text, className = '', testId }: MathMarkdownTextProps) {
+export function MathMarkdownText({
+  text,
+  className = '',
+  testId,
+  citationSources,
+  onJumpCitation,
+}: MathMarkdownTextProps) {
   const needsMath = useMemo(() => hasMathDelimiters(text), [text]);
   const [loadedKatex, setLoadedKatex] = useState<KatexModule | null>(() => cachedKatex);
   const katexMod = loadedKatex ?? cachedKatex;
@@ -381,7 +413,13 @@ export function MathMarkdownText({ text, className = '', testId }: MathMarkdownT
                 key={`hd-${blkIdx}-${lineIdx}`}
                 className="block font-semibold text-text pt-1"
               >
-                {renderInlineNodes(headingMatch[2], katexMod, `hd-${blkIdx}-${lineIdx}`)}
+                {renderInlineNodes(
+                  headingMatch[2],
+                  katexMod,
+                  `hd-${blkIdx}-${lineIdx}`,
+                  citationSources,
+                  onJumpCitation
+                )}
               </strong>
             );
             return;
@@ -395,7 +433,13 @@ export function MathMarkdownText({ text, className = '', testId }: MathMarkdownT
             listOrdered = false;
             listItems.push(
               <li key={`li-${blkIdx}-${lineIdx}`}>
-                {renderInlineNodes(bulletMatch[1], katexMod, `li-${blkIdx}-${lineIdx}`)}
+                {renderInlineNodes(
+                  bulletMatch[1],
+                  katexMod,
+                  `li-${blkIdx}-${lineIdx}`,
+                  citationSources,
+                  onJumpCitation
+                )}
               </li>
             );
             return;
@@ -409,7 +453,13 @@ export function MathMarkdownText({ text, className = '', testId }: MathMarkdownT
             listOrdered = true;
             listItems.push(
               <li key={`oli-${blkIdx}-${lineIdx}`}>
-                {renderInlineNodes(orderedMatch[1], katexMod, `oli-${blkIdx}-${lineIdx}`)}
+                {renderInlineNodes(
+                  orderedMatch[1],
+                  katexMod,
+                  `oli-${blkIdx}-${lineIdx}`,
+                  citationSources,
+                  onJumpCitation
+                )}
               </li>
             );
             return;
@@ -418,7 +468,13 @@ export function MathMarkdownText({ text, className = '', testId }: MathMarkdownT
           flushList(`list-p-${blkIdx}-${lineIdx}`);
           renderedLines.push(
             <p key={`p-${blkIdx}-${lineIdx}`} className="m-0">
-              {renderInlineNodes(rawLine, katexMod, `p-${blkIdx}-${lineIdx}`)}
+              {renderInlineNodes(
+                rawLine,
+                katexMod,
+                `p-${blkIdx}-${lineIdx}`,
+                citationSources,
+                onJumpCitation
+              )}
             </p>
           );
         });

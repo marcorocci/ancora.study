@@ -74,7 +74,9 @@ export interface VisualSnipCapture {
 }
 
 export interface AiActionPayload {
-  documentId: string;
+  documentId?: string;
+  projectId?: string;
+  projectScopeMode?: 'project_sources' | 'project_highlights';
   action: AiActionType;
   selection?: string;
   context?: string;

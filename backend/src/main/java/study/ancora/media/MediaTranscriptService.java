@@ -17,6 +17,7 @@ import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.DocumentEntity;
 import study.ancora.library.DocumentRepository;
 import study.ancora.library.LibraryProperties;
+import study.ancora.library.pipeline.DocumentChunkService;
 import study.ancora.library.pipeline.LanguageAndSearchConfigResolver;
 import study.ancora.storage.StorageProperties;
 
@@ -35,6 +36,7 @@ public class MediaTranscriptService {
     private final DocumentRepository documentRepository;
     private final JdbcTemplate jdbcTemplate;
     private final LanguageAndSearchConfigResolver languageResolver;
+    private final DocumentChunkService documentChunkService;
     private final S3Presigner s3Presigner;
     private final StorageProperties storageProperties;
     private final LibraryProperties libraryProperties;
@@ -44,6 +46,7 @@ public class MediaTranscriptService {
             DocumentRepository documentRepository,
             JdbcTemplate jdbcTemplate,
             LanguageAndSearchConfigResolver languageResolver,
+            DocumentChunkService documentChunkService,
             S3Presigner s3Presigner,
             StorageProperties storageProperties,
             LibraryProperties libraryProperties,
@@ -52,6 +55,7 @@ public class MediaTranscriptService {
         this.documentRepository = documentRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.languageResolver = languageResolver;
+        this.documentChunkService = documentChunkService;
         this.s3Presigner = s3Presigner;
         this.storageProperties = storageProperties;
         this.libraryProperties = libraryProperties;
@@ -141,6 +145,7 @@ public class MediaTranscriptService {
         doc.setTranscriptSource(transcriptSource);
         doc.setUpdatedAt(now);
         documentRepository.save(doc);
+        documentChunkService.indexMediaTranscriptChunks(userId, documentId, searchConfig);
     }
 
     @Transactional(readOnly = true)

@@ -7,6 +7,7 @@ import { ErrorState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
 import { apiFetch } from '../lib/api';
 import { fetchTags, TAGS_QUERY_KEY } from '../lib/libraryApi';
+import { fetchProjectsApi, PROJECTS_QUERY_KEY } from '../lib/projectsApi';
 import { fetchReviewStatsApi, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
 
 interface ReminderSettingsSummary {
@@ -44,15 +45,25 @@ function formatStartDateLabel(isoDate: string | undefined, locale: 'it' | 'en'):
 export function StudyPage() {
   const { t, locale } = useI18n();
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
 
   const statsQuery = useQuery({
-    queryKey: [...STUDY_STATS_QUERY_KEY, selectedTagId ?? 'all'],
-    queryFn: () => fetchReviewStatsApi(selectedTagId),
+    queryKey: [
+      ...STUDY_STATS_QUERY_KEY,
+      selectedTagId ?? 'all-tags',
+      selectedProjectId ?? 'all-projects',
+    ],
+    queryFn: () => fetchReviewStatsApi(selectedTagId, selectedProjectId),
   });
 
   const tagsQuery = useQuery({
     queryKey: TAGS_QUERY_KEY,
     queryFn: fetchTags,
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: PROJECTS_QUERY_KEY,
+    queryFn: fetchProjectsApi,
   });
 
   const settingsQuery = useQuery({
@@ -84,11 +95,17 @@ export function StudyPage() {
   };
 
   const tags = tagsQuery.data ?? [];
+  const projects = projectsQuery.data ?? [];
   const dueCount = stats.dueTodayCount;
   const totalCards = stats.totalCardsCount;
-  const reviewHref = selectedTagId
-    ? `/review?tag=${encodeURIComponent(selectedTagId)}`
-    : '/review';
+  const reviewParams = new URLSearchParams();
+  if (selectedTagId) {
+    reviewParams.set('tag', selectedTagId);
+  }
+  if (selectedProjectId) {
+    reviewParams.set('project', selectedProjectId);
+  }
+  const reviewHref = reviewParams.toString() ? `/review?${reviewParams.toString()}` : '/review';
 
   const bars =
     stats.last30Days.length === 30
@@ -179,6 +196,54 @@ export function StudyPage() {
         )}
       </section>
 
+      {/* Filtri per Progetto (F-116, NF-30 >= 44px) */}
+      {projects.length > 0 && (
+        <div
+          role="group"
+          aria-label={t('projects.studyFilterHeading')}
+          className="flex items-center gap-2 overflow-x-auto pb-1"
+        >
+          <button
+            type="button"
+            data-testid="study-project-all"
+            aria-pressed={selectedProjectId === null}
+            onClick={() => setSelectedProjectId(null)}
+            className={`min-h-touch px-4 rounded-pill text-sm whitespace-nowrap cursor-pointer transition-colors ${
+              selectedProjectId === null
+                ? 'bg-ink-solid text-on-ink border-0 font-semibold'
+                : 'bg-surface text-text border border-border font-medium hover:bg-surface-muted'
+            }`}
+          >
+            {t('projects.allProjectsFilter')}
+          </button>
+
+          {projects.map((proj) => {
+            const active = selectedProjectId === proj.id;
+            return (
+              <button
+                key={proj.id}
+                type="button"
+                data-testid={`study-project-${proj.id}`}
+                aria-pressed={active}
+                onClick={() => {
+                  setSelectedProjectId(active ? null : proj.id);
+                  if (!active) {
+                    setSelectedTagId(null);
+                  }
+                }}
+                className={`min-h-touch px-4 rounded-pill text-sm whitespace-nowrap cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-ink-solid text-on-ink border-0 font-semibold'
+                    : 'bg-surface text-text border border-border font-medium hover:bg-surface-muted'
+                }`}
+              >
+                {proj.title}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Filtri per tag (Studio.dc.html righe 37-41, F-53, NF-30 >= 44px) */}
       {tags.length > 0 && (
         <div
@@ -208,7 +273,12 @@ export function StudyPage() {
                 type="button"
                 data-testid={`study-tag-${tg.id}`}
                 aria-pressed={active}
-                onClick={() => setSelectedTagId(tg.id)}
+                onClick={() => {
+                  setSelectedTagId(active ? null : tg.id);
+                  if (!active) {
+                    setSelectedProjectId(null);
+                  }
+                }}
                 className={`min-h-touch px-4 rounded-pill text-sm whitespace-nowrap cursor-pointer transition-colors ${
                   active
                     ? 'bg-ink-solid text-on-ink border-0 font-semibold'

@@ -1,0 +1,653 @@
+package study.ancora.projects;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import study.ancora.ai.AiActionStreamService;
+import study.ancora.ai.AiContextTextSplitter;
+import study.ancora.ai.StudioAiService;
+import study.ancora.common.error.ApiProblemException;
+import study.ancora.library.DocumentEntity;
+import study.ancora.library.DocumentRepository;
+import study.ancora.library.pipeline.DocumentChunkService;
+import study.ancora.study.CardService;
+
+/**
+ * Retrieval ibrido multi-sorgente per Tutor e Studio AI di Progetto (ADR 0003, F-112, F-114, F-115, NF-12, NF-46):
+ * combina sottolineature/note dell'utente e passaggi top-K da {@code document_chunks} bilanciando equamente
+ * il budget tra tutte le sorgenti spuntate ({@code ai_enabled = true}), entro il tetto rigido di 15.000 parole.
+ */
+@Service
+public class ProjectRetrievalService implements AiActionStreamService.ProjectTutorContextProvider {
+
+    private static final int TARGET_TOTAL_WORDS = 12_500;
+    private static final int HIGHLIGHTS_BUDGET_WORDS = 2_500;
+    private static final Pattern SOURCE_INDEX_PATTERN =
+            Pattern.compile("\\[?\\bS(\\d+)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOKEN_SPLIT =
+            Pattern.compile("[^\\p{L}\\p{N}]+");
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
+
+    public record IndexedSource(
+            int index,
+            UUID documentId,
+            String title,
+            String shortTitle,
+            String renderKind,
+            String language
+    ) {
+    }
+
+    public record AssembledProjectContext(
+            UUID projectId,
+            String projectTitle,
+            String scopeMode,
+            String rangeLabel,
+            String primaryLanguage,
+            String exampleCitation,
+            String assembledText,
+            int wordCount,
+            List<IndexedSource> sources,
+            StudioAiService.CitationSourceResolver citationResolver
+    ) {
+        public List<UUID> sourceDocumentIds() {
+            return sources.stream().map(IndexedSource::documentId).toList();
+        }
+    }
+
+    private record ProjectMetaRow(UUID id, String title) {
+    }
+
+    private record HighlightRow(Map<String, Object> locator, String quote, String note) {
+    }
+
+    private record ChunkRow(int ordinal, String unitLabel, String text, int wordCount) {
+    }
+
+    private final JdbcTemplate jdbcTemplate;
+    private final DocumentRepository documentRepository;
+    private final DocumentChunkService documentChunkService;
+    private final ObjectMapper objectMapper;
+
+    public ProjectRetrievalService(
+            JdbcTemplate jdbcTemplate,
+            DocumentRepository documentRepository,
+            DocumentChunkService documentChunkService,
+            ObjectMapper objectMapper
+    ) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.documentRepository = documentRepository;
+        this.documentChunkService = documentChunkService;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    @Transactional
+    public AiActionStreamService.ProjectTutorContext resolveProjectTutorContext(
+            UUID userId,
+            UUID projectId,
+            String scopeMode,
+            String query
+    ) {
+        AssembledProjectContext ctx = assembleContext(userId, projectId, scopeMode, query);
+        UUID primaryDoc = ctx.sources().isEmpty() ? null : ctx.sources().getFirst().documentId();
+        return new AiActionStreamService.ProjectTutorContext(
+                ctx.projectTitle(),
+                primaryDoc,
+                ctx.primaryLanguage(),
+                ctx.rangeLabel(),
+                ctx.assembledText()
+        );
+    }
+
+    @Transactional
+    public AssembledProjectContext assembleContext(
+            UUID userId,
+            UUID projectId,
+            String rawScopeMode,
+            String rawQuery
+    ) {
+        ProjectMetaRow project = requireOwnedProjectMeta(userId, projectId);
+        String scopeMode = normalizeScopeMode(rawScopeMode);
+
+        List<UUID> enabledDocIds = jdbcTemplate.query(
+                """
+                SELECT sps.document_id
+                FROM study_project_sources sps
+                JOIN documents d ON d.id = sps.document_id AND d.user_id = ? AND d.hidden_at IS NULL
+                WHERE sps.project_id = ? AND sps.ai_enabled = TRUE
+                ORDER BY sps.position ASC, sps.added_at ASC
+                """,
+                (rs, rowNum) -> rs.getObject("document_id", UUID.class),
+                userId,
+                projectId
+        );
+
+        if (enabledDocIds.isEmpty()) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "project-sources-empty",
+                    "Nessuna sorgente selezionata",
+                    "Spunta almeno una sorgente [✓] nel progetto per interrogare l'AI multi-sorgente."
+            );
+        }
+
+        List<DocumentEntity> docs = new ArrayList<>();
+        List<IndexedSource> indexedSources = new ArrayList<>();
+        String primaryLang = null;
+        int idx = 1;
+        for (UUID docId : enabledDocIds) {
+            DocumentEntity doc = documentRepository.findByIdAndUserId(docId, userId).orElse(null);
+            if (doc == null || doc.getHiddenAt() != null) {
+                continue;
+            }
+            docs.add(doc);
+            String shortTitle = shortenTitle(doc.getTitle());
+            indexedSources.add(new IndexedSource(
+                    idx,
+                    doc.getId(),
+                    doc.getTitle(),
+                    shortTitle,
+                    doc.getRenderKind(),
+                    doc.getLanguage()
+            ));
+            if (primaryLang == null && doc.getLanguage() != null && !doc.getLanguage().isBlank()) {
+                primaryLang = doc.getLanguage();
+            }
+            idx++;
+        }
+
+        if (indexedSources.isEmpty()) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "project-sources-empty",
+                    "Nessuna sorgente disponibile",
+                    "Le sorgenti selezionate non sono disponibili."
+            );
+        }
+
+        StringBuilder out = new StringBuilder();
+        int usedWords = 0;
+
+        // Indice esplicito delle sorgenti in cima per citazioni rigorose
+        out.append("=== SORGENTI ATTIVE DEL PROGETTO «").append(project.title()).append("» ===\n");
+        for (IndexedSource src : indexedSources) {
+            out.append("- S").append(src.index()).append(": ").append(src.title())
+                    .append(" (").append(src.renderKind()).append(")\n");
+        }
+        out.append("\n");
+        usedWords += AiContextTextSplitter.wordCount(out.toString());
+
+        if ("project_highlights".equals(scopeMode)) {
+            usedWords = appendProjectHighlightsAndNotes(
+                    userId,
+                    projectId,
+                    indexedSources,
+                    out,
+                    usedWords,
+                    AiActionStreamService.MAX_STUDIO_RANGE_WORDS
+            );
+            String contentOnly = out.toString().trim();
+            if (usedWords <= indexedSources.size() * 8 + 15 || !contentOnly.contains("[S")) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "range-empty",
+                        "Nessuna sottolineatura o nota",
+                        "Aggiungi almeno una sottolineatura o una nota sulle sorgenti selezionate, oppure scegli «Sorgenti spuntate del progetto»."
+                );
+            }
+        } else {
+            // 1. Includi prima le sottolineature e note rilevanti dell'utente (fino a ~2.500 parole)
+            usedWords = appendProjectHighlightsAndNotes(
+                    userId,
+                    projectId,
+                    indexedSources,
+                    out,
+                    usedWords,
+                    usedWords + HIGHLIGHTS_BUDGET_WORDS
+            );
+
+            // 2. Indicizza (backfill idempotente se necessario) ed estrai chunk bilanciati per sorgente
+            int remainingWords = Math.max(1_500, TARGET_TOTAL_WORDS - usedWords);
+            int perSourceBudget = Math.max(600, remainingWords / docs.size());
+            String cleanQuery = rawQuery == null ? "" : rawQuery.trim();
+
+            for (int sIdx = 0; sIdx < docs.size(); sIdx++) {
+                DocumentEntity doc = docs.get(sIdx);
+                IndexedSource src = indexedSources.get(sIdx);
+                documentChunkService.ensureDocumentIndexed(doc);
+
+                List<ChunkRow> picked = selectRelevantOrRepresentativeChunks(
+                        userId,
+                        doc.getId(),
+                        cleanQuery,
+                        perSourceBudget
+                );
+                if (picked.isEmpty() && doc.getExtractedText() != null && !doc.getExtractedText().isBlank()) {
+                    String snippet = AiContextTextSplitter.limitWords(doc.getExtractedText(), perSourceBudget);
+                    String unitFallback = defaultUnitForKind(doc.getRenderKind());
+                    String marker = formatSourceMarker(src, unitFallback);
+                    int blockWords = AiContextTextSplitter.wordCount(snippet) + 6;
+                    if (usedWords + blockWords <= AiActionStreamService.MAX_STUDIO_RANGE_WORDS) {
+                        out.append(marker).append("\n").append(snippet).append("\n\n");
+                        usedWords += blockWords;
+                    }
+                    continue;
+                }
+
+                for (ChunkRow chunk : picked) {
+                    String marker = formatSourceMarker(src, chunk.unitLabel());
+                    int blockWords = chunk.wordCount() + 6;
+                    if (usedWords + blockWords > AiActionStreamService.MAX_STUDIO_RANGE_WORDS) {
+                        break;
+                    }
+                    out.append(marker).append("\n").append(chunk.text()).append("\n\n");
+                    usedWords += blockWords;
+                }
+            }
+        }
+
+        String finalAssembled = out.toString().trim();
+        int totalWords = AiContextTextSplitter.wordCount(finalAssembled);
+        if (totalWords > AiActionStreamService.MAX_STUDIO_RANGE_WORDS) {
+            finalAssembled = AiContextTextSplitter.limitWords(
+                    finalAssembled,
+                    AiActionStreamService.MAX_STUDIO_RANGE_WORDS
+            );
+            totalWords = AiContextTextSplitter.wordCount(finalAssembled);
+        }
+
+        IndexedSource firstSrc = indexedSources.getFirst();
+        String exampleCitation = formatSourceMarker(firstSrc, defaultUnitForKind(firstSrc.renderKind()));
+        String rangeLabel = "project_highlights".equals(scopeMode)
+                ? "Sottolineature e note (" + indexedSources.size() + " fonti)"
+                : indexedSources.size() + (indexedSources.size() == 1 ? " sorgente del progetto" : " sorgenti del progetto");
+
+        StudioAiService.CitationSourceResolver resolver = citation -> resolveDocumentFromCitation(citation, indexedSources);
+
+        return new AssembledProjectContext(
+                projectId,
+                project.title(),
+                scopeMode,
+                rangeLabel,
+                primaryLang,
+                exampleCitation,
+                finalAssembled,
+                totalWords,
+                indexedSources,
+                resolver
+        );
+    }
+
+    private int appendProjectHighlightsAndNotes(
+            UUID userId,
+            UUID projectId,
+            List<IndexedSource> sources,
+            StringBuilder out,
+            int currentWords,
+            int maxWordsCap
+    ) {
+        int words = currentWords;
+        for (IndexedSource src : sources) {
+            List<HighlightRow> hls = jdbcTemplate.query(
+                    """
+                    SELECT locator::text AS locator_json, quote, note
+                    FROM highlights
+                    WHERE user_id = ? AND document_id = ? AND deleted_at IS NULL
+                    ORDER BY created_at ASC
+                    LIMIT 40
+                    """,
+                    (rs, rowNum) -> new HighlightRow(
+                            parseJsonMap(rs.getString("locator_json")),
+                            rs.getString("quote"),
+                            rs.getString("note")
+                    ),
+                    userId,
+                    src.documentId()
+            );
+            for (HighlightRow hl : hls) {
+                String locLabel = compactUnitLabel(hl.locator(), src.renderKind());
+                String marker = formatSourceMarker(src, locLabel);
+                String text = "Sottolineatura: «" + hl.quote() + "»"
+                        + (hl.note() != null && !hl.note().isBlank() ? " — Nota: " + hl.note() : "");
+                int w = AiContextTextSplitter.wordCount(text) + 6;
+                if (words + w > maxWordsCap) {
+                    return words;
+                }
+                out.append(marker).append(" ").append(text).append("\n");
+                words += w;
+            }
+
+            List<String> docNotes = jdbcTemplate.queryForList(
+                    """
+                    SELECT body
+                    FROM notes
+                    WHERE user_id = ? AND document_id = ? AND deleted_at IS NULL
+                    ORDER BY created_at DESC
+                    LIMIT 20
+                    """,
+                    String.class,
+                    userId,
+                    src.documentId()
+            );
+            for (String body : docNotes) {
+                String marker = formatSourceMarker(src, defaultUnitForKind(src.renderKind()));
+                String text = "Nota sul testo: " + body;
+                int w = AiContextTextSplitter.wordCount(text) + 6;
+                if (words + w > maxWordsCap) {
+                    return words;
+                }
+                out.append(marker).append(" ").append(text).append("\n");
+                words += w;
+            }
+        }
+
+        List<String> projNotes = jdbcTemplate.queryForList(
+                """
+                SELECT body
+                FROM notes
+                WHERE user_id = ? AND project_id = ? AND deleted_at IS NULL
+                ORDER BY created_at DESC
+                LIMIT 20
+                """,
+                String.class,
+                userId,
+                projectId
+        );
+        if (!projNotes.isEmpty() && !sources.isEmpty()) {
+            IndexedSource first = sources.getFirst();
+            for (String body : projNotes) {
+                String text = "[Nota di progetto · " + first.shortTitle() + "] " + body;
+                int w = AiContextTextSplitter.wordCount(text) + 4;
+                if (words + w > maxWordsCap) {
+                    return words;
+                }
+                out.append(text).append("\n");
+                words += w;
+            }
+        }
+        out.append("\n");
+        return words;
+    }
+
+    private List<ChunkRow> selectRelevantOrRepresentativeChunks(
+            UUID userId,
+            UUID documentId,
+            String query,
+            int wordBudget
+    ) {
+        Map<Integer, ChunkRow> selectedByOrdinal = new LinkedHashMap<>();
+        int accumulatedWords = 0;
+
+        if (query != null && !query.isBlank()) {
+            // 1. Ricerca full-text diretta con websearch_to_tsquery (IT + EN + simple)
+            List<ChunkRow> ftsHits = jdbcTemplate.query(
+                    """
+                    SELECT ordinal, unit_label, text, word_count
+                    FROM document_chunks
+                    WHERE user_id = ? AND document_id = ?
+                      AND (
+                          tsv @@ websearch_to_tsquery('italian', ?)
+                          OR tsv @@ websearch_to_tsquery('english', ?)
+                          OR tsv @@ websearch_to_tsquery('simple', ?)
+                      )
+                    ORDER BY GREATEST(
+                        ts_rank_cd(tsv, websearch_to_tsquery('italian', ?)),
+                        ts_rank_cd(tsv, websearch_to_tsquery('english', ?)),
+                        ts_rank_cd(tsv, websearch_to_tsquery('simple', ?))
+                    ) DESC, ordinal ASC
+                    LIMIT 12
+                    """,
+                    (rs, rowNum) -> new ChunkRow(
+                            rs.getInt("ordinal"),
+                            rs.getString("unit_label"),
+                            rs.getString("text"),
+                            rs.getInt("word_count")
+                    ),
+                    userId,
+                    documentId,
+                    query,
+                    query,
+                    query,
+                    query,
+                    query,
+                    query
+            );
+            for (ChunkRow hit : ftsHits) {
+                if (accumulatedWords + hit.wordCount() > wordBudget && !selectedByOrdinal.isEmpty()) {
+                    break;
+                }
+                selectedByOrdinal.put(hit.ordinal(), hit);
+                accumulatedWords += hit.wordCount();
+            }
+
+            // 2. Se la domanda discorsiva contiene molte parole e l'AND di websearch trova poco,
+            // cerca in OR sulle parole significative (>= 4 caratteri)
+            if (selectedByOrdinal.size() < 3 && accumulatedWords < wordBudget / 2) {
+                String orTsQuery = buildOrKeywordTsQuery(query);
+                if (!orTsQuery.isEmpty()) {
+                    List<ChunkRow> orHits = jdbcTemplate.query(
+                            """
+                            SELECT ordinal, unit_label, text, word_count
+                            FROM document_chunks
+                            WHERE user_id = ? AND document_id = ?
+                              AND (
+                                  tsv @@ to_tsquery('italian', ?)
+                                  OR tsv @@ to_tsquery('english', ?)
+                                  OR tsv @@ to_tsquery('simple', ?)
+                              )
+                            ORDER BY GREATEST(
+                                ts_rank_cd(tsv, to_tsquery('italian', ?)),
+                                ts_rank_cd(tsv, to_tsquery('english', ?)),
+                                ts_rank_cd(tsv, to_tsquery('simple', ?))
+                            ) DESC, ordinal ASC
+                            LIMIT 10
+                            """,
+                            (rs, rowNum) -> new ChunkRow(
+                                    rs.getInt("ordinal"),
+                                    rs.getString("unit_label"),
+                                    rs.getString("text"),
+                                    rs.getInt("word_count")
+                            ),
+                            userId,
+                            documentId,
+                            orTsQuery,
+                            orTsQuery,
+                            orTsQuery,
+                            orTsQuery,
+                            orTsQuery,
+                            orTsQuery
+                    );
+                    for (ChunkRow hit : orHits) {
+                        if (selectedByOrdinal.containsKey(hit.ordinal())) {
+                            continue;
+                        }
+                        if (accumulatedWords + hit.wordCount() > wordBudget && !selectedByOrdinal.isEmpty()) {
+                            break;
+                        }
+                        selectedByOrdinal.put(hit.ordinal(), hit);
+                        accumulatedWords += hit.wordCount();
+                    }
+                }
+            }
+        }
+
+        // 3. Completa con chunk rappresentativi distribuiti lungo il documento se c'è ancora budget
+        if (accumulatedWords < wordBudget / 2) {
+            List<ChunkRow> allMeta = jdbcTemplate.query(
+                    """
+                    SELECT ordinal, unit_label, text, word_count
+                    FROM document_chunks
+                    WHERE user_id = ? AND document_id = ?
+                    ORDER BY ordinal ASC
+                    LIMIT 120
+                    """,
+                    (rs, rowNum) -> new ChunkRow(
+                            rs.getInt("ordinal"),
+                            rs.getString("unit_label"),
+                            rs.getString("text"),
+                            rs.getInt("word_count")
+                    ),
+                    userId,
+                    documentId
+            );
+            if (!allMeta.isEmpty()) {
+                int step = Math.max(1, allMeta.size() / 8);
+                for (int i = 0; i < allMeta.size(); i += step) {
+                    ChunkRow row = allMeta.get(i);
+                    if (selectedByOrdinal.containsKey(row.ordinal())) {
+                        continue;
+                    }
+                    if (accumulatedWords + row.wordCount() > wordBudget && !selectedByOrdinal.isEmpty()) {
+                        break;
+                    }
+                    selectedByOrdinal.put(row.ordinal(), row);
+                    accumulatedWords += row.wordCount();
+                }
+            }
+        }
+
+        return selectedByOrdinal.values().stream()
+                .sorted((a, b) -> Integer.compare(a.ordinal(), b.ordinal()))
+                .toList();
+    }
+
+    static String buildOrKeywordTsQuery(String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return "";
+        }
+        Set<String> terms = new LinkedHashSet<>();
+        for (String token : TOKEN_SPLIT.split(rawQuery.toLowerCase(Locale.ROOT))) {
+            if (token.length() >= 4 && terms.size() < 8) {
+                terms.add(token);
+            }
+        }
+        return String.join(" | ", terms);
+    }
+
+    static UUID resolveDocumentFromCitation(String citation, List<IndexedSource> sources) {
+        if (sources == null || sources.isEmpty()) {
+            return null;
+        }
+        if (citation != null && !citation.isBlank()) {
+            Matcher m = SOURCE_INDEX_PATTERN.matcher(citation);
+            if (m.find()) {
+                int idx = Integer.parseInt(m.group(1));
+                for (IndexedSource s : sources) {
+                    if (s.index() == idx) {
+                        return s.documentId();
+                    }
+                }
+            }
+            String lower = citation.toLowerCase(Locale.ROOT);
+            for (IndexedSource s : sources) {
+                if (lower.contains(s.shortTitle().toLowerCase(Locale.ROOT))
+                        || lower.contains(s.title().toLowerCase(Locale.ROOT))) {
+                    return s.documentId();
+                }
+            }
+        }
+        return sources.getFirst().documentId();
+    }
+
+    private ProjectMetaRow requireOwnedProjectMeta(UUID userId, UUID projectId) {
+        List<ProjectMetaRow> rows = jdbcTemplate.query(
+                "SELECT id, title FROM study_projects WHERE id = ? AND user_id = ?",
+                (rs, rowNum) -> new ProjectMetaRow(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("title")
+                ),
+                projectId,
+                userId
+        );
+        if (rows.isEmpty()) {
+            throw new ApiProblemException(
+                    HttpStatus.NOT_FOUND,
+                    "project-not-found",
+                    "Progetto non trovato",
+                    "Il progetto richiesto non esiste nel tuo account."
+            );
+        }
+        return rows.getFirst();
+    }
+
+    private static String normalizeScopeMode(String raw) {
+        if (raw == null) {
+            return "project_sources";
+        }
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        if ("project_highlights".equals(norm)) {
+            return "project_highlights";
+        }
+        if ("project_sources".equals(norm)) {
+            return "project_sources";
+        }
+        throw new ApiProblemException(
+                HttpStatus.BAD_REQUEST,
+                "invalid-range-mode",
+                "Ambito progetto non valido",
+                "Specifica project_sources oppure project_highlights."
+        );
+    }
+
+    private static String formatSourceMarker(IndexedSource src, String unitLabel) {
+        return "[S" + src.index() + " · " + src.shortTitle() + ", " + unitLabel + "]";
+    }
+
+    private static String defaultUnitForKind(String renderKind) {
+        if ("media".equalsIgnoreCase(renderKind)) {
+            return "00:00";
+        }
+        if ("ebook".equalsIgnoreCase(renderKind)) {
+            return "§ 1";
+        }
+        return "p. 1";
+    }
+
+    private static String compactUnitLabel(Map<String, Object> locator, String renderKind) {
+        String label = CardService.describeLocatorLabel(locator);
+        if (label.startsWith("Pagina ")) {
+            return "p. " + label.substring("Pagina ".length());
+        }
+        if (label.startsWith("Capitolo ")) {
+            return "§ " + label.substring("Capitolo ".length());
+        }
+        if (!label.isBlank()) {
+            return label;
+        }
+        return defaultUnitForKind(renderKind);
+    }
+
+    private static String shortenTitle(String title) {
+        if (title == null || title.isBlank()) {
+            return "Fonte";
+        }
+        String clean = title.replace('[', '(').replace(']', ')').replaceAll("\\s+", " ").trim();
+        return clean.length() <= 42 ? clean : clean.substring(0, 42).trim() + "…";
+    }
+
+    private Map<String, Object> parseJsonMap(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(json, MAP_TYPE);
+        } catch (Exception ex) {
+            return Map.of();
+        }
+    }
+}

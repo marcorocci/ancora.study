@@ -28,6 +28,7 @@ export function ReviewSessionPage() {
 
   const documentFilter = searchParams.get('document') ?? undefined;
   const tagFilter = searchParams.get('tag') ?? undefined;
+  const projectFilter = searchParams.get('project') ?? undefined;
 
   const [queue, setQueue] = useState<ReviewQueueItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -44,6 +45,7 @@ export function ReviewSessionPage() {
       const res = await fetchReviewQueueApi({
         documentId: documentFilter,
         tagId: tagFilter,
+        projectId: projectFilter,
         limit: 100,
       });
       setQueue(res.items);
@@ -55,7 +57,7 @@ export function ReviewSessionPage() {
     } finally {
       setLoading(false);
     }
-  }, [documentFilter, tagFilter]);
+  }, [documentFilter, projectFilter, tagFilter]);
 
   useEffect(() => {
     void loadQueue();

@@ -44,8 +44,13 @@ public class StudioAiService {
 
     private static final Set<String> ALLOWED_KINDS = Set.of("summary", "mindmap", "quiz", "flashcards");
     private static final Set<String> ALLOWED_RANGE_MODES = Set.of("page", "range", "chapter", "highlights", "selection");
+    private static final Set<String> ALLOWED_PROJECT_MODES = Set.of("project_sources", "project_highlights");
     private static final Pattern SOURCE_MARKER_PATTERN =
             Pattern.compile("\\[(?:p\\.|pag\\.|§)\\s*\\d+]|\\[\\d{1,2}:\\d{2}(?::\\d{2})?]", Pattern.CASE_INSENSITIVE);
+
+    public interface CitationSourceResolver {
+        UUID resolveDocumentId(String citation);
+    }
 
     private final AiKeyAndUsageService keyService;
     private final JdbcTemplate jdbcTemplate;
@@ -78,7 +83,8 @@ public class StudioAiService {
         loadOwnedVisibleDoc(userId, documentId);
         return jdbcTemplate.query(
                 """
-                SELECT id, document_id, kind, title, range_mode, range_label, range_start, range_end,
+                SELECT id, document_id, project_id, source_document_ids::text AS source_ids_json,
+                       kind, title, range_mode, range_label, range_start, range_end,
                        payload::text AS payload_json, provider, model, word_count, input_tokens, output_tokens, created_at
                 FROM study_artifacts
                 WHERE user_id = ? AND document_id = ?
@@ -88,6 +94,41 @@ public class StudioAiService {
                 userId,
                 documentId
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<StudioDtos.StudioArtifactResponse> listProjectArtifacts(UUID userId, UUID projectId) {
+        return jdbcTemplate.query(
+                """
+                SELECT id, document_id, project_id, source_document_ids::text AS source_ids_json,
+                       kind, title, range_mode, range_label, range_start, range_end,
+                       payload::text AS payload_json, provider, model, word_count, input_tokens, output_tokens, created_at
+                FROM study_artifacts
+                WHERE user_id = ? AND project_id = ?
+                ORDER BY created_at DESC
+                """,
+                this::mapArtifactRow,
+                userId,
+                projectId
+        );
+    }
+
+    @Transactional
+    public void deleteProjectArtifact(UUID userId, UUID projectId, UUID artifactId) {
+        int deleted = jdbcTemplate.update(
+                "DELETE FROM study_artifacts WHERE id = ? AND user_id = ? AND project_id = ?",
+                artifactId,
+                userId,
+                projectId
+        );
+        if (deleted == 0) {
+            throw new ApiProblemException(
+                    HttpStatus.NOT_FOUND,
+                    "studio-artifact-not-found",
+                    "Artefatto Studio non trovato",
+                    "L'elemento selezionato non esiste o è già stato rimosso."
+            );
+        }
     }
 
     @Transactional
@@ -312,15 +353,235 @@ public class StudioAiService {
         );
     }
 
+    @Transactional
+    public StudioDtos.StudioGenerateResponse generateForProject(
+            UUID userId,
+            UUID projectId,
+            String projectTitle,
+            List<UUID> sourceDocumentIds,
+            String primaryLanguage,
+            String assembledText,
+            String defaultCitation,
+            CitationSourceResolver sourceResolver,
+            StudioDtos.ProjectStudioGenerateRequest request
+    ) {
+        String kind = normalizeChoice(request.kind(), ALLOWED_KINDS, "unsupported-studio-kind",
+                "Strumento Studio non supportato",
+                "Scegli uno strumento valido: summary, mindmap, quiz oppure flashcards.");
+        String scopeMode = normalizeChoice(request.scopeMode(), ALLOWED_PROJECT_MODES, "invalid-range-mode",
+                "Ambito progetto non valido",
+                "Specifica project_sources oppure project_highlights.");
+
+        String trimmedText = assembledText == null ? "" : assembledText.trim();
+        int wordCount = AiContextTextSplitter.wordCount(trimmedText);
+        if (wordCount == 0) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "range-empty",
+                    "Contesto vuoto",
+                    "Le sorgenti selezionate non contengono testo leggibile o sottolineature su cui generare contenuti."
+            );
+        }
+        if (wordCount > AiActionStreamService.MAX_STUDIO_RANGE_WORDS) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "range-too-large",
+                    "Contesto troppo esteso",
+                    "Il testo raccolto supera il limite massimo di "
+                            + AiActionStreamService.MAX_STUDIO_RANGE_WORDS + " parole."
+            );
+        }
+
+        UserEntity user = userRepository.findById(userId).orElseThrow();
+        UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
+        AiKeyAndUsageService.ResolvedKey resolved =
+                keyService.requireResolvedKey(userId, request.provider(), request.model());
+
+        String replyLang = AiContextTextSplitter.resolveReplyLanguage(
+                request.responseLanguage(),
+                settings != null ? settings.getAiResponseLanguage() : null,
+                user.getLocale(),
+                primaryLanguage
+        );
+        String rangeLabel = (request.rangeLabel() != null && !request.rangeLabel().isBlank())
+                ? request.rangeLabel().trim()
+                : (sourceDocumentIds.size() + " sorgenti del progetto");
+
+        AiProvider.AiPromptSpec promptSpec = buildStudioPrompt(
+                kind,
+                projectTitle + " (Progetto multi-sorgente)",
+                rangeLabel,
+                trimmedText,
+                replyLang,
+                resolved.model(),
+                defaultCitation,
+                request.options()
+        );
+
+        UUID reqId = UUID.randomUUID();
+        String actionCode = "studio_" + kind;
+        UUID primaryDocId = sourceDocumentIds.isEmpty() ? null : sourceDocumentIds.getFirst();
+        AiProvider.AiCompletionResult completion;
+        try {
+            completion = resolved.provider().completeSync(resolved.decryptedKey(), promptSpec);
+        } catch (ApiProblemException apiEx) {
+            keyService.recordRequest(
+                    reqId, userId, primaryDocId, actionCode,
+                    resolved.provider().providerId(), resolved.model(),
+                    0, 0, null, "failed"
+            );
+            throw apiEx;
+        } catch (RuntimeException ex) {
+            keyService.recordRequest(
+                    reqId, userId, primaryDocId, actionCode,
+                    resolved.provider().providerId(), resolved.model(),
+                    0, 0, null, "failed"
+            );
+            throw new ApiProblemException(
+                    HttpStatus.BAD_GATEWAY,
+                    "ai-provider-error",
+                    "Errore dal provider AI",
+                    "Il provider AI non ha completato la generazione dello strumento richiesto."
+            );
+        }
+
+        keyService.recordRequest(
+                reqId, userId, primaryDocId, actionCode,
+                resolved.provider().providerId(), resolved.model(),
+                completion.inputTokens(), completion.outputTokens(), null, "succeeded"
+        );
+
+        if ("flashcards".equals(kind)) {
+            String forcedCardFormat = request.options() != null ? request.options().cardFormat() : null;
+            List<StudioDtos.StudioProposedCardDto> rawCards =
+                    parseProposedCards(completion.content(), trimmedText, defaultCitation, forcedCardFormat);
+            List<StudioDtos.StudioProposedCardDto> enriched = rawCards.stream()
+                    .map(c -> new StudioDtos.StudioProposedCardDto(
+                            c.type(),
+                            c.front(),
+                            c.back(),
+                            c.citation(),
+                            sourceResolver != null ? sourceResolver.resolveDocumentId(c.citation()) : primaryDocId
+                    ))
+                    .toList();
+            return new StudioDtos.StudioGenerateResponse(
+                    kind,
+                    null,
+                    enriched,
+                    resolved.provider().providerId(),
+                    resolved.model(),
+                    replyLang,
+                    wordCount,
+                    completion.inputTokens(),
+                    completion.outputTokens()
+            );
+        }
+
+        Object structuredPayload;
+        String artifactTitle;
+        switch (kind) {
+            case "summary" -> {
+                StudioDtos.SummaryPayloadDto summary =
+                        parseSummaryPayload(completion.content(), projectTitle, rangeLabel, trimmedText, defaultCitation);
+                structuredPayload = summary;
+                artifactTitle = summary.title();
+            }
+            case "mindmap" -> {
+                StudioDtos.MindMapPayloadDto mindMap =
+                        parseMindMapPayload(completion.content(), projectTitle, rangeLabel, trimmedText, defaultCitation);
+                structuredPayload = mindMap;
+                artifactTitle = mindMap.rootLabel();
+            }
+            default -> {
+                StudioDtos.QuizPayloadDto quiz =
+                        parseQuizPayload(completion.content(), projectTitle, rangeLabel, trimmedText, defaultCitation);
+                structuredPayload = quiz;
+                artifactTitle = quiz.title();
+            }
+        }
+
+        JsonNode payloadNode = objectMapper.valueToTree(structuredPayload);
+        String payloadJson = writeJson(payloadNode);
+        String sourceIdsJson = writeJson(sourceDocumentIds);
+        UUID artifactId = UUID.randomUUID();
+        Instant now = Instant.now(clock);
+        Timestamp ts = Timestamp.from(now);
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO study_artifacts (
+                    id, user_id, document_id, project_id, source_document_ids,
+                    kind, title, range_mode, range_label,
+                    range_start, range_end, payload, provider, model,
+                    word_count, input_tokens, output_tokens, created_at, updated_at
+                )
+                VALUES (?, ?, NULL, ?, CAST(? AS jsonb), ?, ?, ?, ?, NULL, NULL, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?)
+                """,
+                artifactId,
+                userId,
+                projectId,
+                sourceIdsJson,
+                kind,
+                truncate(artifactTitle, 300),
+                scopeMode,
+                truncate(rangeLabel, 160),
+                payloadJson,
+                resolved.provider().providerId(),
+                resolved.model(),
+                wordCount,
+                Math.max(0, completion.inputTokens()),
+                Math.max(0, completion.outputTokens()),
+                ts,
+                ts
+        );
+
+        StudioDtos.StudioArtifactResponse savedArtifact = new StudioDtos.StudioArtifactResponse(
+                artifactId,
+                null,
+                projectId,
+                sourceDocumentIds,
+                kind,
+                truncate(artifactTitle, 300),
+                scopeMode,
+                truncate(rangeLabel, 160),
+                null,
+                null,
+                payloadNode,
+                resolved.provider().providerId(),
+                resolved.model(),
+                wordCount,
+                Math.max(0, completion.inputTokens()),
+                Math.max(0, completion.outputTokens()),
+                now
+        );
+
+        log.info("Generated Project Studio AI artifact artifactId={} projectId={} kind={} provider={}",
+                artifactId, projectId, kind, resolved.provider().providerId());
+
+        return new StudioDtos.StudioGenerateResponse(
+                kind,
+                savedArtifact,
+                List.of(),
+                resolved.provider().providerId(),
+                resolved.model(),
+                replyLang,
+                wordCount,
+                completion.inputTokens(),
+                completion.outputTokens()
+        );
+    }
+
     @Transactional(readOnly = true)
     public List<StudioDtos.StudioArtifactExportDto> exportUserArtifacts(UUID userId) {
         return jdbcTemplate.query(
                 """
-                SELECT sa.id, sa.document_id, d.title AS document_title, sa.kind, sa.title,
-                       sa.range_mode, sa.range_label, sa.range_start, sa.range_end,
+                SELECT sa.id, sa.document_id, d.title AS document_title,
+                       sa.project_id, sp.title AS project_title,
+                       sa.kind, sa.title, sa.range_mode, sa.range_label, sa.range_start, sa.range_end,
                        sa.payload::text AS payload_json, sa.provider, sa.model, sa.word_count, sa.created_at
                 FROM study_artifacts sa
-                JOIN documents d ON d.id = sa.document_id
+                LEFT JOIN documents d ON d.id = sa.document_id
+                LEFT JOIN study_projects sp ON sp.id = sa.project_id
                 WHERE sa.user_id = ?
                 ORDER BY sa.created_at DESC
                 """,
@@ -328,6 +589,8 @@ public class StudioAiService {
                         rs.getObject("id", UUID.class),
                         rs.getObject("document_id", UUID.class),
                         rs.getString("document_title"),
+                        rs.getObject("project_id", UUID.class),
+                        rs.getString("project_title"),
                         rs.getString("kind"),
                         rs.getString("title"),
                         rs.getString("range_mode"),
@@ -809,6 +1072,8 @@ public class StudioAiService {
         return new StudioDtos.StudioArtifactResponse(
                 rs.getObject("id", UUID.class),
                 rs.getObject("document_id", UUID.class),
+                rs.getObject("project_id", UUID.class),
+                readUuidList(rs.getString("source_ids_json")),
                 rs.getString("kind"),
                 rs.getString("title"),
                 rs.getString("range_mode"),
@@ -823,6 +1088,27 @@ public class StudioAiService {
                 rs.getInt("output_tokens"),
                 toInstant(rs.getObject("created_at", OffsetDateTime.class))
         );
+    }
+
+    private List<UUID> readUuidList(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode arr = objectMapper.readTree(json);
+            if (!arr.isArray()) {
+                return null;
+            }
+            List<UUID> ids = new ArrayList<>();
+            for (JsonNode item : arr) {
+                if (item.isTextual()) {
+                    ids.add(UUID.fromString(item.asText()));
+                }
+            }
+            return ids;
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private JsonNode readJsonTree(String json) {

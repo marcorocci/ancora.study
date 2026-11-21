@@ -61,7 +61,7 @@ vi.mock('pdfjs-dist', () => {
         opts.range.requestDataRange(0, 65536);
       }
       const docProxy = {
-        numPages: 2,
+        numPages: opts.range ? 2 : 80,
         getOutline: async () => [
           { title: 'Sezione 1', dest: [{ num: 1 }] },
           { title: 'Sezione 2', dest: 'named-dest-2' },
@@ -313,5 +313,46 @@ describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerc
 
     expect(ref.current!.getCurrentPage()).toBe(2);
     expect(fetchSpy).toHaveBeenCalled();
+  });
+
+  it('F_20_scrolledModeRendersAllPagesBeyond50WithVirtualizedOffscreenCanvases', async () => {
+    const ref = createRef<PdfReaderHandle>();
+    const onLocationChange = vi.fn();
+
+    const { container } = render(
+      <PdfReaderView
+        ref={ref}
+        signedUrl="https://garage.local/manuale-80-pagine.pdf"
+        sizeBytes={64 * 1024}
+        layout="scrolled"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        onLocationChange={onLocationChange}
+        onTocReady={() => {}}
+        onToggleChrome={() => {}}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    expect(await screen.findByTestId('pdf-text-layer-1')).toBeInTheDocument();
+
+    // Tutte le 80 pagine sono presenti nello scorrimento continuo (nessun taglio a 50 pagine)
+    const allPlaceholders = container.querySelectorAll('[data-pdf-page]');
+    expect(allPlaceholders).toHaveLength(80);
+    expect(container.querySelector('[data-pdf-page="80"]')).toBeTruthy();
+
+    // Virtualizzazione memoria: le pagine lontane fuori vista non montano <canvas> in RAM
+    const mountedCanvases = container.querySelectorAll('canvas');
+    expect(mountedCanvases.length).toBeGreaterThanOrEqual(2);
+    expect(mountedCanvases.length).toBeLessThan(10);
+
+    // Salto diretto a pagina 65 monta subito il canvas di pagina 65 e rilascia pagina 1
+    act(() => {
+      ref.current!.goToPage(65);
+    });
+    expect(await screen.findByTestId('pdf-text-layer-65')).toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-text-layer-1')).toBeNull();
   });
 });

@@ -23,7 +23,7 @@ if [[ -n "${PUBLIC_DOMAIN}" ]]; then
   echo "${HEADERS}" | grep -qi "strict-transport-security:"
   echo "  -> Header Strict-Transport-Security presente."
 else
-  echo "[3/3] Dominio pubblico non specificato (imposta PUBLIC_DOMAIN=ancora.study sulla VPS)."
+  echo "[3/3] Dominio pubblico non specificato (imposta PUBLIC_DOMAIN=app.ancora.study sulla VPS)."
 fi
 
 echo "[OK] Tutte le verifiche superate."

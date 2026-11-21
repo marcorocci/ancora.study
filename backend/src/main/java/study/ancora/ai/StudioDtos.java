@@ -61,9 +61,29 @@ public final class StudioDtos {
         }
     }
 
+    public record ProjectStudioGenerateRequest(
+            @NotBlank @Size(max = 24) String kind,
+            @NotBlank @Size(max = 32) String scopeMode,
+            @Size(max = 160) String rangeLabel,
+            @Size(max = 16) String responseLanguage,
+            @Size(max = 32) String provider,
+            @Size(max = 128) String model,
+            @Valid StudioToolOptionsDto options
+    ) {
+        @Override
+        public String toString() {
+            return "ProjectStudioGenerateRequest[kind=" + kind
+                    + ", scopeMode=" + scopeMode
+                    + ", rangeLabel=" + rangeLabel
+                    + ", options=" + options + "]";
+        }
+    }
+
     public record StudioArtifactResponse(
             UUID id,
             UUID documentId,
+            UUID projectId,
+            List<UUID> sourceDocumentIds,
             String kind,
             String title,
             String rangeMode,
@@ -78,14 +98,60 @@ public final class StudioDtos {
             int outputTokens,
             Instant createdAt
     ) {
+        public StudioArtifactResponse(
+                UUID id,
+                UUID documentId,
+                String kind,
+                String title,
+                String rangeMode,
+                String rangeLabel,
+                Integer rangeStart,
+                Integer rangeEnd,
+                JsonNode payload,
+                String provider,
+                String model,
+                int wordCount,
+                int inputTokens,
+                int outputTokens,
+                Instant createdAt
+        ) {
+            this(
+                    id,
+                    documentId,
+                    null,
+                    null,
+                    kind,
+                    title,
+                    rangeMode,
+                    rangeLabel,
+                    rangeStart,
+                    rangeEnd,
+                    payload,
+                    provider,
+                    model,
+                    wordCount,
+                    inputTokens,
+                    outputTokens,
+                    createdAt
+            );
+        }
     }
 
     public record StudioProposedCardDto(
             String type,
             String front,
             String back,
-            String citation
+            String citation,
+            UUID sourceDocumentId
     ) {
+        public StudioProposedCardDto(
+                String type,
+                String front,
+                String back,
+                String citation
+        ) {
+            this(type, front, back, citation, null);
+        }
     }
 
     public record StudioGenerateResponse(
@@ -166,6 +232,8 @@ public final class StudioDtos {
             UUID id,
             UUID documentId,
             String documentTitle,
+            UUID projectId,
+            String projectTitle,
             String kind,
             String title,
             String rangeMode,
@@ -178,5 +246,40 @@ public final class StudioDtos {
             int wordCount,
             Instant createdAt
     ) {
+        public StudioArtifactExportDto(
+                UUID id,
+                UUID documentId,
+                String documentTitle,
+                String kind,
+                String title,
+                String rangeMode,
+                String rangeLabel,
+                Integer rangeStart,
+                Integer rangeEnd,
+                JsonNode payload,
+                String provider,
+                String model,
+                int wordCount,
+                Instant createdAt
+        ) {
+            this(
+                    id,
+                    documentId,
+                    documentTitle,
+                    null,
+                    null,
+                    kind,
+                    title,
+                    rangeMode,
+                    rangeLabel,
+                    rangeStart,
+                    rangeEnd,
+                    payload,
+                    provider,
+                    model,
+                    wordCount,
+                    createdAt
+            );
+        }
     }
 }

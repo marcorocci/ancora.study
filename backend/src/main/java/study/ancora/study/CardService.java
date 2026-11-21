@@ -59,6 +59,11 @@ public class CardService {
 
     @Transactional(readOnly = true)
     public List<StudyDtos.CardResponse> listCards(UUID userId, UUID documentId, UUID tagId) {
+        return listCards(userId, documentId, tagId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<StudyDtos.CardResponse> listCards(UUID userId, UUID documentId, UUID tagId, UUID projectId) {
         StringBuilder sql = new StringBuilder("""
                 SELECT c.id, c.document_id, d.title AS document_title, c.highlight_id,
                        c.type, c.front, c.back,
@@ -84,6 +89,11 @@ public class CardService {
             requireOwnedTag(userId, tagId);
             sql.append(" AND EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = c.document_id AND dt.tag_id = ?)");
             params.add(tagId);
+        }
+        if (projectId != null) {
+            requireOwnedProject(userId, projectId);
+            sql.append(" AND EXISTS (SELECT 1 FROM study_project_sources sps WHERE sps.document_id = c.document_id AND sps.project_id = ?)");
+            params.add(projectId);
         }
 
         sql.append(" ORDER BY c.due ASC, c.created_at ASC, c.id ASC");
@@ -419,6 +429,23 @@ public class CardService {
                     "tag-not-found",
                     "Tag non trovato",
                     "Il tag richiesto non esiste nel tuo account."
+            );
+        }
+    }
+
+    void requireOwnedProject(UUID userId, UUID projectId) {
+        Long cnt = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM study_projects WHERE id = ? AND user_id = ?",
+                Long.class,
+                projectId,
+                userId
+        );
+        if (cnt == null || cnt == 0L) {
+            throw new ApiProblemException(
+                    HttpStatus.NOT_FOUND,
+                    "project-not-found",
+                    "Progetto non trovato",
+                    "Il progetto richiesto non esiste nel tuo account."
             );
         }
     }

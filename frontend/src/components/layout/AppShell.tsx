@@ -6,9 +6,18 @@ import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/I18nProvider';
 import { apiFetch } from '../../lib/api';
 import { fetchTags, TAGS_QUERY_KEY } from '../../lib/libraryApi';
+import { fetchProjectsApi, type ProjectColor, PROJECTS_QUERY_KEY } from '../../lib/projectsApi';
 import { Button } from '../ui/Button';
 import { Logo } from '../ui/Logo';
 import { OfflineBanner } from '../ui/ScreenStates';
+
+const SIDEBAR_COLOR_HEX: Record<ProjectColor, string> = {
+  ink: '#1F3A5F',
+  amber: '#F2B544',
+  green: '#2E7D5B',
+  blue: '#3B76B8',
+  pink: '#C2547A',
+};
 
 export function AppShell() {
   const { t } = useI18n();
@@ -23,6 +32,12 @@ export function AppShell() {
   const tagsQuery = useQuery({
     queryKey: TAGS_QUERY_KEY,
     queryFn: fetchTags,
+    enabled: Boolean(user),
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: PROJECTS_QUERY_KEY,
+    queryFn: fetchProjectsApi,
     enabled: Boolean(user),
   });
 
@@ -55,6 +70,7 @@ export function AppShell() {
 
   const activeTagsInUrl = location.pathname === '/library' ? searchParams.getAll('tag') : [];
   const sidebarTags = tagsQuery.data ?? [];
+  const sidebarProjects = projectsQuery.data ?? [];
 
   return (
     <div className="min-h-screen bg-paper text-text flex flex-col sidebar:flex-row">
@@ -84,6 +100,36 @@ export function AppShell() {
         ))}
 
         <div className="hidden sidebar:flex flex-col gap-1 mt-5 px-3">
+          <span className="text-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
+            {t('projects.sidebarHeading')}
+          </span>
+          {sidebarProjects.length === 0 ? (
+            <span className="text-base-sm text-text-muted py-1">
+              {t('projects.noProjectsSidebar')}
+            </span>
+          ) : (
+            sidebarProjects.map((proj) => (
+              <Link
+                key={proj.id}
+                to={`/projects/${encodeURIComponent(proj.id)}`}
+                data-testid={`sidebar-project-${proj.id}`}
+                className="min-h-touch flex items-center justify-between gap-2 px-2 rounded-md no-underline text-base text-text hover:text-ink transition-colors"
+              >
+                <span className="min-w-0 flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: SIDEBAR_COLOR_HEX[proj.color] ?? '#1F3A5F' }}
+                  />
+                  <span className="truncate">{proj.title}</span>
+                </span>
+                <span className="text-sm text-text-muted shrink-0">{proj.sourceCount}</span>
+              </Link>
+            ))
+          )}
+        </div>
+
+        <div className="hidden sidebar:flex flex-col gap-1 mt-4 px-3">
           <span className="text-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
             {t('nav.tagsHeading')}
           </span>

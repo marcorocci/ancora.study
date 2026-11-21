@@ -97,7 +97,7 @@ ancora:
   app:
     version: "@project.version@"
     environment: ${APP_ENV:production}
-    public-url: ${APP_PUBLIC_URL:https://ancora.study}
+    public-url: ${APP_PUBLIC_URL:https://app.ancora.study}
     files-url: ${APP_FILES_URL:https://files.ancora.study}
     supported-locales:
       - it
@@ -143,7 +143,7 @@ ancora:
     auth-url: ${GOOGLE_AUTH_URL:https://accounts.google.com/o/oauth2/v2/auth}
     token-url: ${GOOGLE_TOKEN_URL:https://oauth2.googleapis.com/token}
     userinfo-url: ${GOOGLE_USERINFO_URL:https://openidconnect.googleapis.com/v1/userinfo}
-    redirect-uri: ${GOOGLE_REDIRECT_URI:https://ancora.study/api/v1/auth/google/callback}
+    redirect-uri: ${GOOGLE_REDIRECT_URI:https://app.ancora.study/api/v1/auth/google/callback}
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:3900}
     public-endpoint: ${S3_PUBLIC_ENDPOINT:https://files.ancora.study}
@@ -175,7 +175,7 @@ ancora:
     youtube-api-base-url: ${YOUTUBE_API_BASE_URL:https://www.googleapis.com/youtube/v3}
     youtube-api-key: ${YOUTUBE_API_KEY:}
     youtube-oembed-url: ${YOUTUBE_OEMBED_URL:https://www.youtube.com/oembed}
-    youtube-redirect-uri: ${YOUTUBE_OAUTH_REDIRECT_URI:https://ancora.study/api/v1/integrations/youtube/callback}
+    youtube-redirect-uri: ${YOUTUBE_OAUTH_REDIRECT_URI:https://app.ancora.study/api/v1/integrations/youtube/callback}
     google-revoke-url: ${GOOGLE_REVOKE_URL:https://oauth2.googleapis.com/revoke}
     transcribe-model: ${OPENAI_TRANSCRIBE_MODEL:gpt-4o-transcribe}
     transcribe-cost-per-minute-usd: ${TRANSCRIBE_COST_PER_MINUTE_USD:0.0045}

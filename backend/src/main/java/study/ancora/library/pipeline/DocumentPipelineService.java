@@ -39,6 +39,7 @@ public class DocumentPipelineService {
     private final EbookAndDocumentConverter ebookConverter;
     private final LanguageAndSearchConfigResolver languageResolver;
     private final CoverWebpGenerator coverGenerator;
+    private final DocumentChunkService documentChunkService;
     private final S3Client s3Client;
     private final StorageProperties storageProperties;
     private final LibraryProperties libraryProperties;
@@ -50,6 +51,7 @@ public class DocumentPipelineService {
             EbookAndDocumentConverter ebookConverter,
             LanguageAndSearchConfigResolver languageResolver,
             CoverWebpGenerator coverGenerator,
+            DocumentChunkService documentChunkService,
             S3Client s3Client,
             StorageProperties storageProperties,
             LibraryProperties libraryProperties
@@ -60,6 +62,7 @@ public class DocumentPipelineService {
         this.ebookConverter = ebookConverter;
         this.languageResolver = languageResolver;
         this.coverGenerator = coverGenerator;
+        this.documentChunkService = documentChunkService;
         this.s3Client = s3Client;
         this.storageProperties = storageProperties;
         this.libraryProperties = libraryProperties;
@@ -96,10 +99,11 @@ public class DocumentPipelineService {
             String extractedText;
             BufferedImage coverSource;
             String renderExtension;
+            Path renderFile;
 
             if (detected == SupportedFormat.PDF) {
                 renderExtension = "pdf";
-                Path renderFile = workDir.resolve("render.pdf");
+                renderFile = workDir.resolve("render.pdf");
                 PdfProcessor.PdfExtractionResult pdfRes = pdfProcessor.processPdf(
                         sourceFile,
                         renderFile,
@@ -114,7 +118,7 @@ public class DocumentPipelineService {
                 uploadRenderFile(doc, detected, renderExtension, renderFile);
             } else {
                 renderExtension = detected.convertsToEpub() ? "epub" : detected.code();
-                Path renderFile = workDir.resolve("render." + renderExtension);
+                renderFile = workDir.resolve("render." + renderExtension);
                 EbookAndDocumentConverter.EbookProcessingResult ebookRes = ebookConverter.processNonPdf(
                         detected,
                         sourceFile,
@@ -157,6 +161,15 @@ public class DocumentPipelineService {
                     searchConfig,
                     pageCount,
                     extractedText
+            );
+            documentChunkService.indexRenderedFile(
+                    doc.getUserId(),
+                    doc.getId(),
+                    detected.renderKind(),
+                    renderExtension,
+                    renderFile,
+                    extractedText,
+                    searchConfig
             );
             log.info("Processed document ready documentId={} format={} language={}",
                     documentId, detected.code(), detectedLanguage);

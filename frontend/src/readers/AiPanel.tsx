@@ -40,10 +40,17 @@ import {
   type VisualSnipCapture,
 } from '../lib/aiApi';
 import { ApiError } from '../lib/api';
+import type { ParsedStudioCitation } from '../lib/studioApi';
 import type { CardType } from '../lib/studyApi';
 import { MathMarkdownText } from './MathMarkdownText';
 
-export type TutorScopeMode = 'page' | 'chapter' | 'range' | 'highlights';
+export type TutorScopeMode =
+  | 'page'
+  | 'chapter'
+  | 'range'
+  | 'highlights'
+  | 'project_sources'
+  | 'project_highlights';
 
 export interface ActiveChapterRangeInfo {
   title: string;
@@ -63,6 +70,8 @@ export interface TutorScopeControl {
   totalUnits: number;
   highlightsCount: number;
   activeChapterRange: ActiveChapterRangeInfo | null;
+  projectId?: string | null;
+  projectAiEnabledCount?: number;
   onSelectMode: (mode: TutorScopeMode) => void;
   onChangeRange: (from: number, to: number) => void;
 }
@@ -88,6 +97,8 @@ interface AiPanelProps {
   onClearSnip?: () => void;
   onStartSnip?: () => void;
   onJumpToSnipPage?: (pageNumber: number) => void;
+  citationSources?: ReadonlyArray<{ documentId: string; title: string }>;
+  onJumpCitation?: (citation: ParsedStudioCitation) => void;
   initialAction?: 'explain' | 'suggest_cards' | 'chapter_summary' | null;
   actionTriggerId?: number;
   aiKeys: AiKeysListDto | null;
@@ -126,6 +137,8 @@ export function AiPanelContent({
   onClearSnip,
   onStartSnip,
   onJumpToSnipPage,
+  citationSources,
+  onJumpCitation,
   initialAction,
   actionTriggerId = 0,
   aiKeys,
@@ -324,10 +337,18 @@ export function AiPanelContent({
       setStreaming(true);
 
       let accumulated = '';
+      const isProjectMultiScope = Boolean(
+        tutorScope?.projectId &&
+          (tutorScope.mode === 'project_sources' || tutorScope.mode === 'project_highlights')
+      );
       try {
         await streamAiAction(
           {
-            documentId,
+            documentId: documentId || undefined,
+            projectId: isProjectMultiScope ? (tutorScope?.projectId ?? undefined) : undefined,
+            projectScopeMode: isProjectMultiScope
+              ? (tutorScope?.mode as 'project_sources' | 'project_highlights')
+              : undefined,
             action,
             selection: isChapter ? undefined : effectiveSelection,
             context: isChapter
@@ -397,6 +418,8 @@ export function AiPanelContent({
       selectedModel,
       selectedQuote,
       t,
+      tutorScope?.mode,
+      tutorScope?.projectId,
     ]
   );
 
@@ -445,7 +468,7 @@ export function AiPanelContent({
   const handleSuggestCards = useCallback(
     async (customQuote?: string) => {
       const sourceText = customQuote ?? selectedQuote ?? responseText.trim();
-      if (!hasAnyKey || !activeProvider || !sourceText) {
+      if (!hasAnyKey || !activeProvider || !sourceText || !documentId) {
         return;
       }
       setErrorText(null);
@@ -609,8 +632,17 @@ export function AiPanelContent({
       return;
     }
 
+    const isProjectScope = Boolean(
+      tutorScope?.projectId &&
+        (tutorScope.mode === 'project_sources' || tutorScope.mode === 'project_highlights')
+    );
     const effectiveSel =
-      selectedQuote ?? (compactStudioMode ? fallbackRangeExcerpt || chapterTitle : '');
+      selectedQuote ??
+      (isProjectScope
+        ? tutorScope?.label || 'Progetto'
+        : compactStudioMode
+          ? fallbackRangeExcerpt || chapterTitle
+          : '');
     if (!effectiveSel) {
       return;
     }
@@ -796,47 +828,83 @@ export function AiPanelContent({
                   >
                     {tutorScope.extracting
                       ? t('studio.extractingRange')
-                      : `${tutorScope.label} · ${t('studio.wordsShort', {
-                          words: tutorScope.wordCount,
-                        })}`}
+                      : tutorScope.mode === 'project_sources' ||
+                          tutorScope.mode === 'project_highlights'
+                        ? tutorScope.label
+                        : `${tutorScope.label} · ${t('studio.wordsShort', {
+                            words: tutorScope.wordCount,
+                          })}`}
                   </span>
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  <Chip
-                    data-testid={isModalView ? undefined : 'tutor-mode-page'}
-                    active={tutorScope.mode === 'page'}
-                    onClick={() => tutorScope.onSelectMode('page')}
-                  >
-                    {scopeCurrentModeLabel}
-                  </Chip>
-
-                  {(tutorScope.activeChapterRange !== null || tutorScope.mode === 'chapter') && (
-                    <Chip
-                      data-testid={isModalView ? undefined : 'tutor-mode-chapter'}
-                      active={tutorScope.mode === 'chapter'}
-                      onClick={() => tutorScope.onSelectMode('chapter')}
-                    >
-                      {t('studio.modeCurrentChapter')}
-                    </Chip>
+                  {tutorScope.projectId && (
+                    <>
+                      <Chip
+                        data-testid={isModalView ? undefined : 'tutor-mode-project-sources'}
+                        active={tutorScope.mode === 'project_sources'}
+                        onClick={() => tutorScope.onSelectMode('project_sources')}
+                      >
+                        {t('projects.modeProjectSources', {
+                          count: String(tutorScope.projectAiEnabledCount ?? 0),
+                        })}
+                      </Chip>
+                      <Chip
+                        data-testid={isModalView ? undefined : 'tutor-mode-project-highlights'}
+                        active={tutorScope.mode === 'project_highlights'}
+                        onClick={() => tutorScope.onSelectMode('project_highlights')}
+                      >
+                        {t('projects.modeProjectHighlights')}
+                      </Chip>
+                    </>
                   )}
 
-                  <Chip
-                    data-testid={isModalView ? undefined : 'tutor-mode-range'}
-                    active={tutorScope.mode === 'range'}
-                    onClick={() => tutorScope.onSelectMode('range')}
-                  >
-                    {t('studio.modeRange')}
-                  </Chip>
+                  {documentId && (
+                    <>
+                      <Chip
+                        data-testid={isModalView ? undefined : 'tutor-mode-page'}
+                        active={tutorScope.mode === 'page'}
+                        onClick={() => tutorScope.onSelectMode('page')}
+                      >
+                        {scopeCurrentModeLabel}
+                      </Chip>
 
-                  <Chip
-                    data-testid={isModalView ? undefined : 'tutor-mode-highlights'}
-                    active={tutorScope.mode === 'highlights'}
-                    onClick={() => tutorScope.onSelectMode('highlights')}
-                  >
-                    {t('studio.modeHighlights', { count: tutorScope.highlightsCount })}
-                  </Chip>
+                      {(tutorScope.activeChapterRange !== null ||
+                        tutorScope.mode === 'chapter') && (
+                        <Chip
+                          data-testid={isModalView ? undefined : 'tutor-mode-chapter'}
+                          active={tutorScope.mode === 'chapter'}
+                          onClick={() => tutorScope.onSelectMode('chapter')}
+                        >
+                          {t('studio.modeCurrentChapter')}
+                        </Chip>
+                      )}
+
+                      <Chip
+                        data-testid={isModalView ? undefined : 'tutor-mode-range'}
+                        active={tutorScope.mode === 'range'}
+                        onClick={() => tutorScope.onSelectMode('range')}
+                      >
+                        {t('studio.modeRange')}
+                      </Chip>
+
+                      <Chip
+                        data-testid={isModalView ? undefined : 'tutor-mode-highlights'}
+                        active={tutorScope.mode === 'highlights'}
+                        onClick={() => tutorScope.onSelectMode('highlights')}
+                      >
+                        {t('studio.modeHighlights', { count: tutorScope.highlightsCount })}
+                      </Chip>
+                    </>
+                  )}
                 </div>
+
+                {(tutorScope.mode === 'project_sources' ||
+                  tutorScope.mode === 'project_highlights') && (
+                  <p className="m-0 text-[11px] text-text-muted leading-snug">
+                    {t('projects.projectScopeHint')}
+                  </p>
+                )}
 
                 {tutorScope.mode === 'range' && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -1112,6 +1180,17 @@ export function AiPanelContent({
               <MathMarkdownText
                 text={turn.response}
                 className={isModalView ? 'text-sm' : 'text-base-sm'}
+                citationSources={citationSources}
+                onJumpCitation={
+                  onJumpCitation
+                    ? (cit) => {
+                        if (isModalView) {
+                          setExpandedModalOpen(false);
+                        }
+                        onJumpCitation(cit);
+                      }
+                    : undefined
+                }
               />
 
               <div className="flex justify-start">
@@ -1159,6 +1238,17 @@ export function AiPanelContent({
                   testId={isModalView ? 'ai-stream-output-modal' : 'ai-stream-output'}
                   text={responseText}
                   className={isModalView ? 'text-sm' : 'text-base-sm'}
+                  citationSources={citationSources}
+                  onJumpCitation={
+                    onJumpCitation
+                      ? (cit) => {
+                          if (isModalView) {
+                            setExpandedModalOpen(false);
+                          }
+                          onJumpCitation(cit);
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 streaming && <span className="text-xs text-text-muted">{t('ai.generating')}</span>

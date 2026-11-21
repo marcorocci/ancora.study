@@ -90,6 +90,7 @@ export const STUDY_STATS_QUERY_KEY = ['study-stats'] as const;
 export async function fetchCardsApi(params: {
   documentId?: string;
   tagId?: string;
+  projectId?: string;
 } = {}): Promise<CardItem[]> {
   const qs = new URLSearchParams();
   if (params.documentId) {
@@ -97,6 +98,9 @@ export async function fetchCardsApi(params: {
   }
   if (params.tagId) {
     qs.set('tag', params.tagId);
+  }
+  if (params.projectId) {
+    qs.set('project', params.projectId);
   }
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   const res = await apiFetch<CardItem[] | undefined>(`/api/v1/cards${suffix}`);
@@ -146,6 +150,7 @@ export async function deleteCardApi(cardId: string): Promise<void> {
 export async function fetchReviewQueueApi(params: {
   documentId?: string;
   tagId?: string;
+  projectId?: string;
   limit?: number;
 } = {}): Promise<ReviewQueueDto> {
   const qs = new URLSearchParams();
@@ -154,6 +159,9 @@ export async function fetchReviewQueueApi(params: {
   }
   if (params.tagId) {
     qs.set('tag', params.tagId);
+  }
+  if (params.projectId) {
+    qs.set('project', params.projectId);
   }
   if (params.limit) {
     qs.set('limit', String(params.limit));
@@ -185,9 +193,21 @@ export async function submitReviewApi(
   });
 }
 
-export async function fetchReviewStatsApi(tagId?: string | null): Promise<ReviewStatsDto> {
-  const qs = tagId ? `?tag=${encodeURIComponent(tagId)}` : '';
-  const res = await apiFetch<Partial<ReviewStatsDto> | undefined>(`/api/v1/review/stats${qs}`);
+export async function fetchReviewStatsApi(
+  tagId?: string | null,
+  projectId?: string | null
+): Promise<ReviewStatsDto> {
+  const qs = new URLSearchParams();
+  if (tagId) {
+    qs.set('tag', tagId);
+  }
+  if (projectId) {
+    qs.set('project', projectId);
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await apiFetch<Partial<ReviewStatsDto> | undefined>(
+    `/api/v1/review/stats${suffix}`
+  );
   return {
     dueTodayCount: typeof res?.dueTodayCount === 'number' ? res.dueTodayCount : 0,
     totalCardsCount: typeof res?.totalCardsCount === 'number' ? res.totalCardsCount : 0,
