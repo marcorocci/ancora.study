@@ -170,7 +170,7 @@ function renderInteractiveShowcase(c) {
         data-testid="demo-tab-projects"
         aria-selected="true"
         aria-controls="demo-panel-projects"
-        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-[#1F3A5F] text-white border-[#1F3A5F] dark:bg-[#8FB3E0] dark:text-[#121417] dark:border-[#8FB3E0]"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer bg-[#1F3A5F] text-white border-[#1F3A5F] dark:bg-[#8FB3E0] dark:text-[#121417] dark:border-[#8FB3E0]"
       >${escapeHtml(s.tabs.projects)}</button>
 
       <button
@@ -182,7 +182,7 @@ function renderInteractiveShowcase(c) {
         aria-selected="false"
         aria-controls="demo-panel-snip"
         tabindex="-1"
-        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer bg-surface text-text border-border hover:bg-surface-muted"
       >${escapeHtml(s.tabs.snip)}</button>
 
       <button
@@ -194,7 +194,7 @@ function renderInteractiveShowcase(c) {
         aria-selected="false"
         aria-controls="demo-panel-studio"
         tabindex="-1"
-        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer bg-surface text-text border-border hover:bg-surface-muted"
       >${escapeHtml(s.tabs.studio)}</button>
 
       <button
@@ -206,7 +206,7 @@ function renderInteractiveShowcase(c) {
         aria-selected="false"
         aria-controls="demo-panel-fsrs"
         tabindex="-1"
-        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer transition-colors bg-surface text-text border-border hover:bg-surface-muted"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer bg-surface text-text border-border hover:bg-surface-muted"
       >${escapeHtml(s.tabs.fsrs)}</button>
     </div>
 

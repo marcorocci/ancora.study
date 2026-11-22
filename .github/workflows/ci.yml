@@ -141,11 +141,17 @@ jobs:
             -e POSTGRES_USER=ancora \
             -e POSTGRES_PASSWORD=ci_secret \
             pgvector/pgvector:pg17
-          for i in $(seq 1 30); do
-            docker exec ci-ancora-pg pg_isready -U ancora -d ancora && break
+          PG_READY=0
+          for i in $(seq 1 40); do
+            if docker exec -e PGPASSWORD=ci_secret ci-ancora-pg \
+              psql -h 127.0.0.1 -U ancora -d ancora -tAc "SELECT 1;" >/dev/null 2>&1; then
+              PG_READY=1
+              break
+            fi
             sleep 1
           done
-          docker exec ci-ancora-pg psql -U ancora -d ancora -c "
+          [ "$PG_READY" = "1" ]
+          docker exec -e PGPASSWORD=ci_secret ci-ancora-pg psql -h 127.0.0.1 -U ancora -d ancora -c "
             CREATE TABLE system_info (id INT PRIMARY KEY, schema_phase TEXT NOT NULL);
             INSERT INTO system_info (id, schema_phase) VALUES (1, 'fase-8-pwa-beta');
             CREATE TABLE users (id UUID PRIMARY KEY, email TEXT NOT NULL);
@@ -160,6 +166,7 @@ jobs:
           LOCAL_REPO="$(mktemp -d)"
           REMOTE_REPO="$(mktemp -d)"
           POSTGRES_CONTAINER=ci-ancora-pg \
+          DB_PASSWORD=ci_secret \
           GARAGE_DATA_SOURCE_DIR="${FAKE_GARAGE}" \
           RESTIC_REPOSITORY_LOCAL="${LOCAL_REPO}" \
           RESTIC_REPOSITORY_REMOTE="${REMOTE_REPO}" \
