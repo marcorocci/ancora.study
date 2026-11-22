@@ -1,0 +1,37 @@
+{
+  "name": "ancora-landing",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "tokens": "node scripts/sync-tokens-css.mjs",
+    "pages": "node scripts/generate-html.mjs",
+    "predev": "node scripts/sync-tokens-css.mjs && node scripts/generate-html.mjs",
+    "dev": "vite --port 5174",
+    "prebuild": "node scripts/sync-tokens-css.mjs && node scripts/generate-html.mjs",
+    "build": "tsc --noEmit && vite build",
+    "check:bundle": "node scripts/check-bundle-size.mjs",
+    "preview": "vite preview --port 4174",
+    "typecheck": "node scripts/sync-tokens-css.mjs && node scripts/generate-html.mjs && tsc --noEmit",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.2.5",
+    "@fontsource/literata": "^5.2.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.1",
+    "@playwright/test": "^1.51.1",
+    "@types/node": "^22.13.10",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

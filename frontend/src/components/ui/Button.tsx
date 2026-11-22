@@ -28,7 +28,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       <Comp
         ref={ref}
         type={asChild ? undefined : type}
-        className={`inline-flex items-center justify-center gap-2 rounded-lg text-base font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses} ${VARIANT_CLASSES[variant]} ${className}`.trim()}
+        className={`inline-flex items-center justify-center gap-2 rounded-lg text-base font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses} ${VARIANT_CLASSES[variant]} ${className}`.trim()}
         {...props}
       />
     );

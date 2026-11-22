@@ -17,6 +17,7 @@ CLI_LOCAL_REPO="${RESTIC_REPOSITORY_LOCAL:-}"
 CLI_REMOTE_REPO="${RESTIC_REPOSITORY_REMOTE:-}"
 CLI_DB_USER="${DB_USER:-}"
 CLI_DB_NAME="${DB_NAME:-}"
+CLI_DB_PASSWORD="${DB_PASSWORD:-}"
 
 if [[ -f "${ENV_FILE}" ]]; then
   set -a
@@ -30,6 +31,7 @@ fi
 [[ -n "${CLI_REMOTE_REPO}" ]] && RESTIC_REPOSITORY_REMOTE="${CLI_REMOTE_REPO}"
 [[ -n "${CLI_DB_USER}" ]] && DB_USER="${CLI_DB_USER}"
 [[ -n "${CLI_DB_NAME}" ]] && DB_NAME="${CLI_DB_NAME}"
+[[ -n "${CLI_DB_PASSWORD}" ]] && DB_PASSWORD="${CLI_DB_PASSWORD}"
 
 if ! command -v restic >/dev/null 2>&1; then
   echo "[ERRORE] Il comando 'restic' non è installato sulla macchina." >&2
@@ -58,14 +60,14 @@ mkdir -p "${STAGE_DIR}/postgres" "${STAGE_DIR}/garage/meta" "${STAGE_DIR}/garage
 
 pg_exec() {
   if [[ -n "${POSTGRES_CONTAINER:-}" ]]; then
-    docker exec -i "${POSTGRES_CONTAINER}" "$@"
+    docker exec -i -e "PGPASSWORD=${DB_PASSWORD:-}" "${POSTGRES_CONTAINER}" "$@"
   else
-    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgres "$@"
+    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T -e "PGPASSWORD=${DB_PASSWORD:-}" postgres "$@"
   fi
 }
 
 echo "[1/4] Esportazione logica PostgreSQL (${MAIN_DB_NAME}, umami, glitchtip)..."
-pg_exec pg_dump -U "${DB_USER_NAME}" -d "${MAIN_DB_NAME}" -Fc --no-owner --no-privileges \
+pg_exec pg_dump -h 127.0.0.1 -U "${DB_USER_NAME}" -d "${MAIN_DB_NAME}" -Fc --no-owner --no-privileges \
   > "${STAGE_DIR}/postgres/ancora.dump"
 
 if [[ ! -s "${STAGE_DIR}/postgres/ancora.dump" ]]; then
@@ -74,9 +76,9 @@ if [[ ! -s "${STAGE_DIR}/postgres/ancora.dump" ]]; then
 fi
 
 for EXTRA_DB in umami glitchtip; do
-  if pg_exec psql -U "${DB_USER_NAME}" -d postgres -tAc \
+  if pg_exec psql -h 127.0.0.1 -U "${DB_USER_NAME}" -d postgres -tAc \
     "SELECT 1 FROM pg_database WHERE datname='${EXTRA_DB}'" | grep -qx "1"; then
-    pg_exec pg_dump -U "${DB_USER_NAME}" -d "${EXTRA_DB}" -Fc --no-owner --no-privileges \
+    pg_exec pg_dump -h 127.0.0.1 -U "${DB_USER_NAME}" -d "${EXTRA_DB}" -Fc --no-owner --no-privileges \
       > "${STAGE_DIR}/postgres/${EXTRA_DB}.dump"
   fi
 done

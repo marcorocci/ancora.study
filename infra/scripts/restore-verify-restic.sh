@@ -89,8 +89,9 @@ docker run -d \
   "${PG_IMAGE}" >/dev/null
 
 READY=0
-for _ in $(seq 1 30); do
-  if docker exec "${TEMP_PG_CONTAINER}" pg_isready -U verify -d ancora_verify >/dev/null 2>&1; then
+for _ in $(seq 1 40); do
+  if docker exec -e PGPASSWORD=verify_tmp_pw "${TEMP_PG_CONTAINER}" \
+    psql -h 127.0.0.1 -U verify -d ancora_verify -tAc "SELECT 1;" >/dev/null 2>&1; then
     READY=1
     break
   fi
@@ -98,15 +99,15 @@ for _ in $(seq 1 30); do
 done
 
 if [[ "${READY}" -ne 1 ]]; then
-  echo "[ERRORE] Il container PostgreSQL temporaneo non è diventato pronto entro 30 s." >&2
+  echo "[ERRORE] Il container PostgreSQL temporaneo non è diventato pronto entro 40 s." >&2
   exit 1
 fi
 
-docker exec -i "${TEMP_PG_CONTAINER}" \
-  pg_restore -U verify -d ancora_verify --no-owner --no-privileges --exit-on-error < "${DUMP_PATH}"
+docker exec -i -e PGPASSWORD=verify_tmp_pw "${TEMP_PG_CONTAINER}" \
+  pg_restore -h 127.0.0.1 -U verify -d ancora_verify --no-owner --no-privileges --exit-on-error < "${DUMP_PATH}"
 
 echo "[4/4] Verifica leggibilità tabelle nel database temporaneo..."
-PUBLIC_TABLES="$(docker exec "${TEMP_PG_CONTAINER}" psql -U verify -d ancora_verify -tAc \
+PUBLIC_TABLES="$(docker exec -e PGPASSWORD=verify_tmp_pw "${TEMP_PG_CONTAINER}" psql -h 127.0.0.1 -U verify -d ancora_verify -tAc \
   "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';" | tr -d '[:space:]')"
 
 if [[ -z "${PUBLIC_TABLES}" || "${PUBLIC_TABLES}" -lt 1 ]]; then
@@ -115,9 +116,9 @@ if [[ -z "${PUBLIC_TABLES}" || "${PUBLIC_TABLES}" -lt 1 ]]; then
 fi
 
 for CHECK_TABLE in system_info users documents; do
-  if docker exec "${TEMP_PG_CONTAINER}" psql -U verify -d ancora_verify -tAc \
+  if docker exec -e PGPASSWORD=verify_tmp_pw "${TEMP_PG_CONTAINER}" psql -h 127.0.0.1 -U verify -d ancora_verify -tAc \
     "SELECT to_regclass('public.${CHECK_TABLE}') IS NOT NULL;" | grep -qx "t"; then
-    ROW_COUNT="$(docker exec "${TEMP_PG_CONTAINER}" psql -U verify -d ancora_verify -tAc \
+    ROW_COUNT="$(docker exec -e PGPASSWORD=verify_tmp_pw "${TEMP_PG_CONTAINER}" psql -h 127.0.0.1 -U verify -d ancora_verify -tAc \
       "SELECT COUNT(*) FROM public.${CHECK_TABLE};" | tr -d '[:space:]')"
     echo "  -> Tabella ${CHECK_TABLE} leggibile (${ROW_COUNT} righe)"
   fi

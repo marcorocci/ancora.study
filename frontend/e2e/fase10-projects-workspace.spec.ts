@@ -750,9 +750,7 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
       if (!testInfo.project.name.includes('phone')) {
         await page.mouse.move(titleBox!.x + 24, titleBox!.y + titleBox!.height / 2);
         expect(await titleBtn.evaluate((el) => el.matches(':hover'))).toBe(true);
-        expect(
-          await titleBtn.evaluate((el) => window.getComputedStyle(el).borderTopColor)
-        ).not.toBe('rgba(0, 0, 0, 0)');
+        await expect(titleBtn).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
       }
 
       // Rinomina inline stile Google Docs / Word: il sottotitolo resta visibile e senza overlap anche durante l'editing

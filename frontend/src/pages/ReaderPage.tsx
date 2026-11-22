@@ -2651,7 +2651,7 @@ export function ReaderPage() {
                       setProjectDescDraft(project.description ?? '');
                       setProjectMetaOpen((v) => !v);
                     }}
-                    className={`min-w-touch min-h-touch shrink-0 inline-flex items-center justify-center rounded-md border-0 bg-transparent cursor-pointer transition-colors ${
+                    className={`min-w-touch min-h-touch shrink-0 inline-flex items-center justify-center rounded-md border-0 bg-transparent cursor-pointer ${
                       prefs.theme === 'dark' ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.05]'
                     }`}
                   >
@@ -2702,7 +2702,7 @@ export function ReaderPage() {
                           data-inline-target="true"
                           title={t('projects.renameInlineHint')}
                           onClick={startInlineProjectTitleEdit}
-                          className={`h-7 min-w-[28px] max-w-full px-1.5 rounded-md border border-transparent inline-flex items-center gap-1.5 bg-transparent text-left text-base font-semibold leading-snug cursor-text transition-colors ${
+                          className={`h-7 min-w-[28px] max-w-full px-1.5 rounded-md border border-transparent inline-flex items-center gap-1.5 bg-transparent text-left text-base font-semibold leading-snug cursor-text ${
                             prefs.theme === 'dark'
                               ? 'hover:border-white/25 hover:bg-white/[0.07]'
                               : prefs.theme === 'sepia'

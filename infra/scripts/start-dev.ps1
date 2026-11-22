@@ -3,7 +3,8 @@
     Avvia l'intero ambiente di sviluppo locale di Ancora su Windows:
     1. PostgreSQL 17 + Garage S3 (inizializzato con bucket e CORS) + Mailpit + WireMock
     2. Backend Spring Boot (profili api,dev su porta 8080) in una finestra dedicata
-    3. Frontend Vite + HMR (su http://127.0.0.1:5173) in una finestra dedicata
+    3. Frontend App Vite + HMR (su http://127.0.0.1:5173) in una finestra dedicata
+    4. Landing Page Vite + HMR (su http://127.0.0.1:5174) in una finestra dedicata
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -53,11 +54,20 @@ if (Test-LocalPortListening 5173) {
     Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command', $FrontendCmd | Out-Null
 }
 
+if (Test-LocalPortListening 5174) {
+    Write-Host "[Ancora] Landing Page già in ascolto sulla porta 5174." -ForegroundColor Yellow
+} else {
+    Write-Host "[Ancora] Avvio finestra Landing Page Vite (http://127.0.0.1:5174)..." -ForegroundColor Cyan
+    $LandingCmd = "`$Host.UI.RawUI.WindowTitle = 'Ancora Landing (5174)'; `$env:VITE_APP_URL = 'http://127.0.0.1:5173'; Set-Location '$RepoRoot'; pnpm --dir landing run dev -- --host 127.0.0.1"
+    Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command', $LandingCmd | Out-Null
+}
+
 Write-Host ""
 Write-Host "==============================================================" -ForegroundColor Green
 Write-Host " Ancora in avvio sul tuo PC:" -ForegroundColor Green
-Write-Host "   - App Web:     http://127.0.0.1:5173"
-Write-Host "   - Mailpit:     http://127.0.0.1:8025"
-Write-Host "   - Swagger UI:  http://127.0.0.1:8080/swagger-ui.html"
+Write-Host "   - Landing Page: http://127.0.0.1:5174"
+Write-Host "   - App Web PWA:  http://127.0.0.1:5173"
+Write-Host "   - Mailpit:      http://127.0.0.1:8025"
+Write-Host "   - Swagger UI:   http://127.0.0.1:8080/swagger-ui.html"
 Write-Host " Per fermare tutto: .\infra\scripts\stop-dev.ps1"
 Write-Host "==============================================================" -ForegroundColor Green

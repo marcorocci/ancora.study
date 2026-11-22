@@ -23,7 +23,7 @@ backend/target/
 backend/.mvn/timing.properties
 *.log
 
-# Frontend (Node / Vite / Playwright / Vitest)
+# Frontend & Landing (Node / Vite / Playwright / Vitest)
 node_modules/
 frontend/node_modules/
 frontend/dist/
@@ -31,6 +31,11 @@ frontend/coverage/
 frontend/playwright-report/
 frontend/test-results/
 frontend/.vite/
+landing/node_modules/
+landing/dist/
+landing/playwright-report/
+landing/test-results/
+landing/.vite/
 *.tsbuildinfo
 .pnpm-store/
 

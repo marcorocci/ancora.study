@@ -14,8 +14,9 @@ App web e mobile per studiare sui propri libri, documenti e video: leggi, sottol
 ```text
 ancora.study/
 ├── backend/    # Java 21 + Spring Boot 3.4 (profili api e worker), Flyway, OpenAPI
-├── frontend/   # React 19 + Vite + TypeScript strict + Tailwind (da tokens.json)
-├── infra/      # docker-compose (prod + dev), virtual host Apache, Garage, script
+├── frontend/   # Web App PWA (app.ancora.study): React 19 + Vite + TypeScript strict + Tailwind
+├── landing/    # Landing Page SEO statica (ancora.study / www.ancora.study): IT/EN + GDPR/Cookie
+├── infra/      # docker-compose (prod, local, dev), virtual host Apache, Garage, script
 └── docs/       # Specifica, manuale VPS, checklist manuali, ADR, design approvato
 ```
 
@@ -54,7 +55,8 @@ Avvia tutti i componenti applicativi isolati con volumi dedicati (`ancora_local_
 ```
 
 Servizi esposti solo su `127.0.0.1`:
-- **App Web + PWA + Gateway API:** `http://127.0.0.1:3000`
+- **Landing Page pubblica (`ancora.study`):** `http://127.0.0.1:3002` (IT `/` · EN `/en/`)
+- **App Web + PWA + Gateway API (`app.ancora.study`):** `http://127.0.0.1:3000`
 - **Mailpit (casella email locale):** `http://127.0.0.1:8026`
 - **Swagger UI / OpenAPI:** `http://127.0.0.1:3000/swagger-ui.html`
 - **Garage S3 (URL firmati):** `http://127.0.0.1:3910` · **PostgreSQL 17:** `127.0.0.1:5433`
@@ -88,10 +90,11 @@ Per risparmiare RAM durante lo sviluppo attivo, i container in `infra/docker-com
 Dalla radice del repository (funziona sia da PowerShell che da Prompt dei comandi, senza problemi di `ExecutionPolicy`):
 
 ```powershell
-# Prima volta o dopo aggiornamenti delle dipendenze frontend:
+# Prima volta o dopo aggiornamenti delle dipendenze frontend / landing:
 pnpm --dir frontend install
+pnpm --dir landing install
 
-# Avvia Docker + inizializza Garage S3/CORS + apre Backend e Frontend:
+# Avvia Docker + inizializza Garage S3/CORS + apre Backend (8080), App (5173) e Landing (5174):
 .\infra\scripts\start-dev.cmd
 ```
 

@@ -172,6 +172,29 @@ services:
     networks:
       - internal
 
+  landing:
+    build:
+      context: ..
+      dockerfile: landing/Dockerfile
+      args:
+        VITE_APP_URL: ${APP_PUBLIC_URL:-https://app.ancora.study}
+        VITE_UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-}
+        VITE_UMAMI_WEBSITE_ID: ${UMAMI_LANDING_WEBSITE_ID:-}
+    image: ancora-landing:${APP_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${LANDING_PORT:-3002}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    cpus: 0.25
+    mem_limit: 128m
+    logging: *default-logging
+    networks:
+      - internal
+
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
