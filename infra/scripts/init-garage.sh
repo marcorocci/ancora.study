@@ -8,14 +8,19 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 COMPOSE_FILE="${COMPOSE_FILE:-${INFRA_DIR}/docker-compose.yml}"
-ENV_FILE="${INFRA_DIR}/.env"
+ENV_FILE="${ENV_FILE:-${INFRA_DIR}/.env}"
+
+COMPOSE_ARGS=(-f "${COMPOSE_FILE}")
+if [[ -f "${ENV_FILE}" ]]; then
+  COMPOSE_ARGS=(--env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
+fi
 
 BUCKET_NAME="${S3_BUCKET:-ancora-files}"
 KEY_NAME="${GARAGE_KEY_NAME:-ancora-app-key}"
 CAPACITY="${GARAGE_CAPACITY:-500G}"
 
 garage_cli() {
-  docker compose -f "${COMPOSE_FILE}" exec -T garage /garage "$@"
+  docker compose "${COMPOSE_ARGS[@]}" exec -T garage /garage "$@"
 }
 
 NODE_ID="$(garage_cli status | awk '/^[0-9a-f]{16}/ {print $1; exit}')"

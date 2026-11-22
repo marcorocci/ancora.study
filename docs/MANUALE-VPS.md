@@ -1,8 +1,8 @@
 # Manuale di installazione sulla VPS (`MANUALE-VPS.md`)
 
-Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
+Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin / Virtualmin, altri siti in reverse proxy, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
 
-> **Stato del manuale (Fase 10 — Completo per l'MVP, la beta chiusa, il Workspace Studio AI e i Progetti Multi-Sorgente):** tutti i **12 capitoli** sono completi e operativi con architettura di dominio separata (**`ancora.study`** e **`www.ancora.study`** per la **Landing Page pubblica**, **`app.ancora.study`** per la **Web App PWA + API**, **`files.ancora.study`** per lo storage S3 URL firmati, **`errors.ancora.study`** per GlitchTip e **`staging.ancora.study`** per lo staging): prerequisiti, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, virtual host Apache con HTTPS/HSTS/CORS Range/SSE, primo avvio con Garage + Flyway `V1`–`V11` + LibreTranslate, verifiche su PC e telefono, sicurezza e staging, backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e procedura di ripristino provata passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
+> **Stato del manuale (Fase 11 — Completo per il lancio pubblico, Workspace Studio AI, Progetti Multi-Sorgente e Landing Page IT/EN conforme al Garante Privacy):** tutti i **12 capitoli** sono completi e operativi con architettura di dominio separata (**`ancora.study`** e **`www.ancora.study`** per la **Landing Page pubblica IT/EN**, **`app.ancora.study`** per la **Web App PWA + API**, **`files.ancora.study`** per lo storage S3 URL firmati, **`errors.ancora.study`** per GlitchTip e **`staging.ancora.study`** per lo staging): prerequisiti e gestione porte anti-conflitto, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, configurazione Apache + Let's Encrypt **sia tramite Webmin/Virtualmin (Percorso A) sia manuale con `certbot` (Percorso B)**, primo avvio con Garage + Flyway `V1`–`V11` + LibreTranslate, verifiche su PC e telefono, sicurezza e staging, backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e ripristino passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
 
 ### Quale configurazione Docker Compose usare?
 
@@ -52,25 +52,42 @@ ls -ld /opt/ancora
 
 **Risultato atteso:** `ancora` appartiene al gruppo `docker` e `/opt/ancora` ha proprietario `ancora:ancora`.
 
-### 1.3 Verifica porte locali non occupate
+### 1.3 Verifica porte locali e convivenza con altri siti in reverse proxy
 
-Ancora espone le sue porte **esclusivamente su `127.0.0.1`** (mai su `0.0.0.0`) per non interferire con Apache (`80`/`443`), Webmin (`10000`) o Calibre. Verifica che le porte locali scelte siano libere:
+Ancora espone le sue porte **esclusivamente su `127.0.0.1`** (mai su `0.0.0.0`) per non interferire con Apache (`80`/`443`), Webmin/Virtualmin (`10000`) o altri siti ospitati sulla VPS.
+Inoltre, **PostgreSQL (`postgres`), Redis (`redis`), `backend-worker`, `glitchtip-worker` e `libretranslate` non pubblicano alcuna porta sull'host** (comunicano solo sulla rete Docker interna `internal`), quindi non possono mai entrare in conflitto nemmeno se sul server girano già PostgreSQL (`5432`) o Redis (`6379`).
 
-| Porta locale (`127.0.0.1`) | Servizio Ancora | Variabile `.env` se vuoi cambiarla |
-| --- | --- | --- |
-| `8080` | Backend API Spring Boot | `API_PORT` |
-| `3000` | Frontend Web App PWA Nginx (`app.ancora.study`) | `FRONTEND_PORT` |
-| `3002` | Landing Page statica Nginx (`ancora.study` / `www.ancora.study`) | `LANDING_PORT` |
-| `3900` | Garage S3 API (`files.ancora.study`) | `GARAGE_S3_PORT` |
-| `3903` | Garage Admin (solo locale) | `GARAGE_ADMIN_PORT` |
-| `8000` | GlitchTip (`errors.ancora.study`) | `GLITCHTIP_PORT` |
-| `3001` | Umami (`/stats/` o sottodominio) | `UMAMI_PORT` |
+Le **uniche 7 porte `127.0.0.1`** usate da Ancora sono queste:
+
+| Porta predefinita (`127.0.0.1`) | Alternativa consigliata (`2xxxx`) | Variabile in `infra/.env` | Servizio Ancora | Dove compare nel Reverse Proxy Apache / Virtualmin |
+| --- | --- | --- | --- | --- |
+| `8080` | `28080` | `API_PORT` | Backend API Spring Boot | `app.ancora.study` (`/api/`, `/actuator/health`, `/api/v1/ai/actions`, `/api/v1/media/`) |
+| `3000` | `23000` | `FRONTEND_PORT` | Frontend Web App PWA (`Nginx`) | `app.ancora.study` (`/`) |
+| `3002` | `23002` | `LANDING_PORT` | Landing Page statica IT/EN (`Nginx`) | `ancora.study` (`/`) |
+| `3900` | `23900` | `GARAGE_S3_PORT` | Garage S3 API | `files.ancora.study` (`/` con `nocanon`) |
+| `3903` | `23903` | `GARAGE_ADMIN_PORT` | Garage Admin *(solo locale)* | **Nessun VirtualHost** *(mai esposta su Apache)* |
+| `8000` | `28000` | `GLITCHTIP_PORT` | GlitchTip Web | `errors.ancora.study` (`/`, opzionale) |
+| `3001` | `23001` | `UMAMI_PORT` | Umami Analytics | `app.ancora.study` (`/stats/`) e `ancora.study` (`/stats/`) |
+
+Controlla subito in SSH se una di queste 7 porte è già occupata da altri tuoi siti o container in reverse proxy:
 
 ```bash
-sudo ss -tulpn | grep -E ':(8080|3000|3002|3900|3903|8000|3001)\b' || echo "Tutte le porte sono libere"
+sudo ss -tulpn | grep -E ':(8080|3000|3001|3002|3900|3903|8000)\b' || echo "Tutte le 7 porte predefinite sono libere"
 ```
 
-Se una porta fosse già usata da Calibre o da un altro tuo servizio (ad esempio `8080`), ti basterà cambiare il valore corrispondente in `/opt/ancora/infra/.env` e nella riga `ProxyPass` del file Apache (Capitolo 5).
+- **Se sono tutte libere:** non devi cambiare nessuna porta.
+- **Se anche solo una porta è già occupata** (es. `3000`, `8000` o `8080` usate da altre app Node/Python/Java o Calibre), puoi cambiare solo quella singola porta oppure spostare l'intero blocco di Ancora sulla serie **`2xxxx`** (verifica che sia libera con `sudo ss -tulpn | grep -E ':(28080|23000|23001|23002|23900|23903|28000)\b'`):
+  1. In `/opt/ancora/infra/.env` (Capitolo 4.2) imposta:
+     ```env
+     API_PORT=28080
+     FRONTEND_PORT=23000
+     LANDING_PORT=23002
+     GARAGE_S3_PORT=23900
+     GARAGE_ADMIN_PORT=23903
+     GLITCHTIP_PORT=28000
+     UMAMI_PORT=23001
+     ```
+  2. Nelle direttive `ProxyPass` / `ProxyPassReverse` di Apache o Virtualmin (Capitolo 5) usa gli stessi numeri di porta scelti sopra. Lo script `check-health.sh` (Capitolo 7) legge automaticamente le porte personalizzate da `infra/.env`.
 
 ---
 
@@ -119,7 +136,7 @@ dig +short TXT _dmarc.ancora.study
 
 GlitchTip gira direttamente dentro `infra/docker-compose.yml` (servizi `glitchtip-web`, `glitchtip-worker` e `redis`, appoggiandosi al database `glitchtip` nello stesso PostgreSQL 17). La registrazione pubblica è disattivata (`ENABLE_USER_REGISTRATION=false`).
 
-Dopo il primo avvio (Capitolo 6), creerai il tuo utente amministratore e un progetto **Backend** e uno **Frontend** per ottenere le due stringhe `DSN` da inserire in `.env`:
+Dopo il primo avvio (Capitolo 6), creerai il tuo utente amministratore e un progetto **Backend** e uno **Frontend** per ottenere le due stringhe `DSN` da inserire in `.env` *(poi applicale con i comandi del **Capitolo 4.3**)*:
 
 ```bash
 cd /opt/ancora
@@ -129,13 +146,14 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 
 ### 3.2 Umami self-hosted senza cookie (`NF-44`)
 
-Umami gira in `infra/docker-compose.yml` (servizio `umami` sul database `umami`) e viene esposto in primo piano tramite proxy su `/stats/` sia su `https://app.ancora.study/stats/` sia su `https://ancora.study/stats/`, così non usa cookie né domini terzi (nessun banner cookie necessario).
+Umami gira in `infra/docker-compose.yml` (servizio `umami` sul database `umami`) e viene esposto in primo piano tramite proxy su `/stats/` sia su `https://app.ancora.study/stats/` sia su `https://ancora.study/stats/`, senza domini terzi. Sulla Landing Page pubblica (`ancora.study`), lo script `/stats/script.js` resta inoltre bloccato preventivamente finché il visitatore non esprime consenso nel banner conforme alle Linee guida del Garante Privacy.
 
 Dopo il primo avvio (Capitolo 6):
-1. Accedi all'interfaccia di amministrazione Umami (tramite tunnel SSH `ssh -L 3001:127.0.0.1:3001 utente@vps` aprendo `http://localhost:3001`, login iniziale `admin` / `umami`) e **cambia subito la password**.
-2. Aggiungi il sito `app.ancora.study` (ed eventualmente un secondo profilo per la landing `ancora.study`), copia il `Website ID` dell'app e imposta in `infra/.env`:
+1. Accedi all'interfaccia di amministrazione Umami (tramite tunnel SSH `ssh -L 3001:127.0.0.1:3001 utente@vps` — oppure la tua `UMAMI_PORT` — aprendo `http://localhost:3001`, login iniziale `admin` / `umami`) e **cambia subito la password**.
+2. Aggiungi il sito `app.ancora.study` e il sito `ancora.study`, copia i rispettivi `Website ID` e imposta in `infra/.env` *(poi ricompila `frontend` e `landing` come indicato al **Capitolo 4.3**)*:
    - `UMAMI_SCRIPT_URL=/stats/script.js`
-   - `UMAMI_WEBSITE_ID=<uuid-generato-da-umami>`
+   - `UMAMI_WEBSITE_ID=<uuid-app-ancora-study>`
+   - `UMAMI_LANDING_WEBSITE_ID=<uuid-landing-ancora-study>`
 
 ### 3.3 Mailgun Regione UE (`F-01`, `F-03`, `F-08`)
 
@@ -158,8 +176,8 @@ Dopo il primo avvio (Capitolo 6):
    - **App name:** `Ancora` · **User support email:** la tua email.
    - **App domain:**
      - Application home page: `https://ancora.study`
-     - Application privacy policy link: `https://app.ancora.study/privacy` *(oppure `https://ancora.study/privacy` quando presente sulla landing)*
-     - Application terms of service link: `https://app.ancora.study/terms` *(oppure `https://ancora.study/terms`)*
+     - Application privacy policy link: `https://ancora.study/privacy`
+     - Application terms of service link: `https://ancora.study/terms`
    - **Authorized domains:** `ancora.study` *(autorizza automaticamente sia `ancora.study` sia i sottodomini `app.ancora.study` e `staging.ancora.study`)*.
    - **Scopes:** aggiungi **solo** gli scope standard non sensibili `openid`, `.../auth/userinfo.email` e `.../auth/userinfo.profile` *(il permesso per YouTube Data API verrà aggiunto nella Fase 7 come consenso incrementale solo quando l'utente collega il canale)*.
 3. Vai in **APIs & Services** → **Credentials** → **Create Credentials** → **OAuth client ID**:
@@ -246,13 +264,34 @@ stat -c "%a %U:%G %n" /opt/ancora/infra/.env
 
 **Risultato atteso:** `600 ancora:ancora /opt/ancora/infra/.env`.
 
+### 4.3 Come applicare modifiche a `infra/.env` quando lo stack è già acceso (`up -d`, mai `restart`)
+
+Se aggiungi o cambi una variabile in `/opt/ancora/infra/.env` dopo il primo avvio (ad esempio `MAILGUN_API_KEY`, `GOOGLE_CLIENT_ID`, `YOUTUBE_API_KEY`, `VAPID_*`, `UMAMI_*` o `GLITCHTIP_*`):
+
+> **Attenzione:** il comando `docker compose restart` **non** rilegge il file `.env` (riavvia i container con le vecchie variabili in memoria). Usa sempre **`docker compose ... up -d`**.
+
+- **Variabili lette a runtime dal backend** (`MAILGUN_*`, `MAIL_FROM`, `GOOGLE_*`, `YOUTUBE_API_KEY`, `VAPID_*`, `GLITCHTIP_BACKEND_DSN`, `MAX_PARALLEL_FFMPEG`, `WORKER_PROCESS_TIMEOUT`) — *nessuna ricompilazione, impiega pochi secondi e non tocca database né storage*:
+  ```bash
+  cd /opt/ancora
+  sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d backend-api backend-worker
+  ```
+- **Variabili incorporate al build statico del frontend / landing** (`UMAMI_SCRIPT_URL`, `UMAMI_WEBSITE_ID`, `UMAMI_LANDING_WEBSITE_ID`, `GLITCHTIP_FRONTEND_DSN`, `APP_PUBLIC_URL`) — *serve `--build` sui due container Nginx statici*:
+  ```bash
+  cd /opt/ancora
+  sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --build frontend landing
+  ```
+
 ---
 
 ## 5. Configurazione di Apache (Reverse Proxy + HTTPS + HSTS)
 
-Questa configurazione **non tocca `apache2.conf` né gli altri file in `/etc/apache2/sites-enabled/`** (Webmin, Calibre o altri siti restano intatti).
+Questa configurazione **non tocca `apache2.conf` né gli altri siti attivi sulla VPS**.
 
-### 5.1 Abilita i moduli Apache necessari
+> **Scegli UNO solo dei due percorsi dopo il passo 5.1:**
+> - **Percorso A (`5.2A` — Consigliato se sul server usi Webmin + Virtualmin):** Virtualmin crea VirtualHost legati all'IP del server (`<VirtualHost IP_SERVER:443>`), che in Apache hanno priorità sui file manuali `<VirtualHost *:443>`, ed emette i certificati Let's Encrypt **prima ancora che Docker sia avviato** usando la propria cartella `public_html`. **Non** eseguire `a2ensite` dei file in `infra/apache/` se segui il Percorso A.
+> - **Percorso B (`5.2B` — Server Apache standard senza Virtualmin):** usa `certbot --apache` e copia i file pronti da `/opt/ancora/infra/apache/` in `/etc/apache2/sites-available/`.
+
+### 5.1 Abilita i moduli Apache necessari *(comune a entrambi i percorsi)*
 
 ```bash
 sudo a2enmod proxy proxy_http headers ssl rewrite deflate brotli
@@ -261,46 +300,218 @@ sudo apache2ctl configtest
 
 **Risultato atteso:** `Syntax OK`.
 
-### 5.2 Emissione iniziale dei certificati Let's Encrypt (`certbot`)
+---
 
-La Landing Page (`ancora.study` + `www.ancora.study`, in Italiano e Inglese con Privacy/Cookie Policy conformi al Garante Privacy) viene compilata e servita direttamente dal micro-container `landing` (`127.0.0.1:3002`) in `docker-compose.yml`: non occorre copiare file manualmente in `/var/www/`.
+### 5.2A Percorso A — Server con Webmin e Virtualmin *(consigliato sul tuo server)*
 
-Emetti ora i tre certificati TLS per la landing (`ancora.study` + `www.ancora.study`), la web app (`app.ancora.study`) e lo storage S3 (`files.ancora.study`):
+La Landing Page (`ancora.study` + `www.ancora.study`), la Web App (`app.ancora.study`), Garage S3 (`files.ancora.study`) ed eventualmente GlitchTip (`errors.ancora.study`) girano tutti in Docker: le cartelle `public_html` create da Virtualmin servono **solo** per validare e rinnovare in automatico i certificati Let's Encrypt (`/.well-known/acme-challenge/`).
+
+#### Passo 1 — Crea il Virtual Server e i Sub-server in Virtualmin
+
+1. Apri **Virtualmin** → **Create Virtual Server** → **Top-level server**:
+   - **Domain name:** `ancora.study` *(Virtualmin aggiunge automaticamente l'alias `www.ancora.study`)*.
+   - **Enabled features:** lascia attivi **solo** **`Setup Apache website`** e **`Setup Apache SSL website`**. Disattiva *Setup DNS zone* (se gestisci il DNS dal registrar), *Accept mail for domain*, *Setup MySQL/MariaDB database* e *Webalizer/AWStats*.
+   - Premi **Create Server**.
+2. Crea ora i sottodomini selezionando `ancora.study` in alto a sinistra → **Create Virtual Server** → **Sub-server**:
+   - Crea **`app.ancora.study`** (sempre solo *Apache website* + *Apache SSL website*).
+   - Crea **`files.ancora.study`** (sempre solo *Apache website* + *Apache SSL website*).
+   - *(Opzionale, per il cruscotto errori GlitchTip)* Crea **`errors.ancora.study`** (sempre solo *Apache website* + *Apache SSL website*).
+3. *(Consigliato)* Poiché Ancora non usa PHP, per ciascuno dei server creati apri **Web Configuration** *(o Server Configuration)* → **PHP Options** e imposta **PHP script execution mode: Disabled** *(oppure None)*, così Virtualmin non inserisce handler `fcgi://` inutili.
+
+#### Passo 2 — Emetti i certificati Let's Encrypt da Virtualmin *(prima di avviare Docker)*
+
+Ora Apache risponde già sulle porte `80`/`443` per tutti i domini anche se i container Docker non sono ancora accesi:
+
+1. Seleziona **`ancora.study`** → **Manage Virtual Server** *(o Server Configuration)* → **SSL Certificate** → scheda **Let's Encrypt**:
+   - In **Request certificate for**, scegli **Domain names listed here** e verifica che siano elencati `ancora.study` e `www.ancora.study`.
+   - Premi **Request Certificate**.
+2. Ripeti per **`app.ancora.study`**, **`files.ancora.study`** *(ed eventualmente **`errors.ancora.study`**)*:
+   - **Attenzione ai Sub-server:** nella scheda **Let's Encrypt** seleziona **Domain names listed here** e inserisci **solo** `app.ancora.study` *(senza `www.app.ancora.study`, che non ha record DNS; analogo per `files.ancora.study` senza `www.files.ancora.study`)*.
+   - Premi **Request Certificate**.
+3. Per ciascuno dei domini attiva il reindirizzamento automatico HTTP → HTTPS: **Web Configuration** *(o Server Configuration)* → **Website Options** → **Redirect all requests to SSL site?: Yes** → **Save**.
+
+#### Passo 3 — Incolla le direttive Reverse Proxy nel sito SSL (`:443`) di ciascun dominio
+
+Per ogni dominio in Virtualmin apri **Web Configuration** *(o Services)* → **Configure SSL Website** → **Edit Directives**, scorri in fondo **fuori dai blocchi `<Directory ...>`** e incolla il relativo blocco **subito prima della riga finale `</VirtualHost>`**.
+
+> **Nota porte personalizzate:** nei blocchi seguenti sono indicate le porte predefinite (`8080`, `3000`, `3002`, `3900`, `8000`, `3001`). Se al **Capitolo 1.3** hai scelto il blocco alternativo `2xxxx`, sostituisci i numeri con quelli messi in `infra/.env` (`28080`, `23000`, `23002`, `23900`, `28000`, `23001`).
+> La riga **`ProxyPass /.well-known/acme-challenge/ !`** va lasciata **sempre per prima**, così i rinnovi automatici Let's Encrypt di Virtualmin ogni 60 giorni continuano a funzionare senza mai spegnere il proxy.
+
+1. **Direttive SSL per `ancora.study` *(Landing Page IT/EN + redirect canonico `www`)*:**
+   ```apache
+   # Redirect canonico 301: www.ancora.study -> https://ancora.study
+   RewriteEngine On
+   RewriteCond %{HTTP_HOST} ^www\.ancora\.study$ [NC]
+   RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+   RewriteRule ^ https://ancora.study%{REQUEST_URI} [R=301,L]
+
+   # NF-01: HSTS e header di sicurezza
+   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+   Header always set X-Content-Type-Options "nosniff"
+   Header always set Referrer-Policy "strict-origin-when-cross-origin"
+   Header always set X-Frame-Options "SAMEORIGIN"
+
+   ProxyPreserveHost On
+   RequestHeader set X-Forwarded-Proto "https"
+
+   # Mantieni libero ACME Let's Encrypt di Virtualmin
+   ProxyPass /.well-known/acme-challenge/ !
+
+   # Statistiche aggregate Umami ospitate in UE (caricate sulla landing solo previo consenso)
+   ProxyPass /stats/ http://127.0.0.1:3001/ retry=0 timeout=15
+   ProxyPassReverse /stats/ http://127.0.0.1:3001/
+
+   # Landing Page statica SEO (IT / EN + Privacy + Cookie Policy + Termini)
+   ProxyPass / http://127.0.0.1:3002/ retry=0 timeout=15
+   ProxyPassReverse / http://127.0.0.1:3002/
+
+   <IfModule mod_brotli.c>
+       AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css application/javascript text/javascript application/json application/xml image/svg+xml
+   </IfModule>
+   <IfModule mod_deflate.c>
+       AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript text/javascript application/json application/xml image/svg+xml
+   </IfModule>
+   ```
+
+2. **Direttive SSL per `app.ancora.study` *(Web App PWA + API REST + Streaming SSE AI)*:**
+   ```apache
+   # NF-01: HSTS e header di sicurezza
+   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+   Header always set X-Content-Type-Options "nosniff"
+   Header always set Referrer-Policy "strict-origin-when-cross-origin"
+
+   # Limite corpo richieste API (i file grandi vanno direttamente su files.ancora.study)
+   LimitRequestBody 26214400
+
+   ProxyPreserveHost On
+   RequestHeader set X-Forwarded-Proto "https"
+   RequestHeader set X-Forwarded-Port "443"
+
+   # Mantieni libero ACME Let's Encrypt di Virtualmin
+   ProxyPass /.well-known/acme-challenge/ !
+
+   # Esclude gli stream SSE AI dalla compressione per evitare qualsiasi buffering
+   SetEnvIfNoCase Request_URI "^/api/v1/ai/" no-gzip dont-vary
+
+   # Streaming Server-Sent Events per risposte AI (F-44): disattiva il buffering del proxy
+   <Location "/api/v1/ai/actions">
+       ProxyPass http://127.0.0.1:8080/api/v1/ai/actions flushpackets=on retry=0 timeout=300
+       ProxyPassReverse http://127.0.0.1:8080/api/v1/ai/actions
+       SetEnv proxy-sendcl 1
+       SetEnv no-gzip 1
+   </Location>
+
+   # Trascrizione audio/video fino a 2 ore in blocchi (F-74) e importazione URL media (F-72)
+   <Location "/api/v1/media/">
+       ProxyPass http://127.0.0.1:8080/api/v1/media/ retry=0 timeout=600
+       ProxyPassReverse http://127.0.0.1:8080/api/v1/media/
+   </Location>
+
+   # API REST Spring Boot e Health Check Actuator (NF-41)
+   ProxyPass /api/ http://127.0.0.1:8080/api/ retry=0 timeout=60
+   ProxyPassReverse /api/ http://127.0.0.1:8080/api/
+
+   ProxyPass /actuator/health http://127.0.0.1:8080/actuator/health retry=0 timeout=10
+   ProxyPassReverse /actuator/health http://127.0.0.1:8080/actuator/health
+
+   # Statistiche anonime senza cookie Umami (NF-44)
+   ProxyPass /stats/ http://127.0.0.1:3001/ retry=0 timeout=15
+   ProxyPassReverse /stats/ http://127.0.0.1:3001/
+
+   # Frontend statico React PWA
+   ProxyPass / http://127.0.0.1:3000/ retry=0 timeout=30
+   ProxyPassReverse / http://127.0.0.1:3000/
+
+   <IfModule mod_brotli.c>
+       AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css application/javascript text/javascript application/json image/svg+xml
+   </IfModule>
+   <IfModule mod_deflate.c>
+       AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript text/javascript application/json image/svg+xml
+   </IfModule>
+   ```
+
+3. **Direttive SSL per `files.ancora.study` *(Garage S3 URL firmati + HTTP 206 Range + CORS)*:**
+   ```apache
+   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+   Header always set X-Content-Type-Options "nosniff"
+
+   # Caricamento fino a 2 GB per i video (F-72) e parti S3 multipart (F-10)
+   LimitRequestBody 2147483648
+
+   # CORS restrittivo per PDF.js, foliate-js (HttpRangeReader) e caricamenti diretti da app.ancora.study
+   SetEnvIf Origin "^https://(app\.|staging\.)?ancora\.study$" ALLOWED_ORIGIN=$0
+   Header always set Access-Control-Allow-Origin "%{ALLOWED_ORIGIN}e" env=ALLOWED_ORIGIN
+   Header always set Access-Control-Allow-Methods "GET, HEAD, PUT, POST, OPTIONS" env=ALLOWED_ORIGIN
+   Header always set Access-Control-Allow-Headers "Authorization, Content-Type, Content-MD5, Range, If-Match, If-None-Match, x-amz-content-sha256, x-amz-date, x-amz-acl" env=ALLOWED_ORIGIN
+   Header always set Access-Control-Expose-Headers "Accept-Ranges, Content-Length, Content-Range, ETag" env=ALLOWED_ORIGIN
+   Header always set Vary "Origin"
+
+   RewriteEngine On
+   RewriteCond %{REQUEST_METHOD} OPTIONS
+   RewriteRule ^(.*)$ $1 [R=204,L]
+
+   # Disattiva compressione sui flussi binari per preservare Content-Length e HTTP 206 Range
+   SetEnv no-gzip 1
+   SetEnv no-brotli 1
+
+   # Importante per le firme AWS SigV4: passa l'URI originale non alterato a Garage
+   ProxyPreserveHost On
+   AllowEncodedSlashes NoDecode
+   ProxyPass /.well-known/acme-challenge/ !
+   ProxyPass / http://127.0.0.1:3900/ nocanon retry=0 timeout=600
+   ProxyPassReverse / http://127.0.0.1:3900/
+   ```
+
+4. **Direttive SSL per `errors.ancora.study` *(opzionale — GlitchTip)*:**
+   ```apache
+   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+   Header always set X-Content-Type-Options "nosniff"
+   Header always set X-Robots-Tag "noindex, nofollow"
+
+   ProxyPreserveHost On
+   RequestHeader set X-Forwarded-Proto "https"
+
+   ProxyPass /.well-known/acme-challenge/ !
+   ProxyPass / http://127.0.0.1:8000/ retry=0 timeout=60
+   ProxyPassReverse / http://127.0.0.1:8000/
+   ```
+
+#### Passo 4 — Verifica configurazione Apache e ricarica
 
 ```bash
-sudo certbot certonly --apache -d ancora.study -d www.ancora.study
-sudo certbot certonly --apache -d app.ancora.study
-sudo certbot certonly --apache -d files.ancora.study
-```
-
-**Verifica:**
-
-```bash
-sudo ls -l /etc/letsencrypt/live/ancora.study/fullchain.pem
-sudo ls -l /etc/letsencrypt/live/app.ancora.study/fullchain.pem
-sudo ls -l /etc/letsencrypt/live/files.ancora.study/fullchain.pem
-```
-
-### 5.3 Attivazione dei VirtualHost di Ancora
-
-Copia i tre file pronti da `/opt/ancora/infra/apache/` in `/etc/apache2/sites-available/`:
-
-```bash
-sudo cp /opt/ancora/infra/apache/ancora.study.conf /etc/apache2/sites-available/ancora.study.conf
-sudo cp /opt/ancora/infra/apache/app.ancora.study.conf /etc/apache2/sites-available/app.ancora.study.conf
-sudo cp /opt/ancora/infra/apache/files.ancora.study.conf /etc/apache2/sites-available/files.ancora.study.conf
-
-sudo a2ensite ancora.study.conf app.ancora.study.conf files.ancora.study.conf
 sudo apache2ctl configtest
 sudo systemctl reload apache2
 ```
 
-> **Punti chiave già configurati nei tre file:**
-> - **`ancora.study.conf`:** reverse proxy verso il container statico `landing` (`127.0.0.1:3002`, IT `/` + EN `/en/` + Privacy/Cookie Policy/Termini senza Service Worker), redirect canonico `301` da `www.ancora.study` a `https://ancora.study` ed endpoint `/stats/` per Umami (caricato solo previo consenso cookie).
-> - **`app.ancora.study.conf`:** reverse proxy della PWA (`127.0.0.1:3000`) e delle API (`127.0.0.1:8080`), **Redirect 301 HTTP → HTTPS** + `Strict-Transport-Security` (`NF-01`), **Streaming SSE senza buffering** su `/api/v1/ai/actions` (`flushpackets=on`, `no-gzip`).
-> - **`files.ancora.study.conf`:** **Supporto Range Request (`206 Partial Content`), CORS per `app.ancora.study` / `staging.ancora.study` e firme S3 integre** (`AllowEncodedSlashes NoDecode`, `nocanon`, `LimitRequestBody 2147483648` fino a 2 GB).
+**Risultato atteso:** `Syntax OK` e ricaricamento completato senza errori. *(Se apri ora `https://ancora.study` prima di eseguire il Capitolo 6 vedrai un lucchetto HTTPS valido con `503 Service Unavailable`: è normale e conferma che certificato SSL e Reverse Proxy sono pronti in attesa dell'avvio dei container Docker al Capitolo 6.)*
 
-**Risultato atteso:** `Syntax OK` e `reload` completato senza errori (`sudo systemctl status apache2` attivo).
+---
+
+### 5.2B Percorso B — Server Apache standard senza Virtualmin (`certbot` + `sites-available`)
+
+Usa questo percorso **solo** se la VPS **non** utilizza Virtualmin per gestire Apache:
+
+1. Copia e abilita i VirtualHost pronti da `/opt/ancora/infra/apache/` *(se hai cambiato le porte in `infra/.env`, aggiorna prima le righe `127.0.0.1:...` nei tre file `.conf`)* e genera i certificati Let's Encrypt:
+   ```bash
+   sudo certbot certonly --apache -d ancora.study -d www.ancora.study
+   sudo certbot certonly --apache -d app.ancora.study
+   sudo certbot certonly --apache -d files.ancora.study
+
+   sudo cp /opt/ancora/infra/apache/ancora.study.conf /etc/apache2/sites-available/ancora.study.conf
+   sudo cp /opt/ancora/infra/apache/app.ancora.study.conf /etc/apache2/sites-available/app.ancora.study.conf
+   sudo cp /opt/ancora/infra/apache/files.ancora.study.conf /etc/apache2/sites-available/files.ancora.study.conf
+
+   sudo a2ensite ancora.study.conf app.ancora.study.conf files.ancora.study.conf
+   sudo apache2ctl configtest
+   sudo systemctl reload apache2
+   ```
+2. **Verifica certificati e stato Apache:**
+   ```bash
+   sudo ls -l /etc/letsencrypt/live/ancora.study/fullchain.pem
+   sudo ls -l /etc/letsencrypt/live/app.ancora.study/fullchain.pem
+   sudo ls -l /etc/letsencrypt/live/files.ancora.study/fullchain.pem
+   sudo systemctl status apache2 --no-pager
+   ```
 
 ---
 
@@ -380,14 +591,14 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 
 ## 7. Verifiche
 
-Esegui lo script di controllo `infra/scripts/check-health.sh`:
+Esegui lo script di controllo `infra/scripts/check-health.sh` *(legge automaticamente anche eventuali porte personalizzate da `infra/.env`)*:
 
 ```bash
 cd /opt/ancora
 PUBLIC_DOMAIN=app.ancora.study ./infra/scripts/check-health.sh
 ```
 
-Oppure verifica manualmente ciascun punto:
+Oppure verifica manualmente ciascun punto *(sostituisci `8080` se hai cambiato `API_PORT`)*:
 
 ```bash
 # 1. Stato dei container (tutti Up / healthy)
@@ -396,19 +607,23 @@ sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/i
 # 2. Health check locale del backend (atteso: {"status":"UP"})
 curl -fsS http://127.0.0.1:8080/actuator/health && echo
 
-# 3. Redirect HTTP -> HTTPS sia sulla landing sia sull'app (atteso: HTTP/1.1 301 Moved Permanently)
+# 3. Redirect HTTP -> HTTPS e redirect canonico www -> ancora.study (atteso: 301 Moved Permanently)
 curl -I http://ancora.study/
 curl -I http://app.ancora.study/
+curl -I https://www.ancora.study/
 
-# 4. HTTPS + HSTS + Health pubblico dell'app tramite Apache (atteso: HTTP/2 200 + strict-transport-security)
+# 4. Landing Page IT/EN e informative legali pubbliche (atteso: HTTP/2 200)
+curl -fsSI https://ancora.study/ | head -n 1
+curl -fsSI https://ancora.study/en/ | head -n 1
+curl -fsSI https://ancora.study/privacy | head -n 1
+curl -fsSI https://ancora.study/cookie-policy | head -n 1
+curl -fsSI https://ancora.study/terms | head -n 1
+
+# 5. HTTPS + HSTS + Health pubblico dell'app tramite Apache (atteso: HTTP/2 200 + strict-transport-security)
 curl -fsSI https://app.ancora.study/actuator/health
 
-# 5. Stato API v1 pubblico (googleOAuthEnabled: true se GOOGLE_CLIENT_ID è configurato)
+# 6. Stato API v1 pubblico (googleOAuthEnabled: true se GOOGLE_CLIENT_ID è configurato)
 curl -fsS https://app.ancora.study/api/v1/system/status && echo
-
-# 6. Pagine legali pubbliche raggiungibili prima della registrazione (NF-10)
-curl -fsSI https://app.ancora.study/privacy | head -n 1
-curl -fsSI https://app.ancora.study/terms | head -n 1
 ```
 
 Inoltre verifica dal tuo telefono su `https://app.ancora.study`:
@@ -498,7 +713,7 @@ In `infra/docker-compose.yml` tutte le porte pubblicate usano esplicitamente il 
 sudo ss -tulpn | grep -E 'docker-proxy'
 ```
 
-**Risultato atteso:** ogni riga `docker-proxy` mostra `127.0.0.1:8080`, `127.0.0.1:3000`, `127.0.0.1:3900`, `127.0.0.1:3903`, `127.0.0.1:8000`, `127.0.0.1:3001` e **nessuna** voce `0.0.0.0:` o `[::]:`.
+**Risultato atteso:** ogni riga `docker-proxy` mostra `127.0.0.1:8080`, `127.0.0.1:3000`, `127.0.0.1:3002`, `127.0.0.1:3900`, `127.0.0.1:3903`, `127.0.0.1:8000`, `127.0.0.1:3001` *(oppure le porte `2xxxx` scelte al Capitolo 1.3)* e **nessuna** voce `0.0.0.0:` o `[::]:`.
 
 ### 8.5 Ambiente di prova `staging.ancora.study` sulla stessa VPS
 
@@ -519,6 +734,7 @@ Per provare ogni rilascio con dati finti e chiavi di test senza toccare la produ
    APP_FILES_URL=https://files-staging.ancora.study
    API_PORT=18080
    FRONTEND_PORT=13000
+   LANDING_PORT=13002
    GARAGE_S3_PORT=13900
    GARAGE_ADMIN_PORT=13903
    GLITCHTIP_PORT=18000
@@ -530,7 +746,7 @@ Per provare ogni rilascio con dati finti e chiavi di test senza toccare la produ
      --env-file /opt/ancora-staging/infra/.env \
      -f /opt/ancora-staging/infra/docker-compose.yml up -d --build
    ```
-5. Attiva `staging.ancora.study.conf` e duplica `files.ancora.study.conf` per `files-staging.ancora.study` puntando a `127.0.0.1:13000`, `127.0.0.1:18080` e `127.0.0.1:13900`, proteggi opzionalmente `staging.ancora.study` o limita la registrazione ai tuoi indirizzi di test e genera il certificato con `sudo certbot --apache -d staging.ancora.study -d files-staging.ancora.study`.
+5. Configura i due sottodomini `staging.ancora.study` e `files-staging.ancora.study` su Virtualmin *(Percorso 5.2A)* oppure tramite `staging.ancora.study.conf` *(Percorso 5.2B)* puntando a `127.0.0.1:13000`, `127.0.0.1:18080` e `127.0.0.1:13900`.
 
 ---
 
@@ -657,7 +873,7 @@ Se la VPS dovesse rompersi e dovessi ripartire da una macchina Ubuntu 24.04 puli
 
 ### 10.1 Installare una nuova versione con tag esplicito
 
-Ogni rilascio usa un tag Git semantico (es. `v0.9.0`) salvato in `APP_VERSION` dentro `infra/.env`, così le immagini locali `ancora-backend:0.9.0` e `ancora-frontend:0.9.0` restano disponibili per tornare indietro in pochi secondi.
+Ogni rilascio usa un tag Git semantico (es. `v0.9.0`) salvato in `APP_VERSION` dentro `infra/.env`, così le immagini locali `ancora-backend:0.9.0`, `ancora-frontend:0.9.0` e `ancora-landing:0.9.0` restano disponibili per tornare indietro in pochi secondi.
 
 ```bash
 cd /opt/ancora
@@ -673,7 +889,7 @@ sudo -u ancora git checkout v0.9.0
 sudo -u ancora sed -i 's/^APP_VERSION=.*/APP_VERSION=0.9.0/' infra/.env
 
 # 4. Ricostruisci le immagini taggate e riavvia (Flyway applica in automatico eventuali nuove migrazioni)
-sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml build backend-api frontend
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml build backend-api frontend landing
 sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d
 
 # 5. Verifica readiness e salute
@@ -687,7 +903,7 @@ sudo -u ancora ./infra/scripts/check-health.sh
   cd /opt/ancora
   sudo -u ancora git checkout v0.8.0
   sudo -u ancora sed -i 's/^APP_VERSION=.*/APP_VERSION=0.8.0/' infra/.env
-  sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --no-build backend-api backend-worker frontend
+  sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --no-build backend-api backend-worker frontend landing
   sudo -u ancora ./infra/scripts/check-health.sh
   ```
 - **Caso B — La nuova versione ha modificato lo schema DB in modo incompatibile:**
@@ -772,9 +988,10 @@ sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/i
    sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/infra/docker-compose.yml logs --tail=80 backend-api | grep -i mail
    ```
 
-### 12.2 Certificati Let's Encrypt scaduti o rinnovo `certbot` bloccato
-1. Assicurati che nei VirtualHost Apache sulla porta `80` sia presente `ProxyPass /.well-known/acme-challenge !` prima di qualsiasi `Redirect` o `ProxyPass` generico.
-2. Testa e forza il rinnovo con ricaricamento di Apache:
+### 12.2 Certificati Let's Encrypt scaduti o rinnovo bloccato (Virtualmin o `certbot`)
+1. Assicurati che nelle direttive Apache/Virtualmin sia presente `ProxyPass /.well-known/acme-challenge/ !` **prima** di qualsiasi `ProxyPass /` generico (Capitolo **5.2A** / **5.2B**).
+2. Su **Virtualmin**, nei Sub-server (`app.ancora.study`, `files.ancora.study`, `errors.ancora.study`), verifica in **SSL Certificate → Let's Encrypt** che sia selezionato **Domain names listed here** con il solo sottodominio reale *(senza `www.app.ancora.study` o `www.files.ancora.study`, che non esistono nel DNS)*.
+3. Su installazione manuale `certbot`, testa e forza il rinnovo con:
    ```bash
    sudo certbot renew --dry-run
    sudo certbot renew && sudo systemctl reload apache2
@@ -804,8 +1021,17 @@ sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/i
 
 ### 12.6 Le risposte AI in streaming (SSE) arrivano tutte alla fine invece che parola per parola
 - **Causa:** Apache o `mod_deflate` sta bufferizzando le risposte `text/event-stream`.
-- **Soluzione:** verifica nel VirtualHost Apache di `app.ancora.study` (`app.ancora.study.conf`, Capitolo 5) che siano presenti la direttiva `ProxyPass http://127.0.0.1:8080/api/v1/ai/actions flushpackets=on` e l'esclusione dalla compressione gzip per gli stream SSE:
+- **Soluzione:** verifica nel VirtualHost Apache/Virtualmin di `app.ancora.study` (Capitolo 5) che siano presenti la direttiva `ProxyPass http://127.0.0.1:8080/api/v1/ai/actions flushpackets=on` *(con la tua `API_PORT`)* e l'esclusione dalla compressione gzip per gli stream SSE:
   ```apache
   SetEnvIfNoCase Request_URI "^/api/v1/ai/" no-gzip dont-vary
   ```
   Quindi ricarica Apache con `sudo apache2ctl configtest && sudo systemctl reload apache2`.
+
+### 12.7 Su server Webmin / Virtualmin aprendo il dominio risponde un altro sito (o errore sintassi Apache)
+1. **Non mescolare Percorso A e Percorso B:** Virtualmin crea blocchi `<VirtualHost IP_SERVER:443>`, che prevalgono sui blocchi `<VirtualHost *:443>`. Se per errore avevi abilitato i file manuali con `a2ensite`, disattivali lasciando gestire i VirtualHost solo a Virtualmin:
+   ```bash
+   sudo a2dissite ancora.study.conf app.ancora.study.conf files.ancora.study.conf 2>/dev/null || true
+   sudo apache2ctl configtest && sudo systemctl reload apache2
+   ```
+2. **Posizione di `AllowEncodedSlashes NoDecode` (`files.ancora.study`):** in **Configure SSL Website → Edit Directives**, il blocco del Capitolo **5.2A** va incollato **fuori** dai blocchi `<Directory ...>`, subito prima di `</VirtualHost>`.
+3. **Conflitto con PHP-FPM di Virtualmin:** in **PHP Options** imposta **PHP script execution mode: Disabled**, così nessun handler `fcgi://` intercetta le rotte prima di `ProxyPass`.
