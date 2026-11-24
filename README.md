@@ -6,6 +6,7 @@ App web e mobile per studiare sui propri libri, documenti e video: leggi, sottol
 - **Riferimento visivo e token:** [docs/design/README.md](docs/design/README.md) · [docs/design/tokens.md](docs/design/tokens.md)
 - **Manuale di installazione VPS:** [docs/MANUALE-VPS.md](docs/MANUALE-VPS.md)
 - **Checklist test manuali:** [docs/TEST-MANUALI.md](docs/TEST-MANUALI.md)
+- **Roadmap post-MVP e brainstorming:** [docs/ROADMAP-E-BRAINSTORMING.md](docs/ROADMAP-E-BRAINSTORMING.md)
 
 ---
 
