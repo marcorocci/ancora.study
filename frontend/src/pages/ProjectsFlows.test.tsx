@@ -644,7 +644,9 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
       </QueryClientProvider>
     );
 
-    // 1. Crea progetto dalla Libreria selezionando tutte le fonti col tag #informatica
+    // 1. Verifica visibilità sezione Progetti in Home e pulsante + in sidebar, poi crea progetto
+    expect(await screen.findByTestId('home-projects-section')).toBeVisible();
+    expect(screen.getByTestId('sidebar-new-project')).toBeInTheDocument();
     const newProjBtn = await screen.findByTestId('library-new-project');
     await user.click(newProjBtn);
 

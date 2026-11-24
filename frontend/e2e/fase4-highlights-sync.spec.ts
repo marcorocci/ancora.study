@@ -569,9 +569,8 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
         .fill('Confine tra lago e Adda');
       await phonePage.getByRole('button', { name: 'Salva nota' }).click();
 
-      // Aggiunge anche una nota libera sul libro mentre è offline (F-33)
+      // Aggiunge anche una nota libera sul libro mentre è offline dal Quaderno unificato (F-33)
       await phonePage.getByRole('button', { name: 'Sottolineature e note' }).click();
-      await phonePage.getByRole('button', { name: /Note libere/ }).click();
       await phonePage
         .getByPlaceholder('Aggiungi una nota libera su questo libro…')
         .fill('Ripassare don Abbondio');

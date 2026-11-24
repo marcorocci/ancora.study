@@ -323,6 +323,15 @@
     "zoomOutAria": "Riduci zoom",
     "zoomInAria": "Aumenta zoom",
     "zoomReset": "100%",
+    "fitWidthLabel": "Adatta larghezza",
+    "fitPageLabel": "Adatta pagina",
+    "fitModeLabel": "Adattamento pagina",
+    "handToolAria": "Modalità mano: trascina per spostare la pagina",
+    "selectToolAria": "Modalità selezione testo",
+    "focusModeEnterAria": "Modalità lettura concentrata (F)",
+    "focusModeExitAria": "Esci dalla modalità concentrata (Esc)",
+    "focusModeExitLabel": "Mostra barre",
+    "zoomControlsAria": "Controlli zoom pagina",
     "jumpToPageLabel": "Vai a pagina",
     "pageOfTotal": "Pagina {page} di {total}",
     "percentOfBook": "{percent}% del libro",
@@ -397,6 +406,8 @@
     "jumpToPassage": "Vai al passaggio",
     "freeNotePlaceholder": "Aggiungi una nota libera su questo libro…",
     "addFreeNote": "Aggiungi nota",
+    "noteSavedFeedback": "Nota salvata",
+    "noteShortcutHint": "Ctrl+Invio per salvare",
     "deleteNoteAria": "Elimina nota",
     "editNoteAria": "Modifica nota",
     "exportMarkdown": "Esporta Markdown"
@@ -971,6 +982,14 @@
     "sourceProcessingBadge": "Elaborazione…",
     "renameInlineHint": "Clicca per rinominare il progetto",
     "projectInfoPopoverAria": "Colore e obiettivo del progetto",
-    "projectInfoPopoverTitle": "Dettagli progetto"
+    "projectInfoPopoverTitle": "Dettagli progetto",
+    "homeSectionTitle": "Progetti di studio · {count}",
+    "homeSectionEmptyTitle": "Crea il tuo primo progetto di studio",
+    "homeSectionEmptyDesc": "Affianca manuale, slide e videolezioni dello stesso esame in un unico tavolo di lavoro con Tutor e Quaderno condivisi.",
+    "homeSeeAll": "Vedi tutti",
+    "sidebarNewProjectAria": "Nuovo progetto",
+    "sidebarCreateFirst": "Crea il primo progetto",
+    "addSheetProjectTitle": "Crea un progetto di studio",
+    "addSheetProjectSubtitle": "Riunisci più libri, PDF o videolezioni in un unico workspace condiviso"
   }
 }

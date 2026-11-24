@@ -1,15 +1,34 @@
 import { Languages, Layers, MessageSquare, Pencil, Sparkles, Trash2, X } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import {
+  type CSSProperties,
+  type FormEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import type { TranslateSelectionResponse } from '../lib/aiApi';
 import { HIGHLIGHT_SWATCHES, type HighlightColor } from '../lib/annotationsApi';
 import { autoBuildClozeFromQuote, type CardType } from '../lib/studyApi';
+
+export interface SelectionAnchorRect {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  width: number;
+  height: number;
+}
 
 interface SelectionToolbarProps {
   activeColor: HighlightColor | null;
   existingNote: string | null;
   isExistingHighlight: boolean;
   selectedQuote?: string;
+  anchorRect?: SelectionAnchorRect | null;
+  containerRect?: SelectionAnchorRect | null;
   showTranslateButton?: boolean;
   onSelectColor: (color: HighlightColor) => void;
   onSaveNote: (noteText: string, fallbackColor: HighlightColor) => void;
@@ -25,14 +44,18 @@ const COLORS: HighlightColor[] = ['yellow', 'green', 'blue', 'pink'];
 
 /**
  * Menu flottante sulla selezione del testo (Main.dc.html + Traduzione.dc.html, F-30, F-36, F-51, NF-30):
- * sempre su sfondo `ink` (#1F3A5F) con testo bianco; permette anche di salvare una flashcard
- * in al massimo 2 tocchi dalla selezione alla carta salvata (F-51).
+ * - Su desktop (>= 1024 px) si ancora direttamente sopra/sotto la selezione (stile Readwise),
+ *   clampato dentro la colonna centrale del lettore così non deborda mai sulle barre laterali.
+ * - Su mobile (< 1024 px) resta un dock stabile in basso sopra la safe-area, lontano dalle maniglie OS.
+ * - Supporta scorciatoie rapide stile Readwise: 1-4 colore evidenziazione, N nota, C flashcard, Esc chiudi.
  */
 export function SelectionToolbar({
   activeColor,
   existingNote,
   isExistingHighlight,
   selectedQuote = '',
+  anchorRect = null,
+  containerRect = null,
   showTranslateButton = false,
   onSelectColor,
   onSaveNote,
@@ -47,6 +70,7 @@ export function SelectionToolbar({
   const noteInputId = useId();
   const cardFrontId = useId();
   const cardBackId = useId();
+  const toolbarRef = useRef<HTMLElement | null>(null);
 
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(existingNote ?? '');
@@ -62,6 +86,11 @@ export function SelectionToolbar({
   const [translationResult, setTranslationResult] = useState<TranslateSelectionResponse | null>(
     null
   );
+  const [floatingPos, setFloatingPos] = useState<{
+    left: number;
+    top: number;
+    width: number;
+  } | null>(null);
 
   useEffect(() => {
     setNoteDraft(existingNote ?? '');
@@ -84,6 +113,112 @@ export function SelectionToolbar({
     setCardBack(built.back);
     setEditingCard(true);
   };
+
+  // Calcolo posizione ancorata su desktop (>= 1024 px) clampata nella colonna centrale di lettura
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth < 1024 || !anchorRect) {
+      setFloatingPos(null);
+      return;
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const bounds = containerRect ?? {
+      left: 12,
+      right: vw - 12,
+      top: 64,
+      bottom: vh - 76,
+      width: vw - 24,
+      height: vh - 140,
+    };
+
+    const margin = 12;
+    const availW = Math.max(280, bounds.width - margin * 2);
+    const desiredW = Math.min(420, availW);
+    const measuredH =
+      toolbarRef.current?.getBoundingClientRect().height ||
+      (editingCard ? 280 : editingNote ? 210 : translationResult ? 250 : 128);
+
+    const anchorCenterX = anchorRect.left + anchorRect.width / 2;
+    const rawLeft = anchorCenterX - desiredW / 2;
+    const clampedLeft = Math.max(
+      bounds.left + margin,
+      Math.min(bounds.right - desiredW - margin, rawLeft)
+    );
+
+    const gap = 12;
+    const aboveTop = anchorRect.top - measuredH - gap;
+    const belowTop = anchorRect.bottom + gap;
+    let nextTop: number;
+    if (aboveTop >= bounds.top + margin) {
+      nextTop = aboveTop;
+    } else if (belowTop + measuredH <= bounds.bottom - margin) {
+      nextTop = belowTop;
+    } else {
+      nextTop = Math.max(
+        bounds.top + margin,
+        Math.min(bounds.bottom - measuredH - margin, aboveTop)
+      );
+    }
+
+    setFloatingPos({
+      left: Math.round(clampedLeft),
+      top: Math.round(nextTop),
+      width: Math.round(desiredW),
+    });
+  }, [anchorRect, containerRect, editingCard, editingNote, infoBanner, translationResult, translating]);
+
+  // Scorciatoie rapide da tastiera stile Readwise (1-4 evidenzia, N nota, C flashcard)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setEditingNote(false);
+          setEditingCard(false);
+        }
+        return;
+      }
+
+      if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+        const idx = Number.parseInt(e.key, 10) - 1;
+        const color = COLORS[idx];
+        if (color) {
+          e.preventDefault();
+          e.stopPropagation();
+          setInfoBanner(null);
+          onSelectColor(color);
+        }
+        return;
+      }
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        e.stopPropagation();
+        setInfoBanner(null);
+        setEditingCard(false);
+        setEditingNote(true);
+        return;
+      }
+      if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleOpenQuickCard();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onSelectColor, onSaveQuickCard, onSuggestCards, selectedQuote]);
 
   const handleCardTypeSwitch = (nextType: CardType) => {
     setCardType(nextType);
@@ -145,12 +280,51 @@ export function SelectionToolbar({
     setTranslationResult(null);
   };
 
+  const desktopCenteredFallback: CSSProperties =
+    !floatingPos && containerRect && typeof window !== 'undefined' && window.innerWidth >= 1024
+      ? {
+          left: `${Math.round(containerRect.left + containerRect.width / 2)}px`,
+          transform: 'translateX(-50%)',
+          bottom: '76px',
+          width: `${Math.min(420, Math.max(280, Math.round(containerRect.width - 24)))}px`,
+        }
+      : {};
+
+  const sectionStyle: CSSProperties = floatingPos
+    ? {
+        backgroundColor: '#1F3A5F',
+        color: '#FFFFFF',
+        left: `${floatingPos.left}px`,
+        top: `${floatingPos.top}px`,
+        width: `${floatingPos.width}px`,
+        right: 'auto',
+        bottom: 'auto',
+      }
+    : {
+        backgroundColor: '#1F3A5F',
+        color: '#FFFFFF',
+        ...desktopCenteredFallback,
+      };
+
+  const sectionClassName = floatingPos
+    ? 'fixed z-40 rounded-xl p-3 flex flex-col gap-2.5 shadow-floating'
+    : 'fixed left-3 right-3 bottom-[76px] sidebar:left-1/2 sidebar:right-auto sidebar:-translate-x-1/2 sidebar:w-[420px] z-40 rounded-xl p-3 flex flex-col gap-2.5 shadow-floating';
+
   return (
     <section
+      ref={toolbarRef}
       aria-label={t('annotations.menuAriaLabel')}
       data-testid="selection-toolbar"
-      className="fixed left-3 right-3 bottom-[76px] sidebar:left-1/2 sidebar:right-auto sidebar:-translate-x-1/2 sidebar:w-[430px] z-40 rounded-xl p-3 flex flex-col gap-2.5 shadow-floating"
-      style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
+      data-positioned={floatingPos ? 'anchored' : 'docked'}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+        }
+      }}
+      className={sectionClassName}
+      style={sectionStyle}
     >
       {/* Riquadro traduzione in cima al menu solo dopo il tocco su Traduci (Traduzione.dc.html, F-36) */}
       {(translating || translationResult) && (
@@ -230,7 +404,7 @@ export function SelectionToolbar({
           {t('annotations.highlightLabel')}
         </span>
 
-        {COLORS.map((color) => {
+        {COLORS.map((color, idx) => {
           const isSelected = activeColor === color;
           return (
             <button
@@ -238,6 +412,7 @@ export function SelectionToolbar({
               type="button"
               data-testid={`highlight-color-${color}`}
               aria-label={t(`annotations.colorButtonAria.${color}`)}
+              title={`${t(`annotations.colorButtonAria.${color}`)} (${idx + 1})`}
               aria-pressed={isSelected}
               onClick={() => {
                 setInfoBanner(null);
@@ -342,7 +517,7 @@ export function SelectionToolbar({
                 ? t('annotations.cardClozeFrontPlaceholder')
                 : t('annotations.cardQaFrontPlaceholder')
             }
-            className="min-h-touch px-2.5 rounded-md border text-sm"
+            className="min-h-touch px-2.5 rounded-md border text-base sidebar:text-sm"
             style={{ backgroundColor: '#FAF8F3', color: '#1E2228', borderColor: '#CFC8BB' }}
           />
 
@@ -357,7 +532,7 @@ export function SelectionToolbar({
             value={cardBack}
             onChange={(e) => setCardBack(e.target.value)}
             placeholder={t('annotations.cardBackPlaceholder')}
-            className="w-full p-2.5 rounded-md border text-sm resize-none"
+            className="w-full p-2.5 rounded-md border text-base sidebar:text-sm resize-none"
             style={{ backgroundColor: '#FAF8F3', color: '#1E2228', borderColor: '#CFC8BB' }}
           />
 
@@ -389,10 +564,18 @@ export function SelectionToolbar({
           <textarea
             id={noteInputId}
             rows={3}
+            autoFocus
             value={noteDraft}
             onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                onSaveNote(noteDraft, activeColor ?? 'yellow');
+                setEditingNote(false);
+              }
+            }}
             placeholder={t('annotations.notePlaceholder')}
-            className="w-full p-2.5 rounded-md border text-base resize-none"
+            className="w-full p-2.5 rounded-md border text-base sidebar:text-sm resize-none"
             style={{
               backgroundColor: '#FAF8F3',
               color: '#1E2228',

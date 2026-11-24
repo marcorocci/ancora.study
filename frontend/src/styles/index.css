@@ -44,3 +44,69 @@
     outline-offset: 2px;
   }
 }
+
+/* Blocco viewport del lettore (zero doppio scroll verticale e zero pull-to-refresh su mobile) */
+html.ancora-reader-lock,
+body.ancora-reader-lock {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+  height: 100% !important;
+}
+
+.ancora-reader-shell {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Layer testo PDF calibrato: selezione nitida senza artefatti tra righe */
+.ancora-pdf-text-layer {
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  -webkit-touch-callout: default;
+}
+
+.ancora-pdf-text-layer span {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.ancora-pdf-text-layer ::selection {
+  background: rgba(31, 58, 95, 0.28);
+  color: transparent;
+}
+
+[data-reader-theme='dark'] .ancora-pdf-text-layer ::selection {
+  background: rgba(143, 179, 224, 0.36);
+  color: transparent;
+}
+
+.ancora-pdf-highlight-blend {
+  mix-blend-mode: multiply;
+}
+
+[data-reader-theme='dark'] .ancora-pdf-highlight-blend {
+  mix-blend-mode: normal;
+}
+
+.ancora-no-spinner::-webkit-outer-spin-button,
+.ancora-no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.ancora-no-spinner {
+  -moz-appearance: textfield;
+}

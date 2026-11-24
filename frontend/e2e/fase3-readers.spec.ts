@@ -511,7 +511,13 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       await assertTouchTargetsAndAxe(page);
 
       // 3. Verifica ricerca nel testo PDF e salto alla Pagina 2 (F-20)
-      await page.getByRole('button', { name: 'Cerca nel documento' }).click();
+      // Su desktop (>= 1024px) c'è il pulsante rapido Cerca nell'header; su mobile (Opzione A) la ricerca è integrata in Indice
+      const viewportWidth = page.viewportSize()?.width ?? 1280;
+      if (viewportWidth >= 1024) {
+        await page.getByRole('button', { name: 'Cerca nel documento' }).click();
+      } else {
+        await page.getByRole('button', { name: 'Indice' }).click();
+      }
       await page.getByRole('searchbox', { name: 'Cerca nel documento' }).fill('quantistica');
       await page.getByRole('button', { name: 'Trova', exact: true }).click();
       await expect(page.getByRole('button', { name: /Pagina 2/ })).toBeVisible();
@@ -780,6 +786,15 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       expect(epubBytesSent).toBeLessThan(epubBuffer.byteLength * 0.25);
 
       await assertTouchTargetsAndAxe(phonePage);
+
+      // Verifica matematica assenza doppio scroll verticale sulla pagina esterna (mobile 390x844)
+      const mobileOuterOverflow = await phonePage.evaluate(() => ({
+        scrollH: document.documentElement.scrollHeight,
+        clientH: document.documentElement.clientHeight,
+        bodyLocked: document.body.classList.contains('ancora-reader-lock'),
+      }));
+      expect(mobileOuterOverflow.bodyLocked).toBe(true);
+      expect(mobileOuterOverflow.scrollH).toBeLessThanOrEqual(mobileOuterOverflow.clientH + 1);
 
       // F-24: tocco al centro su telefono nasconde e rimostra le barre di controllo
       await phoneIframe.locator('body').click({ position: { x: 195, y: 320 } });

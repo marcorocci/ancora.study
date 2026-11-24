@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  ArrowUp,
   Check,
   Eye,
   EyeOff,
@@ -21,6 +22,7 @@ import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { Link } from 'react-router';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
+import { useAutoGrowTextarea } from '../components/ui/useAutoGrowTextarea';
 import { useI18n } from '../i18n/I18nProvider';
 import {
   type AiKeysListDto,
@@ -357,6 +359,9 @@ export function StudioWorkspacePanel({
   const [onlyCurrentPage, setOnlyCurrentPage] = useState(false);
   const [attachNoteToCurrentUnit, setAttachNoteToCurrentUnit] = useState(() => !projectContext);
   const [freeNoteDraft, setFreeNoteDraft] = useState('');
+  const [noteSavedToast, setNoteSavedToast] = useState(false);
+  const freeNoteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const noteSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingNoteBody, setEditingNoteBody] = useState('');
   const [editingHlId, setEditingHlId] = useState<string | null>(null);
@@ -364,6 +369,19 @@ export function StudioWorkspacePanel({
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingCardFront, setEditingCardFront] = useState('');
   const [editingCardBack, setEditingCardBack] = useState('');
+
+  useAutoGrowTextarea(freeNoteTextareaRef, freeNoteDraft, {
+    minHeightPx: 44,
+    maxHeightPx: 168,
+  });
+
+  useEffect(() => {
+    return () => {
+      if (noteSavedTimerRef.current) {
+        clearTimeout(noteSavedTimerRef.current);
+      }
+    };
+  }, []);
 
   // Precarica KaTeX solo dopo che la prima pagina è già visibile (preserva NF-26 Slow 3G < 8s) o entrando in Tutor
   useEffect(() => {
@@ -1275,8 +1293,7 @@ export function StudioWorkspacePanel({
     [currentUnit, renderKind]
   );
 
-  const handleNotebookFreeNoteSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitNotebookFreeNote = async () => {
     const trimmed = freeNoteDraft.trim();
     if (!trimmed) {
       return;
@@ -1284,14 +1301,27 @@ export function StudioWorkspacePanel({
     setFreeNoteDraft('');
     if (projectContext && (!attachNoteToCurrentUnit || !documentId)) {
       await projectContext.onAddProjectNote(trimmed);
-      return;
+    } else {
+      const alreadyPrefixed = /^\[(?:p\.|pag\.|page|§|\d{1,2}:\d{2})/i.test(trimmed);
+      const finalBody =
+        attachNoteToCurrentUnit && !alreadyPrefixed
+          ? `${currentUnitContext.bracketTag} ${trimmed}`
+          : trimmed;
+      await onAddFreeNote(finalBody);
     }
-    const alreadyPrefixed = /^\[(?:p\.|pag\.|page|§|\d{1,2}:\d{2})/i.test(trimmed);
-    const finalBody =
-      attachNoteToCurrentUnit && !alreadyPrefixed
-        ? `${currentUnitContext.bracketTag} ${trimmed}`
-        : trimmed;
-    await onAddFreeNote(finalBody);
+    setNoteSavedToast(true);
+    if (noteSavedTimerRef.current) {
+      clearTimeout(noteSavedTimerRef.current);
+    }
+    noteSavedTimerRef.current = setTimeout(() => {
+      noteSavedTimerRef.current = null;
+      setNoteSavedToast(false);
+    }, 1800);
+  };
+
+  const handleNotebookFreeNoteSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitNotebookFreeNote();
   };
 
   const baseNotebookHighlights = useMemo<
@@ -2021,6 +2051,30 @@ export function StudioWorkspacePanel({
               </span>
             </Chip>
           )}
+          {(projectContext || documentId) && (
+            <a
+              data-testid={projectContext ? 'export-project-markdown-link' : 'export-doc-markdown-link'}
+              href={
+                projectContext
+                  ? buildProjectMarkdownExportUrl(projectContext.projectId)
+                  : buildDocumentMarkdownExportUrl(documentId)
+              }
+              download
+              aria-label={
+                projectContext
+                  ? t('projects.exportProjectMd')
+                  : t('annotations.exportMarkdown')
+              }
+              title={
+                projectContext
+                  ? t('projects.exportProjectMd')
+                  : t('annotations.exportMarkdown')
+              }
+              className="ml-auto min-w-touch min-h-touch inline-flex items-center justify-center rounded-pill bg-surface text-text-muted hover:text-text border border-border no-underline hover:bg-surface-muted"
+            >
+              <FileDown size={16} strokeWidth={2} aria-hidden="true" />
+            </a>
+          )}
         </div>
 
         {/* Sottolineature */}
@@ -2145,7 +2199,17 @@ export function StudioWorkspacePanel({
                           aria-label={t('annotations.notePlaceholder')}
                           value={editingHlNote}
                           onChange={(e) => setEditingHlNote(e.target.value)}
-                          className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
+                          onKeyDown={(e) => {
+                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                              e.preventDefault();
+                              void onUpdateHighlightNote(hl, editingHlNote);
+                              setEditingHlId(null);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setEditingHlId(null);
+                            }
+                          }}
+                          className="p-2.5 rounded-md border border-border-strong bg-paper text-base sidebar:text-xs text-text resize-y"
                         />
                         <div className="flex justify-end gap-1.5">
                           <button
@@ -2315,68 +2379,12 @@ export function StudioWorkspacePanel({
           </div>
         )}
 
-        {/* Note libere con contesto pagina leggero attivabile/disattivabile */}
+        {/* Note libere (elenco scorrevole; il composer resta sempre fissato in basso!) */}
         {showNotesSection && (
           <div className="pt-2 border-t border-border flex flex-col gap-2.5">
             <span className="text-xs font-semibold text-text-muted">
               {t('annotations.tabNotes', { count: filteredNotes.length })}
             </span>
-
-            <form
-              onSubmit={(e) => void handleNotebookFreeNoteSubmit(e)}
-              className="flex flex-col gap-2 relative"
-            >
-              <div className="flex items-center justify-between gap-2">
-                {documentId ? (
-                  <button
-                    type="button"
-                    data-testid="notebook-note-context-toggle"
-                    title={t('studio.noteContextToggleAria')}
-                    aria-pressed={attachNoteToCurrentUnit}
-                    onClick={() => setAttachNoteToCurrentUnit((v) => !v)}
-                    className={`min-h-touch px-2.5 rounded-pill border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
-                      attachNoteToCurrentUnit
-                        ? 'bg-surface-muted border-ink text-ink font-semibold'
-                        : 'bg-surface border-border text-text-muted'
-                    }`}
-                  >
-                    <MapPin size={13} strokeWidth={2} aria-hidden="true" />
-                    <span>
-                      {attachNoteToCurrentUnit
-                        ? t('studio.noteContextActive', { unit: currentUnitContext.shortLabel })
-                        : projectContext
-                          ? t('projects.noteScopeProject')
-                          : t('studio.noteContextDetached')}
-                    </span>
-                  </button>
-                ) : (
-                  projectContext && (
-                    <span className="text-xs text-text-muted inline-flex items-center gap-1.5">
-                      <MapPin size={13} strokeWidth={2} aria-hidden="true" />
-                      <span>{t('projects.noteScopeProject')}</span>
-                    </span>
-                  )
-                )}
-              </div>
-
-              <label htmlFor={freeNoteInputId} className="sr-only">
-                {t('annotations.freeNotePlaceholder')}
-              </label>
-              <textarea
-                id={freeNoteInputId}
-                data-testid="notebook-free-note-input"
-                rows={2}
-                value={freeNoteDraft}
-                onChange={(e) => setFreeNoteDraft(e.target.value)}
-                placeholder={t('annotations.freeNotePlaceholder')}
-                className="p-2.5 rounded-lg bg-surface border border-border-strong text-xs text-text resize-none"
-              />
-              <div className="flex justify-end">
-                <Button type="submit" variant="primary" disabled={!freeNoteDraft.trim()}>
-                  {t('annotations.addFreeNote')}
-                </Button>
-              </div>
-            </form>
 
             {filteredNotes.length === 0 ? (
               <p className="m-0 text-xs text-text-muted py-1">
@@ -2402,7 +2410,21 @@ export function StudioWorkspacePanel({
                           aria-label={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
                           value={editingNoteBody}
                           onChange={(e) => setEditingNoteBody(e.target.value)}
-                          className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
+                          onKeyDown={(e) => {
+                            if (
+                              (e.ctrlKey || e.metaKey) &&
+                              e.key === 'Enter' &&
+                              editingNoteBody.trim()
+                            ) {
+                              e.preventDefault();
+                              void onUpdateFreeNote(n, editingNoteBody.trim());
+                              setEditingNoteId(null);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setEditingNoteId(null);
+                            }
+                          }}
+                          className="p-2.5 rounded-md border border-border-strong bg-paper text-base sidebar:text-xs text-text resize-y"
                         />
                         <div className="flex justify-end gap-1.5">
                           <button
@@ -2496,27 +2518,97 @@ export function StudioWorkspacePanel({
         )}
         </div>
 
-        {(projectContext || documentId) && (
-          <div className="pt-2 border-t border-border flex justify-end shrink-0">
-            <a
-              data-testid={projectContext ? 'export-project-markdown-link' : undefined}
-              href={
-                projectContext
-                  ? buildProjectMarkdownExportUrl(projectContext.projectId)
-                  : buildDocumentMarkdownExportUrl(documentId)
-              }
-              download
-              className="min-h-touch px-3.5 rounded-lg bg-surface text-text border border-border-strong no-underline text-xs font-semibold inline-flex items-center gap-2 hover:bg-surface-muted"
-            >
-              <FileDown size={15} strokeWidth={2} aria-hidden="true" />
-              <span>
-                {projectContext
-                  ? t('projects.exportProjectMd')
-                  : t('annotations.exportMarkdown')}
-              </span>
-            </a>
-          </div>
-        )}
+        {/* Composer Quaderno fissato in basso (parità visiva col Tutor: auto-grow, 16px mobile, Ctrl+Invio) */}
+        <div className="pt-2.5 border-t border-border shrink-0">
+          <form
+            data-testid="notebook-composer"
+            onSubmit={(e) => void handleNotebookFreeNoteSubmit(e)}
+            className="rounded-2xl border border-border-strong bg-paper focus-within:border-ink px-3 py-2 flex flex-col gap-1.5 shadow-card transition-colors"
+          >
+            <label htmlFor={freeNoteInputId} className="sr-only">
+              {t('annotations.freeNotePlaceholder')}
+            </label>
+            <textarea
+              ref={freeNoteTextareaRef}
+              id={freeNoteInputId}
+              data-testid="notebook-free-note-input"
+              rows={1}
+              value={freeNoteDraft}
+              onChange={(e) => setFreeNoteDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  void submitNotebookFreeNote();
+                }
+              }}
+              placeholder={t('annotations.freeNotePlaceholder')}
+              className="w-full min-h-touch py-1.5 px-0.5 border-0 bg-transparent text-base sidebar:text-sm leading-snug text-text placeholder:text-text-muted focus:outline-none resize-none"
+            />
+
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {documentId ? (
+                  <button
+                    type="button"
+                    data-testid="notebook-note-context-toggle"
+                    title={t('studio.noteContextToggleAria')}
+                    aria-pressed={attachNoteToCurrentUnit}
+                    onClick={() => setAttachNoteToCurrentUnit((v) => !v)}
+                    className={`min-h-touch px-2.5 rounded-pill border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer max-w-full ${
+                      attachNoteToCurrentUnit
+                        ? 'bg-surface-muted border-ink text-ink font-semibold'
+                        : 'bg-surface border-border text-text-muted'
+                    }`}
+                  >
+                    <MapPin size={13} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">
+                      {attachNoteToCurrentUnit
+                        ? t('studio.noteContextActive', { unit: currentUnitContext.shortLabel })
+                        : projectContext
+                          ? t('projects.noteScopeProject')
+                          : t('studio.noteContextDetached')}
+                    </span>
+                  </button>
+                ) : (
+                  projectContext && (
+                    <span className="text-xs text-text-muted inline-flex items-center gap-1.5 truncate">
+                      <MapPin size={13} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                      <span className="truncate">{t('projects.noteScopeProject')}</span>
+                    </span>
+                  )
+                )}
+
+                {noteSavedToast && (
+                  <span
+                    role="status"
+                    data-testid="notebook-note-saved-toast"
+                    className="text-xs font-semibold text-success inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Check size={13} strokeWidth={2.5} aria-hidden="true" />
+                    <span>{t('annotations.noteSavedFeedback')}</span>
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="hidden sidebar:inline text-[11px] text-text-muted select-none">
+                  {t('annotations.noteShortcutHint')}
+                </span>
+                <button
+                  type="submit"
+                  data-testid="notebook-submit-note"
+                  aria-label={t('annotations.addFreeNote')}
+                  title={t('annotations.addFreeNote')}
+                  disabled={!freeNoteDraft.trim()}
+                  className="w-11 h-11 min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-ink-solid text-on-ink border-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0 transition-opacity"
+                  style={{ borderRadius: '9999px' }}
+                >
+                  <ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
       </div>
 
       {/* --- MODALE DI CONFIGURAZIONE E CONFERMA PER OGNI AZIONE STUDIO (OPZIONE B) --- */}

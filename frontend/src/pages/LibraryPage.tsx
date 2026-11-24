@@ -25,6 +25,7 @@ import {
   type FormEvent,
   lazy,
   Suspense,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -131,8 +132,20 @@ export function LibraryPage() {
   const [projectsViewActive, setProjectsViewActive] = useState(
     () => searchParams.get('section') === 'projects'
   );
-  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [projectModalOpen, setProjectModalOpen] = useState(
+    () => searchParams.get('newProject') === '1'
+  );
   const [editingProject, setEditingProject] = useState<ProjectItem | null>(null);
+
+  useEffect(() => {
+    if (searchParams.get('newProject') === '1') {
+      setEditingProject(null);
+      setProjectModalOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('newProject');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const projectsQuery = useQuery({
     queryKey: PROJECTS_QUERY_KEY,
@@ -484,6 +497,19 @@ export function LibraryPage() {
         </Button>
 
         <Button
+          variant="secondary"
+          data-testid="library-header-new-project"
+          onClick={() => {
+            setEditingProject(null);
+            setProjectModalOpen(true);
+          }}
+          className="hidden sidebar:inline-flex px-3.5"
+        >
+          <FolderKanban size={18} strokeWidth={2} aria-hidden="true" />
+          <span>{t('projects.newProjectButton')}</span>
+        </Button>
+
+        <Button
           variant="primary"
           onClick={() => {
             setUploadError(null);
@@ -542,19 +568,6 @@ export function LibraryPage() {
             count: String(projectsQuery.data?.length ?? 0),
           })}
         </Chip>
-
-        <Button
-          variant="secondary"
-          data-testid="library-new-project"
-          onClick={() => {
-            setEditingProject(null);
-            setProjectModalOpen(true);
-          }}
-          className="rounded-pill px-3.5 text-base-sm"
-        >
-          <FolderKanban size={15} strokeWidth={2} aria-hidden="true" />
-          <span>{t('projects.newProjectButton')}</span>
-        </Button>
 
         {(tagsQuery.data ?? []).map((tag) => (
           <Chip
@@ -818,6 +831,117 @@ export function LibraryPage() {
             );
           })()}
 
+          {/* Sezione dedicata Progetti di studio direttamente nella Home (scopribilità Web + Mobile) */}
+          {!hasActiveFilters && (
+            <section
+              data-testid="home-projects-section"
+              aria-label={t('projects.sidebarHeading')}
+              className="flex flex-col gap-3"
+            >
+              {(projectsQuery.data ?? []).length === 0 ? (
+                <div className="p-4 rounded-xl bg-surface border border-border shadow-raised flex flex-col sidebar:flex-row sidebar:items-center justify-between gap-3.5">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span
+                      aria-hidden="true"
+                      className="w-touch h-touch shrink-0 rounded-lg bg-ink-tint text-ink inline-flex items-center justify-center"
+                    >
+                      <FolderKanban size={20} strokeWidth={2} />
+                    </span>
+                    <div className="min-w-0 flex flex-col gap-0.5">
+                      <h2 className="m-0 text-base font-semibold text-text">
+                        {t('projects.homeSectionEmptyTitle')}
+                      </h2>
+                      <p className="m-0 text-base-sm text-text-muted leading-snug">
+                        {t('projects.homeSectionEmptyDesc')}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    data-testid="library-new-project"
+                    onClick={() => {
+                      setEditingProject(null);
+                      setProjectModalOpen(true);
+                    }}
+                    className="shrink-0 self-start sidebar:self-center"
+                  >
+                    <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
+                    <span>{t('projects.newProjectButton')}</span>
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="m-0 text-base-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
+                      {t('projects.homeSectionTitle', {
+                        count: String((projectsQuery.data ?? []).length),
+                      })}
+                    </h2>
+                    <div className="flex items-center gap-2">
+                      {(projectsQuery.data ?? []).length > 3 && (
+                        <Button
+                          variant="ghost"
+                          onClick={() => setProjectsViewActive(true)}
+                          className="text-base-sm px-3"
+                        >
+                          {t('projects.homeSeeAll')}
+                        </Button>
+                      )}
+                      <Button
+                        variant="secondary"
+                        data-testid="library-new-project"
+                        onClick={() => {
+                          setEditingProject(null);
+                          setProjectModalOpen(true);
+                        }}
+                        className="text-base-sm px-3.5"
+                      >
+                        <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+                        <span>{t('projects.newProjectButton')}</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sidebar:grid-cols-3 gap-3">
+                    {(projectsQuery.data ?? []).slice(0, 3).map((proj) => (
+                      <Link
+                        key={proj.id}
+                        to={`/projects/${encodeURIComponent(proj.id)}`}
+                        data-testid={`home-project-card-${proj.id}`}
+                        className="min-h-touch p-3.5 rounded-xl bg-surface border border-border hover:border-border-strong shadow-raised no-underline text-text flex items-center justify-between gap-2.5 transition-colors"
+                      >
+                        <span className="min-w-0 flex items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="w-3 h-3 rounded-full shrink-0"
+                            style={{
+                              borderRadius: '9999px',
+                              backgroundColor: PROJECT_COLOR_HEX[proj.color] ?? '#1F3A5F',
+                            }}
+                          />
+                          <span className="min-w-0 flex flex-col">
+                            <span className="text-base font-semibold truncate">{proj.title}</span>
+                            <span className="text-xs text-text-muted truncate">
+                              {t('projects.sourcesCountBadge', {
+                                count: String(proj.sourceCount),
+                              })}
+                            </span>
+                          </span>
+                        </span>
+                        <FolderKanban
+                          size={17}
+                          strokeWidth={2}
+                          className="text-text-muted shrink-0"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
           <section aria-label={t('library.title')} className="flex flex-col gap-4">
           <h2 className="m-0 text-base-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
             {t('library.allItemsHeading', { count: totalCount })}
@@ -1003,6 +1127,29 @@ export function LibraryPage() {
             <span>{t('library.addSheet.youtubeHelperNote')}</span>
           </div>
         </form>
+
+        <button
+          type="button"
+          data-testid="add-sheet-new-project"
+          onClick={() => {
+            setAddSheetOpen(false);
+            setEditingProject(null);
+            setProjectModalOpen(true);
+          }}
+          className="min-h-touch w-full flex items-center gap-3.5 p-4 bg-surface border border-border hover:border-border-strong hover:bg-surface-muted rounded-lg text-left transition-colors cursor-pointer"
+        >
+          <span className="w-touch h-touch shrink-0 rounded-lg bg-ink-tint text-ink flex items-center justify-center">
+            <FolderKanban size={20} strokeWidth={2} aria-hidden="true" />
+          </span>
+          <span className="flex flex-col gap-0.5 min-w-0">
+            <span className="text-base font-semibold text-text">
+              {t('projects.addSheetProjectTitle')}
+            </span>
+            <span className="text-base-sm text-text-muted">
+              {t('projects.addSheetProjectSubtitle')}
+            </span>
+          </span>
+        </button>
 
         <div className="flex flex-col gap-1 text-sm text-text-muted">
           <span>

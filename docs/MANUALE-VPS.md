@@ -896,7 +896,40 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 sudo -u ancora ./infra/scripts/check-health.sh
 ```
 
-### 10.2 Come tornare alla versione precedente (Rollback)
+### 10.2 Aggiornamento rapido dal branch `master` (e di singoli servizi)
+
+Se sulla VPS segui direttamente il branch `master` (ad esempio durante la beta o per piccoli ritocchi) e vuoi applicare subito le ultime modifiche pubblicate su GitHub senza dover ricompilare ciò che non è cambiato:
+
+```bash
+cd /opt/ancora
+
+# 1. (Consigliato prima di modifiche al backend/DB) Backup preventivo:
+sudo -u ancora ./infra/scripts/backup-restic.sh
+
+# 2. Scarica gli ultimi commit dal branch master
+sudo -u ancora git pull origin master
+
+# 3A. Solo Frontend Web App (più veloce, ~30 s; non tocca DB né backend):
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --build --no-deps frontend
+
+# 3B. Solo Landing Page:
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --build --no-deps landing
+
+# 3C. Solo Backend (API + Worker — ricompila una sola immagine condivisa e riavvia entrambi):
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml build backend-api
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --no-deps backend-api backend-worker
+
+# 3D. Tutto lo stack applicativo insieme (backend + frontend + landing):
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml build backend-api frontend landing
+sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d
+
+# 4. Verifica readiness e salute finale
+sudo -u ancora ./infra/scripts/check-health.sh
+```
+
+> **Nota PWA / browser:** dopo aver aggiornato `frontend`, i browser caricano automaticamente i nuovi asset alla riapertura (o subito con un ricaricamento forzato `Ctrl + Shift + R`).
+
+### 10.3 Come tornare alla versione precedente (Rollback)
 
 - **Caso A — Nessuna migrazione distruttiva del database:**
   ```bash

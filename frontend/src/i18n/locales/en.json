@@ -323,6 +323,15 @@
     "zoomOutAria": "Zoom out",
     "zoomInAria": "Zoom in",
     "zoomReset": "100%",
+    "fitWidthLabel": "Fit width",
+    "fitPageLabel": "Fit page",
+    "fitModeLabel": "Page fit",
+    "handToolAria": "Hand tool: drag to pan the page",
+    "selectToolAria": "Text selection mode",
+    "focusModeEnterAria": "Focus reading mode (F)",
+    "focusModeExitAria": "Exit focus mode (Esc)",
+    "focusModeExitLabel": "Show bars",
+    "zoomControlsAria": "Page zoom controls",
     "jumpToPageLabel": "Go to page",
     "pageOfTotal": "Page {page} of {total}",
     "percentOfBook": "{percent}% of book",
@@ -397,6 +406,8 @@
     "jumpToPassage": "Go to passage",
     "freeNotePlaceholder": "Add a standalone note on this book…",
     "addFreeNote": "Add note",
+    "noteSavedFeedback": "Note saved",
+    "noteShortcutHint": "Ctrl+Enter to save",
     "deleteNoteAria": "Delete note",
     "editNoteAria": "Edit note",
     "exportMarkdown": "Export Markdown"
@@ -971,6 +982,14 @@
     "sourceProcessingBadge": "Processing…",
     "renameInlineHint": "Click to rename project",
     "projectInfoPopoverAria": "Project color and goal",
-    "projectInfoPopoverTitle": "Project details"
+    "projectInfoPopoverTitle": "Project details",
+    "homeSectionTitle": "Study projects · {count}",
+    "homeSectionEmptyTitle": "Create your first study project",
+    "homeSectionEmptyDesc": "Combine textbooks, slides, and video lectures for one exam in a single workspace with a shared Tutor and Notebook.",
+    "homeSeeAll": "See all",
+    "sidebarNewProjectAria": "New project",
+    "sidebarCreateFirst": "Create first project",
+    "addSheetProjectTitle": "Create a study project",
+    "addSheetProjectSubtitle": "Bring books, PDFs, or video lectures together in one shared workspace"
   }
 }
