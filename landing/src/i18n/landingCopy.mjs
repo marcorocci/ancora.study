@@ -9,19 +9,29 @@ export const LANDING_COPY = {
       privacy: '/privacy.html',
       cookies: '/cookie-policy.html',
       terms: '/terms.html',
+      guideNotebooklm: '/alternativa-notebooklm',
+      guidePdf: '/studiare-pdf-universitari',
+      guideFsrs: '/flashcard-fsrs-da-pdf',
     },
     altPaths: {
       home: '/en/',
       privacy: '/en/privacy.html',
       cookies: '/en/cookie-policy.html',
       terms: '/en/terms.html',
+      guideNotebooklm: '/en/notebooklm-alternative',
+      guidePdf: '/en/study-pdf-textbooks',
+      guideFsrs: '/en/pdf-to-fsrs-flashcards',
     },
     meta: {
-      title: 'Ancora — Il libro al centro. Studio multi-sorgente, AI citata e ripasso FSRS',
+      title: 'Ancora — App per studiare PDF, EPUB e video con AI e flashcard FSRS',
       description:
-        'Leggi PDF pesanti, EPUB e videolezioni al centro dello schermo, unisci più fonti in Progetti di studio, ritaglia formule matematiche col Tutor AI e ricorda davvero con FSRS. Server in UE.',
+        'Studia PDF universitari fino a 200 MB, dispense e videolezioni in un workspace a 3 colonne: sottolinea, usa il Tutor AI con citazioni alla pagina e ripassa con FSRS. Gratis, server UE.',
       canonical: 'https://ancora.study/',
       ogLocale: 'it_IT',
+      ogLocaleAlternate: 'en_US',
+      ogImage: 'https://ancora.study/og-cover.png',
+      ogImageAlt:
+        'Ancora — Workspace a 3 colonne per studiare PDF, EPUB e videolezioni con Tutor AI citato e flashcard FSRS',
     },
     nav: {
       ariaLabel: 'Navigazione principale',
@@ -37,11 +47,11 @@ export const LANDING_COPY = {
       mobileMenuAria: 'Apri o chiudi il menu di navigazione',
     },
     hero: {
-      eyebrow: 'Server nell’Unione Europea · PDF, EPUB, DOCX, Video e YouTube',
+      eyebrow: 'App di studio gratuita · Server in UE · PDF, EPUB, DOCX, Video e YouTube',
       titleLine1: 'Il libro resta al centro.',
       titleLine2: 'Tutto il tuo studio vive intorno.',
       subtitle:
-        'Non l’ennesima chat che nasconde le fonti dietro un riassunto opaco: in Ancora leggi manuali da 200 MB, dispense e videolezioni in un unico Workspace a 3 colonne, incroci più sorgenti con citazioni cliccabili al rigo esatto e trasformi ciò che studi in memoria duratura con FSRS.',
+        'L’app per studiare PDF universitari fino a 200 MB, dispense, EPUB e videolezioni senza nascondere i testi dietro una chat opaca: leggi in un Workspace a 3 colonne, incrocia più fonti con citazioni cliccabili alla pagina esatta e trasforma ciò che evidenzi in flashcard FSRS.',
       ctaPrimary: 'Crea account gratuito',
       ctaSecondary: 'Prova il workspace qui sotto',
       trustNote:
@@ -275,6 +285,13 @@ export const LANDING_COPY = {
         },
       ],
     },
+    guidesSection: {
+      eyebrow: 'Guide e confronti pratici',
+      title: 'Approfondisci come studiare con Ancora',
+      subtitle:
+        'Confronti trasparenti e flussi reali per preparare esami universitari, materie STEM e ripassi FSRS.',
+      readMore: 'Leggi la guida',
+    },
     finalCta: {
       title: 'Metti ordine tra libri, slide e lezioni già da oggi.',
       subtitle:
@@ -285,6 +302,7 @@ export const LANDING_COPY = {
     footer: {
       tagline: 'Il libro al centro. Leggi, collega le fonti, ricorda nel tempo.',
       colProduct: 'Prodotto',
+      colGuides: 'Guide e confronti',
       colLegal: 'Privacy & Note legali (Italia / UE)',
       colContacts: 'Contatti',
       privacyLink: 'Informativa Privacy (GDPR)',
@@ -324,19 +342,29 @@ export const LANDING_COPY = {
       privacy: '/en/privacy.html',
       cookies: '/en/cookie-policy.html',
       terms: '/en/terms.html',
+      guideNotebooklm: '/en/notebooklm-alternative',
+      guidePdf: '/en/study-pdf-textbooks',
+      guideFsrs: '/en/pdf-to-fsrs-flashcards',
     },
     altPaths: {
       home: '/',
       privacy: '/privacy.html',
       cookies: '/cookie-policy.html',
       terms: '/terms.html',
+      guideNotebooklm: '/alternativa-notebooklm',
+      guidePdf: '/studiare-pdf-universitari',
+      guideFsrs: '/flashcard-fsrs-da-pdf',
     },
     meta: {
-      title: 'Ancora — Keep the book at the center. Multi-source study, cited AI & FSRS',
+      title: 'Ancora — PDF, EPUB & Lecture Study App with Cited AI & FSRS Cards',
       description:
-        'Read 200 MB PDFs, EPUBs, and video lectures at the center of a 3-column study workspace, combine sources in Projects, snip math formulas, and remember long-term with FSRS. EU-hosted.',
+        'Study 200 MB PDF textbooks, slides, and video lectures in a 3-column workspace. Highlight, ask a cited AI Tutor, snip math formulas, and retain with offline FSRS. Free, EU-hosted.',
       canonical: 'https://ancora.study/en/',
       ogLocale: 'en_US',
+      ogLocaleAlternate: 'it_IT',
+      ogImage: 'https://ancora.study/og-cover-en.png',
+      ogImageAlt:
+        'Ancora — 3-column study workspace for PDFs, EPUBs, and video lectures with cited AI Tutor and FSRS flashcards',
     },
     nav: {
       ariaLabel: 'Main navigation',
@@ -352,11 +380,11 @@ export const LANDING_COPY = {
       mobileMenuAria: 'Open or close navigation menu',
     },
     hero: {
-      eyebrow: 'Hosted in the European Union · PDF, EPUB, DOCX, Video & YouTube',
+      eyebrow: 'Free Study App · Hosted in the EU · PDF, EPUB, DOCX, Video & YouTube',
       titleLine1: 'Your book stays at the center.',
       titleLine2: 'Your entire study workflow lives around it.',
       subtitle:
-        'Not another black-box chat that hides your textbooks behind opaque summaries: open 200 MB PDFs, lecture slides, and videos in a unified 3-column Workspace, cross-reference sources with exact clickable citations, and lock knowledge into long-term memory with FSRS.',
+        'The study app built for 200 MB PDF textbooks, lecture slides, EPUBs, and videos—not another black-box chat: read in a unified 3-column Workspace, cross-reference sources with exact clickable citations, and turn highlights into offline FSRS flashcards.',
       ctaPrimary: 'Create free account',
       ctaSecondary: 'Try the live workspace below',
       trustNote:
@@ -590,6 +618,13 @@ export const LANDING_COPY = {
         },
       ],
     },
+    guidesSection: {
+      eyebrow: 'Practical guides & comparisons',
+      title: 'Explore how Ancora fits your study workflow',
+      subtitle:
+        'Honest comparisons and step-by-step guides for large PDF textbooks, STEM formulas, FSRS flashcards, and Obsidian Markdown.',
+      readMore: 'Read guide',
+    },
     finalCta: {
       title: 'Bring your textbooks, slides, and lectures together today.',
       subtitle:
@@ -600,6 +635,7 @@ export const LANDING_COPY = {
     footer: {
       tagline: 'Keep the book at the center. Read, connect sources, remember.',
       colProduct: 'Product',
+      colGuides: 'Guides & comparisons',
       colLegal: 'Privacy & Legal (Italy / EU)',
       colContacts: 'Contact',
       privacyLink: 'Privacy Policy (GDPR)',

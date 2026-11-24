@@ -44,6 +44,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await page.goto('/');
     const banner = page.getByTestId('cookie-banner');
     await expect(banner).toBeVisible();
+    await expect(page.getByTestId('cookie-customize-panel')).toBeHidden();
 
     const rejectBtn = page.getByTestId('cookie-reject-btn');
     const acceptBtn = page.getByTestId('cookie-accept-btn');
@@ -123,5 +124,130 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await page.goto('/terms');
     await expect(page.locator('h1')).toContainText('Termini');
     await assertLandingAccessibilityAndTouchTargets(page);
+  });
+
+  test('seo_ogPngMeta_and_allVerticalGuidePages_it_en_accessibleWithoutHorizontalOverflow', async ({
+    page,
+    request,
+  }) => {
+    // 1. Verifica Open Graph PNG 1200x630 (IT + EN) raggiungibili come image/png
+    await page.goto('/');
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      'content',
+      'https://ancora.study/og-cover.png'
+    );
+    await expect(page.locator('meta[property="og:image:type"]')).toHaveAttribute(
+      'content',
+      'image/png'
+    );
+    await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute(
+      'content',
+      'https://ancora.study/og-cover.png'
+    );
+
+    const ogItRes = await request.get('/og-cover.png');
+    expect(ogItRes.status()).toBe(200);
+    expect(ogItRes.headers()['content-type']).toContain('image/png');
+
+    const ogEnRes = await request.get('/og-cover-en.png');
+    expect(ogEnRes.status()).toBe(200);
+    expect(ogEnRes.headers()['content-type']).toContain('image/png');
+
+    await page.goto('/en/');
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      'content',
+      'https://ancora.study/og-cover-en.png'
+    );
+
+    // 2. Verifica tutte e 6 le pagine SEO verticali (IT + EN): clean URL, canonical, hreflang, JSON-LD, zero overflow, WCAG 2.1 AA
+    const guidePairs: Array<{
+      itPath: string;
+      enPath: string;
+      itH1: string;
+      enH1: string;
+    }> = [
+      {
+        itPath: '/alternativa-notebooklm',
+        enPath: '/en/notebooklm-alternative',
+        itH1: 'NotebookLM',
+        enH1: 'NotebookLM alternative',
+      },
+      {
+        itPath: '/studiare-pdf-universitari',
+        enPath: '/en/study-pdf-textbooks',
+        itH1: 'PDF universitari',
+        enH1: 'PDF textbooks',
+      },
+      {
+        itPath: '/flashcard-fsrs-da-pdf',
+        enPath: '/en/pdf-to-fsrs-flashcards',
+        itH1: 'flashcard FSRS',
+        enH1: 'FSRS flashcards',
+      },
+    ];
+
+    for (const pair of guidePairs) {
+      await page.goto(pair.itPath);
+      await expect(page.locator('h1')).toContainText(pair.itH1);
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+        'href',
+        `https://ancora.study${pair.itPath}`
+      );
+      await expect(page.locator('link[rel="alternate"][hreflang="en"]')).toHaveAttribute(
+        'href',
+        `https://ancora.study${pair.enPath}`
+      );
+      await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+        'content',
+        'https://ancora.study/og-cover.png'
+      );
+
+      // JSON-LD valido (SoftwareApplication + BreadcrumbList + FAQPage)
+      const jsonLdTypes = await page.evaluate(() => {
+        const raw = document.querySelector('script[type="application/ld+json"]')?.textContent ?? '[]';
+        const parsed = JSON.parse(raw) as Array<{ '@type'?: string }>;
+        return parsed.map((entry) => entry['@type']);
+      });
+      expect(jsonLdTypes).toEqual(
+        expect.arrayContaining(['SoftwareApplication', 'BreadcrumbList', 'FAQPage'])
+      );
+
+      // Nessun overflow orizzontale (critico su mobile 390px con tabelle comparative)
+      const hasOverflowIt = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1
+      );
+      expect(hasOverflowIt).toBe(false);
+
+      await assertLandingAccessibilityAndTouchTargets(page);
+
+      // Switch lingua bidirezionale dalla pagina guida IT -> guida EN corrispondente
+      await page.getByTestId('locale-switch').click();
+      await expect(page).toHaveURL(new RegExp(`${pair.enPath}$`));
+      await expect(page.locator('h1')).toContainText(pair.enH1);
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+        'href',
+        `https://ancora.study${pair.enPath}`
+      );
+      await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+        'content',
+        'https://ancora.study/og-cover-en.png'
+      );
+
+      const hasOverflowEn = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1
+      );
+      expect(hasOverflowEn).toBe(false);
+
+      await assertLandingAccessibilityAndTouchTargets(page);
+    }
+
+    // 3. Verifica sitemap.xml con tutte le pagine IT + EN + guide
+    const sitemapRes = await request.get('/sitemap.xml');
+    expect(sitemapRes.status()).toBe(200);
+    const sitemapBody = await sitemapRes.text();
+    for (const pair of guidePairs) {
+      expect(sitemapBody).toContain(`https://ancora.study${pair.itPath}`);
+      expect(sitemapBody).toContain(`https://ancora.study${pair.enPath}`);
+    }
   });
 });

@@ -4,10 +4,7 @@ import tokens from '../docs/design/tokens.json';
 const config: Config = {
   darkMode: 'class',
   content: [
-    './index.html',
-    './privacy.html',
-    './cookie-policy.html',
-    './terms.html',
+    './*.html',
     './en/**/*.html',
     './src/**/*.{ts,mjs}',
     './scripts/generate-html.mjs',

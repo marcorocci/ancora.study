@@ -52,6 +52,11 @@
   }
 }
 
+/* Garantisce che l'attributo HTML hidden vinca sempre su utility Tailwind (.flex, .grid, .inline-flex) */
+[hidden] {
+  display: none !important;
+}
+
 details > summary {
   list-style: none;
 }

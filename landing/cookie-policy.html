@@ -15,14 +15,20 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Ancora" />
   <meta property="og:locale" content="it_IT" />
+  <meta property="og:locale:alternate" content="en_US" />
   <meta property="og:title" content="Cookie Policy (Linee guida Garante Privacy) — Ancora" />
   <meta property="og:description" content="Informativa estesa sui cookie e altri strumenti di tracciamento conforme alle Linee guida del Garante per la protezione dei dati personali del 10 giugno 2021." />
   <meta property="og:url" content="https://ancora.study/cookie-policy.html" />
-  <meta property="og:image" content="https://ancora.study/og-cover.svg" />
+  <meta property="og:image" content="https://ancora.study/og-cover.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Ancora — Workspace a 3 colonne per studiare PDF, EPUB e videolezioni con Tutor AI citato e flashcard FSRS" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Cookie Policy (Linee guida Garante Privacy) — Ancora" />
   <meta name="twitter:description" content="Informativa estesa sui cookie e altri strumenti di tracciamento conforme alle Linee guida del Garante per la protezione dei dati personali del 10 giugno 2021." />
-  <meta name="twitter:image" content="https://ancora.study/og-cover.svg" />
+  <meta name="twitter:image" content="https://ancora.study/og-cover.png" />
+  <meta name="twitter:image:alt" content="Ancora — Workspace a 3 colonne per studiare PDF, EPUB e videolezioni con Tutor AI citato e flashcard FSRS" />
   <script>(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
   
   <script type="module" src="/src/main.ts"></script>
@@ -196,8 +202,8 @@
 
   
   <footer class="border-t border-border bg-surface-muted">
-    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-12 grid grid-cols-1 sidebar:grid-cols-12 gap-8">
-      <div class="sidebar:col-span-5 flex flex-col gap-3">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-12 grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-12 gap-8">
+      <div class="desktop:col-span-3 flex flex-col gap-3">
         <a href="/" class="min-h-touch self-start inline-flex items-center gap-2.5 no-underline">
           <svg width="26" height="26" viewBox="0 0 56 56" fill="none" aria-hidden="true">
     <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
@@ -212,7 +218,14 @@
         <p class="m-0 text-xs text-text-muted">© 2026 Ancora (ancora.study). Server nell’Unione Europea.</p>
       </div>
 
-      <div class="sidebar:col-span-4 flex flex-col gap-1">
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Guide e confronti</div>
+        <a href="/alternativa-notebooklm" data-testid="footer-guide-notebooklm" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Alternativa a NotebookLM</a>
+        <a href="/studiare-pdf-universitari" data-testid="footer-guide-pdf" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Studiare PDF universitari</a>
+        <a href="/flashcard-fsrs-da-pdf" data-testid="footer-guide-fsrs" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Flashcard FSRS da PDF</a>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Privacy &amp; Note legali (Italia / UE)</div>
         <a href="/privacy.html" data-testid="footer-privacy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Informativa Privacy (GDPR)</a>
         <a href="/cookie-policy.html" data-testid="footer-cookie-policy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Cookie Policy</a>
@@ -225,11 +238,11 @@
         >Preferenze cookie</button>
       </div>
 
-      <div class="sidebar:col-span-3 flex flex-col gap-1">
+      <div class="desktop:col-span-3 flex flex-col gap-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Contatti</div>
         <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
         <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
-        <a href="/en/" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Switch to English (EN)</a>
+        <a href="/en/cookie-policy.html" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Switch to English (EN)</a>
       </div>
     </div>
   </footer>
@@ -245,7 +258,7 @@
     hidden
     class="fixed bottom-0 inset-x-0 z-50 p-3 sidebar:p-4 pointer-events-none"
   >
-    <div class="max-w-4xl mx-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-4 sidebar:p-6 pointer-events-auto flex flex-col gap-4">
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-4 sidebar:p-6 pointer-events-auto flex flex-col gap-4">
       <div class="flex items-start justify-between gap-3">
         <div class="flex flex-col gap-1.5">
           <h2 class="m-0 font-reading text-lg font-semibold text-text">Informativa sull’uso dei cookie e scelte di privacy</h2>
