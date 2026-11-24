@@ -5,19 +5,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Crop,
-  FileDown,
   FileText,
   FolderKanban,
+  Hand,
   Highlighter,
   List as ListIcon,
   Loader2,
+  Maximize2,
+  Minimize2,
   Minus,
+  MousePointer2,
   Pencil,
   Plus,
   Rows2,
   Search,
   Sparkles,
-  Trash2,
   Video,
   X,
 } from 'lucide-react';
@@ -36,7 +38,6 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
-import { Chip } from '../components/ui/Chip';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
 import {
@@ -48,7 +49,6 @@ import {
 } from '../lib/aiApi';
 import { apiFetch } from '../lib/api';
 import {
-  buildDocumentMarkdownExportUrl,
   describeHighlightLocation,
   HIGHLIGHT_SWATCHES,
   type HighlightColor,
@@ -102,8 +102,8 @@ import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi
 import { type CardItem, type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
 import type { MediaReaderHandle } from '../readers/media/MediaReaderView';
-import type { PdfReaderHandle, PdfSearchMatch } from '../readers/pdf/PdfReaderView';
-import { SelectionToolbar } from '../readers/SelectionToolbar';
+import type { PdfFitMode, PdfReaderHandle, PdfSearchMatch } from '../readers/pdf/PdfReaderView';
+import { type SelectionAnchorRect, SelectionToolbar } from '../readers/SelectionToolbar';
 import type {
   ExternalRangePreset,
   ProjectWorkspacePropsContext,
@@ -170,8 +170,6 @@ const CHROME_PALETTES = {
   },
 } as const;
 
-type AnnotationSheetTab = 'highlights' | 'notes';
-
 export function ReaderPage() {
   const { id: routeDocId = '', projectId = '' } = useParams();
   const isProjectMode = Boolean(projectId);
@@ -183,13 +181,14 @@ export function ReaderPage() {
   const mobileSearchInputId = useId();
   const desktopSearchInputId = useId();
   const pageJumpId = useId();
-  const freeNoteId = useId();
   const projectPopoverDescId = useId();
 
   const pdfRef = useRef<PdfReaderHandle | null>(null);
   const ebookRef = useRef<EbookReaderHandle | null>(null);
   const mediaRef = useRef<MediaReaderHandle | null>(null);
+  const readerMainRef = useRef<HTMLElement | null>(null);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const aaPopoverRef = useRef<HTMLElement | null>(null);
   const aaToggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const projectMetaPopoverRef = useRef<HTMLElement | null>(null);
@@ -198,9 +197,11 @@ export function ReaderPage() {
   const mediaChapterTextRef = useRef<string>('');
   const pendingSaveRef = useRef<{ locator: ReadingLocator; progress: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mobileZoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handledDeepLinkHighlightRef = useRef<string | null>(null);
   const pendingCrossSourceJumpRef = useRef<PendingCrossSourceJump | null>(null);
   const prevActiveDocIdRef = useRef<string>('');
+  const userChoseFitModeRef = useRef(false);
 
   const [project, setProject] = useState<ProjectItem | null>(null);
   const [projectNotebook, setProjectNotebook] = useState<ProjectNotebookDto>({
@@ -236,6 +237,12 @@ export function ReaderPage() {
   const [readerReadyTick, setReaderReadyTick] = useState(0);
   const [pageJumpValue, setPageJumpValue] = useState('1');
   const [zoomScale, setZoomScale] = useState(1);
+  const [pdfFitMode, setPdfFitMode] = useState<PdfFitMode>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'fit-page' : 'fit-width'
+  );
+  const [handMode, setHandMode] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [mobileZoomPillVisible, setMobileZoomPillVisible] = useState(false);
 
   const [toc, setToc] = useState<TocItem[]>([]);
   const [chromeVisible, setChromeVisible] = useState(true);
@@ -257,21 +264,20 @@ export function ReaderPage() {
 
   const [tocOpen, setTocOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [annotationsOpen, setAnnotationsOpen] = useState(false);
-  const [annotationTab, setAnnotationTab] = useState<AnnotationSheetTab>('highlights');
   const [colorFilter, setColorFilter] = useState<HighlightColor | 'all'>('all');
 
   const [highlights, setHighlights] = useState<HighlightItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [cards, setCards] = useState<CardItem[]>([]);
-  const [freeNoteDraft, setFreeNoteDraft] = useState('');
 
   const [pendingSelection, setPendingSelection] = useState<{
     quote: string;
     locator: HighlightLocator;
+    anchorRect?: SelectionAnchorRect;
   } | null>(null);
   const [editingHighlight, setEditingHighlight] = useState<HighlightItem | null>(null);
+  const [editingHighlightRect, setEditingHighlightRect] = useState<SelectionAnchorRect | null>(null);
 
   const [mobileAiSheetOpen, setMobileAiSheetOpen] = useState(false);
   const [aiSelectionContext, setAiSelectionContext] = useState<{
@@ -375,6 +381,122 @@ export function ReaderPage() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  // Blocca lo scroll esterno di html/body mentre si è nel lettore (zero doppio slide su mobile)
+  useEffect(() => {
+    const shouldLock =
+      !loading && !fatalError && !(doc?.renderKind === 'media' && !isProjectMode);
+    if (!shouldLock || typeof document === 'undefined') {
+      return;
+    }
+    document.documentElement.classList.add('ancora-reader-lock');
+    document.body.classList.add('ancora-reader-lock');
+    return () => {
+      document.documentElement.classList.remove('ancora-reader-lock');
+      document.body.classList.remove('ancora-reader-lock');
+    };
+  }, [doc?.renderKind, fatalError, isProjectMode, loading]);
+
+  // Ripristina o imposta il default intelligente di fitMode / zoom per il PDF corrente
+  useEffect(() => {
+    if (!id) {
+      return;
+    }
+    const defaultFit: PdfFitMode =
+      isThreeColumnDesktop && prefs.pdfLayout === 'paginated' ? 'fit-page' : 'fit-width';
+    try {
+      const raw = window.localStorage.getItem(`ancora.pdf.view.${id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { fitMode?: string; zoomScale?: number };
+        const savedFit: PdfFitMode =
+          parsed.fitMode === 'fit-page' || parsed.fitMode === 'fit-width'
+            ? parsed.fitMode
+            : defaultFit;
+        const savedZoom =
+          typeof parsed.zoomScale === 'number' && Number.isFinite(parsed.zoomScale)
+            ? Math.min(3.5, Math.max(0.5, parsed.zoomScale))
+            : 1;
+        userChoseFitModeRef.current = true;
+        setPdfFitMode(savedFit);
+        setZoomScale(savedZoom);
+        return;
+      }
+    } catch {
+      // Ignora errori storage
+    }
+    userChoseFitModeRef.current = false;
+    setPdfFitMode(defaultFit);
+    setZoomScale(1);
+  }, [id, isThreeColumnDesktop, prefs.pdfLayout]);
+
+  useEffect(() => {
+    return () => {
+      if (mobileZoomTimerRef.current) {
+        clearTimeout(mobileZoomTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Pre-carica il chunk del Quaderno/Studio su mobile dopo la prima pagina così resta usabile anche offline (NF-25) senza competere con NF-26
+  useEffect(() => {
+    if (loading || isThreeColumnDesktop || readerReadyTick === 0) {
+      return;
+    }
+    void import('../readers/StudioWorkspacePanel').catch(() => {});
+  }, [isThreeColumnDesktop, loading, readerReadyTick]);
+
+  const persistPdfView = useCallback(
+    (nextFit: PdfFitMode, nextZoom: number) => {
+      if (!id || typeof window === 'undefined') {
+        return;
+      }
+      try {
+        window.localStorage.setItem(
+          `ancora.pdf.view.${id}`,
+          JSON.stringify({ fitMode: nextFit, zoomScale: Number(nextZoom.toFixed(2)) })
+        );
+      } catch {
+        // Ignora errori quota storage
+      }
+    },
+    [id]
+  );
+
+  const flashMobileZoomPill = useCallback(() => {
+    if (isThreeColumnDesktop) {
+      return;
+    }
+    setMobileZoomPillVisible(true);
+    if (mobileZoomTimerRef.current) {
+      clearTimeout(mobileZoomTimerRef.current);
+    }
+    mobileZoomTimerRef.current = setTimeout(() => {
+      mobileZoomTimerRef.current = null;
+      setMobileZoomPillVisible(false);
+    }, 2800);
+  }, [isThreeColumnDesktop]);
+
+  const handleSetPdfFitMode = useCallback(
+    (nextFit: PdfFitMode) => {
+      userChoseFitModeRef.current = true;
+      setPdfFitMode(nextFit);
+      setZoomScale(1);
+      persistPdfView(nextFit, 1);
+    },
+    [persistPdfView]
+  );
+
+  const handleSetZoomScale = useCallback(
+    (nextScale: number, showMobileFeedback = false) => {
+      const clamped = Math.min(3.5, Math.max(0.5, Number(nextScale.toFixed(2))));
+      setZoomScale(clamped);
+      persistPdfView(pdfFitMode, clamped);
+      if (showMobileFeedback) {
+        flashMobileZoomPill();
+      }
+    },
+    [flashMobileZoomPill, pdfFitMode, persistPdfView]
+  );
 
   // Chiude il popover leggero Aa su desktop cliccando ovunque fuori dal popover stesso
   useEffect(() => {
@@ -1073,7 +1195,142 @@ export function ReaderPage() {
     return () => clearInterval(timer);
   }, [id, loading, fatalError, doc]);
 
-  // Navigazione da tastiera (frecce sinistra / destra / Escape)
+  // Navigazione da tastiera completa (Calibre / Readwise) condivisa con l'iframe EPUB
+  const handleReaderKeyAction = useCallback(
+    (ev: {
+      key: string;
+      code?: string;
+      ctrlKey?: boolean;
+      metaKey?: boolean;
+      shiftKey?: boolean;
+      altKey?: boolean;
+      preventDefault?: () => void;
+    }) => {
+      const isPdfActive = Boolean(
+        doc && doc.renderKind !== 'media' && (doc.renderKind === 'pdf' || doc.originalFormat === 'pdf')
+      );
+      const activeLayoutNow: ReaderLayout = isPdfActive ? prefs.pdfLayout : prefs.layout;
+
+      if (ev.key === 'Escape') {
+        if (snipMode || pendingSelection || editingHighlight || settingsOpen || projectMetaOpen) {
+          setSnipMode(false);
+          setPendingSelection(null);
+          setEditingHighlight(null);
+          setEditingHighlightRect(null);
+          setSettingsOpen(false);
+          setProjectMetaOpen(false);
+        } else if (focusMode) {
+          setFocusMode(false);
+        }
+        return;
+      }
+
+      // Ctrl/Cmd + F o '/' su PDF apre la ricerca nel documento
+      if (
+        isPdfActive &&
+        (((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f') ||
+          (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key === '/'))
+      ) {
+        ev.preventDefault?.();
+        if (isThreeColumnDesktop) {
+          setFocusMode(false);
+          setLeftPanelOpen(true);
+          if (isProjectMode) {
+            setLeftColumnTab('toc');
+          }
+          requestAnimationFrame(() => desktopSearchInputRef.current?.focus());
+        } else {
+          setTocOpen(true);
+          if (isProjectMode) {
+            setLeftColumnTab('toc');
+          }
+          requestAnimationFrame(() => mobileSearchInputRef.current?.focus());
+        }
+        return;
+      }
+
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+        return;
+      }
+
+      // Quando è aperta la SelectionToolbar, le scorciatoie 1-4 / N / C appartengono alla toolbar
+      if (pendingSelection || editingHighlight) {
+        return;
+      }
+
+      if (ev.key === 'f' || ev.key === 'F') {
+        ev.preventDefault?.();
+        setFocusMode((v) => !v);
+        return;
+      }
+
+      if (isPdfActive && (ev.key === 's' || ev.key === 'S')) {
+        ev.preventDefault?.();
+        setHandMode(false);
+        setSettingsOpen(false);
+        setSnipMode((v) => !v);
+        return;
+      }
+
+      if (isPdfActive && (ev.key === '+' || ev.key === '=')) {
+        ev.preventDefault?.();
+        handleSetZoomScale(zoomScale + 0.15);
+        return;
+      }
+      if (isPdfActive && ev.key === '-') {
+        ev.preventDefault?.();
+        handleSetZoomScale(zoomScale - 0.15);
+        return;
+      }
+      if (isPdfActive && ev.key === '0') {
+        ev.preventDefault?.();
+        handleSetZoomScale(1);
+        return;
+      }
+
+      if (
+        ev.key === 'ArrowRight' ||
+        ev.key === 'PageDown' ||
+        ev.key === 'j' ||
+        ev.key === 'J' ||
+        (ev.code === 'Space' && !ev.shiftKey && activeLayoutNow === 'paginated' && zoomScale <= 1.03)
+      ) {
+        if (ev.code === 'Space') {
+          ev.preventDefault?.();
+        }
+        pdfRef.current?.nextPage();
+        ebookRef.current?.nextPage();
+      } else if (
+        ev.key === 'ArrowLeft' ||
+        ev.key === 'PageUp' ||
+        ev.key === 'k' ||
+        ev.key === 'K' ||
+        (ev.code === 'Space' && ev.shiftKey && activeLayoutNow === 'paginated' && zoomScale <= 1.03)
+      ) {
+        if (ev.code === 'Space') {
+          ev.preventDefault?.();
+        }
+        pdfRef.current?.prevPage();
+        ebookRef.current?.prevPage();
+      }
+    },
+    [
+      doc,
+      editingHighlight,
+      focusMode,
+      handleSetZoomScale,
+      isProjectMode,
+      isThreeColumnDesktop,
+      pendingSelection,
+      prefs.layout,
+      prefs.pdfLayout,
+      projectMetaOpen,
+      settingsOpen,
+      snipMode,
+      zoomScale,
+    ]
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1081,40 +1338,42 @@ export function ReaderPage() {
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT')
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
       ) {
         if (e.key === 'Escape' && projectMetaPopoverRef.current?.contains(target)) {
           setProjectMetaOpen(false);
         }
         return;
       }
-      if (e.key === 'Escape') {
-        setSnipMode(false);
-        setPendingSelection(null);
-        setEditingHighlight(null);
-        setSettingsOpen(false);
-        setProjectMetaOpen(false);
-        return;
-      }
-      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
-        pdfRef.current?.nextPage();
-        ebookRef.current?.nextPage();
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-        pdfRef.current?.prevPage();
-        ebookRef.current?.prevPage();
-      }
+      handleReaderKeyAction({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        preventDefault: () => e.preventDefault(),
+      });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [handleReaderKeyAction]);
 
-  const updatePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
-    setPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      void saveReaderPrefs(next).catch(() => {});
-      return next;
-    });
-  }, []);
+  const updatePrefs = useCallback(
+    (patch: Partial<ReaderPrefs>) => {
+      setPrefs((prev) => {
+        const next = { ...prev, ...patch };
+        void saveReaderPrefs(next).catch(() => {});
+        return next;
+      });
+      if (patch.pdfLayout && isThreeColumnDesktop && !userChoseFitModeRef.current) {
+        setPdfFitMode(patch.pdfLayout === 'paginated' ? 'fit-page' : 'fit-width');
+        setZoomScale(1);
+      }
+    },
+    [isThreeColumnDesktop]
+  );
 
   const bumpReaderReady = useCallback(() => {
     setReaderReadyTick((n) => n + 1);
@@ -1155,18 +1414,43 @@ export function ReaderPage() {
     [t]
   );
 
+  const clearNativeReaderSelection = useCallback(() => {
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch {
+      // Ignora errori selezione in ambienti non standard
+    }
+    try {
+      const iframe = document.querySelector<HTMLIFrameElement>(
+        '[data-testid="ebook-sandbox-iframe"]'
+      );
+      iframe?.contentDocument?.getSelection()?.removeAllRanges();
+    } catch {
+      // Ignora errori cross-origin
+    }
+  }, []);
+
   const handleSelectionCapture = useCallback(
-    (sel: { quote: string; locator: HighlightLocator }) => {
+    (sel: { quote: string; locator: HighlightLocator; anchorRect?: SelectionAnchorRect }) => {
       setEditingHighlight(null);
+      setEditingHighlightRect(null);
       setPendingSelection(sel);
     },
     []
   );
 
-  const handleHighlightClick = useCallback((hl: HighlightItem) => {
+  const handleSelectionClear = useCallback(() => {
     setPendingSelection(null);
-    setEditingHighlight(hl);
   }, []);
+
+  const handleHighlightClick = useCallback(
+    (hl: HighlightItem, anchorRect?: SelectionAnchorRect) => {
+      setPendingSelection(null);
+      setEditingHighlight(hl);
+      setEditingHighlightRect(anchorRect ?? null);
+    },
+    []
+  );
 
   const handleSelectHighlightColor = async (color: HighlightColor) => {
     if (!userId || !id) {
@@ -1228,6 +1512,8 @@ export function ReaderPage() {
       });
       setHighlights((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
       setEditingHighlight(null);
+      setEditingHighlightRect(null);
+      clearNativeReaderSelection();
       if (isProjectMode) {
         void refreshProjectNotebook();
       }
@@ -1246,6 +1532,7 @@ export function ReaderPage() {
     });
     setHighlights((prev) => [...prev.filter((h) => h.id !== created.id), created]);
     setPendingSelection(null);
+    clearNativeReaderSelection();
     if (isProjectMode) {
       void refreshProjectNotebook();
     }
@@ -1321,11 +1608,10 @@ export function ReaderPage() {
     (tab: WorkspaceRightTab) => {
       setRightPanelTab(tab);
       if (isThreeColumnDesktop) {
+        setFocusMode(false);
         setRightPanelOpen(true);
-      } else if (tab === 'ai' || tab === 'tutor') {
-        setMobileAiSheetOpen(true);
       } else {
-        setAnnotationsOpen(true);
+        setMobileAiSheetOpen(true);
       }
     },
     [isThreeColumnDesktop]
@@ -1337,14 +1623,13 @@ export function ReaderPage() {
         if (rightPanelOpen && rightPanelTab === tab) {
           setRightPanelOpen(false);
         } else {
+          setFocusMode(false);
           setRightPanelTab(tab);
           setRightPanelOpen(true);
         }
-      } else if (tab === 'ai' || tab === 'tutor') {
+      } else {
         setRightPanelTab(tab);
         setMobileAiSheetOpen((v) => !v);
-      } else {
-        setAnnotationsOpen((v) => !v);
       }
     },
     [isThreeColumnDesktop, rightPanelOpen, rightPanelTab]
@@ -1360,8 +1645,10 @@ export function ReaderPage() {
 
   const handleStartSnipMode = useCallback(() => {
     setSettingsOpen(false);
+    setHandMode(false);
     setPendingSelection(null);
     setEditingHighlight(null);
+    setEditingHighlightRect(null);
     if (!isThreeColumnDesktop) {
       setMobileAiSheetOpen(false);
     }
@@ -1735,8 +2022,10 @@ export function ReaderPage() {
   const handleDismissReaderOverlays = useCallback(() => {
     setPendingSelection(null);
     setEditingHighlight(null);
+    setEditingHighlightRect(null);
     setSettingsOpen(false);
-  }, []);
+    clearNativeReaderSelection();
+  }, [clearNativeReaderSelection]);
 
   const handleCreateFreeNote = async (body: string) => {
     if (!userId || !body.trim()) {
@@ -1876,16 +2165,6 @@ export function ReaderPage() {
     project,
     projectNotebook,
   ]);
-
-  const handleAddFreeNoteForm = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!freeNoteDraft.trim()) {
-      return;
-    }
-    const text = freeNoteDraft.trim();
-    setFreeNoteDraft('');
-    await handleCreateFreeNote(text);
-  };
 
   const handlePdfSearchSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -2213,7 +2492,7 @@ export function ReaderPage() {
             closeLabel={t('ai.closePanelAria')}
           >
             {mobileAiSheetOpen && (
-              <div className="max-h-[75vh] overflow-y-auto pr-1">
+              <div className="h-[72dvh] max-h-[75dvh] flex flex-col overflow-hidden pr-0.5 relative">
                 <Suspense fallback={<LoadingState />}>
                   <LazyStudioWorkspacePanel
                     documentId={id}
@@ -2328,8 +2607,6 @@ export function ReaderPage() {
             updatePrefs(isPdf ? { pdfLayout: nextLayout } : { layout: nextLayout }),
         }
       : null;
-  const filteredHighlights =
-    colorFilter === 'all' ? highlights : highlights.filter((h) => h.color === colorFilter);
 
   const renderReaderSettingsControls = () => (
     <div className="flex flex-col gap-4">
@@ -2375,28 +2652,52 @@ export function ReaderPage() {
       </div>
 
       {isPdf ? (
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-base-sm font-semibold text-text">Zoom</span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              iconOnly
-              aria-label={t('reader.zoomOutAria')}
-              onClick={() => setZoomScale((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
-            >
-              <Minus size={18} strokeWidth={2} aria-hidden="true" />
-            </Button>
-            <Button variant="secondary" onClick={() => setZoomScale(1)}>
-              {Math.round(zoomScale * 100)}%
-            </Button>
-            <Button
-              variant="secondary"
-              iconOnly
-              aria-label={t('reader.zoomInAria')}
-              onClick={() => setZoomScale((z) => Math.min(2.5, Number((z + 0.15).toFixed(2))))}
-            >
-              <Plus size={18} strokeWidth={2} aria-hidden="true" />
-            </Button>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-base-sm font-semibold text-text">
+              {t('reader.fitModeLabel')}
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant={pdfFitMode === 'fit-width' ? 'primary' : 'secondary'}
+                data-testid="reader-fit-width-btn"
+                onClick={() => handleSetPdfFitMode('fit-width')}
+              >
+                {t('reader.fitWidthLabel')}
+              </Button>
+              <Button
+                variant={pdfFitMode === 'fit-page' ? 'primary' : 'secondary'}
+                data-testid="reader-fit-page-btn"
+                onClick={() => handleSetPdfFitMode('fit-page')}
+              >
+                {t('reader.fitPageLabel')}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-base-sm font-semibold text-text">Zoom</span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                iconOnly
+                aria-label={t('reader.zoomOutAria')}
+                onClick={() => handleSetZoomScale(zoomScale - 0.15)}
+              >
+                <Minus size={18} strokeWidth={2} aria-hidden="true" />
+              </Button>
+              <Button variant="secondary" onClick={() => handleSetZoomScale(1)}>
+                {Math.round(zoomScale * 100)}%
+              </Button>
+              <Button
+                variant="secondary"
+                iconOnly
+                aria-label={t('reader.zoomInAria')}
+                onClick={() => handleSetZoomScale(zoomScale + 0.15)}
+              >
+                <Plus size={18} strokeWidth={2} aria-hidden="true" />
+              </Button>
+            </div>
           </div>
         </div>
       ) : (
@@ -2607,15 +2908,41 @@ export function ReaderPage() {
     );
   };
 
+  const readerMainRect = (() => {
+    const r = readerMainRef.current?.getBoundingClientRect();
+    return r && r.width > 0
+      ? {
+          top: r.top,
+          bottom: r.bottom,
+          left: r.left,
+          right: r.right,
+          width: r.width,
+          height: r.height,
+        }
+      : null;
+  })();
+
+  const showChromeBars = chromeVisible && !focusMode;
+  const showMobileZoomPill =
+    !isThreeColumnDesktop &&
+    isPdf &&
+    !settingsOpen &&
+    !snipMode &&
+    !pendingSelection &&
+    !editingHighlight &&
+    !mobileAiSheetOpen &&
+    !tocOpen &&
+    (showChromeBars || mobileZoomPillVisible);
+
   return (
     <div
       data-testid="reader-shell"
       data-reader-theme={prefs.theme}
-      className="h-screen h-dvh max-h-screen max-h-dvh w-full flex flex-col overflow-hidden relative"
+      className="ancora-reader-shell relative"
       style={{ backgroundColor: palette.bg, color: palette.text }}
     >
-      {/* Barra superiore del lettore o del Progetto multi-sorgente */}
-      {chromeVisible && (
+      {/* Barra superiore: Desktop completo / Mobile Opzione A pulito (← · Titolo largo · Indice · Aa · AI) */}
+      {showChromeBars && (
         <header
           className="min-h-[56px] px-2 sidebar:px-5 py-1 flex items-center gap-1 border-b shrink-0"
           style={{ backgroundColor: palette.bar, borderColor: palette.border }}
@@ -2628,7 +2955,7 @@ export function ReaderPage() {
               }
             }}
             aria-label={t('reader.backToLibrary')}
-            className="min-w-touch min-h-touch px-2 inline-flex items-center justify-center gap-1 rounded-md no-underline font-medium"
+            className="min-w-touch min-h-touch px-2 inline-flex items-center justify-center gap-1 rounded-md no-underline font-medium shrink-0"
             style={{ color: palette.text }}
           >
             <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
@@ -2778,13 +3105,28 @@ export function ReaderPage() {
             )}
           </div>
 
-          {/* Controlli rapidi zoom PDF in barra (nascosti quando il popover Aa è aperto per evitare pulsanti omonimi) */}
-          {isPdf && !(settingsOpen && isThreeColumnDesktop) && (
-            <div className="hidden sidebar:flex items-center gap-1">
+          {/* Controlli rapidi PDF su Desktop: Adatta pagina/larghezza + Zoom + Strumento Mano */}
+          {isPdf && isThreeColumnDesktop && !settingsOpen && (
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                data-testid="header-pdf-fit-toggle"
+                title={
+                  pdfFitMode === 'fit-page' ? t('reader.fitWidthLabel') : t('reader.fitPageLabel')
+                }
+                onClick={() =>
+                  handleSetPdfFitMode(pdfFitMode === 'fit-page' ? 'fit-width' : 'fit-page')
+                }
+                className="min-w-touch min-h-touch px-2.5 inline-flex items-center justify-center rounded-md border text-xs font-medium cursor-pointer bg-transparent"
+                style={{ color: palette.text, borderColor: palette.border }}
+              >
+                {pdfFitMode === 'fit-page' ? t('reader.fitPageLabel') : t('reader.fitWidthLabel')}
+              </button>
+
               <button
                 type="button"
                 aria-label={t('reader.zoomOutAria')}
-                onClick={() => setZoomScale((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+                onClick={() => handleSetZoomScale(zoomScale - 0.15)}
                 className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
                 style={{ color: palette.text }}
               >
@@ -2792,8 +3134,8 @@ export function ReaderPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setZoomScale(1)}
-                className="min-w-touch min-h-touch px-2 inline-flex items-center justify-center rounded-md bg-transparent border-0 text-sm font-semibold cursor-pointer"
+                onClick={() => handleSetZoomScale(1)}
+                className="min-w-touch min-h-touch px-1.5 inline-flex items-center justify-center rounded-md bg-transparent border-0 text-sm font-semibold cursor-pointer tabular-nums"
                 style={{ color: palette.text }}
               >
                 {Math.round(zoomScale * 100)}%
@@ -2801,16 +3143,40 @@ export function ReaderPage() {
               <button
                 type="button"
                 aria-label={t('reader.zoomInAria')}
-                onClick={() => setZoomScale((z) => Math.min(2.5, Number((z + 0.15).toFixed(2))))}
+                onClick={() => handleSetZoomScale(zoomScale + 0.15)}
                 className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
                 style={{ color: palette.text }}
               >
                 <Plus size={18} strokeWidth={2} aria-hidden="true" />
               </button>
+
+              <button
+                type="button"
+                data-testid="reader-hand-tool-toggle"
+                aria-label={handMode ? t('reader.selectToolAria') : t('reader.handToolAria')}
+                title={handMode ? t('reader.selectToolAria') : t('reader.handToolAria')}
+                aria-pressed={handMode}
+                onClick={() => {
+                  setSnipMode(false);
+                  setHandMode((v) => !v);
+                }}
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer"
+                style={{
+                  backgroundColor: handMode ? '#1F3A5F' : 'transparent',
+                  color: handMode ? '#FFFFFF' : palette.text,
+                }}
+              >
+                {handMode ? (
+                  <Hand size={18} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <MousePointer2 size={18} strokeWidth={2} aria-hidden="true" />
+                )}
+              </button>
             </div>
           )}
 
-          {isPdf && (
+          {/* Su Desktop: Ritaglia e Cerca in header; su Mobile (Opzione A): Cerca è dentro Indice, Ritaglia nel footer */}
+          {isPdf && isThreeColumnDesktop && (
             <>
               <button
                 type="button"
@@ -2820,11 +3186,13 @@ export function ReaderPage() {
                 aria-pressed={snipMode}
                 onClick={() => {
                   setSettingsOpen(false);
+                  setHandMode(false);
                   setPendingSelection(null);
                   setEditingHighlight(null);
+                  setEditingHighlightRect(null);
                   setSnipMode((v) => !v);
                 }}
-                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer"
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer shrink-0"
                 style={{
                   backgroundColor: snipMode ? '#F2B544' : 'transparent',
                   color: snipMode ? '#1E2228' : palette.text,
@@ -2837,19 +3205,15 @@ export function ReaderPage() {
                 type="button"
                 aria-label={t('reader.searchInBookAria')}
                 onClick={() => {
-                  if (isThreeColumnDesktop) {
-                    setLeftPanelOpen(true);
-                    if (isProjectMode) {
-                      setLeftColumnTab('toc');
-                    }
-                    requestAnimationFrame(() => {
-                      desktopSearchInputRef.current?.focus();
-                    });
-                  } else {
-                    setSearchOpen(true);
+                  setLeftPanelOpen(true);
+                  if (isProjectMode) {
+                    setLeftColumnTab('toc');
                   }
+                  requestAnimationFrame(() => {
+                    desktopSearchInputRef.current?.focus();
+                  });
                 }}
-                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
                 style={{ color: palette.text }}
               >
                 <Search size={20} strokeWidth={2} aria-hidden="true" />
@@ -2868,7 +3232,7 @@ export function ReaderPage() {
                 setTocOpen(true);
               }
             }}
-            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
+            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
             style={{ color: palette.text }}
           >
             <ListIcon size={20} strokeWidth={2} aria-hidden="true" />
@@ -2880,44 +3244,57 @@ export function ReaderPage() {
               type="button"
               aria-label={t('reader.textSettingsAria')}
               aria-expanded={settingsOpen}
-              onClick={() => setSettingsOpen((v) => !v)}
-              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 font-serif text-lg font-semibold cursor-pointer"
+              onClick={() =>
+                setSettingsOpen((v) => {
+                  if (!v) {
+                    setPendingSelection(null);
+                    setEditingHighlight(null);
+                    setEditingHighlightRect(null);
+                    clearNativeReaderSelection();
+                  }
+                  return !v;
+                })
+              }
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 font-serif text-lg font-semibold cursor-pointer shrink-0"
               style={{ color: palette.text }}
             >
               Aa
             </button>
           )}
 
-          <button
-            type="button"
-            aria-label={t('reader.annotationsAria')}
-            aria-expanded={
-              isThreeColumnDesktop
-                ? rightPanelOpen && rightPanelTab === 'notebook'
-                : isProjectMode
-                  ? mobileAiSheetOpen && rightPanelTab === 'notebook'
-                  : annotationsOpen
-            }
-            onClick={() => {
-              if (isThreeColumnDesktop) {
-                if (rightPanelOpen && rightPanelTab === 'notebook') {
-                  setRightPanelOpen(false);
-                } else {
-                  setRightPanelTab('notebook');
-                  setRightPanelOpen(true);
-                }
-              } else if (isProjectMode) {
-                setRightPanelTab('notebook');
-                setMobileAiSheetOpen((v) => !v);
-              } else {
-                setAnnotationsOpen(true);
-              }
-            }}
-            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
-            style={{ color: palette.text }}
-          >
-            <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
-          </button>
+          {isThreeColumnDesktop && (
+            <>
+              <button
+                type="button"
+                data-testid="reader-focus-mode-btn"
+                aria-label={t('reader.focusModeEnterAria')}
+                title={t('reader.focusModeEnterAria')}
+                onClick={() => setFocusMode(true)}
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+                style={{ color: palette.text }}
+              >
+                <Maximize2 size={18} strokeWidth={2} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                aria-label={t('reader.annotationsAria')}
+                aria-expanded={rightPanelOpen && rightPanelTab === 'notebook'}
+                onClick={() => {
+                  if (rightPanelOpen && rightPanelTab === 'notebook') {
+                    setRightPanelOpen(false);
+                  } else {
+                    setRightPanelTab('notebook');
+                    setRightPanelOpen(true);
+                  }
+                }}
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+                style={{ color: palette.text }}
+              >
+                <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -2941,7 +3318,7 @@ export function ReaderPage() {
                 setMobileAiSheetOpen((v) => !v);
               }
             }}
-            className="min-h-touch px-3 inline-flex items-center justify-center gap-1.5 rounded-md border-0 text-sm font-medium cursor-pointer"
+            className="min-h-touch min-w-touch px-3 inline-flex items-center justify-center gap-1.5 rounded-md border-0 text-sm font-medium cursor-pointer shrink-0"
             style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
           >
             <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
@@ -2950,13 +3327,10 @@ export function ReaderPage() {
         </header>
       )}
 
-      {/* WORKSPACE A 3 COLONNE SU DESKTOP (>= 1024 px, ADR 0002 / F-100 / ADR 0003):
-          Colonna 1 (Sinistra): Sorgenti progetto [✓] + Ricerca inline + Indice capitoli
-          Colonna 2 (Centro): Tab sorgenti + 1 solo lettore montato + Popover leggero Aa
-          Colonna 3 (Destra): Studio | Tutor | Quaderno condiviso (key={projectId || id}) */}
+      {/* WORKSPACE A 3 COLONNE SU DESKTOP (>= 1024 px, ADR 0002 / F-100 / ADR 0003) */}
       <div className="flex-grow min-h-0 flex items-stretch overflow-hidden">
         {/* COLONNA 1 (Sinistra, collassabile senza popup) */}
-        {isThreeColumnDesktop && leftPanelOpen && (
+        {isThreeColumnDesktop && leftPanelOpen && !focusMode && (
           <aside
             aria-label={t('studio.leftPanelAria')}
             data-testid="reader-left-column"
@@ -3125,7 +3499,19 @@ export function ReaderPage() {
         )}
 
         {/* COLONNA 2 (Centro: superficie di lettura unica in RAM + SelectionToolbar + Popover leggeri) */}
-        <main className="flex-grow min-w-0 min-h-0 flex flex-col relative">
+        <main ref={readerMainRef} className="flex-grow min-w-0 min-h-0 flex flex-col relative">
+          {focusMode && (
+            <button
+              type="button"
+              data-testid="reader-exit-focus-btn"
+              title={t('reader.focusModeExitAria')}
+              onClick={() => setFocusMode(false)}
+              className="fixed top-3 right-4 z-30 min-h-touch min-w-touch px-3.5 rounded-pill border border-border-strong bg-surface/95 text-text shadow-floating inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+            >
+              <Minimize2 size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('reader.focusModeExitLabel')}</span>
+            </button>
+          )}
           {isProjectMode && project && project.sources.length === 0 ? (
             <div
               data-testid="project-empty-desk"
@@ -3225,21 +3611,29 @@ export function ReaderPage() {
                     layout={prefs.pdfLayout}
                     theme={prefs.theme}
                     zoomScale={zoomScale}
+                    fitMode={pdfFitMode}
+                    handMode={handMode}
                     initialPage={initialLocator?.kind === 'pdf' ? initialLocator.page : 1}
                     highlights={highlights}
                     onLocationChange={handlePdfLocation}
                     onTocReady={setToc}
                     onContentReady={bumpReaderReady}
                     onToggleChrome={() => setChromeVisible((v) => !v)}
+                    onZoomScaleChange={(next, src) =>
+                      handleSetZoomScale(next, src === 'pinch' || src === 'double-tap')
+                    }
                     hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
                     onDismissActiveOverlay={handleDismissReaderOverlays}
                     onSelectionCapture={handleSelectionCapture}
+                    onSelectionClear={handleSelectionClear}
                     onHighlightClick={handleHighlightClick}
                     snipMode={snipMode}
                     snipHintLabel={t('studio.snipOverlayHint')}
                     snipCancelLabel={t('annotations.cancel')}
                     onCancelSnip={() => setSnipMode(false)}
                     onSnipCapture={handleSnipCapture}
+                    prevPageAria={t('reader.prevPageAria')}
+                    nextPageAria={t('reader.nextPageAria')}
                     pageLabelTemplate={pageLabelTemplate}
                     errorLabel={t('reader.loadError')}
                   />
@@ -3261,7 +3655,11 @@ export function ReaderPage() {
                     hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
                     onDismissActiveOverlay={handleDismissReaderOverlays}
                     onSelectionCapture={handleSelectionCapture}
+                    onSelectionClear={handleSelectionClear}
                     onHighlightClick={handleHighlightClick}
+                    onForwardKeyDown={handleReaderKeyAction}
+                    prevPageAria={t('reader.prevPageAria')}
+                    nextPageAria={t('reader.nextPageAria')}
                     errorLabel={t('reader.loadError')}
                   />
                 )}
@@ -3396,6 +3794,10 @@ export function ReaderPage() {
               existingNote={editingHighlight?.note ?? null}
               isExistingHighlight={Boolean(editingHighlight)}
               selectedQuote={editingHighlight?.quote ?? pendingSelection?.quote ?? ''}
+              anchorRect={
+                editingHighlight ? editingHighlightRect : pendingSelection?.anchorRect ?? null
+              }
+              containerRect={readerMainRect}
               showTranslateButton={isLanguageDifferent(doc.language, userTranslateTo || locale)}
               onSelectColor={(c) => void handleSelectHighlightColor(c)}
               onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
@@ -3416,13 +3818,58 @@ export function ReaderPage() {
               onDismiss={() => {
                 setPendingSelection(null);
                 setEditingHighlight(null);
+                setEditingHighlightRect(null);
+                clearNativeReaderSelection();
               }}
             />
+          )}
+
+          {/* Pillola Zoom PDF rapida su Mobile (visibile sul foglio senza coprirlo col BottomSheet Aa) */}
+          {showMobileZoomPill && (
+            <div
+              role="group"
+              data-testid="mobile-pdf-zoom-pill"
+              aria-label={t('reader.zoomControlsAria')}
+              className="fixed right-3 bottom-[74px] z-20 inline-flex items-center rounded-pill border shadow-floating px-1"
+              style={{
+                backgroundColor: palette.bar,
+                borderColor: palette.border,
+                color: palette.text,
+              }}
+            >
+              <button
+                type="button"
+                aria-label={t('reader.zoomOutAria')}
+                onClick={() => handleSetZoomScale(zoomScale - 0.2, true)}
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-transparent border-0 cursor-pointer"
+                style={{ color: palette.text }}
+              >
+                <Minus size={18} strokeWidth={2} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                data-testid="mobile-pdf-zoom-reset"
+                onClick={() => handleSetZoomScale(1, true)}
+                className="min-w-touch min-h-touch px-2 inline-flex items-center justify-center rounded-full bg-transparent border-0 text-xs font-semibold tabular-nums cursor-pointer"
+                style={{ color: palette.text }}
+              >
+                {Math.round(zoomScale * 100)}%
+              </button>
+              <button
+                type="button"
+                aria-label={t('reader.zoomInAria')}
+                onClick={() => handleSetZoomScale(zoomScale + 0.2, true)}
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-transparent border-0 cursor-pointer"
+                style={{ color: palette.text }}
+              >
+                <Plus size={18} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
           )}
         </main>
 
         {/* COLONNA 3 (Destra: Studio | Tutor | Quaderno condiviso a livello di Progetto o Libro) */}
-        {isThreeColumnDesktop && rightPanelOpen && (
+        {isThreeColumnDesktop && rightPanelOpen && !focusMode && (
           <aside
             aria-label={t('ai.panelAria')}
             data-testid="ai-desktop-sidebar"
@@ -3486,11 +3933,11 @@ export function ReaderPage() {
         )}
       </div>
 
-      {/* Barra inferiore con avanzamento e salto pagina (visibile per libri/PDF attivi) */}
-      {chromeVisible && doc && !isMedia && (
+      {/* Barra inferiore con avanzamento, salto pagina e comandi al pollice su mobile */}
+      {showChromeBars && doc && !isMedia && (
         <footer
           data-testid="reader-footer"
-          className="h-[64px] px-3 sidebar:px-5 py-1.5 border-t flex flex-col justify-center gap-1 shrink-0"
+          className="h-[64px] px-2 sidebar:px-5 py-1.5 border-t flex flex-col justify-center gap-1 shrink-0"
           style={{ backgroundColor: palette.bar, borderColor: palette.border }}
         >
           <div
@@ -3508,7 +3955,7 @@ export function ReaderPage() {
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-1 sidebar:gap-2">
             <button
               type="button"
               aria-label={t('reader.prevPageAria')}
@@ -3522,9 +3969,9 @@ export function ReaderPage() {
               <ChevronLeft size={20} strokeWidth={2} aria-hidden="true" />
             </button>
 
-            <div className="flex items-center justify-center gap-2 min-w-0">
+            <div className="flex items-center justify-center gap-1 sidebar:gap-2 min-w-0">
               {isPdf && pdfTotalPages > 0 ? (
-                <form onSubmit={handlePageJumpSubmit} className="flex items-center gap-1.5 text-xs">
+                <form onSubmit={handlePageJumpSubmit} className="flex items-center gap-1 text-xs">
                   <label
                     htmlFor={pageJumpId}
                     className="sr-only sidebar:not-sr-only"
@@ -3539,14 +3986,14 @@ export function ReaderPage() {
                     max={pdfTotalPages}
                     value={pageJumpValue}
                     onChange={(e) => setPageJumpValue(e.target.value)}
-                    className="min-w-touch min-h-touch w-14 sidebar:w-16 text-center rounded-md border px-1.5 text-sm"
+                    className="ancora-no-spinner min-w-touch min-h-touch w-11 sidebar:w-16 text-center rounded-md border px-1 text-base sidebar:text-sm tabular-nums"
                     style={{
                       backgroundColor: palette.bg,
                       color: palette.text,
                       borderColor: palette.border,
                     }}
                   />
-                  <span className="whitespace-nowrap" style={{ color: palette.quiet }}>
+                  <span className="whitespace-nowrap tabular-nums" style={{ color: palette.quiet }}>
                     / {pdfTotalPages}
                   </span>
                 </form>
@@ -3607,6 +4054,48 @@ export function ReaderPage() {
                   <Rows2 size={16} strokeWidth={2} aria-hidden="true" />
                 </button>
               </div>
+
+              {/* Comandi al pollice su mobile (mantengono l'header mobile pulito e leggibile) */}
+              {!isThreeColumnDesktop && isPdf && (
+                <button
+                  type="button"
+                  data-testid="reader-snip-button"
+                  aria-label={t('studio.snipHeaderAria')}
+                  title={t('studio.snipHeaderAria')}
+                  aria-pressed={snipMode}
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setHandMode(false);
+                    setPendingSelection(null);
+                    setEditingHighlight(null);
+                    setEditingHighlightRect(null);
+                    setSnipMode((v) => !v);
+                  }}
+                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer shrink-0"
+                  style={{
+                    backgroundColor: snipMode ? '#F2B544' : 'transparent',
+                    color: snipMode ? '#1E2228' : palette.text,
+                  }}
+                >
+                  <Crop size={18} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+
+              {!isThreeColumnDesktop && (
+                <button
+                  type="button"
+                  aria-label={t('reader.annotationsAria')}
+                  aria-expanded={mobileAiSheetOpen && rightPanelTab === 'notebook'}
+                  onClick={() => {
+                    setRightPanelTab('notebook');
+                    setMobileAiSheetOpen((v) => !v);
+                  }}
+                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+                  style={{ color: palette.text }}
+                >
+                  <Highlighter size={18} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <button
@@ -3625,17 +4114,23 @@ export function ReaderPage() {
         </footer>
       )}
 
-      {/* --- FOGLI DAL BASSO SU TELEFONO / SCHERMI < 1024 px (continuità mobile NF-30) --- */}
+      {/* --- FOGLI DAL BASSO SU TELEFONO / SCHERMI < 1024 px (Quaderno & Studio unificati, Indice+Cerca) --- */}
       {!isThreeColumnDesktop && (
         <>
           <BottomSheet
             open={mobileAiSheetOpen}
             onOpenChange={setMobileAiSheetOpen}
-            title={t('studio.tabStudioAi')}
-            closeLabel={t('ai.closePanelAria')}
+            title={
+              rightPanelTab === 'notebook'
+                ? t('annotations.panelTitle')
+                : t('studio.tabStudioAi')
+            }
+            closeLabel={
+              rightPanelTab === 'notebook' ? t('reader.close') : t('ai.closePanelAria')
+            }
           >
             {mobileAiSheetOpen && (
-              <div className="h-[72vh] max-h-[75vh] flex flex-col overflow-hidden pr-0.5 relative">
+              <div className="h-[72dvh] max-h-[75dvh] flex flex-col overflow-hidden pr-0.5 relative">
                 <Suspense fallback={<LoadingState />}>
                   <LazyStudioWorkspacePanel
                     key={isProjectMode ? projectId : id}
@@ -3700,186 +4195,6 @@ export function ReaderPage() {
             )}
           </BottomSheet>
 
-          {!isProjectMode && doc && (
-            <BottomSheet
-              open={annotationsOpen}
-              onOpenChange={setAnnotationsOpen}
-              title={t('annotations.panelTitle')}
-              closeLabel={t('reader.close')}
-            >
-              <div className="flex flex-col gap-3 max-h-[72vh] overflow-y-auto pr-1">
-                <div className="grid grid-cols-2 gap-1 p-1 bg-surface-muted rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setAnnotationTab('highlights')}
-                    className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer ${
-                      annotationTab === 'highlights'
-                        ? 'bg-surface text-text font-semibold shadow-raised'
-                        : 'bg-transparent text-text-muted font-medium'
-                    }`}
-                  >
-                    {t('annotations.tabHighlights', { count: highlights.length })}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAnnotationTab('notes')}
-                    className={`min-h-touch rounded-md border-0 text-base-sm cursor-pointer ${
-                      annotationTab === 'notes'
-                        ? 'bg-surface text-text font-semibold shadow-raised'
-                        : 'bg-transparent text-text-muted font-medium'
-                    }`}
-                  >
-                    {t('annotations.tabNotes', { count: notes.length })}
-                  </button>
-                </div>
-
-                {annotationTab === 'highlights' ? (
-                  <>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Chip active={colorFilter === 'all'} onClick={() => setColorFilter('all')}>
-                        {t('annotations.filterAll')}
-                      </Chip>
-                      {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
-                        <Chip
-                          key={col}
-                          active={colorFilter === col}
-                          onClick={() => setColorFilter(col)}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="w-3 h-3 rounded-full inline-block shrink-0"
-                            style={{
-                              borderRadius: '9999px',
-                              backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
-                            }}
-                          />
-                          <span>{t(`annotations.colors.${col}`)}</span>
-                        </Chip>
-                      ))}
-                    </div>
-
-                    {filteredHighlights.length === 0 ? (
-                      <p className="m-0 text-base-sm text-text-muted py-3">
-                        {highlights.length === 0
-                          ? t('annotations.emptyHighlights')
-                          : t('annotations.emptyColorHighlights')}
-                      </p>
-                    ) : (
-                      <div className="flex flex-col gap-2">
-                        {filteredHighlights.map((hl) => {
-                          const swatch =
-                            HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
-                          const locLabel = describeHighlightLocation(hl.locator, (p) =>
-                            t('reader.searchPageResult', { page: p })
-                          );
-                          return (
-                            <div
-                              key={hl.id}
-                              className="flex items-stretch gap-2 p-2.5 rounded-lg bg-surface border border-border"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  jumpToHighlightLocator(hl);
-                                  setAnnotationsOpen(false);
-                                }}
-                                className="min-h-touch flex-grow flex gap-2.5 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
-                              >
-                                <span
-                                  aria-hidden="true"
-                                  className="w-3 h-3 rounded-full shrink-0 mt-1"
-                                  style={{ borderRadius: '9999px', backgroundColor: swatch }}
-                                />
-                                <span className="flex flex-col gap-1 min-w-0">
-                                  <span className="font-serif text-base-sm leading-snug">
-                                    «{hl.quote}»
-                                  </span>
-                                  {hl.note && (
-                                    <span className="text-xs text-text p-1.5 rounded bg-surface-muted">
-                                      {hl.note}
-                                    </span>
-                                  )}
-                                  <span className="text-xs text-text-muted">{locLabel}</span>
-                                </span>
-                              </button>
-
-                              <Button
-                                variant="ghost"
-                                iconOnly
-                                aria-label={t('annotations.deleteHighlight')}
-                                onClick={() => handleDeleteHighlightById(hl.id)}
-                              >
-                                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-                              </Button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="flex flex-col gap-2.5">
-                    <form
-                      onSubmit={(e) => void handleAddFreeNoteForm(e)}
-                      className="flex flex-col gap-2"
-                    >
-                      <label htmlFor={freeNoteId} className="sr-only">
-                        {t('annotations.freeNotePlaceholder')}
-                      </label>
-                      <textarea
-                        id={freeNoteId}
-                        rows={2}
-                        value={freeNoteDraft}
-                        onChange={(e) => setFreeNoteDraft(e.target.value)}
-                        placeholder={t('annotations.freeNotePlaceholder')}
-                        className="p-2.5 rounded-lg bg-surface border border-border-strong text-base text-text resize-none"
-                      />
-                      <div className="flex justify-end">
-                        <Button type="submit" variant="primary" disabled={!freeNoteDraft.trim()}>
-                          {t('annotations.addFreeNote')}
-                        </Button>
-                      </div>
-                    </form>
-
-                    {notes.length === 0 ? (
-                      <p className="m-0 text-base-sm text-text-muted py-2">
-                        {t('documentDetail.tabs.emptyNotes')}
-                      </p>
-                    ) : (
-                      notes.map((n) => (
-                        <div
-                          key={n.id}
-                          className="p-3 rounded-lg bg-surface border border-border flex items-start justify-between gap-2"
-                        >
-                          <p className="m-0 text-base-sm text-text whitespace-pre-wrap">{n.body}</p>
-                          <Button
-                            variant="ghost"
-                            iconOnly
-                            aria-label={t('annotations.deleteNoteAria')}
-                            onClick={() => handleDeleteFreeNote(n.id)}
-                          >
-                            <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-                          </Button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                <div className="pt-2 border-t border-border flex justify-end">
-                  <a
-                    href={buildDocumentMarkdownExportUrl(doc.id)}
-                    download
-                    className="min-h-touch px-4 rounded-lg bg-surface text-text border border-border-strong no-underline text-base-sm font-medium inline-flex items-center gap-2 hover:bg-surface-muted"
-                  >
-                    <FileDown size={16} strokeWidth={2} aria-hidden="true" />
-                    <span>{t('annotations.exportMarkdown')}</span>
-                  </a>
-                </div>
-              </div>
-            </BottomSheet>
-          )}
-
           <BottomSheet
             open={tocOpen}
             onOpenChange={setTocOpen}
@@ -3890,9 +4205,9 @@ export function ReaderPage() {
             }
             closeLabel={t('reader.close')}
           >
-            <div className="flex flex-col gap-2.5 max-h-[65vh] overflow-y-auto pr-0.5">
+            <div className="flex flex-col gap-2.5 max-h-[68dvh] overflow-y-auto pr-0.5">
               {isProjectMode && project && (
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-muted">
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-muted shrink-0">
                   <button
                     type="button"
                     aria-pressed={leftColumnTab === 'sources'}
@@ -3922,88 +4237,95 @@ export function ReaderPage() {
 
               {isProjectMode && leftColumnTab === 'sources' ? (
                 renderProjectSourcesList(true)
-              ) : toc.length === 0 ? (
-                <p className="m-0 text-base-sm text-text-muted py-3">{t('reader.tocEmpty')}</p>
               ) : (
-                <div className="flex flex-col gap-1">
-                  {toc.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        if (isPdf && typeof item.pageNumber === 'number') {
-                          pdfRef.current?.goToPage(item.pageNumber);
-                        } else if (typeof item.sectionIndex === 'number') {
-                          ebookRef.current?.goToSection(item.sectionIndex);
-                        }
-                        setTocOpen(false);
-                      }}
-                      className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <span className="truncate">{item.label}</span>
-                      {typeof item.pageNumber === 'number' && (
-                        <span className="text-sm text-text-muted shrink-0">{item.pageNumber}</span>
+                <>
+                  {/* Ricerca integrata nel foglio Indice su mobile (Opzione A) */}
+                  {isPdf && (
+                    <div className="flex flex-col gap-2 pb-2.5 border-b border-border shrink-0">
+                      <form
+                        onSubmit={(e) => void handlePdfSearchSubmit(e)}
+                        className="flex items-center gap-2"
+                      >
+                        <label htmlFor={mobileSearchInputId} className="sr-only">
+                          {t('reader.searchSheetTitle')}
+                        </label>
+                        <input
+                          ref={mobileSearchInputRef}
+                          id={mobileSearchInputId}
+                          type="search"
+                          value={pdfSearchQuery}
+                          onChange={(e) => setPdfSearchQuery(e.target.value)}
+                          placeholder={t('reader.searchPlaceholder')}
+                          className="flex-grow min-w-0 min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
+                        />
+                        <Button type="submit" variant="primary" disabled={pdfSearching}>
+                          {t('reader.searchButton')}
+                        </Button>
+                      </form>
+
+                      {pdfSearchRan && pdfMatches.length === 0 ? (
+                        <p className="m-0 text-base-sm text-text-muted py-1">
+                          {t('reader.searchNoMatches')}
+                        </p>
+                      ) : (
+                        pdfMatches.length > 0 && (
+                          <div className="flex flex-col gap-1.5 max-h-[220px] overflow-y-auto">
+                            {pdfMatches.map((m) => (
+                              <button
+                                key={`match-${m.pageNumber}`}
+                                type="button"
+                                onClick={() => {
+                                  pdfRef.current?.goToPage(m.pageNumber);
+                                  setTocOpen(false);
+                                }}
+                                className="min-h-touch p-3 rounded-lg bg-surface border border-border text-left flex flex-col gap-1 cursor-pointer hover:bg-surface-muted"
+                              >
+                                <span className="text-xs font-semibold text-ink">
+                                  {t('reader.searchPageResult', { page: m.pageNumber })}
+                                </span>
+                                <span className="text-base-sm text-text line-clamp-2">
+                                  {m.snippet}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )
                       )}
-                    </button>
-                  ))}
-                </div>
+                    </div>
+                  )}
+
+                  {toc.length === 0 ? (
+                    <p className="m-0 text-base-sm text-text-muted py-3">{t('reader.tocEmpty')}</p>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      {toc.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (isPdf && typeof item.pageNumber === 'number') {
+                              pdfRef.current?.goToPage(item.pageNumber);
+                            } else if (typeof item.sectionIndex === 'number') {
+                              ebookRef.current?.goToSection(item.sectionIndex);
+                            }
+                            setTocOpen(false);
+                          }}
+                          className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="truncate">{item.label}</span>
+                          {typeof item.pageNumber === 'number' && (
+                            <span className="text-sm text-text-muted shrink-0">
+                              {item.pageNumber}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </BottomSheet>
-
-          {isPdf && (
-            <BottomSheet
-              open={searchOpen}
-              onOpenChange={setSearchOpen}
-              title={t('reader.searchSheetTitle')}
-              closeLabel={t('reader.close')}
-            >
-              <form
-                onSubmit={(e) => void handlePdfSearchSubmit(e)}
-                className="flex items-center gap-2"
-              >
-                <label htmlFor={mobileSearchInputId} className="sr-only">
-                  {t('reader.searchSheetTitle')}
-                </label>
-                <input
-                  id={mobileSearchInputId}
-                  type="search"
-                  value={pdfSearchQuery}
-                  onChange={(e) => setPdfSearchQuery(e.target.value)}
-                  placeholder={t('reader.searchPlaceholder')}
-                  className="flex-grow min-w-0 min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text"
-                />
-                <Button type="submit" variant="primary" disabled={pdfSearching}>
-                  {t('reader.searchButton')}
-                </Button>
-              </form>
-
-              <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto">
-                {pdfSearchRan && pdfMatches.length === 0 ? (
-                  <p className="m-0 text-base-sm text-text-muted py-2">
-                    {t('reader.searchNoMatches')}
-                  </p>
-                ) : (
-                  pdfMatches.map((m) => (
-                    <button
-                      key={`match-${m.pageNumber}`}
-                      type="button"
-                      onClick={() => {
-                        pdfRef.current?.goToPage(m.pageNumber);
-                        setSearchOpen(false);
-                      }}
-                      className="min-h-touch p-3 rounded-lg bg-surface border border-border text-left flex flex-col gap-1 cursor-pointer hover:bg-surface-muted"
-                    >
-                      <span className="text-xs font-semibold text-ink">
-                        {t('reader.searchPageResult', { page: m.pageNumber })}
-                      </span>
-                      <span className="text-base-sm text-text line-clamp-2">{m.snippet}</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </BottomSheet>
-          )}
 
           {doc && !isMedia && (
             <BottomSheet
@@ -4012,7 +4334,9 @@ export function ReaderPage() {
               title={t('reader.settingsTitle')}
               closeLabel={t('reader.close')}
             >
-              <div className="max-h-[70vh] overflow-y-auto pr-1">{renderReaderSettingsControls()}</div>
+              <div className="max-h-[70dvh] overflow-y-auto pr-1">
+                {renderReaderSettingsControls()}
+              </div>
             </BottomSheet>
           )}
         </>

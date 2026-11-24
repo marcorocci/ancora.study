@@ -355,4 +355,40 @@ describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerc
     expect(await screen.findByTestId('pdf-text-layer-65')).toBeInTheDocument();
     expect(screen.queryByTestId('pdf-text-layer-1')).toBeNull();
   });
+
+  it('calibratesTextLayerScaleXSupportsFitPageAndCtrlWheelZoom', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      measureText: () => ({ width: 100 }),
+      drawImage: () => {},
+    } as never);
+
+    const onZoomScaleChange = vi.fn();
+    render(
+      <PdfReaderView
+        signedUrl="https://garage.local/fit-page.pdf"
+        sizeBytes={64 * 1024}
+        layout="paginated"
+        fitMode="fit-page"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        onZoomScaleChange={onZoomScaleChange}
+        onLocationChange={() => {}}
+        onTocReady={() => {}}
+        onToggleChrome={() => {}}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    const viewport = await screen.findByTestId('pdf-reader-viewport');
+    expect(viewport).toHaveAttribute('data-fit-mode', 'fit-page');
+    await screen.findByTestId('pdf-text-layer-1');
+
+    // Ctrl + rotella su desktop invoca onZoomScaleChange con source 'wheel'
+    fireEvent.wheel(viewport, { deltaY: -100, ctrlKey: true, clientX: 200, clientY: 200 });
+    expect(onZoomScaleChange).toHaveBeenCalledTimes(1);
+    expect(onZoomScaleChange.mock.calls[0]?.[1]).toBe('wheel');
+    expect(onZoomScaleChange.mock.calls[0]?.[0]).toBeGreaterThan(1);
+  });
 });

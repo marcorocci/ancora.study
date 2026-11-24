@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Layers, MailWarning, Search, User } from 'lucide-react';
+import { BookOpen, Layers, MailWarning, Plus, Search, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from 'react-router';
 import { useAuth } from '../../auth/AuthProvider';
@@ -100,13 +100,29 @@ export function AppShell() {
         ))}
 
         <div className="hidden sidebar:flex flex-col gap-1 mt-5 px-3">
-          <span className="text-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
-            {t('projects.sidebarHeading')}
-          </span>
-          {sidebarProjects.length === 0 ? (
-            <span className="text-base-sm text-text-muted py-1">
-              {t('projects.noProjectsSidebar')}
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
+              {t('projects.sidebarHeading')}
             </span>
+            <Link
+              to="/library?newProject=1"
+              data-testid="sidebar-new-project"
+              aria-label={t('projects.sidebarNewProjectAria')}
+              title={t('projects.newProjectButton')}
+              className="min-w-touch min-h-touch -mr-2 inline-flex items-center justify-center rounded-md text-text-muted hover:text-ink hover:bg-surface transition-colors no-underline"
+            >
+              <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+            </Link>
+          </div>
+          {sidebarProjects.length === 0 ? (
+            <Link
+              to="/library?newProject=1"
+              data-testid="sidebar-create-first-project"
+              className="min-h-touch px-2.5 rounded-lg border border-dashed border-border-strong bg-surface/60 hover:bg-surface text-base-sm font-medium text-ink no-underline flex items-center gap-2 transition-colors"
+            >
+              <Plus size={15} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">{t('projects.sidebarCreateFirst')}</span>
+            </Link>
           ) : (
             sidebarProjects.map((proj) => (
               <Link

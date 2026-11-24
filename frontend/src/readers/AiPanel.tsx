@@ -220,7 +220,7 @@ export function AiPanelContent({
         continue;
       }
       el.style.height = 'auto';
-      const nextHeight = Math.min(Math.max(el.scrollHeight, 44), 128);
+      const nextHeight = Math.min(Math.max(el.scrollHeight, 44), 144);
       el.style.height = `${nextHeight}px`;
     }
   }, [expandedModalOpen, questionDraft]);
@@ -1480,7 +1480,7 @@ export function AiPanelContent({
               placeholder={
                 activeSnip ? t('studio.snipQuestionPlaceholder') : t('ai.askPlaceholder')
               }
-              className="flex-grow min-w-0 min-h-touch max-h-32 py-2.5 px-1 border-0 bg-transparent text-sm leading-snug text-text placeholder:text-text-muted focus:outline-none resize-none overflow-y-auto disabled:opacity-50"
+              className="flex-grow min-w-0 min-h-touch max-h-36 py-2.5 px-1 border-0 bg-transparent text-base sidebar:text-sm leading-snug text-text placeholder:text-text-muted focus:outline-none resize-none overflow-y-auto disabled:opacity-50"
             />
             {streaming ? (
               <button

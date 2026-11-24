@@ -55,6 +55,22 @@ Avvia tutti i componenti applicativi isolati con volumi dedicati (`ancora_local_
 .\infra\scripts\start-docker.cmd -NoBuild
 ```
 
+Per **applicare modifiche al codice quando lo stack Docker è già acceso** (senza perdere database né libri già caricati):
+
+```powershell
+# Aggiorna solo il Frontend Web App (più veloce, ~30 s; poi Ctrl+Shift+R nel browser):
+docker compose -f infra/docker-compose.local.yml up -d --build --no-deps frontend
+
+# Aggiorna solo il Backend (API + Worker):
+docker compose -f infra/docker-compose.local.yml up -d --build --no-deps backend-api backend-worker
+
+# Aggiorna solo la Landing Page:
+docker compose -f infra/docker-compose.local.yml up -d --build --no-deps landing
+
+# Ricompila e aggiorna tutto lo stack insieme (frontend + backend + landing):
+docker compose -f infra/docker-compose.local.yml up -d --build
+```
+
 Servizi esposti solo su `127.0.0.1`:
 - **Landing Page pubblica (`ancora.study`):** `http://127.0.0.1:3002` (IT `/` · EN `/en/`)
 - **App Web + PWA + Gateway API (`app.ancora.study`):** `http://127.0.0.1:3000`

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -603,6 +603,15 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     await waitFor(() => {
       expect(addedFreeNotes).toEqual(['[p. 2] Dimostrazione per induzione']);
     });
+    expect(screen.getByTestId('notebook-note-saved-toast')).toBeVisible();
+
+    // Scorciatoia Ctrl+Invio salva una seconda nota direttamente dal composer sticky
+    const noteInput = screen.getByTestId('notebook-free-note-input');
+    await user.type(noteInput, 'Nota rapida con tastiera');
+    fireEvent.keyDown(noteInput, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => {
+      expect(addedFreeNotes).toContain('[p. 2] Nota rapida con tastiera');
+    });
 
     await user.click(screen.getByTestId('notebook-edit-note-button'));
     const editArea = screen.getByTestId('notebook-edit-note-textarea');
@@ -614,7 +623,7 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
         { id: 'note-1', body: 'Appunto aggiornato inline su Merge Sort' },
       ]);
     });
-  }, 30_000);
+  }, 45_000);
 
   it('F_101_unlocksCurrentPageButtonsAutomaticallyWhenPdfFinishesBootingOnFirstLoadOrRefresh', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
