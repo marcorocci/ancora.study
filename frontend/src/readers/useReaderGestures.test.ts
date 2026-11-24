@@ -130,6 +130,7 @@ describe('useReaderGestures — Macchina a stati touch mobile & disambiguazione 
     const onNextPage = vi.fn();
     const onPrevPage = vi.fn();
     const onToggleChrome = vi.fn();
+    const onPinchStart = vi.fn();
     const onPinchMove = vi.fn();
     const onPinchEnd = vi.fn();
     const onDoubleTap = vi.fn();
@@ -139,6 +140,7 @@ describe('useReaderGestures — Macchina a stati touch mobile & disambiguazione 
       layout = 'paginated' as 'paginated' | 'scrolled',
       hasActiveOverlay = false,
       hasSelection = false,
+      hasHorizontalOverflow = false,
       enableDoubleTap = true,
       testId = 'gesture-surface',
     }) {
@@ -147,12 +149,14 @@ describe('useReaderGestures — Macchina a stati touch mobile & disambiguazione 
         targetRef: ref,
         layout,
         isZoomed: false,
+        hasHorizontalOverflow: () => hasHorizontalOverflow,
         hasActiveOverlay,
         hasSelection: () => hasSelection,
         onDismissOverlay,
         onNextPage,
         onPrevPage,
         onToggleChrome,
+        onPinchStart,
         onPinchMove,
         onPinchEnd,
         onDoubleTap: enableDoubleTap ? onDoubleTap : undefined,
@@ -174,20 +178,41 @@ describe('useReaderGestures — Macchina a stati touch mobile & disambiguazione 
       toJSON: () => ({}),
     });
 
-    // 1. Pinch a 2 dita: invoca pinchMove e pinchEnd, NON cambia MAI pagina!
+    // 1. Pinch a 2 dita con traslazione del fuoco: invoca pinchStart/Move/End con deltaX/deltaY, NON cambia MAI pagina!
     const f1Start = makeTouch(140, 300, 1);
     const f2Start = makeTouch(240, 300, 2);
     dispatchTouchEvent(surface, 'touchstart', [f1Start, f2Start]);
+    expect(onPinchStart).toHaveBeenCalledWith({ focalX: 190, focalY: 300 });
 
-    const f1Move = makeTouch(90, 300, 1);
-    const f2Move = makeTouch(290, 300, 2);
+    const f1Move = makeTouch(105, 310, 1);
+    const f2Move = makeTouch(305, 310, 2);
     dispatchTouchEvent(surface, 'touchmove', [f1Move, f2Move]);
     expect(onPinchMove).toHaveBeenCalledTimes(1);
     expect(onPinchMove.mock.calls[0]?.[0]?.ratio).toBeCloseTo(2, 1);
+    expect(onPinchMove.mock.calls[0]?.[0]?.deltaX).toBe(15);
+    expect(onPinchMove.mock.calls[0]?.[0]?.deltaY).toBe(10);
 
+    // Sollevare prima un dito e muovere il secondo NON deve innescare swipe/pan spurio
     dispatchTouchEvent(surface, 'touchend', [f2Move], [f1Move]);
+    dispatchTouchEvent(surface, 'touchmove', [makeTouch(220, 310, 2)]);
     dispatchTouchEvent(surface, 'touchend', [], [f2Move]);
     expect(onPinchEnd).toHaveBeenCalledTimes(1);
+    expect(onPinchEnd.mock.calls[0]?.[0]?.deltaX).toBe(15);
+    expect(onNextPage).not.toHaveBeenCalled();
+    expect(onPrevPage).not.toHaveBeenCalled();
+
+    // 1b. Con overflow orizzontale attivo (foglio zoomato), il trascinamento a 1 dito fa solo pan e NON cambia pagina
+    const overflowRender = render(
+      createElement(Harness, {
+        hasHorizontalOverflow: true,
+        enableDoubleTap: false,
+        testId: 'overflow-surface',
+      })
+    );
+    const overflowEl = overflowRender.getByTestId('overflow-surface');
+    dispatchTouchEvent(overflowEl, 'touchstart', [makeTouch(280, 320, 9)]);
+    dispatchTouchEvent(overflowEl, 'touchmove', [makeTouch(120, 322, 9)]);
+    dispatchTouchEvent(overflowEl, 'touchend', [], [makeTouch(120, 322, 9)]);
     expect(onNextPage).not.toHaveBeenCalled();
     expect(onPrevPage).not.toHaveBeenCalled();
 

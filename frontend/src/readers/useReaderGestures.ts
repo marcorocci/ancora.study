@@ -13,6 +13,8 @@ export interface PinchGesturePayload {
   ratio: number;
   focalX: number;
   focalY: number;
+  deltaX: number;
+  deltaY: number;
 }
 
 export interface TapPoint {
@@ -101,6 +103,7 @@ export interface ReaderGestureOptions {
   enabled?: boolean;
   layout: ReaderLayout;
   isZoomed: boolean;
+  hasHorizontalOverflow?: () => boolean;
   hasActiveOverlay: boolean;
   hasSelection: () => boolean;
   onDismissOverlay?: () => void;
@@ -108,7 +111,7 @@ export interface ReaderGestureOptions {
   onPrevPage: () => void;
   onToggleChrome: () => void;
   onDoubleTap?: (point: TapPoint) => void;
-  onPinchStart?: () => void;
+  onPinchStart?: (point: { focalX: number; focalY: number }) => void;
   onPinchMove?: (payload: PinchGesturePayload) => void;
   onPinchEnd?: (payload: PinchGesturePayload) => void;
   onTapHitTest?: (point: TapPoint, target: EventTarget | null) => boolean;
@@ -152,6 +155,8 @@ export function useReaderGestures(options: ReaderGestureOptions) {
     maxTouches: number;
     startTarget: EventTarget | null;
     pinchStartDist: number;
+    pinchStartFocalX: number;
+    pinchStartFocalY: number;
     pinchFocalX: number;
     pinchFocalY: number;
     pinchLastRatio: number;
@@ -165,6 +170,8 @@ export function useReaderGestures(options: ReaderGestureOptions) {
     maxTouches: 0,
     startTarget: null,
     pinchStartDist: 0,
+    pinchStartFocalX: 0,
+    pinchStartFocalY: 0,
     pinchFocalX: 0,
     pinchFocalY: 0,
     pinchLastRatio: 1,
@@ -194,19 +201,24 @@ export function useReaderGestures(options: ReaderGestureOptions) {
       const now = Date.now();
 
       if (te.touches.length >= 2 && opts.onPinchMove) {
+        te.preventDefault();
         cancelPendingSingleTap();
         const t0 = te.touches[0]!;
         const t1 = te.touches[1]!;
         const dist = Math.max(12, touchDistance(t0, t1));
+        const focalX = (t0.clientX + t1.clientX) / 2;
+        const focalY = (t0.clientY + t1.clientY) / 2;
         phaseRef.current = 'pinching';
         s.maxTouches = Math.max(s.maxTouches, te.touches.length);
         s.pinchStartDist = dist;
-        s.pinchFocalX = (t0.clientX + t1.clientX) / 2;
-        s.pinchFocalY = (t0.clientY + t1.clientY) / 2;
+        s.pinchStartFocalX = focalX;
+        s.pinchStartFocalY = focalY;
+        s.pinchFocalX = focalX;
+        s.pinchFocalY = focalY;
         s.pinchLastRatio = 1;
         setSwipeOffsetPx(0);
         setIsPinching(true);
-        opts.onPinchStart?.();
+        opts.onPinchStart?.({ focalX, focalY });
         return;
       }
 
@@ -230,18 +242,26 @@ export function useReaderGestures(options: ReaderGestureOptions) {
       const opts = optsRef.current;
       const s = touchSessionRef.current;
 
-      if (phaseRef.current === 'pinching' && te.touches.length >= 2 && opts.onPinchMove) {
+      if (phaseRef.current === 'pinching') {
         te.preventDefault();
-        const t0 = te.touches[0]!;
-        const t1 = te.touches[1]!;
-        const dist = Math.max(12, touchDistance(t0, t1));
-        const ratio = Math.min(4.5, Math.max(0.45, dist / Math.max(12, s.pinchStartDist)));
-        const focalX = (t0.clientX + t1.clientX) / 2;
-        const focalY = (t0.clientY + t1.clientY) / 2;
-        s.pinchLastRatio = ratio;
-        s.pinchFocalX = focalX;
-        s.pinchFocalY = focalY;
-        opts.onPinchMove({ ratio, focalX, focalY });
+        if (te.touches.length >= 2 && opts.onPinchMove) {
+          const t0 = te.touches[0]!;
+          const t1 = te.touches[1]!;
+          const dist = Math.max(12, touchDistance(t0, t1));
+          const ratio = Math.min(4.5, Math.max(0.45, dist / Math.max(12, s.pinchStartDist)));
+          const focalX = (t0.clientX + t1.clientX) / 2;
+          const focalY = (t0.clientY + t1.clientY) / 2;
+          s.pinchLastRatio = ratio;
+          s.pinchFocalX = focalX;
+          s.pinchFocalY = focalY;
+          opts.onPinchMove({
+            ratio,
+            focalX,
+            focalY,
+            deltaX: focalX - s.pinchStartFocalX,
+            deltaY: focalY - s.pinchStartFocalY,
+          });
+        }
         return;
       }
 
@@ -266,9 +286,10 @@ export function useReaderGestures(options: ReaderGestureOptions) {
       if (phaseRef.current === 'pressing' && (absX > 10 || absY > 10)) {
         const vw = window.innerWidth || 0;
         const inEdgeGuard = s.startX <= EDGE_GUARD_PX || (vw > 0 && s.startX >= vw - EDGE_GUARD_PX);
+        const effectivelyZoomed = opts.isZoomed || Boolean(opts.hasHorizontalOverflow?.());
         if (
           opts.layout === 'paginated' &&
-          !opts.isZoomed &&
+          !effectivelyZoomed &&
           !inEdgeGuard &&
           !s.hadOverlayOrSelection &&
           absX > absY * 1.5
@@ -302,6 +323,8 @@ export function useReaderGestures(options: ReaderGestureOptions) {
             ratio: s.pinchLastRatio,
             focalX: s.pinchFocalX,
             focalY: s.pinchFocalY,
+            deltaX: s.pinchFocalX - s.pinchStartFocalX,
+            deltaY: s.pinchFocalY - s.pinchStartFocalY,
           });
         }
         return;
@@ -340,7 +363,7 @@ export function useReaderGestures(options: ReaderGestureOptions) {
           startX: s.startX,
           viewportWidth: window.innerWidth || 0,
           layout: opts.layout,
-          isZoomed: opts.isZoomed,
+          isZoomed: opts.isZoomed || Boolean(opts.hasHorizontalOverflow?.()),
           edgeGuardPx: EDGE_GUARD_PX,
         });
         if (decision === 'next') {
@@ -438,10 +461,18 @@ export function useReaderGestures(options: ReaderGestureOptions) {
       setIsPinching(false);
     };
 
-    target.addEventListener('touchstart', onTouchStart, { passive: true });
+    const onSafariGesture = (e: Event) => {
+      if (optsRef.current.onPinchMove) {
+        e.preventDefault();
+      }
+    };
+
+    target.addEventListener('touchstart', onTouchStart, { passive: false });
     target.addEventListener('touchmove', onTouchMove, { passive: false });
     target.addEventListener('touchend', onTouchEnd, { passive: true });
     target.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    target.addEventListener('gesturestart', onSafariGesture, { passive: false });
+    target.addEventListener('gesturechange', onSafariGesture, { passive: false });
 
     return () => {
       cancelPendingSingleTap();
@@ -449,6 +480,8 @@ export function useReaderGestures(options: ReaderGestureOptions) {
       target.removeEventListener('touchmove', onTouchMove);
       target.removeEventListener('touchend', onTouchEnd);
       target.removeEventListener('touchcancel', onTouchCancel);
+      target.removeEventListener('gesturestart', onSafariGesture);
+      target.removeEventListener('gesturechange', onSafariGesture);
     };
   }, [cancelPendingSingleTap, options.enabled, options.externalTarget, options.targetRef]);
 

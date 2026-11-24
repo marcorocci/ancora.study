@@ -510,9 +510,81 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
 
       await assertTouchTargetsAndAxe(page);
 
+      // 2b. Verifica geometrica anti-regressione:
+      // - Su mobile (390 px): lo zoom PDF deve permettere di scorrere fino al bordo sinistro (scrollLeft = 0 → pageRect.left >= viewportRect.left) e destro!
+      // - Su desktop (1280 px): le frecce laterali NON devono stare incollate ai pannelli adiacenti (>= 28 px di aria) né sovrapporsi al foglio in fit-page!
+      const viewportWidth = page.viewportSize()?.width ?? 1280;
+      if (viewportWidth < 1024) {
+        const zoomPill = page.getByTestId('mobile-pdf-zoom-pill');
+        await expect(zoomPill).toBeVisible();
+        const zoomInBtn = zoomPill.getByRole('button', { name: 'Aumenta zoom' });
+        for (let i = 0; i < 4; i++) {
+          await zoomInBtn.click();
+        }
+        await expect(page.getByTestId('mobile-pdf-zoom-reset')).toHaveText('180%');
+
+        await expect
+          .poll(async () => {
+            return page.getByTestId('pdf-reader-viewport').evaluate((el) => el.scrollWidth - el.clientWidth);
+          })
+          .toBeGreaterThan(120);
+
+        // Scroll completamente a sinistra (inizio documento): il bordo sinistro del foglio deve essere 100% visibile (MAI bloccato fuori a sinistra!)
+        const leftEdgeCheck = await page.getByTestId('pdf-reader-viewport').evaluate((el) => {
+          el.scrollLeft = 0;
+          const vRect = el.getBoundingClientRect();
+          const pRect = el.querySelector('[data-pdf-page]')!.getBoundingClientRect();
+          return {
+            viewportLeft: vRect.left,
+            pageLeft: pRect.left,
+            pageWidth: pRect.width,
+            scrollLeft: el.scrollLeft,
+          };
+        });
+        expect(leftEdgeCheck.pageWidth).toBeGreaterThan(550);
+        expect(leftEdgeCheck.pageLeft).toBeGreaterThanOrEqual(leftEdgeCheck.viewportLeft);
+
+        // Scroll completamente a destra: anche il bordo destro del foglio deve essere 100% raggiungibile
+        const rightEdgeCheck = await page.getByTestId('pdf-reader-viewport').evaluate((el) => {
+          el.scrollLeft = el.scrollWidth;
+          const vRect = el.getBoundingClientRect();
+          const pRect = el.querySelector('[data-pdf-page]')!.getBoundingClientRect();
+          return {
+            viewportRight: vRect.right,
+            pageRight: pRect.right,
+            scrollLeft: el.scrollLeft,
+          };
+        });
+        expect(rightEdgeCheck.scrollLeft).toBeGreaterThan(100);
+        expect(rightEdgeCheck.pageRight).toBeLessThanOrEqual(rightEdgeCheck.viewportRight + 1);
+
+        // Ripristino zoom a 100%
+        await page.getByTestId('mobile-pdf-zoom-reset').click();
+        await expect(page.getByTestId('mobile-pdf-zoom-reset')).toHaveText('100%');
+        await expect
+          .poll(async () => {
+            return page.getByTestId('pdf-reader-viewport').evaluate((el) => el.scrollWidth - el.clientWidth);
+          })
+          .toBeLessThanOrEqual(2);
+      } else {
+        // Su desktop Pagina 1: la freccia '>' deve avere almeno 28 px dal pannello destro Studio/Tutor ed essere fuori dal foglio PDF
+        const edgeNext = page.getByTestId('pdf-edge-next');
+        await expect(edgeNext).toBeVisible();
+        const page1Geometry = await page.evaluate(() => {
+          const nextRect = document.querySelector('[data-testid="pdf-edge-next"]')!.getBoundingClientRect();
+          const rightPanel = document.querySelector('[data-testid="ai-desktop-sidebar"]')!.getBoundingClientRect();
+          const pageRect = document.querySelector('[data-pdf-page]')!.getBoundingClientRect();
+          return {
+            gapToRightPanel: rightPanel.left - nextRect.right,
+            gapToSheet: nextRect.left - pageRect.right,
+          };
+        });
+        expect(page1Geometry.gapToRightPanel).toBeGreaterThanOrEqual(26);
+        expect(page1Geometry.gapToSheet).toBeGreaterThanOrEqual(6);
+      }
+
       // 3. Verifica ricerca nel testo PDF e salto alla Pagina 2 (F-20)
       // Su desktop (>= 1024px) c'è il pulsante rapido Cerca nell'header; su mobile (Opzione A) la ricerca è integrata in Indice
-      const viewportWidth = page.viewportSize()?.width ?? 1280;
       if (viewportWidth >= 1024) {
         await page.getByRole('button', { name: 'Cerca nel documento' }).click();
       } else {
@@ -525,6 +597,42 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       await page.getByRole('button', { name: /Pagina 2/ }).click();
 
       await expect(page.getByLabel('Vai a pagina')).toHaveValue('2');
+
+      // Su desktop Pagina 2 (con pannello Indice sinistro aperto): verifica distanza della freccia '<' dal pannello sinistro + zoom desktop senza taglio a sinistra
+      if (viewportWidth >= 1024) {
+        const edgePrev = page.getByTestId('pdf-edge-prev');
+        await expect(edgePrev).toBeVisible();
+        const page2Geometry = await page.evaluate(() => {
+          const prevRect = document.querySelector('[data-testid="pdf-edge-prev"]')!.getBoundingClientRect();
+          const leftPanel = document.querySelector('[data-testid="reader-left-column"]')!.getBoundingClientRect();
+          const pageRect = document.querySelector('[data-pdf-page]')!.getBoundingClientRect();
+          return {
+            gapToLeftPanel: prevRect.left - leftPanel.right,
+            gapToSheet: pageRect.left - prevRect.right,
+          };
+        });
+        expect(page2Geometry.gapToLeftPanel).toBeGreaterThanOrEqual(26);
+        expect(page2Geometry.gapToSheet).toBeGreaterThanOrEqual(6);
+
+        // Zoom desktop 190%: anche con overflow orizzontale il bordo sinistro del foglio resta 100% raggiungibile a scrollLeft = 0!
+        const headerZoomIn = page.locator('header').getByRole('button', { name: 'Aumenta zoom' });
+        for (let i = 0; i < 6; i++) {
+          await headerZoomIn.click();
+        }
+        await expect
+          .poll(async () => {
+            return page.getByTestId('pdf-reader-viewport').evaluate((el) => el.scrollWidth - el.clientWidth);
+          })
+          .toBeGreaterThan(80);
+        const desktopZoomLeft = await page.getByTestId('pdf-reader-viewport').evaluate((el) => {
+          el.scrollLeft = 0;
+          const vRect = el.getBoundingClientRect();
+          const pRect = el.querySelector('[data-pdf-page]')!.getBoundingClientRect();
+          return { viewportLeft: vRect.left, pageLeft: pRect.left };
+        });
+        expect(desktopZoomLeft.pageLeft).toBeGreaterThanOrEqual(desktopZoomLeft.viewportLeft);
+      }
+
       expect(consoleErrors).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => rangeServer.close(() => resolve()));
@@ -850,6 +958,33 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       );
       const pcIframe = pcPage.frameLocator('[data-testid="ebook-sandbox-iframe"]');
       await expect(pcIframe.getByText(/Ripresa esatta sul PC/)).toBeVisible();
+
+      // Verifica che le frecce laterali EPUB su desktop stiano almeno a 28 px dai pannelli adiacenti e fuori dalla colonna di testo
+      await expect(pcPage.getByTestId('ebook-edge-prev')).toBeVisible();
+      await expect(pcPage.getByTestId('ebook-edge-next')).toBeVisible();
+      const epubArrowGeometry = await pcPage.evaluate(() => {
+        const prevRect = document.querySelector('[data-testid="ebook-edge-prev"]')!.getBoundingClientRect();
+        const nextRect = document.querySelector('[data-testid="ebook-edge-next"]')!.getBoundingClientRect();
+        const leftPanel = document.querySelector('[data-testid="reader-left-column"]')!.getBoundingClientRect();
+        const rightPanel = document.querySelector('[data-testid="ai-desktop-sidebar"]')!.getBoundingClientRect();
+        const iframe = document.querySelector<HTMLIFrameElement>('[data-testid="ebook-sandbox-iframe"]')!;
+        const iframeRect = iframe.getBoundingClientRect();
+        const pEl = iframe.contentDocument!.querySelector('#p-ripresa')!;
+        const textRect = pEl.getBoundingClientRect();
+        return {
+          gapToLeftPanel: prevRect.left - leftPanel.right,
+          gapToRightPanel: rightPanel.left - nextRect.right,
+          textLeftInWindow: iframeRect.left + textRect.left,
+          prevRight: prevRect.right,
+          textRightInWindow: iframeRect.left + textRect.right,
+          nextLeft: nextRect.left,
+        };
+      });
+      expect(epubArrowGeometry.gapToLeftPanel).toBeGreaterThanOrEqual(26);
+      expect(epubArrowGeometry.gapToRightPanel).toBeGreaterThanOrEqual(26);
+      expect(epubArrowGeometry.textLeftInWindow).toBeGreaterThanOrEqual(epubArrowGeometry.prevRight + 4);
+      expect(epubArrowGeometry.nextLeft).toBeGreaterThanOrEqual(epubArrowGeometry.textRightInWindow + 4);
+
       await assertTouchTargetsAndAxe(pcPage);
     } finally {
       await phoneContext.close();

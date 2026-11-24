@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -487,12 +488,27 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       ratio: number;
       originX: number;
       originY: number;
+      deltaX: number;
+      deltaY: number;
     } | null>(null);
+    const [zoomCommitTick, setZoomCommitTick] = useState(0);
+    const [primarySheetWidth, setPrimarySheetWidth] = useState(0);
+    const [containerMetrics, setContainerMetrics] = useState<{
+      offsetWidth: number;
+      clientWidth: number;
+    }>({ offsetWidth: 0, clientWidth: 0 });
+    const [swipeTransitionActive, setSwipeTransitionActive] = useState(false);
 
     const prevLayoutRef = useRef<ReaderLayout>(layout);
     const initialScrolledSyncedRef = useRef(false);
     const wheelCooldownUntilRef = useRef(0);
     const edgePauseTimeRef = useRef(0);
+    const pinchOriginRef = useRef<{ originX: number; originY: number }>({
+      originX: 0,
+      originY: 0,
+    });
+    const pinchSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const prevSwipeOffsetRef = useRef(0);
     const handDragRef = useRef<{
       active: boolean;
       startX: number;
@@ -501,11 +517,11 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       startScrollTop: number;
     }>({ active: false, startX: 0, startY: 0, startScrollLeft: 0, startScrollTop: 0 });
     const pendingFocalScrollRef = useRef<{
-      ratio: number;
+      pageNumber: number;
+      relX: number;
+      relY: number;
       viewportOffsetX: number;
       viewportOffsetY: number;
-      contentX: number;
-      contentY: number;
     } | null>(null);
 
     const docSourceKey = useMemo(() => signedUrl.split('?')[0] || signedUrl, [signedUrl]);
@@ -769,6 +785,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
           scrollPageIntoView(clamped, 'smooth');
         } else if (scrollContainerRef.current) {
           scrollContainerRef.current.scrollTop = 0;
+          scrollContainerRef.current.scrollLeft = 0;
         }
       },
       [numPages, layout, scrollPageIntoView]
@@ -782,6 +799,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
             requestAnimationFrame(() => scrollPageIntoView(next, 'smooth'));
           } else if (scrollContainerRef.current) {
             scrollContainerRef.current.scrollTop = 0;
+            scrollContainerRef.current.scrollLeft = 0;
           }
         }
         return next;
@@ -796,52 +814,124 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
             requestAnimationFrame(() => scrollPageIntoView(prev, 'smooth'));
           } else if (scrollContainerRef.current) {
             scrollContainerRef.current.scrollTop = 0;
+            scrollContainerRef.current.scrollLeft = 0;
           }
         }
         return prev;
       });
     }, [layout, scrollPageIntoView]);
 
+    // Ancora focale normalizzata sul foglio PDF (invariante sotto centramento, padding e trasformazione pinch)
+    const capturePageFocalAnchor = useCallback(
+      (focalX: number, focalY: number) => {
+        const container = scrollContainerRef.current;
+        if (!container) {
+          return;
+        }
+        const pageEl =
+          container.querySelector<HTMLElement>(`[data-pdf-page="${currentPage}"]`) ??
+          container.querySelector<HTMLElement>('[data-pdf-page]');
+        if (!pageEl) {
+          return;
+        }
+        const cRect = container.getBoundingClientRect();
+        const pRect = pageEl.getBoundingClientRect();
+        if (pRect.width <= 0 || pRect.height <= 0) {
+          return;
+        }
+        pendingFocalScrollRef.current = {
+          pageNumber: currentPage,
+          relX: Math.min(1, Math.max(0, (focalX - pRect.left) / pRect.width)),
+          relY: Math.min(1, Math.max(0, (focalY - pRect.top) / pRect.height)),
+          viewportOffsetX: focalX - cRect.left,
+          viewportOffsetY: focalY - cRect.top,
+        };
+      },
+      [currentPage]
+    );
+
     // Compensa scrollLeft/scrollTop dopo il commit dello zoom (pinch / doppio-tap / Ctrl+rotella)
     const scheduleFocalZoom = useCallback(
       (nextScale: number, focalX: number, focalY: number, source: 'pinch' | 'wheel' | 'double-tap') => {
         const clamped = Math.min(3.5, Math.max(0.5, Number(nextScale.toFixed(2))));
         const prevScale = zoomScaleRef.current;
-        const container = scrollContainerRef.current;
-        if (container && Math.abs(clamped - prevScale) > 0.005) {
-          const rect = container.getBoundingClientRect();
-          const viewportOffsetX = focalX - rect.left;
-          const viewportOffsetY = focalY - rect.top;
-          pendingFocalScrollRef.current = {
-            ratio: clamped / Math.max(0.1, prevScale),
-            viewportOffsetX,
-            viewportOffsetY,
-            contentX: container.scrollLeft + viewportOffsetX,
-            contentY: container.scrollTop + viewportOffsetY,
-          };
+        if (Math.abs(clamped - prevScale) > 0.005) {
+          capturePageFocalAnchor(focalX, focalY);
         }
         onZoomScaleChange?.(clamped, source);
       },
-      [onZoomScaleChange]
+      [capturePageFocalAnchor, onZoomScaleChange]
     );
 
-    const applyPendingFocalScroll = useCallback(() => {
+    // Applica lo scroll focale in modo sincrono prima del paint dopo commit del nuovo canvas (zero flash/rimbalzo)
+    useLayoutEffect(() => {
       const pending = pendingFocalScrollRef.current;
       const container = scrollContainerRef.current;
-      if (!pending || !container) {
+      if (!pending || !container || livePinch) {
+        return;
+      }
+      const pageEl =
+        container.querySelector<HTMLElement>(`[data-pdf-page="${pending.pageNumber}"]`) ??
+        container.querySelector<HTMLElement>('[data-pdf-page]');
+      if (!pageEl) {
+        pendingFocalScrollRef.current = null;
+        return;
+      }
+      const cRect = container.getBoundingClientRect();
+      const pRect = pageEl.getBoundingClientRect();
+      if (pRect.width <= 0 || pRect.height <= 0) {
         return;
       }
       pendingFocalScrollRef.current = null;
-      requestAnimationFrame(() => {
-        container.scrollLeft = Math.max(
-          0,
-          pending.contentX * pending.ratio - pending.viewportOffsetX
-        );
-        container.scrollTop = Math.max(
-          0,
-          pending.contentY * pending.ratio - pending.viewportOffsetY
-        );
-      });
+      const pageContentLeft = pRect.left - cRect.left + container.scrollLeft;
+      const pageContentTop = pRect.top - cRect.top + container.scrollTop;
+      const targetX = pageContentLeft + pending.relX * pRect.width - pending.viewportOffsetX;
+      const targetY = pageContentTop + pending.relY * pRect.height - pending.viewportOffsetY;
+      container.scrollLeft = Math.max(0, Math.round(targetX));
+      container.scrollTop = Math.max(0, Math.round(targetY));
+    }, [livePinch, zoomCommitTick]);
+
+    // Misura offsetWidth/clientWidth del viewport PDF (inclusa eventuale scrollbar verticale Windows) per posizionare le frecce desktop
+    const measureContainerMetrics = useCallback(() => {
+      const el = scrollContainerRef.current;
+      if (!el) {
+        return;
+      }
+      const offsetWidth = el.offsetWidth;
+      const clientWidth = el.clientWidth;
+      setContainerMetrics((prev) =>
+        prev.offsetWidth === offsetWidth && prev.clientWidth === clientWidth
+          ? prev
+          : { offsetWidth, clientWidth }
+      );
+    }, []);
+
+    useEffect(() => {
+      const el = scrollContainerRef.current;
+      if (!el) {
+        return;
+      }
+      measureContainerMetrics();
+      if (typeof ResizeObserver === 'undefined') {
+        window.addEventListener('resize', measureContainerMetrics);
+        return () => window.removeEventListener('resize', measureContainerMetrics);
+      }
+      const observer = new ResizeObserver(() => measureContainerMetrics());
+      observer.observe(el);
+      return () => observer.disconnect();
+    }, [measureContainerMetrics]);
+
+    useLayoutEffect(() => {
+      measureContainerMetrics();
+    }, [currentPage, fitMode, layout, measureContainerMetrics, primarySheetWidth, zoomScale]);
+
+    useEffect(() => {
+      return () => {
+        if (pinchSafetyTimerRef.current) {
+          clearTimeout(pinchSafetyTimerRef.current);
+          pinchSafetyTimerRef.current = null;
+        }
+      };
     }, []);
 
     // Gestione rotella mouse / trackpad: Ctrl/Cmd+rotella = zoom centrato; in paginated = cambio pagina stile Calibre
@@ -1020,10 +1110,19 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
     onContentReadyRef.current = onContentReady;
 
     const handleFirstPageRendered = useCallback(() => {
+      if (pinchSafetyTimerRef.current) {
+        clearTimeout(pinchSafetyTimerRef.current);
+        pinchSafetyTimerRef.current = null;
+      }
       setFirstPageRendered(true);
+      setLivePinch(null);
+      setZoomCommitTick((n) => n + 1);
       onContentReadyRef.current?.();
-      applyPendingFocalScroll();
-    }, [applyPendingFocalScroll]);
+    }, []);
+
+    const handlePrimarySheetLayout = useCallback((width: number) => {
+      setPrimarySheetWidth((prev) => (prev === width ? prev : width));
+    }, []);
 
     const hasActiveOverlayRef = useRef(hasActiveOverlay);
     hasActiveOverlayRef.current = hasActiveOverlay;
@@ -1077,12 +1176,18 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       return Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
     }, []);
 
+    const hasHorizontalOverflow = useCallback(() => {
+      const el = scrollContainerRef.current;
+      return Boolean(el && el.scrollWidth > el.clientWidth + 4);
+    }, []);
+
     // Motore unificato gesture mobile: pinch 2-stadi GPU, doppio-tap zoom, swipe pagina pulito, tap chrome
     const { swipeOffsetPx, isPinching, wasRecentTouch } = useReaderGestures({
       targetRef: scrollContainerRef,
       enabled: !snipMode,
       layout,
       isZoomed,
+      hasHorizontalOverflow,
       hasActiveOverlay,
       hasSelection: hasNativeSelection,
       onDismissOverlay: () => {
@@ -1098,25 +1203,78 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
             scheduleFocalZoom(targetScale, clientX, clientY, 'double-tap');
           }
         : undefined,
-      onPinchMove: onZoomScaleChange
-        ? ({ ratio, focalX, focalY }) => {
+      onPinchStart: onZoomScaleChange
+        ? ({ focalX, focalY }) => {
+            if (pinchSafetyTimerRef.current) {
+              clearTimeout(pinchSafetyTimerRef.current);
+              pinchSafetyTimerRef.current = null;
+            }
             const container = scrollContainerRef.current;
             const rect = container?.getBoundingClientRect();
-            const originX = rect ? focalX - rect.left + (container?.scrollLeft ?? 0) : focalX;
-            const originY = rect ? focalY - rect.top + (container?.scrollTop ?? 0) : focalY;
-            setLivePinch({ ratio, originX, originY });
+            pinchOriginRef.current = {
+              originX: rect ? focalX - rect.left + (container?.scrollLeft ?? 0) : focalX,
+              originY: rect ? focalY - rect.top + (container?.scrollTop ?? 0) : focalY,
+            };
+          }
+        : undefined,
+      onPinchMove: onZoomScaleChange
+        ? ({ ratio, deltaX, deltaY }) => {
+            const current = Math.max(0.1, zoomScaleRef.current);
+            const clampedRatio = Math.min(3.5 / current, Math.max(0.5 / current, ratio));
+            setLivePinch({
+              ratio: clampedRatio,
+              originX: pinchOriginRef.current.originX,
+              originY: pinchOriginRef.current.originY,
+              deltaX,
+              deltaY,
+            });
           }
         : undefined,
       onPinchEnd: onZoomScaleChange
-        ? ({ ratio, focalX, focalY }) => {
-            setLivePinch(null);
-            if (Math.abs(ratio - 1) >= 0.04) {
-              scheduleFocalZoom(zoomScaleRef.current * ratio, focalX, focalY, 'pinch');
+        ? ({ ratio, focalX, focalY, deltaX, deltaY }) => {
+            const current = Math.max(0.1, zoomScaleRef.current);
+            const nextScale = Math.min(3.5, Math.max(0.5, Number((current * ratio).toFixed(2))));
+            if (Math.abs(nextScale - current) < 0.02) {
+              setLivePinch(null);
+              return;
             }
+            capturePageFocalAnchor(focalX, focalY);
+            // Mantiene il preview GPU esattamente alla scala target finché pdf.js non committa il nuovo canvas (zero snap-back!)
+            setLivePinch({
+              ratio: nextScale / current,
+              originX: pinchOriginRef.current.originX,
+              originY: pinchOriginRef.current.originY,
+              deltaX,
+              deltaY,
+            });
+            if (pinchSafetyTimerRef.current) {
+              clearTimeout(pinchSafetyTimerRef.current);
+            }
+            pinchSafetyTimerRef.current = setTimeout(() => {
+              pinchSafetyTimerRef.current = null;
+              setLivePinch(null);
+              setZoomCommitTick((n) => n + 1);
+            }, 700);
+            onZoomScaleChange(nextScale, 'pinch');
           }
         : undefined,
       onTapHitTest: ({ clientX, clientY }) => hitTestHighlightAtPoint(clientX, clientY),
     });
+
+    // Attiva la transizione di ritorno elastico SOLO quando rientra uno swipe annullato (mai durante/dopo pinch!)
+    useEffect(() => {
+      const hadSwipe = prevSwipeOffsetRef.current !== 0;
+      prevSwipeOffsetRef.current = swipeOffsetPx;
+      if (swipeOffsetPx === 0 && hadSwipe && !livePinch) {
+        setSwipeTransitionActive(true);
+        const t = setTimeout(() => setSwipeTransitionActive(false), 160);
+        return () => clearTimeout(t);
+      }
+      if (swipeOffsetPx !== 0 || livePinch) {
+        setSwipeTransitionActive(false);
+      }
+      return undefined;
+    }, [livePinch, swipeOffsetPx]);
 
     const pointerDownRef = useRef<{
       x: number;
@@ -1264,10 +1422,24 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         : [];
 
     const stageTransform = livePinch
-      ? `scale(${livePinch.ratio})`
+      ? `translate3d(${livePinch.deltaX}px, ${livePinch.deltaY}px, 0) scale(${livePinch.ratio})`
       : swipeOffsetPx !== 0
         ? `translateX(${swipeOffsetPx}px)`
         : undefined;
+
+    // Posizionamento geometrico delle frecce desktop: almeno 28 px di aria dai pannelli laterali (+ scrollbar Windows),
+    // e ancorate a 16 px dal foglio PDF quando c'è scrivania libera ai lati (mai incollate al pannello adiacente!)
+    const scrollbarW = Math.max(0, containerMetrics.offsetWidth - containerMetrics.clientWidth);
+    const effectiveClientW = containerMetrics.clientWidth || containerMetrics.offsetWidth;
+    const idealSheetInset =
+      effectiveClientW > 0 && primarySheetWidth > 0
+        ? Math.round((effectiveClientW - primarySheetWidth) / 2 - 16 - 44)
+        : 28;
+    const edgePrevLeftPx =
+      effectiveClientW > 0
+        ? Math.max(28, Math.min(idealSheetInset, Math.max(28, effectiveClientW - 44 - 28)))
+        : 28;
+    const edgeNextRightPx = edgePrevLeftPx + scrollbarW;
 
     return (
       <div className="relative w-full h-full flex-grow min-h-0 flex flex-col overflow-hidden group/pdf">
@@ -1285,7 +1457,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
           onMouseLeave={stopHandDrag}
           onClick={handleSurfaceClick}
           onDoubleClick={cancelPendingSingleClick}
-          className={`w-full h-full flex-grow overflow-auto overscroll-contain flex flex-col items-center py-2.5 px-1.5 sidebar:py-4 sidebar:px-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink ${
+          className={`block w-full h-full flex-grow min-h-0 overflow-auto overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-ink ${
             effectiveHandMode
               ? isHandDragging
                 ? 'cursor-grabbing select-none'
@@ -1297,15 +1469,16 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
             touchAction: isPinching || snipMode ? 'none' : 'pan-x pan-y',
           }}
         >
+          {/* w-max + min-w-full dentro blocco overflow-auto: centra quando entra nel viewport e NON taglia MAI il bordo sinistro a zoom > 100%! */}
           <div
-            className="flex flex-col items-center gap-4 will-change-transform"
+            data-testid="pdf-reader-stage"
+            className="w-max min-w-full min-h-full box-border flex flex-col items-center gap-4 py-2.5 px-1.5 sidebar:py-4 sidebar:px-4 will-change-transform"
             style={{
               transform: stageTransform,
               transformOrigin: livePinch
                 ? `${livePinch.originX}px ${livePinch.originY}px`
-                : '50% 50%',
-              transition:
-                livePinch || swipeOffsetPx !== 0 ? 'none' : 'transform 140ms ease-out',
+                : '0 0',
+              transition: swipeTransitionActive ? 'transform 140ms ease-out' : 'none',
             }}
           >
             {layout === 'paginated' && numPages > 0 ? (
@@ -1322,6 +1495,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                 containerRef={scrollContainerRef}
                 pageHighlights={highlightsByPage.get(currentPage) ?? EMPTY_HIGHLIGHTS}
                 onFirstRendered={handleFirstPageRendered}
+                onLayoutMetrics={handlePrimarySheetLayout}
                 onSelectionCapture={onSelectionCapture}
                 onSelectionClear={onSelectionClear}
                 onHighlightClick={onHighlightClick}
@@ -1343,6 +1517,9 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                   onFirstRendered={
                     pageNumber === currentPage ? handleFirstPageRendered : undefined
                   }
+                  onLayoutMetrics={
+                    pageNumber === currentPage ? handlePrimarySheetLayout : undefined
+                  }
                   onSelectionCapture={onSelectionCapture}
                   onSelectionClear={onSelectionClear}
                   onHighlightClick={onHighlightClick}
@@ -1352,7 +1529,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
           </div>
         </div>
 
-        {/* Frecce laterali discrete su desktop in modalità Impaginato (sostituiscono i bordi ciechi 10%!) */}
+        {/* Frecce laterali discrete su desktop in modalità Impaginato: ancorate al foglio e sempre ben distanziate dai pannelli laterali */}
         {layout === 'paginated' && numPages > 1 && !snipMode && (
           <>
             {currentPage > 1 && (
@@ -1361,7 +1538,8 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                 data-testid="pdf-edge-prev"
                 aria-label={prevPageAria}
                 onClick={prevPage}
-                className="hidden sidebar:inline-flex items-center justify-center min-w-touch min-h-touch w-11 h-11 rounded-full border border-border bg-surface/85 text-text shadow-raised cursor-pointer absolute left-3 top-1/2 -translate-y-1/2 z-10 opacity-35 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                style={{ left: `${edgePrevLeftPx}px` }}
+                className="hidden sidebar:inline-flex items-center justify-center min-w-touch min-h-touch w-11 h-11 rounded-full border border-border bg-surface/90 backdrop-blur-sm text-text shadow-raised cursor-pointer absolute top-1/2 -translate-y-1/2 z-10 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
               >
                 <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -1372,7 +1550,8 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                 data-testid="pdf-edge-next"
                 aria-label={nextPageAria}
                 onClick={nextPage}
-                className="hidden sidebar:inline-flex items-center justify-center min-w-touch min-h-touch w-11 h-11 rounded-full border border-border bg-surface/85 text-text shadow-raised cursor-pointer absolute right-3 top-1/2 -translate-y-1/2 z-10 opacity-35 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                style={{ right: `${edgeNextRightPx}px` }}
+                className="hidden sidebar:inline-flex items-center justify-center min-w-touch min-h-touch w-11 h-11 rounded-full border border-border bg-surface/90 backdrop-blur-sm text-text shadow-raised cursor-pointer absolute top-1/2 -translate-y-1/2 z-10 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
               >
                 <ChevronRight size={22} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -1407,6 +1586,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
   containerRef,
   pageHighlights,
   onFirstRendered,
+  onLayoutMetrics,
   onSelectionCapture,
   onSelectionClear,
   onHighlightClick,
@@ -1422,6 +1602,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
   containerRef: React.RefObject<HTMLDivElement | null>;
   pageHighlights: HighlightItem[];
   onFirstRendered?: () => void;
+  onLayoutMetrics?: (width: number, height: number) => void;
   onSelectionCapture?: (selection: {
     quote: string;
     locator: PdfHighlightLocator;
@@ -1438,10 +1619,12 @@ const PdfPageSurface = memo(function PdfPageSurface({
 
   const [inView, setInView] = useState(false);
   const [containerBox, setContainerBox] = useState<{ width: number; height: number }>(() => {
-    const padX = typeof window !== 'undefined' && window.innerWidth < 1024 ? 12 : 32;
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+    const padX = isDesktop ? 32 : 12;
+    const padY = isDesktop ? 36 : 24;
     const w = containerRef.current?.clientWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 800);
     const h = containerRef.current?.clientHeight ?? (typeof window !== 'undefined' ? window.innerHeight - 140 : 640);
-    return { width: Math.max(260, w - padX), height: Math.max(240, h - 24) };
+    return { width: Math.max(260, w - padX), height: Math.max(240, h - padY) };
   });
   const [cssSize, setCssSize] = useState<{ width: number; height: number }>({
     width: 0,
@@ -1460,9 +1643,11 @@ const PdfPageSurface = memo(function PdfPageSurface({
       return;
     }
     const readBox = () => {
-      const padX = typeof window !== 'undefined' && window.innerWidth < 1024 ? 12 : 32;
+      const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+      const padX = isDesktop ? 32 : 12;
+      const padY = isDesktop ? 36 : 24;
       const nextW = Math.max(260, Math.floor(el.clientWidth) - padX);
-      const nextH = Math.max(240, Math.floor(el.clientHeight) - 24);
+      const nextH = Math.max(240, Math.floor(el.clientHeight) - padY);
       setContainerBox((prev) =>
         Math.abs(prev.width - nextW) >= 4 || Math.abs(prev.height - nextH) >= 8
           ? { width: nextW, height: nextH }
@@ -1484,9 +1669,11 @@ const PdfPageSurface = memo(function PdfPageSurface({
         clearTimeout(resizeTimer);
       }
       resizeTimer = setTimeout(() => {
-        const padX = typeof window !== 'undefined' && window.innerWidth < 1024 ? 12 : 32;
+        const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+        const padX = isDesktop ? 32 : 12;
+        const padY = isDesktop ? 36 : 24;
         const nextW = Math.max(260, Math.floor(rect.width) - padX);
-        const nextH = Math.max(240, Math.floor(rect.height) - 24);
+        const nextH = Math.max(240, Math.floor(rect.height) - padY);
         setContainerBox((prev) =>
           Math.abs(prev.width - nextW) >= 4 || Math.abs(prev.height - nextH) >= 8
             ? { width: nextW, height: nextH }
@@ -1543,12 +1730,14 @@ const PdfPageSurface = memo(function PdfPageSurface({
         if (cancelled) {
           return;
         }
-        const padX = typeof window !== 'undefined' && window.innerWidth < 1024 ? 12 : 32;
+        const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+        const padX = isDesktop ? 32 : 12;
+        const padY = isDesktop ? 36 : 24;
         const liveW = containerRef.current?.clientWidth
           ? Math.max(260, containerRef.current.clientWidth - padX)
           : containerBox.width;
         const liveH = containerRef.current?.clientHeight
-          ? Math.max(240, containerRef.current.clientHeight - 24)
+          ? Math.max(240, containerRef.current.clientHeight - padY)
           : containerBox.height;
 
         const unscaledViewport = page.getViewport({ scale: 1 });
@@ -1592,6 +1781,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
             setCssSize((prev) =>
               prev.width === cssW && prev.height === cssH ? prev : { width: cssW, height: cssH }
             );
+            onLayoutMetrics?.(cssW, cssH);
             onFirstRendered?.();
           }
         } else {
@@ -1602,6 +1792,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
           setCssSize((prev) =>
             prev.width === cssW && prev.height === cssH ? prev : { width: cssW, height: cssH }
           );
+          onLayoutMetrics?.(cssW, cssH);
           if (visibleCtx) {
             renderTask = page.render({ canvasContext: visibleCtx, viewport: renderViewport });
             await renderTask.promise;
@@ -1687,6 +1878,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
     containerBox.height,
     containerRef,
     onFirstRendered,
+    onLayoutMetrics,
   ]);
 
   // F-31: ricostruisce le coordinate delle sottolineature dal W3C TextQuoteSelector a ogni zoom/apertura

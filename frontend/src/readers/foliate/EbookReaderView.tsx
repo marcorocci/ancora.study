@@ -97,6 +97,26 @@ const MARGIN_PX = {
   wide: 52,
 } as const;
 
+/**
+ * Su desktop in modalità Impaginato lascia una corsia pulita ai bordi per le frecce laterali
+ * (>= 28 px dai pannelli laterali + 44 px freccia + aria dal testo) e limita la colonna leggibile a max 720 px.
+ */
+function computeEffectiveHorizontalPad(
+  margin: ReaderPrefs['margin'],
+  layout: ReaderPrefs['layout'],
+  viewportW: number
+): number {
+  const base = MARGIN_PX[margin];
+  const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+  if (!isDesktop || layout !== 'paginated' || viewportW < 460) {
+    return base;
+  }
+  const desktopMinPad = 72 + (margin === 'narrow' ? 8 : margin === 'medium' ? 16 : 36);
+  const maxReadableCol = 720;
+  const centeredPad = viewportW > maxReadableCol ? Math.floor((viewportW - maxReadableCol) / 2) : 0;
+  return Math.max(desktopMinPad, centeredPad);
+}
+
 export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProps>(
   function EbookReaderView(
     {
@@ -150,6 +170,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     const [loadError, setLoadError] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
     const [iframeDocNode, setIframeDocNode] = useState<Document | null>(null);
+    const [edgeArrowInsetPx, setEdgeArrowInsetPx] = useState(28);
 
     const toWindowAnchorRect = useCallback((r: DOMRect): SelectionAnchorRect => {
       const iframeRect = iframeRef.current?.getBoundingClientRect();
@@ -259,7 +280,11 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
             const container = viewportRef.current;
             const mainEl = doc.querySelector('main');
             if (container && mainEl) {
-              const pad = MARGIN_PX[prefs.margin];
+              const pad = computeEffectiveHorizontalPad(
+                prefs.margin,
+                prefs.layout,
+                container.clientWidth
+              );
               const colWidth = Math.max(220, container.clientWidth - pad * 2);
               const step = colWidth + pad * 2;
               const rangeRect = resolved.range.getBoundingClientRect();
@@ -284,7 +309,11 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
             const container = viewportRef.current;
             const mainEl = doc.querySelector('main');
             if (container && mainEl) {
-              const pad = MARGIN_PX[prefs.margin];
+              const pad = computeEffectiveHorizontalPad(
+                prefs.margin,
+                prefs.layout,
+                container.clientWidth
+              );
               const colWidth = Math.max(220, container.clientWidth - pad * 2);
               const step = colWidth + pad * 2;
               const elRect = targetEl.getBoundingClientRect();
@@ -310,10 +339,12 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         }
 
         const palette = THEME_PALETTES[prefs.theme];
-        const pad = MARGIN_PX[prefs.margin];
         const viewportW = Math.max(280, container.clientWidth);
         const viewportH = Math.max(240, container.clientHeight);
+        const pad = computeEffectiveHorizontalPad(prefs.margin, prefs.layout, viewportW);
         const colWidth = Math.max(220, viewportW - pad * 2);
+        const nextArrowInset = Math.max(28, pad - 16 - 44);
+        setEdgeArrowInsetPx((prev) => (prev === nextArrowInset ? prev : nextArrowInset));
 
         const rootStyle = doc.documentElement.style;
         rootStyle.setProperty('--ebook-bg', palette.bg);
@@ -568,8 +599,17 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     }, [ready, highlights, pageInSection, sectionIndex, paintChapterHighlights]);
 
     useEffect(() => {
+      const container = viewportRef.current;
       const handleResize = () => applyStylesAndMeasure(false);
       window.addEventListener('resize', handleResize);
+      if (container && typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(handleResize);
+        observer.observe(container);
+        return () => {
+          observer.disconnect();
+          window.removeEventListener('resize', handleResize);
+        };
+      }
       return () => window.removeEventListener('resize', handleResize);
     }, [applyStylesAndMeasure]);
 
@@ -580,7 +620,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       const container = viewportRef.current;
       const doc = iframeRef.current?.contentDocument;
       if (prefs.layout === 'paginated' && container && doc) {
-        const pad = MARGIN_PX[prefs.margin];
+        const pad = computeEffectiveHorizontalPad(prefs.margin, prefs.layout, container.clientWidth);
         const colWidth = Math.max(220, container.clientWidth - pad * 2);
         const step = colWidth + pad * 2;
         const mainEl = doc.querySelector('main');
@@ -1015,7 +1055,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           }}
         />
 
-        {/* Frecce laterali discrete su desktop in modalità Impaginato */}
+        {/* Frecce laterali discrete su desktop in modalità Impaginato: almeno 28 px dai pannelli laterali e fuori dal testo */}
         {prefs.layout === 'paginated' && (
           <>
             {hasPrev && (
@@ -1024,7 +1064,8 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
                 data-testid="ebook-edge-prev"
                 aria-label={prevPageAria}
                 onClick={prevPage}
-                className="hidden sidebar:inline-flex items-center justify-center min-w-touch min-h-touch w-11 h-11 rounded-full border border-border bg-surface/85 text-text shadow-raised cursor-pointer absolute left-3 top-1/2 -translate-y-1/2 z-10 opacity-35 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                style={{ left: `${edgeArrowInsetPx}px` }}
+                className="hidden sidebar:inline-flex items-center justify-center min-w-touch min-h-touch w-11 h-11 rounded-full border border-border bg-surface/90 backdrop-blur-sm text-text shadow-raised cursor-pointer absolute top-1/2 -translate-y-1/2 z-10 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
               >
                 <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -1035,7 +1076,8 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
                 data-testid="ebook-edge-next"
                 aria-label={nextPageAria}
                 onClick={nextPage}
-                className="hidden sidebar:inline-flex items-center justify-center min-w-touch min-h-touch w-11 h-11 rounded-full border border-border bg-surface/85 text-text shadow-raised cursor-pointer absolute right-3 top-1/2 -translate-y-1/2 z-10 opacity-35 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                style={{ right: `${edgeArrowInsetPx}px` }}
+                className="hidden sidebar:inline-flex items-center justify-center min-w-touch min-h-touch w-11 h-11 rounded-full border border-border bg-surface/90 backdrop-blur-sm text-text shadow-raised cursor-pointer absolute top-1/2 -translate-y-1/2 z-10 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
               >
                 <ChevronRight size={22} strokeWidth={2} aria-hidden="true" />
               </button>
