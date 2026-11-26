@@ -397,6 +397,36 @@ class ProAiBudgetAndCoexistenceIntegrationTest {
     }
 
     @Test
+    void sseStreamsCommitSecurityHeadersOnRequestThreadWithoutConcurrentHeaderWrites() throws Exception {
+        AuthSession pro = createAndLogin("pro-sse-headers@esempio.it");
+        entitlementService.grantAdminPlan(pro.userId(), null, "sse headers");
+        DocumentEntity book = createDoc(pro.userId(), "Termodinamica", "ebook", "Testo");
+        stubMasterStream("Primo ", "secondo.", 30, 8);
+
+        // Ripetuto per esporre la race tra HeaderWriterFilter (thread richiesta) e il thread SSE
+        for (int i = 0; i < 30; i++) {
+            MvcResult init = mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/ai/actions"), pro)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "documentId", book.getId(), "action", "explain", "selection", "entropia " + i))))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+            assertThat(init.getResponse().getContentType()).startsWith(MediaType.TEXT_EVENT_STREAM_VALUE);
+            assertThat(init.getResponse().getHeader("Content-Security-Policy")).contains("default-src 'self'");
+            assertThat(init.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+            assertThat(init.getResponse().getHeader("Cache-Control")).isEqualTo("no-cache, no-transform");
+            assertThat(init.getResponse().getHeaders("Cache-Control")).hasSize(1);
+
+            String sse = mockMvc.perform(asyncDispatch(init))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            assertThat(sse).contains("event:meta").contains("secondo.").contains("event:done");
+        }
+        assertThat(count("SELECT COUNT(*) FROM ai_requests WHERE user_id = ?", pro.userId())).isEqualTo(30);
+        assertThat(count("SELECT COUNT(*) FROM pro_ai_reservations WHERE user_id = ? AND status = 'open'", pro.userId())).isZero();
+    }
+
+    @Test
     void transcriptionReservationsBudgetAndOrphanCleanup() {
         UUID userId = createUserOnly("pro-cleanup@esempio.it");
         entitlementService.grantAdminPlan(userId, null, "cleanup");

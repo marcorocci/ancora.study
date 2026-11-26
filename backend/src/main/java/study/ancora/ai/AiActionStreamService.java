@@ -280,6 +280,8 @@ public class AiActionStreamService {
         boolean multiSourceFlag = projectMultiSource;
 
         submitStreamTask(resolved, () -> {
+            // Una sola riga ai_requests per richiesta: evita il doppio insert se l'invio di "done" fallisce
+            AtomicBoolean recorded = new AtomicBoolean(false);
             int inTokens = 0;
             int outTokens = 0;
             try {
@@ -300,8 +302,8 @@ public class AiActionStreamService {
                     List<String> summaries = new ArrayList<>(slices.size());
                     for (int idx = 0; idx < slices.size(); idx++) {
                         if (aborted.get()) {
-                            keyService.recordRequest(
-                                    reqId, userId, recordedDocId, action,
+                            recordOnce(
+                                    recorded, reqId, userId, recordedDocId, action,
                                     resolved,
                                     inTokens, outTokens, null, "stopped"
                             );
@@ -377,8 +379,8 @@ public class AiActionStreamService {
                 outTokens += outcome.outputTokens();
 
                 if (!outcome.stopped() && !aborted.get() && emittedChars.get() == 0) {
-                    keyService.recordRequest(
-                            reqId, userId, recordedDocId, action,
+                    recordOnce(
+                            recorded, reqId, userId, recordedDocId, action,
                             resolved,
                             inTokens, outTokens, null, "failed"
                     );
@@ -392,8 +394,8 @@ public class AiActionStreamService {
 
                 String status = (outcome.stopped() || aborted.get()) ? "stopped" : "succeeded";
 
-                keyService.recordRequest(
-                        reqId, userId, recordedDocId, action,
+                recordOnce(
+                        recorded, reqId, userId, recordedDocId, action,
                         resolved,
                         inTokens, outTokens, null, status
                 );
@@ -403,22 +405,22 @@ public class AiActionStreamService {
                     emitter.complete();
                 }
             } catch (AiStreamCancelledException stopEx) {
-                keyService.recordRequest(
-                        reqId, userId, recordedDocId, action,
+                recordOnce(
+                        recorded, reqId, userId, recordedDocId, action,
                         resolved,
                         inTokens, outTokens, null, "stopped"
                 );
                 finishEmitter(emitter);
             } catch (ApiProblemException apiEx) {
-                keyService.recordRequest(
-                        reqId, userId, recordedDocId, action,
+                recordOnce(
+                        recorded, reqId, userId, recordedDocId, action,
                         resolved,
                         inTokens, outTokens, null, "failed"
                 );
                 sendErrorEvent(emitter, apiEx.getCode(), LogSanitizer.sanitizeText(apiEx.getMessage()));
             } catch (Exception ex) {
-                keyService.recordRequest(
-                        reqId, userId, recordedDocId, action,
+                recordOnce(
+                        recorded, reqId, userId, recordedDocId, action,
                         resolved,
                         inTokens, outTokens, null, "failed"
                 );
@@ -428,6 +430,29 @@ public class AiActionStreamService {
         });
 
         return emitter;
+    }
+
+    /**
+     * Registra la richiesta (e chiude l'eventuale prenotazione Pro) al massimo una volta:
+     * se dopo la registrazione l'invio dell'evento finale fallisce, il ramo d'errore non
+     * tenta un secondo insert con lo stesso id (violazione di chiave primaria).
+     */
+    private void recordOnce(
+            AtomicBoolean recorded,
+            UUID reqId,
+            UUID userId,
+            UUID documentId,
+            String action,
+            AiKeyAndUsageService.ResolvedKey resolved,
+            int inputTokens,
+            int outputTokens,
+            Integer audioSeconds,
+            String status
+    ) {
+        if (recorded.compareAndSet(false, true)) {
+            keyService.recordRequest(reqId, userId, documentId, action, resolved,
+                    inputTokens, outputTokens, audioSeconds, status);
+        }
     }
 
     private void submitStreamTask(AiKeyAndUsageService.ResolvedKey resolved, Runnable task) {

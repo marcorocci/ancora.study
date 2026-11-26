@@ -4,6 +4,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 
+/** Pausa tra due tocchi distinti, oltre la finestra del doppio click dei browser (~500 ms). */
+const DOUBLE_CLICK_INTERVAL_MS = 650;
+
 /**
  * Costruisce un PDF 1.7 valido a 2 pagine di esattamente 200 MiB (209.715.200 byte) in memoria virtuale (0 byte su disco).
  * Gli oggetti di catalogo, indice (Outlines) e testo delle Pagine 1 e 2 risiedono nei primi ~1,2 KB,
@@ -928,6 +931,10 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       const centerY = iframeBox!.y + iframeBox!.height / 2;
       await phonePage.mouse.click(centerX, centerY);
       await expect(phonePage.getByRole('link', { name: 'Torna alla libreria' })).toBeHidden();
+      // Due click entro la finestra del doppio click (~500 ms) diventano un dblclick su WebKit, che il
+      // lettore tratta di proposito come doppio tocco (selezione parola) annullando il cambio barre.
+      // Si simula quindi un secondo tocco distinto, come farebbe un utente reale.
+      await phonePage.waitForTimeout(DOUBLE_CLICK_INTERVAL_MS);
       await phonePage.mouse.click(centerX, centerY);
       await expect(phonePage.getByRole('link', { name: 'Torna alla libreria' })).toBeVisible();
 
