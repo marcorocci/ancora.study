@@ -2,11 +2,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   BookOpen,
+  CheckCircle2,
   ChevronLeft,
   Download,
   FileDown,
   Loader2,
   Pencil,
+  RefreshCw,
+  ScanText,
   Trash2,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
@@ -32,10 +35,14 @@ import {
   fetchDocument,
   fetchTags,
   LIBRARY_QUERY_KEY,
+  OCR_LANGUAGE_CODES,
+  type OcrLanguageCode,
   patchDocument,
+  requestDocumentOcr,
   TAGS_QUERY_KEY,
 } from '../lib/libraryApi';
 import {
+  buildAnkiExportUrl,
   type CardItem,
   formatCardDueBadge,
   STUDY_STATS_QUERY_KEY,
@@ -56,6 +63,7 @@ export function DocumentDetailPage() {
   const langSelectId = useId();
   const quickTagInputId = useId();
   const freeNoteInputId = useId();
+  const ocrLangSelectId = useId();
 
   const initialTabParam = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState<DetailTab>(
@@ -66,6 +74,9 @@ export function DocumentDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [ocrLang, setOcrLang] = useState<OcrLanguageCode>('ita+eng');
+  const [ocrActionError, setOcrActionError] = useState<string | null>(null);
+  const [ocrRerunOpen, setOcrRerunOpen] = useState(false);
 
   const [editTitle, setEditTitle] = useState('');
   const [editAuthor, setEditAuthor] = useState('');
@@ -118,7 +129,13 @@ export function DocumentDetailPage() {
     enabled: Boolean(id),
     refetchInterval: (query) => {
       const st = query.state.data?.status;
-      return st === 'uploaded' || st === 'processing' ? 2000 : false;
+      const ocrSt = query.state.data?.ocrStatus;
+      return st === 'uploaded' ||
+        st === 'processing' ||
+        ocrSt === 'queued' ||
+        ocrSt === 'processing'
+        ? 2500
+        : false;
     },
   });
 
@@ -137,8 +154,27 @@ export function DocumentDetailPage() {
         doc.language === 'it' || doc.language === 'en' ? doc.language : 'other';
       setEditLanguage(normalized);
       setDraftTagIds(doc.tags.map((tg) => tg.id));
+      if (
+        doc.ocrLanguage &&
+        (OCR_LANGUAGE_CODES as readonly string[]).includes(doc.ocrLanguage)
+      ) {
+        setOcrLang(doc.ocrLanguage as OcrLanguageCode);
+      }
     }
   }, [doc]);
+
+  const ocrMut = useMutation({
+    mutationFn: (force: boolean) => requestDocumentOcr(id, { language: ocrLang, force }),
+    onSuccess: (updated) => {
+      setOcrActionError(null);
+      setOcrRerunOpen(false);
+      queryClient.setQueryData(['document', id], updated);
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+    },
+    onError: (err) => {
+      setOcrActionError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    },
+  });
 
   const patchMut = useMutation({
     mutationFn: () =>
@@ -347,6 +383,194 @@ export function DocumentDetailPage() {
             <strong className="font-semibold">{t('documentDetail.failedBannerTitle')}</strong>
             <span>{doc.error}</span>
           </div>
+        </div>
+      )}
+
+      {/* Stato e controllo OCR per PDF scansionati (Fase 12, ADR 0004) */}
+      {isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'recommended' && (
+        <section
+          aria-label={t('ocr.languageLabel')}
+          data-testid="doc-ocr-recommended-banner"
+          className="flex flex-col gap-3 p-4 rounded-lg bg-surface border border-border-strong"
+        >
+          <div className="flex items-start gap-3">
+            <ScanText size={20} strokeWidth={2} className="text-ink shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="flex flex-col gap-1 min-w-0">
+              <strong className="text-base-sm font-semibold text-text">
+                {t('ocr.recommendedTitle', {
+                  pages: String(Math.max(1, doc.ocrPagesMissingText ?? 1)),
+                })}
+              </strong>
+              <p className="m-0 text-sm text-text-muted leading-snug">
+                {t('ocr.recommendedDescription')}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label htmlFor={ocrLangSelectId} className="sr-only">
+              {t('ocr.languageLabel')}
+            </label>
+            <select
+              id={ocrLangSelectId}
+              data-testid="doc-ocr-language-select"
+              value={ocrLang}
+              onChange={(e) => setOcrLang(e.target.value as OcrLanguageCode)}
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
+            >
+              {OCR_LANGUAGE_CODES.map((code) => (
+                <option key={code} value={code}>
+                  {t(`ocr.languages.${code}`)}
+                </option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="doc-ocr-start-btn"
+              disabled={ocrMut.isPending}
+              onClick={() => ocrMut.mutate(false)}
+            >
+              <ScanText size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{ocrMut.isPending ? t('ocr.startingButton') : t('ocr.startButton')}</span>
+            </Button>
+          </div>
+          {ocrActionError && (
+            <p role="alert" className="m-0 text-sm text-danger">
+              {ocrActionError}
+            </p>
+          )}
+        </section>
+      )}
+
+      {isReady &&
+        doc.renderKind === 'pdf' &&
+        (doc.ocrStatus === 'queued' || doc.ocrStatus === 'processing') && (
+          <div
+            role="status"
+            data-testid="doc-ocr-running-banner"
+            className="flex items-start gap-3 p-3.5 rounded-lg bg-surface-muted border border-border text-base-sm text-text"
+          >
+            <Loader2
+              size={18}
+              strokeWidth={2}
+              className="text-ink animate-spin shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div className="flex flex-col gap-0.5">
+              <strong className="font-semibold">
+                {doc.ocrStatus === 'processing'
+                  ? t('ocr.processingTitle')
+                  : t('ocr.queuedTitle')}
+              </strong>
+              <span className="text-sm text-text-muted">{t('ocr.runningDescription')}</span>
+            </div>
+          </div>
+        )}
+
+      {isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'failed' && (
+        <div
+          role="alert"
+          data-testid="doc-ocr-failed-banner"
+          className="flex flex-col gap-3 p-4 rounded-lg bg-surface border border-danger text-base-sm"
+        >
+          <div className="flex items-start gap-3 text-danger">
+            <AlertTriangle size={20} strokeWidth={2} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="flex flex-col gap-1">
+              <strong className="font-semibold">{t('ocr.failedTitle')}</strong>
+              <span className="text-text">{doc.ocrError}</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label htmlFor={ocrLangSelectId} className="sr-only">
+              {t('ocr.languageLabel')}
+            </label>
+            <select
+              id={ocrLangSelectId}
+              data-testid="doc-ocr-language-select"
+              value={ocrLang}
+              onChange={(e) => setOcrLang(e.target.value as OcrLanguageCode)}
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
+            >
+              {OCR_LANGUAGE_CODES.map((code) => (
+                <option key={code} value={code}>
+                  {t(`ocr.languages.${code}`)}
+                </option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="doc-ocr-retry-btn"
+              disabled={ocrMut.isPending}
+              onClick={() => ocrMut.mutate(false)}
+            >
+              <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('ocr.retryButton')}</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'ready' && (
+        <div
+          data-testid="doc-ocr-ready-banner"
+          className="flex flex-col gap-2.5 p-3 rounded-lg bg-surface-muted border border-border"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-sm font-medium text-text">
+              <CheckCircle2 size={16} strokeWidth={2} className="text-success shrink-0" aria-hidden="true" />
+              <span>
+                {t('ocr.readyBadge', {
+                  lang: doc.ocrLanguage
+                    ? t(`ocr.languages.${doc.ocrLanguage}`)
+                    : t('ocr.languages.ita+eng'),
+                })}
+              </span>
+            </span>
+            <button
+              type="button"
+              data-testid="doc-ocr-rerun-toggle"
+              onClick={() => setOcrRerunOpen((v) => !v)}
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm font-medium text-text hover:bg-surface-muted cursor-pointer"
+            >
+              {t('ocr.rerunButton')}
+            </button>
+          </div>
+          {ocrRerunOpen && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-divider">
+              <label htmlFor={ocrLangSelectId} className="sr-only">
+                {t('ocr.languageLabel')}
+              </label>
+              <select
+                id={ocrLangSelectId}
+                data-testid="doc-ocr-language-select"
+                value={ocrLang}
+                onChange={(e) => setOcrLang(e.target.value as OcrLanguageCode)}
+                className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
+              >
+                {OCR_LANGUAGE_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {t(`ocr.languages.${code}`)}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="doc-ocr-force-btn"
+                disabled={ocrMut.isPending}
+                onClick={() => ocrMut.mutate(true)}
+              >
+                <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
+                <span>{ocrMut.isPending ? t('ocr.startingButton') : t('ocr.rerunButton')}</span>
+              </Button>
+            </div>
+          )}
+          {ocrActionError && (
+            <p role="alert" className="m-0 text-sm text-danger">
+              {ocrActionError}
+            </p>
+          )}
         </div>
       )}
 
@@ -574,6 +798,36 @@ export function DocumentDetailPage() {
 
       {activeTab === 'cards' && (
         <div role="tabpanel" className="flex flex-col gap-2.5">
+          {cards.length > 0 && (
+            <div
+              data-testid="doc-cards-anki-export"
+              className="p-3 rounded-lg bg-surface-muted border border-border flex flex-wrap items-center justify-between gap-2.5"
+            >
+              <span className="text-sm font-medium text-text">
+                {t('ankiExport.scopeDocument', { count: String(cards.length) })}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={buildAnkiExportUrl({ format: 'apkg', documentId: doc.id })}
+                  download
+                  data-testid="doc-export-anki-apkg"
+                  className="min-h-touch px-3 rounded-lg bg-ink-solid text-on-ink no-underline text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-ink-hover transition-colors"
+                >
+                  <Download size={15} strokeWidth={2} aria-hidden="true" />
+                  <span>{t('ankiExport.downloadApkg')}</span>
+                </a>
+                <a
+                  href={buildAnkiExportUrl({ format: 'tsv', documentId: doc.id })}
+                  download
+                  data-testid="doc-export-anki-tsv"
+                  className="min-h-touch px-3 rounded-lg bg-surface text-text border border-border-strong no-underline text-sm font-medium inline-flex items-center gap-1.5 hover:bg-surface-muted transition-colors"
+                >
+                  <Download size={15} strokeWidth={2} aria-hidden="true" />
+                  <span>{t('ankiExport.downloadTsv')}</span>
+                </a>
+              </div>
+            </div>
+          )}
           {cards.length === 0 ? (
             <div className="p-5 rounded-lg bg-surface border border-border text-base-sm text-text-muted">
               {t('documentDetail.tabs.emptyCards')}
@@ -589,7 +843,7 @@ export function DocumentDetailPage() {
                 >
                   <Link
                     to={`/review?document=${encodeURIComponent(doc.id)}`}
-                    className="flex-grow min-w-0 flex items-center gap-3 no-underline text-text hover:underline"
+                    className="min-h-touch flex-grow min-w-0 flex items-center gap-3 no-underline text-text hover:underline"
                   >
                     <span className="flex-grow text-base-sm leading-snug">{card.front}</span>
                     <span

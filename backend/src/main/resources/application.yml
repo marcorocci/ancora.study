@@ -131,6 +131,13 @@ ancora:
     upload-url-ttl: ${UPLOAD_URL_TTL:15m}
     process-timeout: ${WORKER_PROCESS_TIMEOUT:5m}
     worker-poll-delay-ms: ${WORKER_POLL_DELAY_MS:2000}
+    ocr-auto-enqueue: ${OCR_AUTO_ENQUEUE:true}
+    ocr-auto-max-pages: ${OCR_AUTO_MAX_PAGES:80}
+    ocr-max-pages: ${OCR_MAX_PAGES:600}
+    max-parallel-ocr: ${MAX_PARALLEL_OCR:1}
+    ocr-jobs-per-process: ${OCR_JOBS_PER_PROCESS:1}
+    max-queued-ocr-per-user: ${MAX_QUEUED_OCR_PER_USER:3}
+    ocr-timeout: ${OCR_TIMEOUT:20m}
   mail:
     provider: ${MAIL_PROVIDER:mailgun}
     from: ${MAIL_FROM:noreply@ancora.study}

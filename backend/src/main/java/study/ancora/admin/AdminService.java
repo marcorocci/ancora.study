@@ -32,6 +32,7 @@ import study.ancora.library.DocumentRepository;
 import study.ancora.library.LibraryProperties;
 import study.ancora.library.LibraryService;
 import study.ancora.library.pipeline.DocumentJobWorker;
+import study.ancora.library.pipeline.OcrPipelineService;
 import study.ancora.mail.EmailService;
 import study.ancora.media.MediaPipelineService;
 import study.ancora.media.MediaTranscriptionService;
@@ -466,6 +467,11 @@ public class AdminService {
             } else if (MediaTranscriptionService.JOB_TYPE_TRANSCRIBE_MEDIA.equals(jobType)) {
                 jdbcTemplate.update(
                         "UPDATE documents SET transcript_status = 'pending', error = NULL WHERE id = ?",
+                        docId
+                );
+            } else if (OcrPipelineService.JOB_TYPE_OCR_DOCUMENT.equals(jobType)) {
+                jdbcTemplate.update(
+                        "UPDATE documents SET ocr_status = 'queued', ocr_error = NULL WHERE id = ?",
                         docId
                 );
             }

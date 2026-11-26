@@ -15,19 +15,22 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import study.ancora.common.security.CurrentUser;
+import study.ancora.library.pipeline.OcrPipelineService;
 
 @RestController
 @Profile("!worker")
 @RequestMapping("/api/v1/documents")
-@Tag(name = "Documents", description = "Libreria personale, metadati, tag, posizione lettura e URL firmati (F-12..F-23, NF-05)")
+@Tag(name = "Documents", description = "Libreria personale, metadati, tag, OCR PDF, posizione lettura e URL firmati (F-12..F-23, F-120..F-122, NF-05)")
 public class DocumentController {
 
     private static final MediaType IMAGE_WEBP = MediaType.parseMediaType("image/webp");
 
     private final LibraryService libraryService;
+    private final OcrPipelineService ocrPipelineService;
 
-    public DocumentController(LibraryService libraryService) {
+    public DocumentController(LibraryService libraryService, OcrPipelineService ocrPipelineService) {
         this.libraryService = libraryService;
+        this.ocrPipelineService = ocrPipelineService;
     }
 
     @GetMapping
@@ -126,6 +129,17 @@ public class DocumentController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(payload);
+    }
+
+    @PostMapping("/{id}/ocr")
+    @Operation(summary = "Accoda il riconoscimento ottico del testo (OCR) su un PDF scansionato (F-120..F-122, NF-45)")
+    public ResponseEntity<LibraryDtos.DocumentResponse> requestDocumentOcr(
+            @PathVariable UUID id,
+            @Valid @RequestBody(required = false) LibraryDtos.RequestOcrRequest body
+    ) {
+        UUID userId = CurrentUser.requireUserId();
+        ocrPipelineService.requestOcr(userId, id, body);
+        return ResponseEntity.accepted().body(libraryService.getDocument(userId, id));
     }
 
     @GetMapping("/{id}/cover")

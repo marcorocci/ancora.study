@@ -17,7 +17,9 @@ import {
   MousePointer2,
   Pencil,
   Plus,
+  RefreshCw,
   Rows2,
+  ScanText,
   Search,
   Sparkles,
   Video,
@@ -56,7 +58,12 @@ import {
   type HighlightLocator,
   type NoteItem,
 } from '../lib/annotationsApi';
-import { type DocumentItem, fetchDocument, LIBRARY_QUERY_KEY } from '../lib/libraryApi';
+import {
+  type DocumentItem,
+  fetchDocument,
+  LIBRARY_QUERY_KEY,
+  requestDocumentOcr,
+} from '../lib/libraryApi';
 import {
   deleteCardOfflineFirst,
   deleteHighlightOfflineFirst,
@@ -246,6 +253,10 @@ export function ReaderPage() {
 
   const [toc, setToc] = useState<TocItem[]>([]);
   const [chromeVisible, setChromeVisible] = useState(true);
+  const [ocrBannerDismissedForDocId, setOcrBannerDismissedForDocId] = useState<string | null>(null);
+  const [ocrStarting, setOcrStarting] = useState(false);
+  const [ocrRefreshReady, setOcrRefreshReady] = useState(false);
+  const [pdfReloadSeq, setPdfReloadSeq] = useState(0);
 
   // Stato mobile sheets (< 1024 px) e popover/colonne desktop (>= 1024 px, ADR 0002 / F-100 / ADR 0003)
   const [isThreeColumnDesktop, setIsThreeColumnDesktop] = useState<boolean>(
@@ -1194,6 +1205,73 @@ export function ReaderPage() {
     }, 240_000);
     return () => clearInterval(timer);
   }, [id, loading, fatalError, doc]);
+
+  // Polling leggero mentre l'OCR gira in background sul PDF aperto (Fase 12, ADR 0004)
+  useEffect(() => {
+    setOcrRefreshReady(false);
+  }, [id]);
+
+  useEffect(() => {
+    if (
+      !id ||
+      loading ||
+      fatalError ||
+      !doc ||
+      doc.renderKind !== 'pdf' ||
+      (doc.ocrStatus !== 'queued' && doc.ocrStatus !== 'processing')
+    ) {
+      return;
+    }
+    const prevVersion = doc.renderVersion ?? 1;
+    const timer = setInterval(() => {
+      void fetchDocument(id)
+        .then((fresh) => {
+          setDoc(fresh);
+          if (fresh.ocrStatus === 'ready' || (fresh.renderVersion ?? 1) > prevVersion) {
+            setOcrRefreshReady(true);
+            void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+          }
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [id, loading, fatalError, doc, queryClient]);
+
+  const handleStartReaderOcr = useCallback(async () => {
+    if (!id || !doc || ocrStarting) {
+      return;
+    }
+    setOcrStarting(true);
+    try {
+      const updated = await requestDocumentOcr(id, {
+        language: doc.ocrLanguage ?? 'ita+eng',
+        force: false,
+      });
+      setDoc(updated);
+      setOcrBannerDismissedForDocId(null);
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+    } catch {
+      // Errore silenzioso nel lettore; l'utente può ritentare dalla scheda documento
+    } finally {
+      setOcrStarting(false);
+    }
+  }, [id, doc, ocrStarting, queryClient]);
+
+  const handleRefreshPdfAfterOcr = useCallback(async () => {
+    if (!id) {
+      return;
+    }
+    try {
+      const freshUrl = await fetchSignedContentUrl(id);
+      setInitialLocator({ kind: 'pdf', page: Math.max(1, currentPdfPage) });
+      setSignedUrl(freshUrl.url);
+      setContentSizeBytes(freshUrl.sizeBytes || doc?.sizeBytes || 0);
+      setPdfReloadSeq((seq) => seq + 1);
+      setOcrRefreshReady(false);
+    } catch {
+      // Mantiene la sessione corrente se il refresh URL fallisce temporaneamente
+    }
+  }, [id, currentPdfPage, doc?.sizeBytes]);
 
   // Navigazione da tastiera completa (Calibre / Readwise) condivisa con l'iframe EPUB
   const handleReaderKeyAction = useCallback(
@@ -3565,6 +3643,85 @@ export function ReaderPage() {
                 isMedia ? 'overflow-y-auto' : 'overflow-hidden'
               }`}
             >
+              {isPdf && doc.status === 'ready' && ocrRefreshReady && (
+                <div
+                  role="status"
+                  data-testid="reader-ocr-ready-banner"
+                  className="shrink-0 px-3 py-2 bg-surface border-b border-border flex flex-wrap items-center justify-between gap-2 text-sm text-text"
+                >
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <ScanText size={16} strokeWidth={2} className="text-success shrink-0" aria-hidden="true" />
+                    <span>{t('ocr.readyReaderBanner')}</span>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    data-testid="reader-ocr-refresh-btn"
+                    onClick={() => void handleRefreshPdfAfterOcr()}
+                  >
+                    <RefreshCw size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>{t('ocr.refreshPdfButton')}</span>
+                  </Button>
+                </div>
+              )}
+
+              {isPdf &&
+                doc.status === 'ready' &&
+                !ocrRefreshReady &&
+                doc.ocrStatus === 'recommended' &&
+                ocrBannerDismissedForDocId !== doc.id && (
+                  <div
+                    data-testid="reader-ocr-recommended-banner"
+                    className="shrink-0 px-3 py-2 bg-surface-muted border-b border-border flex flex-wrap items-center justify-between gap-2 text-sm text-text"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <ScanText size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+                      <span>
+                        {t('ocr.readerRecommendedBanner', {
+                          pages: String(Math.max(1, doc.ocrPagesMissingText ?? 1)),
+                        })}
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        data-testid="reader-ocr-start-btn"
+                        disabled={ocrStarting}
+                        onClick={() => void handleStartReaderOcr()}
+                      >
+                        <span>{ocrStarting ? t('ocr.startingButton') : t('ocr.startButton')}</span>
+                      </Button>
+                      <button
+                        type="button"
+                        aria-label={t('ocr.dismissBannerAria')}
+                        onClick={() => setOcrBannerDismissedForDocId(doc.id)}
+                        className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text-muted hover:text-text hover:bg-surface cursor-pointer border-0 bg-transparent"
+                      >
+                        <X size={16} strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              {isPdf &&
+                doc.status === 'ready' &&
+                !ocrRefreshReady &&
+                (doc.ocrStatus === 'queued' || doc.ocrStatus === 'processing') && (
+                  <div
+                    role="status"
+                    data-testid="reader-ocr-running-banner"
+                    className="shrink-0 px-3 py-2 bg-surface-muted border-b border-border flex items-center gap-2 text-sm text-text"
+                  >
+                    <Loader2 size={15} strokeWidth={2} className="text-ink animate-spin shrink-0" aria-hidden="true" />
+                    <span>
+                      {doc.ocrStatus === 'processing'
+                        ? t('ocr.processingTitle')
+                        : t('ocr.queuedTitle')}
+                    </span>
+                  </div>
+                )}
+
               <Suspense fallback={<LoadingState />}>
                 {isMedia ? (
                   <LazyMediaReader
@@ -3604,7 +3761,7 @@ export function ReaderPage() {
                   />
                 ) : isPdf ? (
                   <LazyPdfReader
-                    key={id}
+                    key={`${id}-${pdfReloadSeq}`}
                     ref={pdfRef}
                     signedUrl={signedUrl!}
                     sizeBytes={contentSizeBytes}

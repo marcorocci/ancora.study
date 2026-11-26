@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Bell } from 'lucide-react';
+import { ArrowRight, Bell, Download } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '../components/ui/Button';
@@ -8,7 +8,11 @@ import { useI18n } from '../i18n/I18nProvider';
 import { apiFetch } from '../lib/api';
 import { fetchTags, TAGS_QUERY_KEY } from '../lib/libraryApi';
 import { fetchProjectsApi, PROJECTS_QUERY_KEY } from '../lib/projectsApi';
-import { fetchReviewStatsApi, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
+import {
+  buildAnkiExportUrl,
+  fetchReviewStatsApi,
+  STUDY_STATS_QUERY_KEY,
+} from '../lib/studyApi';
 
 interface ReminderSettingsSummary {
   reminderTime?: string;
@@ -123,6 +127,26 @@ export function StudyPage() {
     reminderSettings?.reminderPush || reminderSettings?.reminderEmail
   );
   const formattedTime = formatShortReminderTime(reminderSettings?.reminderTime);
+
+  const activeProject = selectedProjectId
+    ? projects.find((p) => p.id === selectedProjectId) ?? null
+    : null;
+  const activeTag = selectedTagId ? tags.find((tg) => tg.id === selectedTagId) ?? null : null;
+  const ankiScopeDescription = activeProject
+    ? t('ankiExport.scopeProject', { count: String(totalCards), title: activeProject.title })
+    : activeTag
+      ? t('ankiExport.scopeTag', { count: String(totalCards), name: activeTag.name })
+      : t('ankiExport.scopeAll', { count: String(totalCards) });
+  const ankiApkgUrl = buildAnkiExportUrl({
+    format: 'apkg',
+    tagId: selectedTagId,
+    projectId: selectedProjectId,
+  });
+  const ankiTsvUrl = buildAnkiExportUrl({
+    format: 'tsv',
+    tagId: selectedTagId,
+    projectId: selectedProjectId,
+  });
 
   return (
     <main className="px-5 pt-5 pb-6 sidebar:px-10 sidebar:py-8 flex flex-col gap-5 max-w-[760px]">
@@ -347,6 +371,40 @@ export function StudyPage() {
               </Link>
             );
           })}
+        </section>
+      )}
+
+      {/* Esportazione verso Anki (.apkg / .tsv) per libreria, #tag o Progetto (Fase 12) */}
+      {totalCards > 0 && (
+        <section
+          aria-label={t('ankiExport.heading')}
+          data-testid="study-anki-export"
+          className="p-4 bg-surface border border-border rounded-lg flex flex-col sidebar:flex-row sidebar:items-center justify-between gap-3"
+        >
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <h2 className="m-0 text-base font-semibold text-text">{t('ankiExport.heading')}</h2>
+            <p className="m-0 text-sm text-text-muted">{ankiScopeDescription}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={ankiApkgUrl}
+              download
+              data-testid="study-export-anki-apkg"
+              className="min-h-touch px-3.5 rounded-lg bg-ink-solid text-on-ink no-underline text-sm font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-ink-hover transition-colors"
+            >
+              <Download size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('ankiExport.downloadApkg')}</span>
+            </a>
+            <a
+              href={ankiTsvUrl}
+              download
+              data-testid="study-export-anki-tsv"
+              className="min-h-touch px-3.5 rounded-lg bg-surface text-text border border-border-strong no-underline text-sm font-medium inline-flex items-center justify-center gap-1.5 hover:bg-surface-muted transition-colors"
+            >
+              <Download size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('ankiExport.downloadTsv')}</span>
+            </a>
+          </div>
         </section>
       )}
 

@@ -40,6 +40,7 @@ public class DocumentPipelineService {
     private final LanguageAndSearchConfigResolver languageResolver;
     private final CoverWebpGenerator coverGenerator;
     private final DocumentChunkService documentChunkService;
+    private final OcrPipelineService ocrPipelineService;
     private final S3Client s3Client;
     private final StorageProperties storageProperties;
     private final LibraryProperties libraryProperties;
@@ -52,6 +53,7 @@ public class DocumentPipelineService {
             LanguageAndSearchConfigResolver languageResolver,
             CoverWebpGenerator coverGenerator,
             DocumentChunkService documentChunkService,
+            OcrPipelineService ocrPipelineService,
             S3Client s3Client,
             StorageProperties storageProperties,
             LibraryProperties libraryProperties
@@ -63,6 +65,7 @@ public class DocumentPipelineService {
         this.languageResolver = languageResolver;
         this.coverGenerator = coverGenerator;
         this.documentChunkService = documentChunkService;
+        this.ocrPipelineService = ocrPipelineService;
         this.s3Client = s3Client;
         this.storageProperties = storageProperties;
         this.libraryProperties = libraryProperties;
@@ -96,6 +99,7 @@ public class DocumentPipelineService {
             String author;
             String declaredLang = null;
             Integer pageCount = null;
+            int scannedPagesCount = 0;
             String extractedText;
             BufferedImage coverSource;
             String renderExtension;
@@ -112,6 +116,7 @@ public class DocumentPipelineService {
                 title = pdfRes.title() != null ? pdfRes.title() : doc.getTitle();
                 author = pdfRes.author();
                 pageCount = pdfRes.pageCount();
+                scannedPagesCount = pdfRes.scannedPagesCount();
                 extractedText = pdfRes.extractedText();
                 coverSource = pdfRes.coverImage();
 
@@ -171,8 +176,11 @@ public class DocumentPipelineService {
                     extractedText,
                     searchConfig
             );
-            log.info("Processed document ready documentId={} format={} language={}",
-                    documentId, detected.code(), detectedLanguage);
+            if (detected == SupportedFormat.PDF) {
+                ocrPipelineService.configurePostUploadOcr(doc.getId(), scannedPagesCount, detectedLanguage);
+            }
+            log.info("Processed document ready documentId={} format={} language={} scannedPages={}",
+                    documentId, detected.code(), detectedLanguage, scannedPagesCount);
         } catch (DocumentValidationException ex) {
             markFailed(doc.getId(), ex.getMessage());
             throw ex;

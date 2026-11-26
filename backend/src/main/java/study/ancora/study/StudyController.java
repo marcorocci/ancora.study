@@ -3,10 +3,16 @@ package study.ancora.study;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -31,15 +37,18 @@ public class StudyController {
     private final CardService cardService;
     private final ReviewService reviewService;
     private final PushAndReminderService pushAndReminderService;
+    private final AnkiExportService ankiExportService;
 
     public StudyController(
             CardService cardService,
             ReviewService reviewService,
-            PushAndReminderService pushAndReminderService
+            PushAndReminderService pushAndReminderService,
+            AnkiExportService ankiExportService
     ) {
         this.cardService = cardService;
         this.reviewService = reviewService;
         this.pushAndReminderService = pushAndReminderService;
+        this.ankiExportService = ankiExportService;
     }
 
     // --- Flashcard (F-50, F-51, F-46) ---
@@ -52,6 +61,31 @@ public class StudyController {
             @RequestParam(name = "project", required = false) UUID projectId
     ) {
         return cardService.listCards(CurrentUser.requireUserId(), documentId, tagId, projectId);
+    }
+
+    @GetMapping("/cards/export")
+    @Operation(summary = "Esporta flashcard verso Anki Desktop / AnkiDroid in formato nativo .apkg o .tsv filtrabile per libro, tag o progetto (F-123, F-124)")
+    public ResponseEntity<byte[]> exportCardsForAnki(
+            @RequestParam(name = "format", defaultValue = "apkg") String format,
+            @RequestParam(name = "document", required = false) UUID documentId,
+            @RequestParam(name = "tag", required = false) UUID tagId,
+            @RequestParam(name = "project", required = false) UUID projectId
+    ) {
+        AnkiExportService.AnkiExportFile exported = ankiExportService.exportCards(
+                CurrentUser.requireUserId(),
+                format,
+                documentId,
+                tagId,
+                projectId
+        );
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(exported.filename(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(exported.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .cacheControl(CacheControl.noStore())
+                .body(exported.bytes());
     }
 
     @PostMapping("/cards")

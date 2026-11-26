@@ -84,6 +84,27 @@ public class DocumentEntity {
     @Column(name = "extracted_text", columnDefinition = "text")
     private String extractedText;
 
+    @Column(name = "ocr_status", length = 16, nullable = false)
+    private String ocrStatus = "none";
+
+    @Column(name = "ocr_language", length = 32)
+    private String ocrLanguage;
+
+    @Column(name = "ocr_pages_missing_text", nullable = false)
+    private int ocrPagesMissingText = 0;
+
+    @Column(name = "ocr_force", nullable = false)
+    private boolean ocrForce = false;
+
+    @Column(name = "ocr_error", columnDefinition = "text")
+    private String ocrError;
+
+    @Column(name = "ocr_completed_at")
+    private Instant ocrCompletedAt;
+
+    @Column(name = "render_version", nullable = false)
+    private int renderVersion = 1;
+
     @Column(name = "last_opened_at")
     private Instant lastOpenedAt;
 
@@ -286,6 +307,62 @@ public class DocumentEntity {
 
     public void setExtractedText(String extractedText) {
         this.extractedText = extractedText;
+    }
+
+    public String getOcrStatus() {
+        return ocrStatus;
+    }
+
+    public void setOcrStatus(String ocrStatus) {
+        this.ocrStatus = ocrStatus;
+    }
+
+    public String getOcrLanguage() {
+        return ocrLanguage;
+    }
+
+    public void setOcrLanguage(String ocrLanguage) {
+        this.ocrLanguage = ocrLanguage;
+    }
+
+    public int getOcrPagesMissingText() {
+        return ocrPagesMissingText;
+    }
+
+    public void setOcrPagesMissingText(int ocrPagesMissingText) {
+        this.ocrPagesMissingText = ocrPagesMissingText;
+    }
+
+    public boolean isOcrForce() {
+        return ocrForce;
+    }
+
+    public void setOcrForce(boolean ocrForce) {
+        this.ocrForce = ocrForce;
+    }
+
+    public String getOcrError() {
+        return ocrError;
+    }
+
+    public void setOcrError(String ocrError) {
+        this.ocrError = ocrError;
+    }
+
+    public Instant getOcrCompletedAt() {
+        return ocrCompletedAt;
+    }
+
+    public void setOcrCompletedAt(Instant ocrCompletedAt) {
+        this.ocrCompletedAt = ocrCompletedAt;
+    }
+
+    public int getRenderVersion() {
+        return renderVersion;
+    }
+
+    public void setRenderVersion(int renderVersion) {
+        this.renderVersion = renderVersion;
     }
 
     public Instant getLastOpenedAt() {

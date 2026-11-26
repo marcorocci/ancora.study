@@ -341,6 +341,32 @@ export function parseClozeSegments(front: string): ClozeSegment[] {
   return segments.length > 0 ? segments : [{ text: front, isCloze: false }];
 }
 
+export type AnkiExportFormat = 'apkg' | 'tsv';
+
+/**
+ * Costruisce l'URL di download diretto per l'esportazione verso Anki Desktop / AnkiDroid
+ * in formato nativo .apkg o .tsv, filtrabile per libro, #tag o Progetto (Fase 12, ADR 0004).
+ */
+export function buildAnkiExportUrl(params: {
+  format?: AnkiExportFormat;
+  documentId?: string | null;
+  tagId?: string | null;
+  projectId?: string | null;
+} = {}): string {
+  const qs = new URLSearchParams();
+  qs.set('format', params.format ?? 'apkg');
+  if (params.documentId) {
+    qs.set('document', params.documentId);
+  }
+  if (params.tagId) {
+    qs.set('tag', params.tagId);
+  }
+  if (params.projectId) {
+    qs.set('project', params.projectId);
+  }
+  return `/api/v1/cards/export?${qs.toString()}`;
+}
+
 /**
  * Costruisce il link "Apri nel libro" sul passaggio di origine (F-54).
  */

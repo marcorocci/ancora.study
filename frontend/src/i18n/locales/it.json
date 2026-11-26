@@ -991,5 +991,43 @@
     "sidebarCreateFirst": "Crea il primo progetto",
     "addSheetProjectTitle": "Crea un progetto di studio",
     "addSheetProjectSubtitle": "Riunisci più libri, PDF o videolezioni in un unico workspace condiviso"
+  },
+  "ocr": {
+    "recommendedTitle": "PDF scansionato rilevato ({pages} pag. senza testo)",
+    "recommendedDescription": "Avvia il riconoscimento testo (OCR) in background per poter sottolineare, cercare nel documento e usare Studio AI e Tutor.",
+    "queuedTitle": "OCR in coda in background…",
+    "processingTitle": "Riconoscimento testo (OCR) in corso…",
+    "runningDescription": "Puoi continuare a leggere il PDF nel frattempo: al termine il testo selezionabile e la ricerca si attiveranno da soli.",
+    "readyBadge": "Testo OCR attivo ({lang})",
+    "readyReaderBanner": "Testo OCR pronto! Aggiorna il lettore per sottolineare e cercare.",
+    "refreshPdfButton": "Aggiorna PDF",
+    "failedTitle": "OCR non riuscito",
+    "languageLabel": "Lingua OCR",
+    "startButton": "Avvia OCR",
+    "startingButton": "Avvio…",
+    "retryButton": "Riprova OCR",
+    "rerunButton": "Riesegui OCR",
+    "readerRecommendedBanner": "PDF scansionato ({pages} pag. senza testo): avvia l'OCR per sottolineare e usare l'AI.",
+    "dismissBannerAria": "Nascondi avviso OCR",
+    "languages": {
+      "ita+eng": "Italiano + Inglese",
+      "ita": "Solo Italiano",
+      "eng": "Solo Inglese",
+      "fra+eng": "Francese + Inglese",
+      "deu+eng": "Tedesco + Inglese",
+      "spa+eng": "Spagnolo + Inglese"
+    }
+  },
+  "ankiExport": {
+    "heading": "Esporta per Anki",
+    "scopeAll": "Tutte le {count} carte della libreria (Anki Desktop / AnkiDroid)",
+    "scopeTag": "{count} carte del tag #{name}",
+    "scopeProject": "{count} carte del progetto «{title}»",
+    "scopeDocument": "Esporta le {count} carte di questo documento verso Anki",
+    "downloadApkg": "Pacchetto .apkg",
+    "downloadTsv": "File .tsv",
+    "notebookButtonLabel": "Anki (.apkg)",
+    "notebookDocumentAria": "Esporta le carte del libro in Anki (.apkg)",
+    "notebookProjectAria": "Esporta le carte del progetto in Anki (.apkg)"
   }
 }

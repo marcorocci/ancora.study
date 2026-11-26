@@ -78,7 +78,7 @@ import {
   type SummaryStyleOption,
 } from '../lib/studioApi';
 import type { ReaderLayout, ReaderTheme } from '../lib/readerApi';
-import type { CardItem, CardType } from '../lib/studyApi';
+import { buildAnkiExportUrl, type CardItem, type CardType } from '../lib/studyApi';
 import {
   type ActiveChapterRangeInfo,
   AiPanelContent,
@@ -2052,28 +2052,58 @@ export function StudioWorkspacePanel({
             </Chip>
           )}
           {(projectContext || documentId) && (
-            <a
-              data-testid={projectContext ? 'export-project-markdown-link' : 'export-doc-markdown-link'}
-              href={
-                projectContext
-                  ? buildProjectMarkdownExportUrl(projectContext.projectId)
-                  : buildDocumentMarkdownExportUrl(documentId)
-              }
-              download
-              aria-label={
-                projectContext
-                  ? t('projects.exportProjectMd')
-                  : t('annotations.exportMarkdown')
-              }
-              title={
-                projectContext
-                  ? t('projects.exportProjectMd')
-                  : t('annotations.exportMarkdown')
-              }
-              className="ml-auto min-w-touch min-h-touch inline-flex items-center justify-center rounded-pill bg-surface text-text-muted hover:text-text border border-border no-underline hover:bg-surface-muted"
-            >
-              <FileDown size={16} strokeWidth={2} aria-hidden="true" />
-            </a>
+            <div className="ml-auto flex items-center gap-1.5">
+              {activeBookCards.length > 0 && (
+                <a
+                  data-testid={
+                    projectContext ? 'export-project-anki-link' : 'export-doc-anki-link'
+                  }
+                  href={buildAnkiExportUrl(
+                    projectContext
+                      ? { format: 'apkg', projectId: projectContext.projectId }
+                      : { format: 'apkg', documentId }
+                  )}
+                  download
+                  aria-label={
+                    projectContext
+                      ? t('ankiExport.notebookProjectAria')
+                      : t('ankiExport.notebookDocumentAria')
+                  }
+                  title={
+                    projectContext
+                      ? t('ankiExport.notebookProjectAria')
+                      : t('ankiExport.notebookDocumentAria')
+                  }
+                  className="min-h-touch px-2.5 inline-flex items-center justify-center rounded-pill bg-surface text-text border border-border text-xs font-semibold no-underline hover:bg-surface-muted"
+                >
+                  {t('ankiExport.notebookButtonLabel')}
+                </a>
+              )}
+              <a
+                data-testid={
+                  projectContext ? 'export-project-markdown-link' : 'export-doc-markdown-link'
+                }
+                href={
+                  projectContext
+                    ? buildProjectMarkdownExportUrl(projectContext.projectId)
+                    : buildDocumentMarkdownExportUrl(documentId)
+                }
+                download
+                aria-label={
+                  projectContext
+                    ? t('projects.exportProjectMd')
+                    : t('annotations.exportMarkdown')
+                }
+                title={
+                  projectContext
+                    ? t('projects.exportProjectMd')
+                    : t('annotations.exportMarkdown')
+                }
+                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-pill bg-surface text-text-muted hover:text-text border border-border no-underline hover:bg-surface-muted"
+              >
+                <FileDown size={16} strokeWidth={2} aria-hidden="true" />
+              </a>
+            </div>
           )}
         </div>
 

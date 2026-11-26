@@ -105,6 +105,70 @@ public final class TestDocumentFixtures {
         }
     }
 
+    public static byte[] createScannedPdfWithRenderedText(String headline) throws IOException {
+        try (PDDocument doc = new PDDocument();
+             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+
+            BufferedImage img = new BufferedImage(1240, 1754, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = img.createGraphics();
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, img.getWidth(), img.getHeight());
+            g.setColor(Color.BLACK);
+            g.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 48));
+            g.drawString(headline != null ? headline : "ALGORITMO DI DIJKSTRA", 80, 220);
+            g.setFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 36));
+            g.drawString("Cammini minimi su grafi pesati non negativi.", 80, 320);
+            g.dispose();
+
+            ByteArrayOutputStream pngOut = new ByteArrayOutputStream();
+            ImageIO.write(img, "png", pngOut);
+            PDImageXObject pdImage = PDImageXObject.createFromByteArray(doc, pngOut.toByteArray(), "scan-text.png");
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.drawImage(pdImage, 20, 20, 550, 780);
+            }
+
+            doc.save(baos);
+            return baos.toByteArray();
+        }
+    }
+
+    public static byte[] createMixedTextBlankAndScannedPdf(String nativePageText) throws IOException {
+        try (PDDocument doc = new PDDocument();
+             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+
+            PDType1Font font = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+
+            // Pagina 1: testo nativo
+            PDPage page1 = new PDPage(PDRectangle.A4);
+            doc.addPage(page1);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page1)) {
+                cs.beginText();
+                cs.setFont(font, 14);
+                cs.newLineAtOffset(50, 750);
+                cs.showText(nativePageText);
+                cs.endText();
+            }
+
+            // Pagina 2: completamente bianca (non deve generare falsi positivi OCR)
+            doc.addPage(new PDPage(PDRectangle.A4));
+
+            // Pagina 3: scansione immagine priva di livello testuale
+            PDPage page3 = new PDPage(PDRectangle.A4);
+            doc.addPage(page3);
+            byte[] pngBytes = createSamplePng(620, 860, new Color(0xF0, 0xEC, 0xE2));
+            PDImageXObject pdImage = PDImageXObject.createFromByteArray(doc, pngBytes, "scan-page-3.png");
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page3)) {
+                cs.drawImage(pdImage, 20, 20, 550, 780);
+            }
+
+            doc.save(baos);
+            return baos.toByteArray();
+        }
+    }
+
     public static byte[] createDrmRestrictedPdf() throws IOException {
         try (PDDocument doc = new PDDocument();
              ByteArrayOutputStream baos = new ByteArrayOutputStream()) {

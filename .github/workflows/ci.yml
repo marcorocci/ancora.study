@@ -25,10 +25,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install native media & document tools (ffmpeg, qpdf, pandoc)
+      - name: Install native media, document & OCR tools (ffmpeg, qpdf, pandoc, ocrmypdf)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg qpdf pandoc pandoc-data
+          sudo apt-get install -y --no-install-recommends ffmpeg qpdf pandoc pandoc-data ocrmypdf tesseract-ocr tesseract-ocr-ita tesseract-ocr-eng
 
       - name: Set up Java 21
         uses: actions/setup-java@v4

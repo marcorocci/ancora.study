@@ -59,6 +59,12 @@ public final class LibraryDtos {
             boolean hasLowVideo,
             String transcriptStatus,
             String transcriptSource,
+            String ocrStatus,
+            String ocrLanguage,
+            int ocrPagesMissingText,
+            String ocrError,
+            Instant ocrCompletedAt,
+            int renderVersion,
             List<TagSummary> tags,
             Instant lastOpenedAt,
             Instant createdAt
@@ -126,6 +132,12 @@ public final class LibraryDtos {
                     doc.getVideoLowKey() != null && !doc.getVideoLowKey().isBlank(),
                     doc.getTranscriptStatus(),
                     doc.getTranscriptSource(),
+                    doc.getOcrStatus() != null ? doc.getOcrStatus() : "none",
+                    doc.getOcrLanguage(),
+                    Math.max(0, doc.getOcrPagesMissingText()),
+                    doc.getOcrError(),
+                    doc.getOcrCompletedAt(),
+                    Math.max(1, doc.getRenderVersion()),
                     tags,
                     doc.getLastOpenedAt(),
                     doc.getCreatedAt()
@@ -174,6 +186,12 @@ public final class LibraryDtos {
             String originalFormat,
             long sizeBytes,
             Instant expiresAt
+    ) {
+    }
+
+    public record RequestOcrRequest(
+            @Size(max = 32) String language,
+            Boolean force
     ) {
     }
 }

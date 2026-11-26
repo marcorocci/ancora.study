@@ -8,9 +8,9 @@ Questo documento raccoglie la fotografia aggiornata di **Ancora** (`ancora.study
 
 ## 1. Dove siamo oggi (Stato dell'arte)
 
-### 1.1 Fasi completate (`Fasi 0 → 11`)
+### 1.1 Fasi completate (`Fasi 0 → 12`)
 
-Tutte le 9 fasi dell'MVP originario più 3 fasi di evoluzione prodotto sono completate, verificate in CI e unite su `master`:
+Tutte le 9 fasi dell'MVP originario più 4 fasi di evoluzione prodotto sono completate, verificate in CI e pronte per il rilascio:
 
 | Fase | Ambito | Stato |
 | --- | --- | --- |
@@ -26,6 +26,7 @@ Tutte le 9 fasi dell'MVP originario più 3 fasi di evoluzione prodotto sono comp
 | **Fase 9** | Workspace desktop a 3 colonne (`Studio \| Tutor \| Quaderno`), Studio AI in background (Riassunto, Mappa, Carte, Quiz), Snipping Tool matematico `✂️` (Vision + `KaTeX`) e pillola `📍 Contesto` ([ADR 0002](adr/0002-lettore-tre-colonne-e-studio-ai.md)) | Completata (`v0.10.0`) |
 | **Fase 10** | **Progetti di Studio Multi-Sorgente** (`/projects/:projectId`), chunking `document_chunks`, salto incrociato `[Fonte · p. X ↗]`, upload al volo e ripasso FSRS per progetto ([ADR 0003](adr/0003-progetti-multi-sorgente-e-workspace-condiviso.md)) | Completata |
 | **Fase 11** | **Landing Page pubblica** statica IT/EN (`ancora.study` / `www.ancora.study`), mockup interattivo dal vivo, banner cookie conforme alle Linee Guida del Garante Privacy e separazione da `app.ancora.study` | Completata |
+| **Fase 12** | **OCR per PDF scansionati & Export Anki (`.apkg` / `.tsv`)**: rilevamento scansioni, `ocrmypdf` + Tesseract (`ita+eng`, `fra`, `deu`, `spa`) nel worker protetto `NF-45`, rigenerazione `document_chunks`, esportazione Anki per libro, `#tag`, Progetto e libreria ([ADR 0004](adr/0004-ocr-pdf-scansionati-e-export-anki.md)) | Completata |
 
 ### 1.2 Salute ingegneristica e architettura live
 

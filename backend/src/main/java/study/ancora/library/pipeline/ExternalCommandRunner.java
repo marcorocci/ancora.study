@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -13,7 +14,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Esecutore di processi esterni (qpdf, pandoc, ffmpeg, ffprobe) con timeout rigoroso (NF-08, NF-45).
+ * Esecutore di processi esterni (qpdf, pandoc, ffmpeg, ffprobe, ocrmypdf) con timeout rigoroso
+ * e variabili d'ambiente opzionali (es. OMP_THREAD_LIMIT=1 per Tesseract) (NF-08, NF-45).
  */
 @Component
 public class ExternalCommandRunner {
@@ -42,15 +44,36 @@ public class ExternalCommandRunner {
     }
 
     public void runWithTimeout(List<String> command, Path workingDir, Duration timeout) {
-        runAndCaptureOutput(command, workingDir, timeout);
+        runAndCaptureOutput(command, workingDir, timeout, Map.of());
+    }
+
+    public void runWithTimeout(
+            List<String> command,
+            Path workingDir,
+            Duration timeout,
+            Map<String, String> extraEnv
+    ) {
+        runAndCaptureOutput(command, workingDir, timeout, extraEnv);
     }
 
     public String runAndCaptureOutput(List<String> command, Path workingDir, Duration timeout) {
+        return runAndCaptureOutput(command, workingDir, timeout, Map.of());
+    }
+
+    public String runAndCaptureOutput(
+            List<String> command,
+            Path workingDir,
+            Duration timeout,
+            Map<String, String> extraEnv
+    ) {
         Process process = null;
         try {
             ProcessBuilder pb = new ProcessBuilder(command);
             if (workingDir != null) {
                 pb.directory(workingDir.toFile());
+            }
+            if (extraEnv != null && !extraEnv.isEmpty()) {
+                pb.environment().putAll(extraEnv);
             }
             pb.redirectErrorStream(true);
             process = pb.start();
@@ -70,7 +93,7 @@ public class ExternalCommandRunner {
                 throw new DocumentValidationException(
                         "process-timeout",
                         "L'elaborazione del file ha superato il tempo massimo di "
-                                + timeout.toMinutes() + " minuti."
+                                + Math.max(1L, timeout.toMinutes()) + " minuti."
                 );
             }
 

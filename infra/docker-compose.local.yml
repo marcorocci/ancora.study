@@ -119,6 +119,12 @@ services:
       LIBRETRANSLATE_URL: http://libretranslate:5000
       ALLOW_HTTP_PUSH_ENDPOINTS: "true"
       MAX_PARALLEL_FFMPEG: "2"
+      MAX_PARALLEL_OCR: "1"
+      OCR_JOBS_PER_PROCESS: "1"
+      OCR_AUTO_ENQUEUE: "true"
+      OCR_AUTO_MAX_PAGES: "80"
+      OCR_MAX_PAGES: "600"
+      OCR_TIMEOUT: 20m
       WORKER_PROCESS_TIMEOUT: 25m
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
@@ -159,6 +165,12 @@ services:
       MAIL_FROM: noreply@ancora.local
       ALLOW_HTTP_PUSH_ENDPOINTS: "true"
       MAX_PARALLEL_FFMPEG: "2"
+      MAX_PARALLEL_OCR: "1"
+      OCR_JOBS_PER_PROCESS: "1"
+      OCR_AUTO_ENQUEUE: "true"
+      OCR_AUTO_MAX_PAGES: "80"
+      OCR_MAX_PAGES: "600"
+      OCR_TIMEOUT: 20m
       WORKER_PROCESS_TIMEOUT: 25m
     networks:
       - internal

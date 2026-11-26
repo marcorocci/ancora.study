@@ -991,5 +991,43 @@
     "sidebarCreateFirst": "Create first project",
     "addSheetProjectTitle": "Create a study project",
     "addSheetProjectSubtitle": "Bring books, PDFs, or video lectures together in one shared workspace"
+  },
+  "ocr": {
+    "recommendedTitle": "Scanned PDF detected ({pages} pages without text)",
+    "recommendedDescription": "Run background OCR text recognition to enable highlighting, full-text search, AI Studio, and the Tutor.",
+    "queuedTitle": "OCR queued in background…",
+    "processingTitle": "Running OCR text recognition…",
+    "runningDescription": "You can keep reading the PDF meanwhile: searchable text and highlights will unlock automatically once finished.",
+    "readyBadge": "OCR text ready ({lang})",
+    "readyReaderBanner": "OCR text is ready! Refresh the reader to highlight and search.",
+    "refreshPdfButton": "Refresh PDF",
+    "failedTitle": "OCR failed",
+    "languageLabel": "OCR language",
+    "startButton": "Run OCR",
+    "startingButton": "Starting…",
+    "retryButton": "Retry OCR",
+    "rerunButton": "Re-run OCR",
+    "readerRecommendedBanner": "Scanned PDF ({pages} pages without text): run OCR to highlight and use AI.",
+    "dismissBannerAria": "Dismiss OCR notice",
+    "languages": {
+      "ita+eng": "Italian + English",
+      "ita": "Italian only",
+      "eng": "English only",
+      "fra+eng": "French + English",
+      "deu+eng": "German + English",
+      "spa+eng": "Spanish + English"
+    }
+  },
+  "ankiExport": {
+    "heading": "Export for Anki",
+    "scopeAll": "All {count} cards in your library (Anki Desktop / AnkiDroid)",
+    "scopeTag": "{count} cards tagged #{name}",
+    "scopeProject": "{count} cards from project “{title}”",
+    "scopeDocument": "Export this document's {count} cards to Anki",
+    "downloadApkg": ".apkg package",
+    "downloadTsv": ".tsv file",
+    "notebookButtonLabel": "Anki (.apkg)",
+    "notebookDocumentAria": "Export book cards to Anki (.apkg)",
+    "notebookProjectAria": "Export project cards to Anki (.apkg)"
   }
 }

@@ -37,6 +37,12 @@ export interface DocumentItem {
   hasLowVideo?: boolean;
   transcriptStatus?: 'none' | 'pending' | 'ready' | 'failed' | string;
   transcriptSource?: string | null;
+  ocrStatus?: 'none' | 'recommended' | 'queued' | 'processing' | 'ready' | 'failed' | string;
+  ocrLanguage?: string | null;
+  ocrPagesMissingText?: number;
+  ocrError?: string | null;
+  ocrCompletedAt?: string | null;
+  renderVersion?: number;
   tags: TagSummary[];
   lastOpenedAt: string | null;
   createdAt: string;
@@ -65,6 +71,22 @@ export interface PatchDocumentPayload {
   title?: string;
   author?: string;
   language?: string;
+}
+
+export type OcrLanguageCode = 'ita+eng' | 'ita' | 'eng' | 'fra+eng' | 'deu+eng' | 'spa+eng';
+
+export const OCR_LANGUAGE_CODES: readonly OcrLanguageCode[] = [
+  'ita+eng',
+  'ita',
+  'eng',
+  'fra+eng',
+  'deu+eng',
+  'spa+eng',
+] as const;
+
+export interface RequestOcrPayload {
+  language?: OcrLanguageCode | string;
+  force?: boolean;
 }
 
 export const LIBRARY_QUERY_KEY = ['documents'] as const;
@@ -130,6 +152,16 @@ export async function assignDocumentTags(id: string, tagIds: string[]): Promise<
 export async function deleteDocument(id: string): Promise<void> {
   await apiFetch<void>(`/api/v1/documents/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+}
+
+export async function requestDocumentOcr(
+  id: string,
+  payload: RequestOcrPayload = {}
+): Promise<DocumentItem> {
+  return apiFetch<DocumentItem>(`/api/v1/documents/${encodeURIComponent(id)}/ocr`, {
+    method: 'POST',
+    json: payload,
   });
 }
 
