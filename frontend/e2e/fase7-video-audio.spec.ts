@@ -392,9 +392,34 @@ test.describe('Fase 7 — Lezione di 1 ora trascritta, Flashcard a minutaggio + 
               },
             });
           }
+          // WebKit in Playwright non consente route.fulfill con status 302:
+          // rispondiamo direttamente con l'audio WAV (200/206 Range) sul fallback URL.
+          const rangeHeader = req.headers()['range'];
+          const total = audioBuffer.byteLength;
+          if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+            const [sStr, eStr] = rangeHeader.replace('bytes=', '').split('-');
+            const start = Number.parseInt(sStr || '0', 10);
+            const end = eStr ? Math.min(total - 1, Number.parseInt(eStr, 10)) : total - 1;
+            const slice = audioBuffer.subarray(start, end + 1);
+            return route.fulfill({
+              status: 206,
+              headers: {
+                'Accept-Ranges': 'bytes',
+                'Content-Type': 'audio/wav',
+                'Content-Range': `bytes ${start}-${end}/${total}`,
+                'Content-Length': String(slice.byteLength),
+              },
+              body: slice,
+            });
+          }
           return route.fulfill({
-            status: 302,
-            headers: { Location: rangeMediaUrl },
+            status: 200,
+            headers: {
+              'Accept-Ranges': 'bytes',
+              'Content-Type': 'audio/wav',
+              'Content-Length': String(total),
+            },
+            body: audioBuffer,
           });
         }
         if (path === '/api/v1/media/lecture-1h/transcribe') {
