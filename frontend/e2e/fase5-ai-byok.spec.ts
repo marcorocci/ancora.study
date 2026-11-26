@@ -486,6 +486,7 @@ test.describe('Fase 5 — AI con chiave propria (BYOK), Streaming SSE + Stop, No
       await page.getByTestId('profile-api-key-input').fill(SECRET_OPENROUTER_KEY);
       await page.getByTestId('profile-save-key-button').click();
 
+      await expect(page.getByTestId('profile-api-key-input')).toHaveCount(0);
       await expect(page.getByText(/Collegata ···4f2a/)).toBeVisible();
       await expect(page.locator('body')).not.toContainText(SECRET_OPENROUTER_KEY);
       await assertAxeWcagAA(page);

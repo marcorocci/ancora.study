@@ -641,6 +641,7 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
 
   test('F_21_F_22_F_23_F_24_NF_06_NF_22_NF_30_NF_31_ebookRangeTouchPrefsAndPhoneToPcSync', async ({
     browser,
+    browserName,
   }) => {
     const epubBuffer = await createTestEpubBuffer();
     let epubRangeRequests = 0;
@@ -864,10 +865,14 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       isMobile: true,
       hasTouch: true,
       locale: 'it-IT',
+      serviceWorkers: 'block',
+      reducedMotion: 'reduce',
     });
     const pcContext = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       locale: 'it-IT',
+      serviceWorkers: 'block',
+      reducedMotion: 'reduce',
     });
 
     try {
@@ -880,10 +885,22 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       await expect(phoneIframe.getByText(/Inizio sul telefono/)).toBeVisible();
 
       // NF-06: nessun <script> o handler inline del libro è stato eseguito!
-      await expect(phonePage.getByTestId('ebook-sandbox-iframe')).toHaveAttribute(
-        'sandbox',
-        'allow-same-origin'
-      );
+      if (browserName === 'webkit') {
+        const cspContent = await phonePage
+          .getByTestId('ebook-sandbox-iframe')
+          .evaluate(
+            (el) =>
+              (el as HTMLIFrameElement).contentDocument
+                ?.querySelector('meta[http-equiv="Content-Security-Policy"]')
+                ?.getAttribute('content') ?? ''
+          );
+        expect(cspContent).toContain("script-src 'none'");
+      } else {
+        await expect(phonePage.getByTestId('ebook-sandbox-iframe')).toHaveAttribute(
+          'sandbox',
+          'allow-same-origin'
+        );
+      }
       const evilExecuted = await phonePage.evaluate(
         () => (window as unknown as Record<string, unknown>).__evilBookScriptExecuted
       );
@@ -905,9 +922,13 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       expect(mobileOuterOverflow.scrollH).toBeLessThanOrEqual(mobileOuterOverflow.clientH + 1);
 
       // F-24: tocco al centro su telefono nasconde e rimostra le barre di controllo
-      await phoneIframe.locator('body').click({ position: { x: 195, y: 320 } });
+      const iframeBox = await phonePage.getByTestId('ebook-sandbox-iframe').boundingBox();
+      expect(iframeBox).not.toBeNull();
+      const centerX = iframeBox!.x + iframeBox!.width / 2;
+      const centerY = iframeBox!.y + iframeBox!.height / 2;
+      await phonePage.mouse.click(centerX, centerY);
       await expect(phonePage.getByRole('link', { name: 'Torna alla libreria' })).toBeHidden();
-      await phoneIframe.locator('body').click({ position: { x: 195, y: 320 } });
+      await phonePage.mouse.click(centerX, centerY);
       await expect(phonePage.getByRole('link', { name: 'Torna alla libreria' })).toBeVisible();
 
       // Avanza al Capitolo Secondo e attende salvataggio posizione CFI (F-22, F-24)
@@ -987,6 +1008,9 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
 
       await assertTouchTargetsAndAxe(pcPage);
     } finally {
+      rangeServer.closeAllConnections();
+      await phoneContext.unrouteAll({ behavior: 'ignoreErrors' });
+      await pcContext.unrouteAll({ behavior: 'ignoreErrors' });
       await phoneContext.close();
       await pcContext.close();
       await new Promise<void>((resolve) => rangeServer.close(() => resolve()));

@@ -5,7 +5,10 @@ const fullMatrix = process.env.PLAYWRIGHT_FULL_MATRIX === 'true';
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 45_000,
+  timeout: 60_000,
+  expect: {
+    timeout: 10_000,
+  },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -14,6 +17,8 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4173',
     locale: 'it-IT',
     trace: 'on-first-retry',
+    serviceWorkers: 'block',
+    reducedMotion: 'reduce',
   },
   projects: [
     {

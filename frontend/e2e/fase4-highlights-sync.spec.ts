@@ -162,6 +162,7 @@ async function assertTouchTargetsAndAxe(page: Page): Promise<void> {
 test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono -> PC e Ricerca Globale', () => {
   test('F_30_to_F_35_NF_24_NF_25_offlineHighlightAndNoteOnPhoneSyncToPcAndStayAnchoredAfterFontChange', async ({
     browser,
+    browserName,
   }) => {
     const epubBuffer = await createManzoniEpubBuffer();
 
@@ -528,15 +529,22 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
       isMobile: true,
       hasTouch: true,
       locale: 'it-IT',
+      serviceWorkers: 'block',
+      reducedMotion: 'reduce',
     });
     const pcContext = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       locale: 'it-IT',
+      serviceWorkers: 'block',
+      reducedMotion: 'reduce',
     });
+
+    let phonePage: Page | null = null;
+    let pcPage: Page | null = null;
 
     try {
       // --- FASE A: TELEFONO (390 × 844) Apre il libro, va OFFLINE e crea sottolineatura + nota ---
-      const phonePage = await phoneContext.newPage();
+      phonePage = await phoneContext.newPage();
       await attachRoutes(phonePage, true);
 
       await phonePage.goto('/read/epub-manzoni');
@@ -545,7 +553,11 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
 
       // Disattiva la rete su iPhone (NF-25)
       phoneSimulatedOffline = true;
-      await phoneContext.setOffline(true);
+      if (browserName === 'webkit') {
+        await phonePage.evaluate(() => window.dispatchEvent(new Event('offline')));
+      } else {
+        await phoneContext.setOffline(true);
+      }
 
       // Seleziona «figura di fiume» nel capitolo ebook (F-30)
       await phoneIframe.locator('#em-fiume').evaluate((el) => {
@@ -592,13 +604,17 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
 
       const phoneAlignment = await phoneIframe.locator('body').evaluate((body) => {
         const em = body.querySelector('#em-fiume')!.getBoundingClientRect();
-        const hl = body.querySelector('[data-highlight-id]')!.getBoundingClientRect();
+        const hlEls = Array.from(body.querySelectorAll('[data-highlight-id]'));
+        const rects = hlEls.map((el) => el.getBoundingClientRect());
+        const hlLeft = Math.min(...rects.map((r) => r.left));
+        const hlTop = Math.min(...rects.map((r) => r.top));
+        const hlRight = Math.max(...rects.map((r) => r.right));
         return {
           emTop: em.top,
           emLeft: em.left,
-          hlTop: hl.top,
-          hlLeft: hl.left,
-          hlWidth: hl.width,
+          hlTop,
+          hlLeft,
+          hlWidth: hlRight - hlLeft,
         };
       });
       expect(phoneAlignment.hlWidth).toBeGreaterThan(20);
@@ -610,14 +626,17 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
         (res) => res.url().endsWith('/api/v1/sync') && res.request().method() === 'POST'
       );
       phoneSimulatedOffline = false;
-      await phoneContext.setOffline(false);
+      if (browserName !== 'webkit') {
+        await phoneContext.setOffline(false);
+      }
+      await phonePage.evaluate(() => window.dispatchEvent(new Event('online')));
       await syncPushPromise;
 
       expect(serverHighlights.size).toBe(1);
       expect(serverNotes.size).toBe(1);
 
       // --- FASE C: PC DESKTOP (1280 × 800) Cerca globalmente, salta al punto esatto e verifica allineamento ---
-      const pcPage = await pcContext.newPage();
+      pcPage = await pcContext.newPage();
       await attachRoutes(pcPage, false);
 
       await pcPage.goto('/search');
@@ -632,16 +651,27 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
       await expect(pcIframe.locator('#em-fiume')).toBeVisible();
       await expect(pcIframe.locator('[data-highlight-id]').first()).toBeAttached();
 
-      const pcAlignment = await pcIframe.locator('body').evaluate((body) => {
-        const em = body.querySelector('#em-fiume')!.getBoundingClientRect();
-        const hl = body.querySelector('[data-highlight-id]')!.getBoundingClientRect();
-        return {
-          emTop: em.top,
-          emLeft: em.left,
-          hlTop: hl.top,
-          hlLeft: hl.left,
-        };
-      });
+      const readPcAlignment = () =>
+        pcIframe.locator('body').evaluate((body) => {
+          const em = body.querySelector('#em-fiume')!.getBoundingClientRect();
+          const hlEls = Array.from(body.querySelectorAll('[data-highlight-id]'));
+          const rects = hlEls.map((el) => el.getBoundingClientRect());
+          return {
+            emTop: em.top,
+            emLeft: em.left,
+            hlTop: Math.min(...rects.map((r) => r.top)),
+            hlLeft: Math.min(...rects.map((r) => r.left)),
+          };
+        });
+
+      await expect
+        .poll(async () => {
+          const a = await readPcAlignment();
+          return Math.abs(a.hlTop - a.emTop) <= 5 && Math.abs(a.hlLeft - a.emLeft) <= 5;
+        })
+        .toBe(true);
+
+      const pcAlignment = await readPcAlignment();
       expect(Math.abs(pcAlignment.hlTop - pcAlignment.emTop)).toBeLessThanOrEqual(5);
       expect(Math.abs(pcAlignment.hlLeft - pcAlignment.emLeft)).toBeLessThanOrEqual(5);
 
@@ -659,8 +689,12 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
         expect(Math.max(...idleSyncPayloadSizes)).toBeLessThan(1024);
       }
     } finally {
+      await phonePage?.unrouteAll({ behavior: 'ignoreErrors' });
+      await pcPage?.unrouteAll({ behavior: 'ignoreErrors' });
+      await phoneContext.setOffline(false).catch(() => {});
       await phoneContext.close();
       await pcContext.close();
+      rangeServer.closeAllConnections();
       await new Promise<void>((resolve) => rangeServer.close(() => resolve()));
     }
   });
@@ -914,8 +948,15 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
       await page.getByRole('button', { name: 'Chiudi' }).click();
 
       await expect
-        .poll(async () => (await measureAlignment()).hlWidth)
-        .toBeGreaterThan(at100.hlWidth * 1.15);
+        .poll(async () => {
+          const m = await measureAlignment();
+          return (
+            m.hlWidth > at100.hlWidth * 1.15 &&
+            Math.abs(m.hlLeft - m.wordLeft) <= 6 &&
+            Math.abs(m.hlTop - m.wordTop) <= 6
+          );
+        })
+        .toBe(true);
 
       const at130 = await measureAlignment();
       expect(Math.abs(at130.hlLeft - at130.wordLeft)).toBeLessThanOrEqual(6);

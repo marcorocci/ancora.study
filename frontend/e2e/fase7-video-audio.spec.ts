@@ -379,6 +379,19 @@ test.describe('Fase 7 — Lezione di 1 ora trascritta, Flashcard a minutaggio + 
           });
         }
         if (path === '/api/v1/media/lecture-1h/content') {
+          if (url.searchParams.get('redirect') === 'false') {
+            return route.fulfill({
+              status: 200,
+              json: {
+                url: rangeMediaUrl,
+                requestedVariant: url.searchParams.get('variant') ?? 'audio',
+                resolvedVariant: 'audio',
+                contentType: 'audio/wav',
+                durationMs: 10_000,
+                expiresAt: '2026-11-19T12:00:00Z',
+              },
+            });
+          }
           return route.fulfill({
             status: 302,
             headers: { Location: rangeMediaUrl },

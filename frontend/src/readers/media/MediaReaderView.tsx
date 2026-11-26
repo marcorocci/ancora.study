@@ -35,6 +35,7 @@ import type { DocumentItem } from '../../lib/libraryApi';
 import {
   estimateMediaTranscriptionApi,
   fetchMediaChaptersApi,
+  fetchSignedMediaVariantApi,
   fetchTranscriptWindowApi,
   formatTimestampMs,
   isAudioOnlyFormat,
@@ -145,9 +146,32 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const activeVariant: 'audio' | 'low' | 'original' =
     audioOnly || nativeAudioFile ? 'audio' : preferOriginalQuality ? 'original' : 'low';
 
-  const mediaStreamUrl = !isYouTube
+  const fallbackMediaStreamUrl = !isYouTube
     ? `/api/v1/media/${encodeURIComponent(doc.id)}/content?variant=${activeVariant}`
     : '';
+  const [resolvedMediaStreamUrl, setResolvedMediaStreamUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    setResolvedMediaStreamUrl(null);
+    if (isYouTube) {
+      return;
+    }
+    let cancelled = false;
+    void fetchSignedMediaVariantApi(doc.id, activeVariant)
+      .then((res) => {
+        if (!cancelled && typeof res?.url === 'string' && res.url.trim().length > 0) {
+          setResolvedMediaStreamUrl(res.url.trim());
+        }
+      })
+      .catch(() => {
+        // Fallback silenzioso all'endpoint redirect 302
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeVariant, doc.id, isYouTube]);
+
+  const mediaStreamUrl = resolvedMediaStreamUrl ?? fallbackMediaStreamUrl;
 
   const seekToMs = useCallback(
     (targetMs: number) => {

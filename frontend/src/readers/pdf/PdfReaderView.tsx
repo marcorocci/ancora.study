@@ -101,6 +101,12 @@ function PdfSnippingOverlay({
   onCapture?: (snip: VisualSnipCapture) => void;
 }) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const dragBoxRef = useRef<{
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+  } | null>(null);
   const [dragBox, setDragBox] = useState<{
     startX: number;
     startY: number;
@@ -118,37 +124,54 @@ function PdfSnippingOverlay({
     }
     e.preventDefault();
     e.stopPropagation();
-    overlay.setPointerCapture?.(e.pointerId);
+    try {
+      overlay.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Su Safari/WebKit setPointerCapture può lanciare NotFoundError per puntatori sintetici
+    }
     const rect = overlay.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    setDragBox({ startX: x, startY: y, curX: x, curY: y });
+    const next = { startX: x, startY: y, curX: x, curY: y };
+    dragBoxRef.current = next;
+    setDragBox(next);
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragBox || !overlayRef.current) {
+    const active = dragBoxRef.current;
+    if (!active || !overlayRef.current) {
       return;
     }
     e.preventDefault();
     const rect = overlayRef.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
     const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
-    setDragBox((prev) => (prev ? { ...prev, curX: x, curY: y } : null));
+    const next = { ...active, curX: x, curY: y };
+    dragBoxRef.current = next;
+    setDragBox(next);
   };
 
   const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragBox || !overlayRef.current) {
+    const active = dragBoxRef.current;
+    if (!active || !overlayRef.current) {
       return;
     }
     e.preventDefault();
     e.stopPropagation();
-    overlayRef.current.releasePointerCapture?.(e.pointerId);
+    try {
+      overlayRef.current.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignora se il pointer capture non era attivo
+    }
 
     const overlayRect = overlayRef.current.getBoundingClientRect();
-    const left = Math.min(dragBox.startX, dragBox.curX);
-    const top = Math.min(dragBox.startY, dragBox.curY);
-    const width = Math.abs(dragBox.curX - dragBox.startX);
-    const height = Math.abs(dragBox.curY - dragBox.startY);
+    const endX = Math.max(0, Math.min(overlayRect.width, e.clientX - overlayRect.left));
+    const endY = Math.max(0, Math.min(overlayRect.height, e.clientY - overlayRect.top));
+    const left = Math.min(active.startX, endX);
+    const top = Math.min(active.startY, endY);
+    const width = Math.abs(endX - active.startX);
+    const height = Math.abs(endY - active.startY);
+    dragBoxRef.current = null;
     setDragBox(null);
 
     if (width < 14 || height < 14) {

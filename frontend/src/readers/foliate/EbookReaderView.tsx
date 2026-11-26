@@ -97,6 +97,53 @@ const MARGIN_PX = {
   wide: 52,
 } as const;
 
+let cachedParentIframeListenersBlocked: boolean | null = null;
+
+/**
+ * In WebKit (Safari iOS/macOS) un `<iframe sandbox="allow-same-origin">` senza `allow-scripts`
+ * impedisce persino agli event listener registrati dalla finestra genitore (click, mouseup,
+ * selectionchange, touch) di essere invocati dentro `contentDocument`.
+ * Il feature-test sincrono mantiene `sandbox="allow-same-origin"` su Chromium/Firefox/JSDOM
+ * e su WebKit omette l'attributo affidando il blocco script alla CSP `script-src 'none'` +
+ * doppia sanitizzazione DOM (server + client, NF-06).
+ */
+function areParentIframeListenersBlockedInSandbox(): boolean {
+  if (cachedParentIframeListenersBlocked !== null) {
+    return cachedParentIframeListenersBlocked;
+  }
+  if (typeof document === 'undefined' || !document.body) {
+    return false;
+  }
+  const probe = document.createElement('iframe');
+  probe.setAttribute('sandbox', 'allow-same-origin');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText =
+    'position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(probe);
+  try {
+    const doc = probe.contentDocument;
+    if (!doc) {
+      cachedParentIframeListenersBlocked = false;
+      return false;
+    }
+    doc.open();
+    doc.write('<!DOCTYPE html><html><body></body></html>');
+    doc.close();
+    let fired = false;
+    doc.addEventListener('ancora-sandbox-probe', () => {
+      fired = true;
+    });
+    doc.dispatchEvent(new Event('ancora-sandbox-probe'));
+    cachedParentIframeListenersBlocked = !fired;
+    return cachedParentIframeListenersBlocked;
+  } catch {
+    cachedParentIframeListenersBlocked = false;
+    return false;
+  } finally {
+    probe.remove();
+  }
+}
+
 /**
  * Su desktop in modalità Impaginato lascia una corsia pulita ai bordi per le frecce laterali
  * (>= 28 px dai pannelli laterali + 44 px freccia + aria dal testo) e limita la colonna leggibile a max 720 px.
@@ -170,7 +217,9 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     const [loadError, setLoadError] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
     const [iframeDocNode, setIframeDocNode] = useState<Document | null>(null);
+    const [docRenderVersion, setDocRenderVersion] = useState(0);
     const [edgeArrowInsetPx, setEdgeArrowInsetPx] = useState(28);
+    const useSandboxAttribute = !areParentIframeListenersBlockedInSandbox();
 
     const toWindowAnchorRect = useCallback((r: DOMRect): SelectionAnchorRect => {
       const iframeRect = iframeRef.current?.getBoundingClientRect();
@@ -384,6 +433,11 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         }
 
         paintChapterHighlights();
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            paintChapterHighlights();
+          });
+        }
       },
       [prefs, paintChapterHighlights]
     );
@@ -436,6 +490,22 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         setSectionIndex(section.index);
         setChapterTitle(section.title);
 
+        // Su Firefox un <iframe> appena montato completa il load asincrono di about:blank dopo il primo frame:
+        // attendere readyState === 'complete' evita che about:blank svuoti il capitolo appena scritto.
+        if (iframe.contentDocument && iframe.contentDocument.readyState !== 'complete') {
+          await new Promise<void>((resolve) => {
+            const onLoad = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+            const timer = setTimeout(() => {
+              iframe.removeEventListener('load', onLoad);
+              resolve();
+            }, 60);
+            iframe.addEventListener('load', onLoad, { once: true });
+          });
+        }
+
         const doc = iframe.contentDocument;
         if (!doc) {
           return;
@@ -447,13 +517,14 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;');
 
-        // NF-06: CSP restrittiva interna + iframe sandbox senza allow-scripts;
+        // NF-06: CSP restrittiva interna (script-src/object-src/base-uri/form-action 'none') +
+        // sanitizzazione DOM server/client + sandbox="allow-same-origin" dove i listener del parent sono attivi;
         // overscroll-behavior: contain + height: 100% eliminano il doppio scroll verticale su mobile!
         const htmlContent = `<!DOCTYPE html>
 <html lang="${safeLang}">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src blob: data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src blob: data:;">
 <title>${safeDocTitle}</title>
 <style>
   * { box-sizing: border-box; }
@@ -523,6 +594,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         doc.close();
         doc.querySelector('main')?.normalize();
         setIframeDocNode(doc);
+        setDocRenderVersion((v) => v + 1);
 
         applyStylesAndMeasure(jumpToLastPage);
 
@@ -1010,6 +1082,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       };
     }, [
       ready,
+      docRenderVersion,
       sectionIndex,
       chapterTitle,
       highlights,
@@ -1045,7 +1118,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       >
         <iframe
           ref={iframeRef}
-          sandbox="allow-same-origin"
+          sandbox={useSandboxAttribute ? 'allow-same-origin' : undefined}
           title={documentTitle}
           data-testid="ebook-sandbox-iframe"
           className="w-full h-full border-0 block will-change-transform"

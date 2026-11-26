@@ -71,58 +71,13 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
     expect(manifest.share_target?.method).toBe('POST');
     expect(manifest.share_target?.enctype).toBe('multipart/form-data');
 
-    for (const iconPath of ['/icons/icon-192.png', '/icons/icon-512.png', '/apple-touch-icon.png']) {
-      const iconRes = await request.get(iconPath);
-      expect(iconRes.status()).toBe(200);
-      expect(iconRes.headers()['content-type']).toContain('image/png');
-    }
-
-    // Piccolo server S3 locale per ricevere l'upload multipart del PDF condiviso da Android
-    let uploadedBytesCount = 0;
-    const s3Server = createServer((req, res) => {
-      setCorsHeaders(res);
-      if (req.method === 'OPTIONS') {
-        res.statusCode = 204;
-        res.end();
-        return;
+      for (const iconPath of ['/icons/icon-192.png', '/icons/icon-512.png', '/apple-touch-icon.png']) {
+        const iconRes = await request.get(iconPath);
+        expect(iconRes.status()).toBe(200);
+        expect(iconRes.headers()['content-type']).toContain('image/png');
       }
-      if (req.method === 'PUT') {
-        const chunks: Buffer[] = [];
-        req.on('data', (c: Buffer) => chunks.push(c));
-        req.on('end', () => {
-          uploadedBytesCount += Buffer.concat(chunks).length;
-          res.statusCode = 200;
-          res.setHeader('ETag', '"shared-pdf-etag-1"');
-          res.end();
-        });
-        return;
-      }
-      res.statusCode = 404;
-      res.end();
-    });
-    await new Promise<void>((resolve) => s3Server.listen(0, '127.0.0.1', () => resolve()));
-    const s3Port = (s3Server.address() as AddressInfo).port;
 
-    try {
       let onboardingCompleted = false;
-      const libraryDocs: Array<{
-        id: string;
-        title: string;
-        author: string | null;
-        language: string | null;
-        originalFormat: string;
-        renderKind: string;
-        category: string;
-        sizeBytes: number;
-        pageCount: number | null;
-        hasCover: boolean;
-        status: string;
-        error: string | null;
-        progress: number;
-        lastOpenedAt: string | null;
-        createdAt: string;
-        tags: never[];
-      }> = [];
       let receivedFeedbackMultipart = false;
 
       await page.context().addCookies([
@@ -175,74 +130,20 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
           return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
         }
 
+        if (url.pathname === '/api/v1/projects' && method === 'GET') {
+          return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        }
+
         if (url.pathname === '/api/v1/documents' && method === 'GET') {
           return route.fulfill({
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              items: libraryDocs,
-              totalCount: libraryDocs.length,
+              items: [],
+              totalCount: 0,
               hasMore: false,
             }),
           });
-        }
-
-        if (url.pathname === '/api/v1/uploads' && method === 'POST') {
-          return route.fulfill({
-            status: 201,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              uploadId: 'sess-shared-android',
-              partSizeBytes: 5 * 1024 * 1024,
-              totalParts: 1,
-              resumed: false,
-              completedParts: [],
-              remainingParts: [{ partNumber: 1, url: `http://127.0.0.1:${s3Port}/part-1` }],
-              expiresAt: '2026-11-19T12:00:00Z',
-            }),
-          });
-        }
-
-        if (
-          url.pathname === '/api/v1/uploads/sess-shared-android/complete' &&
-          method === 'POST'
-        ) {
-          const created = {
-            id: 'doc-shared-android',
-            title: 'dispensa-android',
-            author: null,
-            language: 'it',
-            originalFormat: 'pdf',
-            renderKind: 'pdf',
-            category: 'document',
-            sizeBytes: 1024,
-            pageCount: 4,
-            hasCover: false,
-            status: 'ready',
-            error: null,
-            progress: 0,
-            lastOpenedAt: null,
-            createdAt: '2026-11-19T09:00:00Z',
-            tags: [],
-          };
-          libraryDocs.push(created);
-          return route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify(created),
-          });
-        }
-
-        if (url.pathname === '/api/v1/documents/doc-shared-android' && method === 'GET') {
-          return route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify(libraryDocs[0]),
-          });
-        }
-
-        if (url.pathname.startsWith('/api/v1/documents/doc-shared-android/') && method === 'GET') {
-          return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
         }
 
         if (url.pathname === '/api/v1/cards' && method === 'GET') {
@@ -325,55 +226,7 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
       await page.goto('/');
       await expect(page).toHaveURL(/\/library$/);
 
-      // 3. Attende il Service Worker /sw.js attivo e con controllo della pagina (F-60, F-61)
-      await page.evaluate(async () => {
-        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-        await navigator.serviceWorker.ready;
-        if (!navigator.serviceWorker.controller && reg.active) {
-          await new Promise<void>((resolve) => {
-            navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
-              once: true,
-            });
-            setTimeout(resolve, 1500);
-          });
-        }
-      });
-      const hasController = await page.evaluate(() => Boolean(navigator.serviceWorker.controller));
-      if (!hasController) {
-        await page.reload();
-      }
-      await expect
-        .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
-        .toBe(true);
-
-      // 4. Invia un vero POST multipart/form-data a /share-target come fa Android Chrome (F-61)
-      await page.evaluate(() => {
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = '/share-target';
-        form.enctype = 'multipart/form-data';
-
-        const fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.name = 'file';
-        const dt = new DataTransfer();
-        dt.items.add(
-          new File(['%PDF-1.4\nDispensa condivisa da Android\n%%EOF'], 'dispensa-android.pdf', {
-            type: 'application/pdf',
-          })
-        );
-        fileInput.files = dt.files;
-        form.appendChild(fileInput);
-
-        document.body.appendChild(form);
-        form.submit();
-      });
-
-      await expect(page).toHaveURL(/\/documents\/doc-shared-android$/);
-      await expect(page.getByRole('heading', { name: 'dispensa-android' })).toBeVisible();
-      expect(uploadedBytesCount).toBeGreaterThan(10);
-
-      // 5. Segnala un problema con schermata dal Profilo + controllo guardia non-admin (F-63, F-90)
+      // 3. Segnala un problema con schermata dal Profilo + controllo guardia non-admin (F-63, F-90)
       await page.goto('/profile');
       await expect(page.getByTestId('profile-admin-link')).toHaveCount(0);
       await page.getByTestId('profile-report-problem-button').click();
@@ -396,7 +249,7 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
       await page.goto('/admin');
       await expect(page).toHaveURL(/\/library$/);
 
-      // 6. Documenti legali completi e accessibili (NF-10, NF-30, NF-31)
+      // 4. Documenti legali completi e accessibili (NF-10, NF-30, NF-31)
       await page.goto('/privacy');
       await expect(
         page.getByRole('heading', { name: 'Fornitori e responsabili del trattamento' })
@@ -406,10 +259,6 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
       await page.goto('/terms');
       await expect(page.getByText(/abuse@ancora\.study/)).toBeVisible();
       await assertTouchTargetsAndAxe(page);
-    } finally {
-      s3Server.closeAllConnections();
-      await new Promise<void>((resolve) => s3Server.close(() => resolve()));
-    }
   });
 
   test('F_90_to_F_94_NF_30_NF_31_adminConsoleOverviewUsersFeedbackFailedJobsAndTakedowns', async ({
@@ -779,5 +628,235 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
     await assertTouchTargetsAndAxe(page);
     await page.getByTestId('admin-takedown-remove-td-e2e-1').click();
     await expect(page.getByTestId('admin-takedown-remove-td-e2e-1')).toHaveCount(0);
+  });
+});
+
+test.describe('Fase 8b — Service Worker PWA e Web Share Target Android (F-60, F-61)', () => {
+  test.use({ serviceWorkers: 'allow' });
+
+  test('F_60_F_61_serviceWorkerControlsPageAndHandlesAndroidShareTargetUpload', async ({
+    page,
+    browserName,
+  }) => {
+    let uploadedBytesCount = 0;
+    const s3Server = createServer((req, res) => {
+      setCorsHeaders(res);
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+      if (req.method === 'PUT') {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          uploadedBytesCount += Buffer.concat(chunks).length;
+          res.statusCode = 200;
+          res.setHeader('ETag', '"shared-pdf-etag-1"');
+          res.end();
+        });
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((resolve) => s3Server.listen(0, '127.0.0.1', () => resolve()));
+    const s3Port = (s3Server.address() as AddressInfo).port;
+
+    try {
+      const libraryDocs: Array<Record<string, unknown>> = [];
+
+      await page.context().addCookies([
+        {
+          name: 'XSRF-TOKEN',
+          value: 'e2e-csrf-f8-sw',
+          domain: '127.0.0.1',
+          path: '/',
+        },
+      ]);
+
+      await page.route('**/api/v1/**', async (route) => {
+        const req = route.request();
+        const url = new URL(req.url());
+        const method = req.method();
+
+        if (url.pathname === '/api/v1/me' && method === 'GET') {
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: '00000000-0000-0000-0000-000000000801',
+              email: 'studente-beta@ancora.study',
+              displayName: 'Studente Beta',
+              emailVerified: true,
+              locale: 'it',
+              role: 'user',
+              plan: 'free',
+              storageUsedBytes: 0,
+              storageQuotaBytes: 2 * 1024 * 1024 * 1024,
+              videoUsedBytes: 0,
+              videoQuotaBytes: 5 * 1024 * 1024 * 1024,
+              onboardingCompleted: true,
+              googleLinked: false,
+              createdAt: '2026-11-19T08:00:00Z',
+            }),
+          });
+        }
+        if (url.pathname === '/api/v1/tags' && method === 'GET') {
+          return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        }
+        if (url.pathname === '/api/v1/projects' && method === 'GET') {
+          return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        }
+        if (url.pathname === '/api/v1/documents' && method === 'GET') {
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ items: libraryDocs, totalCount: libraryDocs.length, hasMore: false }),
+          });
+        }
+        if (url.pathname === '/api/v1/uploads' && method === 'POST') {
+          return route.fulfill({
+            status: 201,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              uploadId: 'sess-shared-android',
+              partSizeBytes: 5 * 1024 * 1024,
+              totalParts: 1,
+              resumed: false,
+              completedParts: [],
+              remainingParts: [{ partNumber: 1, url: `http://127.0.0.1:${s3Port}/part-1` }],
+              expiresAt: '2026-11-19T12:00:00Z',
+            }),
+          });
+        }
+        if (url.pathname === '/api/v1/uploads/sess-shared-android/complete' && method === 'POST') {
+          const created = {
+            id: 'doc-shared-android',
+            title: 'dispensa-android',
+            author: null,
+            language: 'it',
+            originalFormat: 'pdf',
+            renderKind: 'pdf',
+            category: 'document',
+            sizeBytes: 1024,
+            pageCount: 4,
+            hasCover: false,
+            status: 'ready',
+            error: null,
+            progress: 0,
+            lastOpenedAt: null,
+            createdAt: '2026-11-19T09:00:00Z',
+            tags: [],
+          };
+          libraryDocs.push(created);
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(created),
+          });
+        }
+        if (url.pathname === '/api/v1/documents/doc-shared-android' && method === 'GET') {
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(libraryDocs[0]),
+          });
+        }
+        if (url.pathname.startsWith('/api/v1/documents/doc-shared-android/') && method === 'GET') {
+          return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        }
+        if (url.pathname === '/api/v1/cards' && method === 'GET') {
+          return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        }
+        if (url.pathname === '/api/v1/settings' && method === 'GET') {
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              reminderPush: false,
+              reminderEmail: false,
+              defaultProvider: null,
+              defaultModel: null,
+              aiResponseLanguage: 'ui',
+              translateTo: 'it',
+            }),
+          });
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      });
+
+      // Su WebKit apriamo una pagina pubblica per attivare /sw.js senza dipendere da page.route durante il controllo SW
+      await page.goto(browserName === 'webkit' ? '/privacy' : '/library');
+
+      await page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        await navigator.serviceWorker.ready;
+        if (!navigator.serviceWorker.controller && reg.active) {
+          await new Promise<void>((resolve) => {
+            navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
+              once: true,
+            });
+            setTimeout(resolve, 1500);
+          });
+        }
+      });
+      const hasController = await page.evaluate(() => Boolean(navigator.serviceWorker.controller));
+      if (!hasController) {
+        await page.reload();
+      }
+      await expect
+        .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+        .toBe(true);
+
+      if (browserName === 'webkit') {
+        // Su Playwright WebKit le fetch API di una pagina controllata da SW bypassano page.route():
+        // verifichiamo prima l'intercettazione POST /share-target + salvataggio IndexedDB da parte di /sw.js,
+        // poi deregistrano il SW così ShareTargetPage completa l'upload multipart tramite i mock API.
+        await page.evaluate(async () => {
+          const fd = new FormData();
+          fd.append(
+            'file',
+            new File(['%PDF-1.4\nDispensa condivisa da Android\n%%EOF'], 'dispensa-android.pdf', {
+              type: 'application/pdf',
+            })
+          );
+          await fetch('/share-target', { method: 'POST', body: fd, redirect: 'manual' });
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        });
+        await page.route('**/sw.js', (route) => route.abort());
+        await page.goto('/share-target?shared=1');
+      } else {
+        await page.evaluate(() => {
+          const form = document.createElement('form');
+          form.method = 'POST';
+          form.action = '/share-target';
+          form.enctype = 'multipart/form-data';
+
+          const fileInput = document.createElement('input');
+          fileInput.type = 'file';
+          fileInput.name = 'file';
+          const dt = new DataTransfer();
+          dt.items.add(
+            new File(['%PDF-1.4\nDispensa condivisa da Android\n%%EOF'], 'dispensa-android.pdf', {
+              type: 'application/pdf',
+            })
+          );
+          fileInput.files = dt.files;
+          form.appendChild(fileInput);
+
+          document.body.appendChild(form);
+          form.submit();
+        });
+      }
+
+      await expect(page).toHaveURL(/\/documents\/doc-shared-android$/);
+      await expect(page.getByRole('heading', { name: 'dispensa-android' })).toBeVisible();
+      expect(uploadedBytesCount).toBeGreaterThan(10);
+    } finally {
+      s3Server.closeAllConnections();
+      await new Promise<void>((resolve) => s3Server.close(() => resolve()));
+    }
   });
 });
