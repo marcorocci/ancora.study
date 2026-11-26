@@ -3,7 +3,7 @@
 - **Stato:** Approvato
 - **Data:** 2026-11-26
 - **Piano di riferimento:** [`docs/pro.md`](../pro.md)
-- **Requisiti correlati:** `F-04`, `F-05`, `F-08`, `F-47`, `F-48`, `F-72`, `F-74`, `F-75`, `F-90`, `F-94`, `NF-03`, `NF-04`, `NF-06`, `NF-07`, `NF-10`, `NF-12`, `NF-13`, `NF-20`, `NF-30`–`NF-33`, `NF-42`
+- **Requisiti correlati:** `F-150`–`F-157` (definiti in `SPEC.md`, sezione «Piano Pro»), `F-04`, `F-05`, `F-08`, `F-47`, `F-48`, `F-72`, `F-74`, `F-75`, `F-90`, `F-94`, `NF-03`, `NF-04`, `NF-06`, `NF-07`, `NF-10`, `NF-12`, `NF-13`, `NF-20`, `NF-30`–`NF-33`, `NF-42`
 
 ## Contesto
 
@@ -47,4 +47,4 @@ Gli studenti meno tecnici vogliono più spazio (`30 GB` documenti / `50 GB` medi
 - Nessun dato di carta tocca Ancora; IVA e fatture sono responsabilità di Paddle.
 - Il costo AI per utente è limitato dal budget del ciclo e, come seconda difesa, dall'hard limit mensile impostato sulle chiavi master presso OpenRouter/OpenAI.
 - Kill-switch di emergenza: svuotare `PRO_AI_OPENROUTER_API_KEY` disattiva i crediti testuali (gli utenti Pro ricadono su BYOK in modalità `auto`).
-- I prezzi in `SPEC.md` (9,99 €/79 €) sono superati dalle decisioni confermate in `docs/pro.md` (7,90 €/59 €/19 €); la soglia Paddle sotto i 10 $ va verificata col commercialista.
+- `SPEC.md` è allineato a queste decisioni: requisiti `F-150`–`F-157`, prezzi 7,90 €/59 €/19 €, sconti studenti solo con coupon Paddle. Resta da chiedere a Paddle la tariffa per il Pro Mensile, che sta sotto la soglia dei 10 $.
