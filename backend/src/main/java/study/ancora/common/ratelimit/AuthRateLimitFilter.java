@@ -79,6 +79,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                         rateLimitService.checkUpload(clientIp);
                 case "/api/v1/ai/actions", "/api/v1/ai/cards/suggest", "/api/v1/translate" ->
                         rateLimitService.checkAi(clientIp);
+                case "/api/v1/billing/checkout", "/api/v1/billing/portal", "/api/v1/billing/mock/complete" ->
+                        rateLimitService.checkBilling(clientIp);
+                case "/api/v1/billing/webhooks/paddle" -> rateLimitService.checkWebhook(clientIp);
                 default -> new RateLimitService.RateLimitDecision(true, 0L);
             };
         }

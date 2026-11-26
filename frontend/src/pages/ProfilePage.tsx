@@ -2,6 +2,7 @@ import { ChevronRight, Download, LogOut, MessageSquareWarning, Shield, Trash2 } 
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
+import { PlanAndBillingSection } from '../components/billing/PlanAndBillingSection';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
@@ -21,6 +22,7 @@ import {
   saveAiKey,
 } from '../lib/aiApi';
 import { ApiError, apiFetch } from '../lib/api';
+import type { AiBillingMode } from '../lib/billingApi';
 import { disconnectYouTubeApi, startYouTubeConnectApi } from '../lib/mediaApi';
 import {
   fetchVapidPublicKeyApi,
@@ -99,6 +101,9 @@ export function ProfilePage() {
   const [keysByProvider, setKeysByProvider] = useState<Partial<Record<AiProviderId, ApiKeyInfo>>>({});
   const [availableModels, setAvailableModels] = useState<AiModelOption[]>([]);
   const [aiUsage, setAiUsage] = useState<AiUsageFullDto | null>(null);
+  const [aiBillingMode, setAiBillingMode] = useState<AiBillingMode>('auto');
+  const [proDefaultModel, setProDefaultModel] = useState<string | null>(null);
+  const [proModels, setProModels] = useState<AiModelOption[]>([]);
 
   const [activeKeyProvider, setActiveKeyProvider] = useState<AiProviderId | null>(null);
   const [keyDraft, setKeyDraft] = useState('');
@@ -164,6 +169,9 @@ export function ProfilePage() {
       setKeysByProvider(map);
       setDefaultProvider(keysRes?.defaultProvider ?? null);
       setDefaultModel(keysRes?.defaultModel ?? '');
+      setAiBillingMode(keysRes?.aiBillingMode ?? 'auto');
+      setProDefaultModel(keysRes?.proDefaultModel ?? null);
+      setProModels(Array.isArray(keysRes?.proModels) ? keysRes.proModels : []);
       setAiUsage(usageRes && Array.isArray(usageRes.byModel) ? usageRes : null);
 
       if (safeKeys.length > 0) {
@@ -535,6 +543,15 @@ export function ProfilePage() {
         </div>
       </section>
 
+      {user && (
+        <PlanAndBillingSection
+          aiBillingMode={aiBillingMode}
+          proDefaultModel={proDefaultModel}
+          proModels={proModels}
+          onAiSettingsChanged={() => void refreshAiState()}
+        />
+      )}
+
       <section aria-labelledby="group-reading-lang" className="flex flex-col gap-1.5">
         <h2
           id="group-reading-lang"
@@ -620,6 +637,11 @@ export function ProfilePage() {
         >
           {t('profile.aiConnectionsGroup')}
         </h2>
+        {user?.plan === 'pro' && (
+          <p className="m-0 text-sm text-text-muted" data-testid="profile-byok-optional-note">
+            {t('billing.byokOptionalForPro')}
+          </p>
+        )}
         <div className="bg-surface border border-border rounded-lg flex flex-col">
           <div className="min-h-touch flex items-center justify-between px-3.5 text-base border-b border-divider">
             <span>{t('profile.googleAccount')}</span>

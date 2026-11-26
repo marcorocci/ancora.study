@@ -1,4 +1,4 @@
-import type { AiProviderId } from './aiApi';
+import type { AiRequestProvider } from './aiApi';
 import type { HighlightColor, HighlightLocator } from './annotationsApi';
 import { apiFetch } from './api';
 import type {
@@ -192,7 +192,7 @@ export function generateProjectStudioArtifactApi(
     scopeMode: ProjectAiScopeMode;
     rangeLabel?: string;
     responseLanguage?: string;
-    provider?: AiProviderId;
+    provider?: AiRequestProvider;
     model?: string;
     options?: StudioToolOptions;
   },

@@ -145,8 +145,8 @@ public class MediaChapterService {
 
         String reqProvider = request != null ? request.provider() : null;
         String reqModel = request != null ? request.model() : null;
-        AiKeyAndUsageService.ResolvedKey resolved =
-                aiKeyService.requireResolvedKey(userId, reqProvider, reqModel);
+        // Verifica anticipata della chiave (F-48: 422 per utenti Free senza chiave) senza prenotare crediti
+        aiKeyService.resolveForEstimate(userId, reqProvider, reqModel);
 
         List<MediaDtos.TranscriptSegmentDto> segments = jdbcTemplate.query(
                 """
@@ -197,7 +197,11 @@ public class MediaChapterService {
                 + "{\"chapters\":[{\"startMs\":0,\"title\":\"...\",\"summary\":\"...\"}]} "
                 + "nella lingua codice '" + replyLang + "'. Nessun testo fuori dal JSON.";
 
+        AiKeyAndUsageService.ResolvedKey resolved = aiKeyService.resolveAndReserveForAction(
+                userId, reqProvider, reqModel, "suggest_chapters",
+                Math.max(1, timeline.length() / 4) + 300, 900);
         UUID reqId = UUID.randomUUID();
+        boolean recorded = false;
         try {
             AiProvider.AiCompletionResult completion = resolved.provider().completeSync(
                     resolved.decryptedKey(),
@@ -241,28 +245,29 @@ public class MediaChapterService {
                     userId,
                     documentId,
                     "suggest_chapters",
-                    resolved.provider().providerId(),
-                    resolved.model(),
+                    resolved,
                     completion.inputTokens(),
                     completion.outputTokens(),
                     null,
                     "succeeded"
             );
+            recorded = true;
             log.info("Generated AI chapters documentId={} count={}", documentId, parsed.size());
             return listChapters(userId, documentId);
-        } catch (ApiProblemException ex) {
-            aiKeyService.recordRequest(
-                    reqId,
-                    userId,
-                    documentId,
-                    "suggest_chapters",
-                    resolved.provider().providerId(),
-                    resolved.model(),
-                    0,
-                    0,
-                    null,
-                    "failed"
-            );
+        } catch (RuntimeException ex) {
+            if (!recorded) {
+                aiKeyService.recordRequest(
+                        reqId,
+                        userId,
+                        documentId,
+                        "suggest_chapters",
+                        resolved,
+                        0,
+                        0,
+                        null,
+                        "failed"
+                );
+            }
             throw ex;
         }
     }

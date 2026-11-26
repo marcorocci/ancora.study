@@ -1,0 +1,584 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppRoutes } from '../App';
+import { AuthProvider, type MeProfile } from '../auth/AuthProvider';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { type AiKeysListDto, resolveAiRequestProvider } from '../lib/aiApi';
+import {
+  type BillingStatusDto,
+  loadPaddleJs,
+  PADDLE_JS_URL,
+  type ProAiBudgetDto,
+  resetPaddleLoaderForTests,
+} from '../lib/billingApi';
+import { AiPanelContent } from '../readers/AiPanel';
+import { StudioWorkspacePanel } from '../readers/StudioWorkspacePanel';
+import { ThemeProvider } from '../theme/ThemeProvider';
+
+const GIB = 1024 * 1024 * 1024;
+
+const FREE_USER: MeProfile = {
+  id: '00000000-0000-0000-0000-000000001501',
+  email: 'giulia-f15@esempio.it',
+  displayName: 'Giulia',
+  emailVerified: true,
+  locale: 'it',
+  role: 'user',
+  plan: 'free',
+  storageUsedBytes: 1024,
+  storageQuotaBytes: 2 * GIB,
+  videoUsedBytes: 0,
+  videoQuotaBytes: 5 * GIB,
+  onboardingCompleted: true,
+  googleLinked: false,
+  createdAt: '2026-11-20T00:00:00Z',
+  planTier: 'free',
+  planExpiresAt: null,
+  proAiAvailable: false,
+};
+
+const PRO_USER: MeProfile = {
+  ...FREE_USER,
+  plan: 'pro',
+  planTier: 'pro_monthly',
+  storageQuotaBytes: 30 * GIB,
+  videoQuotaBytes: 50 * GIB,
+  proAiAvailable: true,
+};
+
+const ACTIVE_BUDGET: ProAiBudgetDto = {
+  active: true,
+  textCreditsConfigured: true,
+  transcriptionCreditsConfigured: true,
+  budgetMicros: 2_500_000,
+  spentMicros: 1_000_000,
+  reservedMicros: 0,
+  remainingMicros: 1_500_000,
+  usedPercent: 40,
+  transcribeMinutesLimit: 180,
+  transcribeMinutesUsed: 30,
+  transcribeMinutesRemaining: 150,
+  periodStart: '2026-11-20T00:00:00Z',
+  periodEnd: '2026-12-20T00:00:00Z',
+  exhausted: false,
+};
+
+const INACTIVE_BUDGET: ProAiBudgetDto = {
+  ...ACTIVE_BUDGET,
+  active: false,
+  spentMicros: 0,
+  remainingMicros: 0,
+  usedPercent: 0,
+  transcribeMinutesUsed: 0,
+  transcribeMinutesRemaining: 0,
+  periodStart: null,
+  periodEnd: null,
+};
+
+const PLANS: BillingStatusDto['plans'] = [
+  { planTier: 'pro_monthly', displayPriceEur: 7.9, billingInterval: 'month', renewsAutomatically: true, durationDays: 0, available: true },
+  { planTier: 'pro_annual', displayPriceEur: 59, billingInterval: 'year', renewsAutomatically: true, durationDays: 0, available: true },
+  { planTier: 'session_pass_90d', displayPriceEur: 19, billingInterval: 'once', renewsAutomatically: false, durationDays: 90, available: true },
+];
+
+function billingStatus(overrides: Partial<BillingStatusDto>): BillingStatusDto {
+  return {
+    effectivePro: false,
+    plan: 'free',
+    planTier: 'free',
+    planExpiresAt: null,
+    subscriptionStatus: null,
+    cancelAtPeriodEnd: false,
+    currentPeriodStart: null,
+    currentPeriodEnd: null,
+    renewsAutomatically: false,
+    billingProvider: 'mock',
+    checkoutEnabled: true,
+    paddleEnvironment: null,
+    paddleClientToken: null,
+    canOpenPortal: false,
+    plans: PLANS,
+    aiBudget: INACTIVE_BUDGET,
+    storageDocsQuotaBytes: 2 * GIB,
+    storageVideoQuotaBytes: 5 * GIB,
+    ...overrides,
+  };
+}
+
+const PRO_KEYS: AiKeysListDto = {
+  keys: [],
+  defaultProvider: null,
+  defaultModel: null,
+  proIncludedAvailable: true,
+  proTranscriptionAvailable: true,
+  aiBillingMode: 'auto',
+  proDefaultModel: 'openai/gpt-4o-mini',
+  proModels: [
+    { id: 'openai/gpt-4o-mini', name: 'GPT-4o mini', provider: 'openrouter', inputCostPerMillionUsd: 0.15, outputCostPerMillionUsd: 0.6 },
+    { id: 'google/gemini-2.0-flash-001', name: 'Gemini 2.0 Flash', provider: 'openrouter', inputCostPerMillionUsd: 0.1, outputCostPerMillionUsd: 0.4 },
+  ],
+  proBudget: ACTIVE_BUDGET,
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function urlOf(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+}
+
+/** Risposta di ripiego realistica: le impostazioni utente complete evitano switch non controllati nel Profilo. */
+function fallbackResponse(url: string): Response {
+  if (url.endsWith('/api/v1/settings')) {
+    return jsonResponse({
+      locale: 'it',
+      readerPrefs: {},
+      defaultProvider: null,
+      defaultModel: null,
+      desiredRetention: 0.9,
+      aiResponseLanguage: 'ui',
+      translateTo: 'it',
+      timezone: 'Europe/Rome',
+      reminderTime: '20:30:00',
+      reminderPush: false,
+      reminderEmail: false,
+      aiBillingMode: 'auto',
+      proDefaultModel: null,
+    });
+  }
+  return jsonResponse({});
+}
+
+function renderApp(path: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <ThemeProvider>
+        <I18nProvider>
+          <AuthProvider>
+            <MemoryRouter initialEntries={[path]}>
+              <AppRoutes />
+            </MemoryRouter>
+          </AuthProvider>
+        </I18nProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
+  beforeEach(() => {
+    document.cookie = 'XSRF-TOKEN=f15-csrf';
+    window.localStorage.setItem('ancora.locale', 'it');
+    resetPaddleLoaderForTests();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.head.querySelectorAll(`script[src="${PADDLE_JS_URL}"]`).forEach((s) => s.remove());
+    delete window.Paddle;
+  });
+
+  it('F15_resolvesAiProviderForFreeProAndByokModes', () => {
+    expect(resolveAiRequestProvider(null)).toBeNull();
+    expect(resolveAiRequestProvider({ keys: [], defaultProvider: null, defaultModel: null })).toBeNull();
+    expect(resolveAiRequestProvider(PRO_KEYS)).toBe('pro');
+    expect(
+      resolveAiRequestProvider({
+        ...PRO_KEYS,
+        aiBillingMode: 'byok',
+        keys: [{ provider: 'openai', last4: '9z8x', verifiedAt: '', updatedAt: '' }],
+      })
+    ).toBe('openai');
+    expect(resolveAiRequestProvider({ ...PRO_KEYS, aiBillingMode: 'byok' })).toBeNull();
+  });
+
+  it('F15_freeProfileShowsUpgradeCtaAndPlanSelectionRunsMockCheckoutUntilActivation', async () => {
+    const user = userEvent.setup();
+    let activated = false;
+    const calls: string[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = urlOf(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      calls.push(`${method} ${url}`);
+      if (url.endsWith('/api/v1/me')) {
+        return jsonResponse(activated ? PRO_USER : FREE_USER);
+      }
+      if (url.endsWith('/api/v1/billing/status')) {
+        return jsonResponse(
+          activated
+            ? billingStatus({ effectivePro: true, plan: 'pro', planTier: 'pro_monthly', aiBudget: ACTIVE_BUDGET, renewsAutomatically: true })
+            : billingStatus({})
+        );
+      }
+      if (url.endsWith('/api/v1/billing/checkout') && method === 'POST') {
+        expect(JSON.parse(String(init?.body))).toEqual({ planTier: 'pro_annual' });
+        return jsonResponse({
+          provider: 'mock',
+          mode: 'mock',
+          transactionId: 'txn_mock_abc123',
+          checkoutUrl: 'http://localhost/billing/checkout?mockTxn=txn_mock_abc123&plan=pro_annual',
+          paddleEnvironment: null,
+          paddleClientToken: null,
+          planTier: 'pro_annual',
+        });
+      }
+      if (url.endsWith('/api/v1/billing/mock/complete') && method === 'POST') {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          transactionId: 'txn_mock_abc123',
+          planTier: 'pro_annual',
+          outcome: 'paid',
+        });
+        activated = true;
+        return jsonResponse(billingStatus({ effectivePro: true, plan: 'pro', planTier: 'pro_annual', aiBudget: ACTIVE_BUDGET }));
+      }
+      if (url.includes('/api/v1/ai/keys')) {
+        return jsonResponse(activated ? PRO_KEYS : { keys: [], defaultProvider: null, defaultModel: null });
+      }
+      if (url.includes('/api/v1/ai/usage')) {
+        return jsonResponse({ totalRequests: 0, totalInputTokens: 0, totalOutputTokens: 0, byModel: [], recent: [] });
+      }
+      return fallbackResponse(url);
+    });
+
+    renderApp('/profile');
+
+    const section = await screen.findByTestId('profile-plan-section');
+    // Per i Free il piano è indicato solo nell'intestazione (nessun badge duplicato nella sezione)
+    expect(within(section).queryByTestId('profile-plan-badge')).toBeNull();
+    const cta = within(section).getByTestId('profile-upgrade-cta');
+    expect(cta).toHaveAttribute('href', '/billing');
+
+    await user.click(cta);
+    expect(await screen.findByTestId('billing-plan-pro_annual')).toHaveTextContent('59');
+    expect(screen.getByTestId('billing-plan-session_pass_90d')).toHaveTextContent(/nessun rinnovo/i);
+    expect(screen.getByTestId('billing-plan-pro_monthly')).toHaveTextContent('7,90');
+
+    await user.click(screen.getByTestId('billing-choose-pro_annual'));
+    expect(await screen.findByTestId('billing-mock-checkout')).toHaveTextContent('Pro Annuale');
+
+    await user.click(screen.getByTestId('billing-mock-pay'));
+    expect(await screen.findByTestId('billing-activated-banner')).toBeInTheDocument();
+    expect(await screen.findByTestId('profile-ai-credits')).toHaveTextContent('$1.50');
+    expect(screen.getByTestId('profile-transcribe-minutes')).toHaveTextContent('30 / 180 min');
+    expect(calls.some((c) => c.includes('paddle'))).toBe(false);
+  });
+
+  it('F15_proProfileShowsBudgetBarsChangesAiModeAndOpensPortal', async () => {
+    const user = userEvent.setup();
+    const settingsPayloads: unknown[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = urlOf(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/v1/me')) {
+        return jsonResponse(PRO_USER);
+      }
+      if (url.endsWith('/api/v1/billing/status')) {
+        return jsonResponse(
+          billingStatus({
+            effectivePro: true,
+            plan: 'pro',
+            planTier: 'pro_monthly',
+            subscriptionStatus: 'active',
+            renewsAutomatically: true,
+            canOpenPortal: true,
+            billingProvider: 'paddle',
+            aiBudget: ACTIVE_BUDGET,
+          })
+        );
+      }
+      if (url.endsWith('/api/v1/settings') && method === 'PUT') {
+        settingsPayloads.push(JSON.parse(String(init?.body)));
+        return jsonResponse({});
+      }
+      if (url.includes('/api/v1/ai/keys')) {
+        return jsonResponse(PRO_KEYS);
+      }
+      if (url.includes('/api/v1/ai/usage')) {
+        return jsonResponse({ totalRequests: 0, totalInputTokens: 0, totalOutputTokens: 0, byModel: [], recent: [] });
+      }
+      return fallbackResponse(url);
+    });
+
+    renderApp('/profile');
+
+    const section = await screen.findByTestId('profile-plan-section');
+    expect(within(section).getByTestId('profile-plan-badge')).toHaveTextContent('Pro Mensile');
+    expect(await screen.findByTestId('profile-byok-optional-note')).toBeInTheDocument();
+    expect(within(section).getByTestId('profile-open-portal')).toBeEnabled();
+
+    const modeSelect = await screen.findByTestId('profile-ai-mode-select');
+    expect(modeSelect).toHaveValue('auto');
+    await user.selectOptions(modeSelect, 'byok');
+    await waitFor(() => expect(settingsPayloads).toContainEqual({ aiBillingMode: 'byok' }));
+
+    const modelSelect = await screen.findByTestId('profile-pro-model-select');
+    await user.selectOptions(modelSelect, 'google/gemini-2.0-flash-001');
+    await waitFor(() =>
+      expect(settingsPayloads).toContainEqual({ proDefaultModel: 'google/gemini-2.0-flash-001' })
+    );
+  });
+
+  it('F15_sessionPassAndPastDueStatesAreClearlyShown', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/me')) {
+        return jsonResponse({ ...PRO_USER, planTier: 'session_pass_90d', planExpiresAt: '2027-02-24T10:00:00Z' });
+      }
+      if (url.endsWith('/api/v1/billing/status')) {
+        return jsonResponse(
+          billingStatus({
+            effectivePro: true,
+            plan: 'pro',
+            planTier: 'session_pass_90d',
+            planExpiresAt: '2027-02-24T10:00:00Z',
+            subscriptionStatus: 'past_due',
+            canOpenPortal: true,
+            aiBudget: ACTIVE_BUDGET,
+          })
+        );
+      }
+      if (url.includes('/api/v1/ai/keys')) {
+        return jsonResponse(PRO_KEYS);
+      }
+      return fallbackResponse(url);
+    });
+
+    renderApp('/profile');
+    const badge = await screen.findByTestId('profile-plan-badge');
+    expect(badge).toHaveTextContent(/Pass Sessione · scade il 24 febbraio 2027/);
+    expect(screen.getByTestId('profile-extend-pass')).toHaveAttribute('href', '/billing');
+    expect(screen.getByTestId('billing-past-due-banner')).toHaveTextContent('Pagamento da aggiornare');
+  });
+
+  it('F15_aiPanelUnlocksWithProCreditsWithoutByokKeysAndShowsBudgetExceededNotice', async () => {
+    const user = userEvent.setup();
+    const streamBodies: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = urlOf(input);
+      if (url.includes('/api/v1/ai/models')) {
+        expect(url).toContain('provider=pro');
+        return jsonResponse({ provider: 'pro', models: PRO_KEYS.proModels });
+      }
+      if (url.endsWith('/api/v1/ai/actions')) {
+        streamBodies.push(JSON.parse(String(init?.body)));
+        return jsonResponse(
+          {
+            code: 'pro-ai-budget-exceeded',
+            title: 'Crediti AI del mese esauriti',
+            detail: 'Crediti esauriti',
+            periodEnd: '2026-12-20T00:00:00Z',
+          },
+          402
+        );
+      }
+      return fallbackResponse(url);
+    });
+
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <AiPanelContent
+            documentId="doc-pro-1"
+            documentLanguage="it"
+            chapterTitle="Capitolo 1"
+            selectedQuote="limite di una funzione"
+            aiKeys={PRO_KEYS}
+            defaultResponseLanguage="ui"
+            getActiveSectionText={() => 'Contesto del capitolo'}
+            onSaveAsNote={async () => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByTestId('ai-no-key-banner')).toBeNull();
+    expect(screen.getByTestId('ai-provider-badge')).toHaveTextContent('AI Pro');
+    const explain = screen.getByTestId('ai-action-explain');
+    expect(explain).toBeEnabled();
+
+    // Il chip precompila la richiesta; l'invio avvia la chiamata con i crediti Pro
+    await user.click(explain);
+    await user.click(screen.getByTestId('ai-send-question'));
+    const banner = await screen.findByTestId('ai-error-banner');
+    expect(banner).toHaveTextContent(/si rinnovano il 20 dicembre/);
+    expect(within(banner).getByRole('link')).toHaveAttribute('href', '/profile');
+    expect(streamBodies[0]).toMatchObject({ provider: 'pro', model: 'openai/gpt-4o-mini' });
+  });
+
+  it('F15_studioWorkspaceGridIsEnabledForProUserWithoutKeys', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = urlOf(input);
+      if (url.includes('/api/v1/ai/models')) {
+        return jsonResponse({ provider: 'pro', models: PRO_KEYS.proModels });
+      }
+      if (url.includes('/studio/artifacts')) {
+        return jsonResponse([]);
+      }
+      return fallbackResponse(url);
+    });
+
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <StudioWorkspacePanel
+            documentId="doc-pro-studio"
+            documentLanguage="it"
+            renderKind="pdf"
+            currentUnit={3}
+            totalUnits={120}
+            readerReadyTick={1}
+            chapterTitle="Cap. 1"
+            activeTab="ai"
+            onChangeTab={() => {}}
+            externalRangePreset={null}
+            activeChapterRange={null}
+            selectedQuote={null}
+            activeSnip={null}
+            onClearSnip={() => {}}
+            onStartSnip={() => {}}
+            initialAction={null}
+            aiKeys={PRO_KEYS}
+            defaultResponseLanguage="ui"
+            highlights={[]}
+            notes={[]}
+            colorFilter="all"
+            onChangeColorFilter={() => {}}
+            extractUnitRangeText={async () => '[p. 3] Il limite di una funzione.'}
+            getActiveSectionText={() => '[p. 3] Il limite'}
+            onJumpCitation={() => {}}
+            onJumpToHighlight={() => {}}
+            onSaveAsNote={async () => {}}
+            onConfirmCard={async () => {}}
+            onSaveStudioCard={async () => {}}
+            onAddFreeNote={async () => {}}
+            onUpdateFreeNote={async () => {}}
+            onDeleteFreeNote={() => {}}
+            onUpdateHighlightNote={async () => {}}
+            onDeleteHighlight={() => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByTestId('ai-no-key-banner')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('studio-gen-summary')).toBeEnabled());
+  });
+
+  it('F15_adminGrantsAndRevokesProWithOptionalExpiry', async () => {
+    const user = userEvent.setup();
+    const planCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    let betaPlan: 'free' | 'pro' = 'free';
+    const admin: MeProfile = { ...FREE_USER, id: 'admin-1', email: 'admin@esempio.it', role: 'admin' };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = urlOf(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/v1/me')) {
+        return jsonResponse(admin);
+      }
+      if (url.includes('/api/v1/admin/metrics')) {
+        return jsonResponse({
+          totalUsers: 2,
+          activeUsersLast7Days: 2,
+          retention7dPercent: 50,
+          dailyReviewsPerActiveUser: 12,
+          documentsWithHighlightPercent: 60,
+          onboardingCompletedPercent: 90,
+          failedProcessingPercent: 0,
+          openBlockingFeedbackCount: 0,
+          openFeedbackCount: 0,
+          failedJobsCount: 0,
+          openTakedownsCount: 0,
+          proUsersCount: 3,
+          sessionPassUsersCount: 1,
+          monthlyProAiSpendUsd: 4.2,
+        });
+      }
+      if (url.includes('/api/v1/admin/users/beta-1/plan') && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        planCalls.push({ url, body });
+        betaPlan = body.plan === 'pro' ? 'pro' : 'free';
+        return jsonResponse({});
+      }
+      if (url.includes('/api/v1/admin/users')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 'beta-1',
+              email: 'beta@esempio.it',
+              displayName: 'Beta',
+              role: 'user',
+              status: 'active',
+              plan: betaPlan,
+              planTier: betaPlan === 'pro' ? 'admin_comp' : 'free',
+              planExpiresAt: null,
+              storageUsedBytes: 0,
+              videoUsedBytes: 0,
+              onboardingCompleted: true,
+              lastActiveAt: '2026-11-25T10:00:00Z',
+              createdAt: '2026-11-01T10:00:00Z',
+            },
+          ],
+          totalCount: 1,
+        });
+      }
+      if (url.includes('/api/v1/admin/')) {
+        return jsonResponse({ items: [] });
+      }
+      return fallbackResponse(url);
+    });
+
+    renderApp('/admin');
+
+    const metrics = await screen.findByTestId('admin-pro-metrics');
+    expect(metrics).toHaveTextContent('3');
+    expect(metrics).toHaveTextContent('$4.20');
+
+    await user.click(screen.getByRole('button', { name: /Utenti/i }));
+    await user.selectOptions(await screen.findByTestId('admin-grant-duration'), '30');
+    const grantBtn = await screen.findByTestId('admin-toggle-plan-beta-1');
+    expect(grantBtn).toHaveTextContent('Concedi Pro');
+    await user.click(grantBtn);
+
+    await waitFor(() => expect(planCalls).toHaveLength(1));
+    const grantCall = planCalls.at(0);
+    expect(grantCall?.body.plan).toBe('pro');
+    expect(typeof grantCall?.body.expiresAt).toBe('string');
+    expect(await screen.findByTestId('admin-user-plan-beta-1')).toHaveTextContent('admin_comp');
+
+    await user.click(await screen.findByTestId('admin-toggle-plan-beta-1'));
+    await waitFor(() => expect(planCalls).toHaveLength(2));
+    expect(planCalls.at(1)?.body).toMatchObject({ plan: 'free', expiresAt: null });
+  });
+
+  it('F15_NF20_paddleJsIsInjectedOnlyOnDemandAndOnlyOnce', async () => {
+    expect(document.head.querySelector(`script[src="${PADDLE_JS_URL}"]`)).toBeNull();
+    const environmentSet = vi.fn();
+    const initialize = vi.fn();
+
+    const first = loadPaddleJs('sandbox', 'test_token');
+    const second = loadPaddleJs('sandbox', 'test_token');
+    const scripts = document.head.querySelectorAll(`script[src="${PADDLE_JS_URL}"]`);
+    expect(scripts).toHaveLength(1);
+
+    window.Paddle = {
+      Environment: { set: environmentSet },
+      Initialize: initialize,
+      Checkout: { open: vi.fn() },
+    };
+    (scripts[0] as HTMLScriptElement).onload?.(new Event('load'));
+
+    await expect(first).resolves.toBe(window.Paddle);
+    await expect(second).resolves.toBe(window.Paddle);
+    expect(environmentSet).toHaveBeenCalledWith('sandbox');
+    expect(initialize).toHaveBeenCalledTimes(1);
+    expect(initialize.mock.calls.at(0)?.at(0)).toMatchObject({ token: 'test_token' });
+  });
+});

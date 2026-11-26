@@ -46,6 +46,7 @@ import study.ancora.account.OAuthAccountRepository;
 import study.ancora.account.TokenHasher;
 import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
+import study.ancora.billing.BillingEntitlementService;
 import study.ancora.common.crypto.EncryptionService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.DocumentEntity;
@@ -66,10 +67,9 @@ public class YouTubeIntegrationService {
     public static final String SESSION_YOUTUBE_FLOW = "ANCORA_YOUTUBE_OAUTH_FLOW";
     private static final String YOUTUBE_SCOPES =
             "openid email profile https://www.googleapis.com/auth/youtube.force-ssl";
-    private static final long FREE_VIDEO_QUOTA_BYTES = 5L * 1024 * 1024 * 1024;
-    private static final long PRO_VIDEO_QUOTA_BYTES = 30L * 1024 * 1024 * 1024;
     private static final Logger log = LoggerFactory.getLogger(YouTubeIntegrationService.class);
 
+    private final BillingEntitlementService entitlementService;
     private final GoogleOAuthProperties googleProperties;
     private final MediaProperties mediaProperties;
     private final LibraryProperties libraryProperties;
@@ -91,6 +91,7 @@ public class YouTubeIntegrationService {
     private final Clock clock;
 
     public YouTubeIntegrationService(
+            BillingEntitlementService entitlementService,
             GoogleOAuthProperties googleProperties,
             MediaProperties mediaProperties,
             LibraryProperties libraryProperties,
@@ -110,6 +111,7 @@ public class YouTubeIntegrationService {
             RestClient.Builder restClientBuilder,
             Clock clock
     ) {
+        this.entitlementService = entitlementService;
         this.googleProperties = googleProperties;
         this.mediaProperties = mediaProperties;
         this.libraryProperties = libraryProperties;
@@ -355,7 +357,7 @@ public class YouTubeIntegrationService {
                 ));
 
         UserEntity user = userRepository.findById(userId).orElseThrow();
-        long videoQuota = "pro".equalsIgnoreCase(user.getPlan()) ? PRO_VIDEO_QUOTA_BYTES : FREE_VIDEO_QUOTA_BYTES;
+        long videoQuota = entitlementService.videoQuotaBytes(user);
 
         Path tempDownload = null;
         try {
@@ -741,7 +743,7 @@ public class YouTubeIntegrationService {
                 HttpStatus.BAD_REQUEST,
                 "video-quota-exceeded",
                 "Spazio video e audio esaurito",
-                "Non hai spazio sufficiente nella quota video (5 GB nel piano Free, 30 GB nel Pro)."
+                "Non hai spazio sufficiente nella quota video (5 GB nel piano Free, 50 GB nel Pro)."
         );
     }
 

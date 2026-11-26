@@ -26,6 +26,8 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 import study.ancora.account.SessionManager;
 import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
+import study.ancora.billing.BillingDtos;
+import study.ancora.billing.BillingEntitlementService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.DocumentEntity;
 import study.ancora.library.DocumentRepository;
@@ -66,6 +68,7 @@ public class AdminService {
     private final S3Presigner s3Presigner;
     private final SessionManager sessionManager;
     private final EmailService emailService;
+    private final BillingEntitlementService entitlementService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -79,6 +82,7 @@ public class AdminService {
             S3Presigner s3Presigner,
             SessionManager sessionManager,
             EmailService emailService,
+            BillingEntitlementService entitlementService,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -91,6 +95,7 @@ public class AdminService {
         this.s3Presigner = s3Presigner;
         this.sessionManager = sessionManager;
         this.emailService = emailService;
+        this.entitlementService = entitlementService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -123,25 +128,33 @@ public class AdminService {
         List<Object> rowParams = new ArrayList<>(params);
         rowParams.add(limit);
 
+        Instant now = Instant.now(clock);
         List<AdminDtos.AdminUserItem> items = jdbcTemplate.query(
-                "SELECT id, email, display_name, role, status, plan, "
+                "SELECT id, email, display_name, role, status, plan, plan_tier, plan_expires_at, "
                         + "storage_used_bytes, video_used_bytes, onboarding_done_at, "
                         + "last_active_at, created_at FROM users"
                         + where
                         + " ORDER BY created_at DESC LIMIT ?",
-                (rs, rowNum) -> new AdminDtos.AdminUserItem(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("email"),
-                        rs.getString("display_name"),
-                        rs.getString("role"),
-                        rs.getString("status"),
-                        rs.getString("plan"),
-                        rs.getLong("storage_used_bytes"),
-                        rs.getLong("video_used_bytes"),
-                        rs.getObject("onboarding_done_at", OffsetDateTime.class) != null,
-                        toInstant(rs.getObject("last_active_at", OffsetDateTime.class)),
-                        toInstant(rs.getObject("created_at", OffsetDateTime.class))
-                ),
+                (rs, rowNum) -> {
+                    Instant expires = toInstant(rs.getObject("plan_expires_at", OffsetDateTime.class));
+                    boolean effectivePro = "pro".equals(rs.getString("plan"))
+                            && (expires == null || expires.isAfter(now));
+                    return new AdminDtos.AdminUserItem(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("email"),
+                            rs.getString("display_name"),
+                            rs.getString("role"),
+                            rs.getString("status"),
+                            effectivePro ? "pro" : "free",
+                            rs.getLong("storage_used_bytes"),
+                            rs.getLong("video_used_bytes"),
+                            rs.getObject("onboarding_done_at", OffsetDateTime.class) != null,
+                            toInstant(rs.getObject("last_active_at", OffsetDateTime.class)),
+                            toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                            effectivePro ? rs.getString("plan_tier") : "free",
+                            effectivePro ? expires : null
+                    );
+                },
                 rowParams.toArray()
         );
 
@@ -198,18 +211,66 @@ public class AdminService {
         );
         log.info("Admin updated user status adminId={} targetUserId={} status={}", adminId, targetUserId, nextStatus);
 
+        return toAdminUserItem(target);
+    }
+
+    /**
+     * Concede o revoca il grant manuale admin_comp (beta tester, account interni) con audit obbligatorio (F-90).
+     * Non tocca mai abbonamenti o Pass acquistati: questi restano gestiti esclusivamente dal Merchant of Record.
+     */
+    @Transactional
+    public AdminDtos.AdminUserItem patchUserPlan(
+            UUID adminId,
+            UUID targetUserId,
+            AdminDtos.PatchAdminUserPlanRequest request
+    ) {
+        requireActiveAdmin(adminId);
+        String plan = request.plan() == null ? "" : request.plan().trim().toLowerCase(Locale.ROOT);
+        BillingDtos.PlanTransition transition = switch (plan) {
+            case "pro" -> entitlementService.grantAdminPlan(targetUserId, request.expiresAt(), request.note());
+            case "free" -> entitlementService.revokeAdminPlan(targetUserId);
+            default -> throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-plan",
+                    "Piano non valido",
+                    "Il piano deve essere free oppure pro."
+            );
+        };
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("previousPlan", transition.previousPlan());
+        details.put("newPlan", transition.newPlan());
+        details.put("newTier", transition.newTier());
+        details.put("expiresAt", "pro".equals(plan) && request.expiresAt() != null ? request.expiresAt().toString() : "none");
+        recordAudit(
+                adminId,
+                "pro".equals(plan) ? "user.plan_grant" : "user.plan_revoke",
+                "user",
+                targetUserId.toString(),
+                details
+        );
+        log.info("Admin updated user plan adminId={} targetUserId={} plan={}", adminId, targetUserId, plan);
+
+        UserEntity target = userRepository.findById(targetUserId).orElseThrow();
+        return toAdminUserItem(target);
+    }
+
+    private AdminDtos.AdminUserItem toAdminUserItem(UserEntity target) {
+        boolean effectivePro = entitlementService.isEffectivePro(target);
         return new AdminDtos.AdminUserItem(
                 target.getId(),
                 target.getEmail(),
                 target.getDisplayName(),
                 target.getRole(),
                 target.getStatus(),
-                target.getPlan(),
+                entitlementService.effectivePlan(target),
                 target.getStorageUsedBytes(),
                 target.getVideoUsedBytes(),
                 target.getOnboardingDoneAt() != null,
                 target.getLastActiveAt(),
-                target.getCreatedAt()
+                target.getCreatedAt(),
+                entitlementService.effectiveTier(target),
+                effectivePro ? target.getPlanExpiresAt() : null
         );
     }
 
@@ -775,6 +836,27 @@ public class AdminService {
         long failedJobs = queryLong("SELECT COUNT(*) FROM jobs WHERE status = 'failed'");
         long openTakedowns = queryLong("SELECT COUNT(*) FROM takedown_requests WHERE closed_at IS NULL");
 
+        // Fase 15: solo totali aggregati del Piano Pro, zero contenuti privati (F-94)
+        Timestamp nowTs = Timestamp.from(now);
+        long proUsers = queryLong(
+                "SELECT COUNT(*) FROM users WHERE plan = 'pro' AND (plan_expires_at IS NULL OR plan_expires_at > ?)",
+                nowTs
+        );
+        long sessionPassUsers = queryLong(
+                """
+                SELECT COUNT(DISTINCT user_id) FROM billing_subscriptions
+                WHERE plan_tier = 'session_pass_90d' AND status = 'active'
+                  AND current_period_start <= ? AND current_period_end > ?
+                """,
+                nowTs,
+                nowTs
+        );
+        long proAiSpendMicros = queryLong(
+                "SELECT COALESCE(SUM(estimated_cost_micros), 0) FROM ai_requests WHERE billing_source = 'pro_included' AND created_at >= ?",
+                Timestamp.from(now.minus(Duration.ofDays(30)))
+        );
+        double monthlyProAiSpendUsd = Math.round(proAiSpendMicros / 10_000.0) / 100.0;
+
         return new AdminDtos.BetaMetricsResponse(
                 totalUsers,
                 activeLast7d,
@@ -786,7 +868,10 @@ public class AdminService {
                 openBlockingFeedback,
                 openFeedback,
                 failedJobs,
-                openTakedowns
+                openTakedowns,
+                proUsers,
+                sessionPassUsers,
+                monthlyProAiSpendUsd
         );
     }
 

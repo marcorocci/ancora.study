@@ -31,9 +31,12 @@ import {
   type AiChapterEstimateDto,
   type AiKeysListDto,
   type AiModelOption,
-  type AiProviderId,
+  type AiRequestProvider,
+  describeAiError,
   estimateChapterAi,
   fetchAiModels,
+  PRO_BUDGET_EXCEEDED_CODE,
+  resolveAiRequestProvider,
   type ProposedCardDto,
   streamAiAction,
   suggestFlashcards,
@@ -114,10 +117,11 @@ interface AiPanelProps {
   externalReplyLang?: string;
 }
 
-const PROVIDER_NAMES: Record<AiProviderId, string> = {
+const PROVIDER_NAMES: Record<AiRequestProvider, string> = {
   openrouter: 'OpenRouter',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
+  pro: 'AI Pro',
 };
 
 /**
@@ -169,12 +173,15 @@ export function AiPanelContent({
   const modalInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
-  const hasAnyKey = keyList.length > 0;
-  const activeProvider: AiProviderId | null =
-    aiKeys?.defaultProvider ?? keyList[0]?.provider ?? null;
+  // Fase 15: con il Piano Pro l'AI funziona anche senza chiavi BYOK (crediti inclusi lato server)
+  const activeProvider: AiRequestProvider | null = resolveAiRequestProvider(aiKeys);
+  const hasAnyKey = keyList.length > 0 || activeProvider === 'pro';
+  const providerDefaultModel =
+    activeProvider === 'pro' ? (aiKeys?.proDefaultModel ?? undefined) : (aiKeys?.defaultModel ?? undefined);
 
   const [models, setModels] = useState<AiModelOption[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>(aiKeys?.defaultModel ?? '');
+  const [selectedModel, setSelectedModel] = useState<string>(providerDefaultModel ?? '');
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [replyLangMode, setReplyLangMode] = useState<string>(defaultResponseLanguage || 'ui');
 
   const [passageUsed, setPassageUsed] = useState<string>(selectedQuote ?? '');
@@ -265,7 +272,7 @@ export function AiPanelContent({
         setModels(res.models);
         const firstModel = res.models[0];
         if (!selectedModel && firstModel) {
-          const next = aiKeys?.defaultModel ?? firstModel.id;
+          const next = providerDefaultModel ?? firstModel.id;
           setSelectedModel(next);
         }
       })
@@ -273,7 +280,7 @@ export function AiPanelContent({
     return () => {
       cancelled = true;
     };
-  }, [activeProvider, aiKeys?.defaultModel, compactStudioMode, hasAnyKey, selectedModel]);
+  }, [activeProvider, providerDefaultModel, compactStudioMode, hasAnyKey, selectedModel]);
 
   useEffect(() => {
     return () => {
@@ -389,8 +396,10 @@ export function AiPanelContent({
         if (controller.signal.aborted) {
           setWasStopped(true);
         } else if (err instanceof ApiError) {
-          setErrorText(err.message);
+          setErrorCode(err.code);
+          setErrorText(describeAiError(err, t, locale));
         } else {
+          setErrorCode(null);
           setErrorText(t('states.errorDefault'));
         }
       } finally {
@@ -411,6 +420,7 @@ export function AiPanelContent({
       documentId,
       getActiveSectionText,
       hasAnyKey,
+      locale,
       noteSavedFeedback,
       promptBubble,
       replyLangMode,
@@ -484,7 +494,8 @@ export function AiPanelContent({
         });
         setProposedCards(res.cards);
       } catch (err) {
-        setErrorText(err instanceof ApiError ? err.message : t('states.errorDefault'));
+        setErrorCode(err instanceof ApiError ? err.code : null);
+        setErrorText(err instanceof ApiError ? describeAiError(err, t, locale) : t('states.errorDefault'));
       } finally {
         setSuggestingCards(false);
       }
@@ -494,6 +505,7 @@ export function AiPanelContent({
       documentId,
       getActiveSectionText,
       hasAnyKey,
+      locale,
       replyLangMode,
       responseText,
       selectedModel,
@@ -1227,9 +1239,15 @@ export function AiPanelContent({
               {errorText && (
                 <div
                   role="alert"
-                  className="p-3 rounded-md border border-danger-border bg-surface text-danger text-xs"
+                  data-testid={isModalView ? undefined : 'ai-error-banner'}
+                  className="p-3 rounded-md border border-danger-border bg-surface text-danger text-xs flex flex-col gap-2"
                 >
-                  {errorText}
+                  <span>{errorText}</span>
+                  {errorCode === PRO_BUDGET_EXCEEDED_CODE && (
+                    <Link to="/profile" className="self-start text-ink font-semibold underline">
+                      {t('ai.proBudgetExceededAction')}
+                    </Link>
+                  )}
                 </div>
               )}
 

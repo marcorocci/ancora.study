@@ -352,6 +352,176 @@ public final class EmailTemplates {
         return new RenderedEmail(subject, text, html);
     }
 
+    // =========================================================================
+    // Fase 15 — Piano Pro (docs/pro.md §4.3.7): attivazione, pagamento da aggiornare, rientro a Free
+    // =========================================================================
+
+    public static RenderedEmail proActivatedEmail(
+            String locale,
+            boolean sessionPass,
+            String expiresLabel,
+            String profileUrl
+    ) {
+        boolean en = isEnglish(locale);
+        String safeUrl = HtmlUtils.htmlEscape(profileUrl);
+        if (en) {
+            String subject = sessionPass
+                    ? "Your 90-day Exam Session Pass is active on Ancora"
+                    : "Welcome to Ancora Pro";
+            String text = proActivatedDetailEn(sessionPass, expiresLabel)
+                    + "\n\nManage your plan from your Profile:\n" + profileUrl;
+            String html = wrapHtml(
+                    sessionPass ? "Exam Session Pass active" : "Ancora Pro is active",
+                    proActivatedDetailEn(sessionPass, expiresLabel == null ? null : HtmlUtils.htmlEscape(expiresLabel))
+                            + " Tutor, Studio AI, Snipping and AI chapters work without any API key.",
+                    "Open Profile",
+                    safeUrl,
+                    "Receipts and invoices are issued by Paddle.com, our Merchant of Record."
+            );
+            return new RenderedEmail(subject, text, html);
+        }
+
+        String subject = sessionPass
+                ? "Il tuo Pass Sessione d'Esame 90 giorni è attivo su Ancora"
+                : "Benvenuto in Ancora Pro";
+        String text = proActivatedDetailIt(sessionPass, expiresLabel)
+                + "\n\nGestisci il tuo piano dal Profilo:\n" + profileUrl;
+        String html = wrapHtml(
+                sessionPass ? "Pass Sessione d'Esame attivo" : "Ancora Pro è attivo",
+                proActivatedDetailIt(sessionPass, expiresLabel == null ? null : HtmlUtils.htmlEscape(expiresLabel))
+                        + " Tutor, Studio AI, Snipping e Capitoli AI funzionano senza alcuna chiave API.",
+                "Apri il Profilo",
+                safeUrl,
+                "Ricevute e fatture sono emesse da Paddle.com, il nostro Merchant of Record."
+        );
+        return new RenderedEmail(subject, text, html);
+    }
+
+    private static String proActivatedDetailEn(boolean sessionPass, String expiresLabel) {
+        return sessionPass
+                ? "Your Exam Session Pass is active" + (expiresLabel != null ? " until " + expiresLabel : "")
+                + ". It does not renew automatically: nothing will be charged when it ends."
+                : "Your Pro plan is active: 30 GB for documents, 50 GB for video and audio, AI credits and audio transcription included every month.";
+    }
+
+    private static String proActivatedDetailIt(boolean sessionPass, String expiresLabel) {
+        return sessionPass
+                ? "Il tuo Pass Sessione d'Esame è attivo" + (expiresLabel != null ? " fino al " + expiresLabel : "")
+                + ". Non si rinnova automaticamente: alla scadenza non ti verrà addebitato nulla."
+                : "Il tuo Piano Pro è attivo: 30 GB per i documenti, 50 GB per video e audio, crediti AI e trascrizioni audio inclusi ogni mese.";
+    }
+
+    public static RenderedEmail paymentPastDueEmail(String locale, String profileUrl) {
+        boolean en = isEnglish(locale);
+        String safeUrl = HtmlUtils.htmlEscape(profileUrl);
+        if (en) {
+            String subject = "Update your payment method for Ancora Pro";
+            String text = """
+                    Hello,
+
+                    We could not renew your Ancora Pro subscription. Pro stays active for a few more days while we retry.
+                    Update your payment method from your Profile:
+                    %s
+
+                    Your books, notes and flashcards are always safe, whatever happens.
+                    """.formatted(profileUrl);
+            String html = wrapHtml(
+                    "Payment to update",
+                    "We could not renew your Ancora Pro subscription. Pro stays active for a few more days while we retry the payment.",
+                    "Update payment method",
+                    safeUrl,
+                    "Your books, notes and flashcards are always safe, whatever happens."
+            );
+            return new RenderedEmail(subject, text, html);
+        }
+
+        String subject = "Aggiorna il metodo di pagamento di Ancora Pro";
+        String text = """
+                Ciao,
+
+                non siamo riusciti a rinnovare il tuo abbonamento Ancora Pro. Il Pro resta attivo ancora per qualche giorno mentre riproviamo.
+                Aggiorna il metodo di pagamento dal Profilo:
+                %s
+
+                I tuoi libri, appunti e flashcard sono sempre al sicuro, qualunque cosa accada.
+                """.formatted(profileUrl);
+        String html = wrapHtml(
+                "Pagamento da aggiornare",
+                "Non siamo riusciti a rinnovare il tuo abbonamento Ancora Pro. Il Pro resta attivo ancora per qualche giorno mentre riproviamo il pagamento.",
+                "Aggiorna il pagamento",
+                safeUrl,
+                "I tuoi libri, appunti e flashcard sono sempre al sicuro, qualunque cosa accada."
+        );
+        return new RenderedEmail(subject, text, html);
+    }
+
+    public static RenderedEmail backToFreeEmail(String locale, String profileUrl) {
+        boolean en = isEnglish(locale);
+        String safeUrl = HtmlUtils.htmlEscape(profileUrl);
+        if (en) {
+            String subject = "You are back on the Ancora Free plan";
+            String text = """
+                    Hello,
+
+                    Your Pro access has ended and your account is now on the Free plan.
+                    No book, note or flashcard has been locked or deleted: everything stays readable and exportable.
+                    Only new uploads beyond the Free quota (2 GB documents, 5 GB video and audio) are paused.
+
+                    You can come back to Pro at any time from your Profile:
+                    %s
+                    """.formatted(profileUrl);
+            String html = wrapHtml(
+                    "You are back on the Free plan",
+                    "Your Pro access has ended. <strong>No book, note or flashcard has been locked or deleted</strong>: everything stays readable and exportable (.md, .apkg, .tsv, ZIP). Only new uploads beyond the Free quota are paused.",
+                    "Open Profile",
+                    safeUrl,
+                    "You can bring your own API key (BYOK) to keep using AI for free."
+            );
+            return new RenderedEmail(subject, text, html);
+        }
+
+        String subject = "Sei tornato al Piano Free di Ancora";
+        String text = """
+                Ciao,
+
+                il tuo accesso Pro è terminato e il tuo account è ora sul Piano Free.
+                Nessun libro, appunto o flashcard è stato bloccato o eliminato: tutto resta leggibile ed esportabile.
+                Sono sospesi solo i nuovi caricamenti oltre la quota Free (2 GB documenti, 5 GB video e audio).
+
+                Puoi tornare al Pro in qualsiasi momento dal Profilo:
+                %s
+                """.formatted(profileUrl);
+        String html = wrapHtml(
+                "Sei tornato al Piano Free",
+                "Il tuo accesso Pro è terminato. <strong>Nessun libro, appunto o flashcard è stato bloccato o eliminato</strong>: tutto resta leggibile ed esportabile (.md, .apkg, .tsv, ZIP). Sono sospesi solo i nuovi caricamenti oltre la quota Free.",
+                "Apri il Profilo",
+                safeUrl,
+                "Puoi collegare una tua chiave API (BYOK) per continuare a usare l'AI gratuitamente."
+        );
+        return new RenderedEmail(subject, text, html);
+    }
+
+    public static RenderedEmail adminBillingAlertEmail(String summary, String adminUrl) {
+        String safeSummary = HtmlUtils.htmlEscape(summary);
+        String subject = "[Ancora] Azione manuale richiesta sulla fatturazione";
+        String text = """
+                Un'operazione di fatturazione richiede una verifica manuale.
+
+                %s
+
+                Pannello di amministrazione:
+                %s
+                """.formatted(summary, adminUrl);
+        String html = wrapHtml(
+                "Azione manuale sulla fatturazione",
+                safeSummary,
+                "Apri Amministrazione",
+                HtmlUtils.htmlEscape(adminUrl),
+                "Questa notifica non contiene dati personali dell'utente."
+        );
+        return new RenderedEmail(subject, text, html);
+    }
+
     private static boolean isEnglish(String locale) {
         return locale != null && locale.trim().toLowerCase(Locale.ROOT).startsWith("en");
     }

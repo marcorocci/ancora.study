@@ -27,6 +27,9 @@ import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import study.ancora.ai.AiKeyAndUsageService;
 import study.ancora.ai.StudioAiService;
 import study.ancora.annotations.AnnotationService;
+import study.ancora.billing.BillingEntitlementService;
+import study.ancora.billing.BillingPlans;
+import study.ancora.billing.ProAiBudgetService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.projects.ProjectService;
 import study.ancora.storage.StorageProperties;
@@ -40,10 +43,6 @@ import study.ancora.study.CardService;
 public class AccountService {
 
     private static final Logger log = LoggerFactory.getLogger(AccountService.class);
-    private static final long FREE_DOCS_QUOTA_BYTES = 2L * 1024 * 1024 * 1024;
-    private static final long PRO_DOCS_QUOTA_BYTES = 20L * 1024 * 1024 * 1024;
-    private static final long FREE_VIDEO_QUOTA_BYTES = 5L * 1024 * 1024 * 1024;
-    private static final long PRO_VIDEO_QUOTA_BYTES = 30L * 1024 * 1024 * 1024;
     private static final Duration ACTIVITY_REFRESH_INTERVAL = Duration.ofHours(1);
 
     private final UserRepository userRepository;
@@ -57,6 +56,8 @@ public class AccountService {
     private final StudioAiService studioAiService;
     private final ProjectService projectService;
     private final CardService cardService;
+    private final BillingEntitlementService entitlementService;
+    private final ProAiBudgetService proAiBudgetService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -72,6 +73,8 @@ public class AccountService {
             StudioAiService studioAiService,
             ProjectService projectService,
             CardService cardService,
+            BillingEntitlementService entitlementService,
+            ProAiBudgetService proAiBudgetService,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -86,6 +89,8 @@ public class AccountService {
         this.studioAiService = studioAiService;
         this.projectService = projectService;
         this.cardService = cardService;
+        this.entitlementService = entitlementService;
+        this.proAiBudgetService = proAiBudgetService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -104,7 +109,7 @@ public class AccountService {
             userRepository.save(user);
         }
 
-        boolean isPro = "pro".equalsIgnoreCase(user.getPlan());
+        boolean isPro = entitlementService.isEffectivePro(user);
         OAuthAccountEntity googleOAuth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
         boolean googleLinked = googleOAuth != null;
         boolean youtubeLinked = googleOAuth != null
@@ -119,17 +124,20 @@ public class AccountService {
                 user.getEmailVerifiedAt() != null,
                 user.getLocale(),
                 user.getRole(),
-                user.getPlan(),
+                entitlementService.effectivePlan(user),
                 user.getStorageUsedBytes(),
-                isPro ? PRO_DOCS_QUOTA_BYTES : FREE_DOCS_QUOTA_BYTES,
+                entitlementService.docsQuotaBytes(user),
                 user.getVideoUsedBytes(),
-                isPro ? PRO_VIDEO_QUOTA_BYTES : FREE_VIDEO_QUOTA_BYTES,
+                entitlementService.videoQuotaBytes(user),
                 user.getOnboardingDoneAt() != null,
                 googleLinked,
                 youtubeLinked,
                 youtubeLinked ? googleOAuth.getYoutubeChannelTitle() : null,
                 user.getTranscriptionConsentAt() != null,
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                entitlementService.effectiveTier(user),
+                isPro ? user.getPlanExpiresAt() : null,
+                entitlementService.proAiAvailable(user)
         );
     }
 
@@ -206,6 +214,30 @@ public class AccountService {
         if (request.reminderEmail() != null) {
             settings.setReminderEmail(request.reminderEmail());
         }
+        if (request.aiBillingMode() != null && !request.aiBillingMode().isBlank()) {
+            String mode = request.aiBillingMode().trim().toLowerCase(java.util.Locale.ROOT);
+            if (!BillingPlans.AI_MODES.contains(mode)) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "invalid-ai-billing-mode",
+                        "Modalità AI non valida",
+                        "Scegli auto, pro_included oppure byok."
+                );
+            }
+            settings.setAiBillingMode(mode);
+        }
+        if (request.proDefaultModel() != null) {
+            String model = request.proDefaultModel().trim();
+            if (!model.isEmpty() && proAiBudgetService.findProModel(model).isEmpty()) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "pro-model-not-allowed",
+                        "Modello non incluso nel Pro",
+                        "Scegli uno dei modelli inclusi nel Piano Pro."
+                );
+            }
+            settings.setProDefaultModel(model.isEmpty() ? null : model);
+        }
         settings.setUpdatedAt(now);
         settingsRepository.save(settings);
 
@@ -226,7 +258,7 @@ public class AccountService {
             metadata.put("email", user.getEmail());
             metadata.put("displayName", user.getDisplayName());
             metadata.put("locale", user.getLocale());
-            metadata.put("plan", user.getPlan());
+            metadata.put("plan", entitlementService.effectivePlan(user));
             metadata.put("createdAt", user.getCreatedAt());
             metadata.put("exportedAt", exportedAt);
             metadata.put("settings", settings);
@@ -262,6 +294,11 @@ public class AccountService {
                     objectMapper.writerWithDefaultPrettyPrinter()
                             .writeValueAsBytes(projectService.exportUserProjects(userId)));
 
+            writeZipEntry(zos, "billing_summary.json",
+                    objectMapper.writerWithDefaultPrettyPrinter()
+                            .writeValueAsBytes(entitlementService.exportSummary(
+                                    userId, proAiBudgetService.getSnapshot(userId))));
+
             zos.finish();
             return baos.toByteArray();
         } catch (IOException ex) {
@@ -279,6 +316,8 @@ public class AccountService {
                         "Account non trovato."
                 ));
 
+        // F-04: nessun addebito fantasma — l'abbonamento attivo viene revocato prima della cancellazione GDPR
+        entitlementService.cancelActiveSubscriptionsForAccountDeletion(user.getId());
         purgeUserStoragePrefix(user.getId());
         sessionManager.deleteAllUserSessions(user.getId());
         userRepository.delete(user);
@@ -359,7 +398,9 @@ public class AccountService {
                 s.getTimezone(),
                 s.getReminderTime(),
                 s.isReminderPush(),
-                s.isReminderEmail()
+                s.isReminderEmail(),
+                BillingPlans.normalizeAiMode(s.getAiBillingMode()),
+                s.getProDefaultModel()
         );
     }
 

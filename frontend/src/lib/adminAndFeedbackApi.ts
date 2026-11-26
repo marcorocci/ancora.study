@@ -29,6 +29,8 @@ export interface AdminUserItem {
   onboardingCompleted: boolean;
   lastActiveAt: string | null;
   createdAt: string;
+  planTier?: 'free' | 'pro_monthly' | 'pro_annual' | 'session_pass_90d' | 'admin_comp';
+  planExpiresAt?: string | null;
 }
 
 export interface AdminUsersListResponse {
@@ -76,6 +78,9 @@ export interface BetaMetrics {
   openFeedbackCount: number;
   failedJobsCount: number;
   openTakedownsCount: number;
+  proUsersCount?: number;
+  sessionPassUsersCount?: number;
+  monthlyProAiSpendUsd?: number;
 }
 
 export interface AuditLogItem {
@@ -139,6 +144,19 @@ export async function patchAdminUserStatusApi(
   return apiFetch<AdminUserItem>(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
     method: 'PATCH',
     json: { status },
+  });
+}
+
+/** Concede (plan=pro, scadenza opzionale) o revoca (plan=free) il grant manuale admin_comp (F-90). */
+export async function patchAdminUserPlanApi(
+  userId: string,
+  plan: 'pro' | 'free',
+  expiresAt?: string | null,
+  note?: string
+): Promise<AdminUserItem> {
+  return apiFetch<AdminUserItem>(`/api/v1/admin/users/${encodeURIComponent(userId)}/plan`, {
+    method: 'PATCH',
+    json: { plan, expiresAt: expiresAt ?? null, note: note ?? null },
   });
 }
 

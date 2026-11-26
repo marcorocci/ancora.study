@@ -27,6 +27,8 @@ const LazyReviewSessionPage = lazy(() => import('./pages/ReviewSessionPage'));
 const LazyOnboardingPage = lazy(() => import('./pages/OnboardingPage'));
 const LazyShareTargetPage = lazy(() => import('./pages/ShareTargetPage'));
 const LazyAdminPage = lazy(() => import('./pages/AdminPage'));
+// Fase 15: Piano Pro e checkout Paddle (Paddle.js caricato solo dentro questa rotta, NF-20)
+const LazyBillingCheckoutPage = lazy(() => import('./pages/BillingCheckoutPage'));
 
 /**
  * SPEC.md sez. 7 & F-62: se il primo avvio non è stato ancora visto si apre /welcome;
@@ -84,6 +86,15 @@ export function AppRoutes() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/register/complete-google" element={<CompleteGooglePage />} />
       <Route path="/unsubscribe-reminders" element={<UnsubscribeRemindersPage />} />
+      {/* Default Payment Link Paddle: raggiungibile anche dalle email di Paddle senza sessione attiva */}
+      <Route
+        path="/billing/checkout"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyBillingCheckoutPage />
+          </Suspense>
+        }
+      />
 
       {/* Rotte ospite (reindirizzano a /library se già autenticato) */}
       <Route element={<RedirectIfAuthenticated />}>
@@ -138,6 +149,14 @@ export function AppRoutes() {
           element={
             <Suspense fallback={<LoadingState />}>
               <LazyReviewSessionPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/billing"
+          element={
+            <Suspense fallback={<LoadingState />}>
+              <LazyBillingCheckoutPage />
             </Suspense>
           }
         />

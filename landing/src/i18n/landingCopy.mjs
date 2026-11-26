@@ -239,20 +239,22 @@ export const LANDING_COPY = {
         cta: 'Crea il tuo account gratis',
       },
       pro: {
-        badge: 'In arrivo',
+        badge: 'AI inclusa',
         name: 'Piano Pro',
-        price: 'Prossimamente',
-        period: 'pensato per corsi intensivi e archivi ampi',
+        price: '7,90 €/mese',
+        period: 'oppure 59 €/anno · disdici quando vuoi',
         description:
-          'Più spazio cloud per intere lauree e dottorati, con crediti AI opzionali già pronti all’uso.',
+          'Più spazio cloud per intere lauree e dottorati, con AI e trascrizioni già incluse: nessuna chiave API da creare.',
         features: [
           '30 GB per libri, manuali e pubblicazioni scientifiche',
           '50 GB per videolezioni registrate e corsi completi',
-          'Quota AI e trascrizioni opzionale inclusa (senza dover creare chiavi API)',
+          'Crediti AI mensili e 3 ore di trascrizione audio inclusi (Tutor, Studio AI, Capitoli)',
           'Piena compatibilità continua anche con le tue chiavi personali BYOK',
           'Nessun vincolo: se torni a Free i tuoi appunti e flashcard restano esportabili',
         ],
-        cta: 'Inizia ora col Piano Free',
+        sessionPassNote:
+          'Sotto esame? Pass Sessione d’Esame: 19 € per 90 giorni di Pro, senza rinnovo automatico.',
+        cta: 'Passa a Pro',
       },
     },
     faq: {
@@ -572,20 +574,22 @@ export const LANDING_COPY = {
         cta: 'Create your free account',
       },
       pro: {
-        badge: 'Coming soon',
+        badge: 'AI included',
         name: 'Pro Plan',
-        price: 'Coming soon',
-        period: 'designed for full degree archives & heavy courses',
+        price: '€7.90/month',
+        period: 'or €59/year · cancel anytime',
         description:
-          'Expanded EU cloud storage for multi-year libraries plus optional ready-to-use AI credits.',
+          'Expanded EU cloud storage for multi-year libraries, with AI and transcriptions already included: no API key to create.',
         features: [
           '30 GB for textbooks, papers, and reference documents',
           '50 GB for recorded video lectures and full university courses',
-          'Optional built-in AI & transcription quota (no API key setup needed)',
+          'Monthly AI credits and 3 hours of audio transcription included (Tutor, AI Studio, Chapters)',
           'Continued full support for your personal BYOK keys as well',
           'Zero lock-in: if you ever downgrade to Free, all notes & cards stay exportable',
         ],
-        cta: 'Start with the Free Plan now',
+        sessionPassNote:
+          'Exams coming up? Exam Session Pass: €19 for 90 days of Pro, with no automatic renewal.',
+        cta: 'Upgrade to Pro',
       },
     },
     faq: {

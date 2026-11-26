@@ -1,6 +1,12 @@
 import { ApiError, apiFetch } from './api';
+import type { ProAiBudgetDto } from './billingApi';
 
 export type AiProviderId = 'openrouter' | 'openai' | 'anthropic';
+
+/** 'pro' = crediti AI inclusi nel Piano Pro (chiave master lato server, mai nel browser). */
+export type AiRequestProvider = AiProviderId | 'pro';
+
+export const PRO_PROVIDER_ID = 'pro' as const;
 
 export type AiActionType =
   | 'explain'
@@ -21,6 +27,12 @@ export interface AiKeysListDto {
   keys: ApiKeyInfo[];
   defaultProvider: AiProviderId | null;
   defaultModel: string | null;
+  proIncludedAvailable?: boolean;
+  proTranscriptionAvailable?: boolean;
+  aiBillingMode?: 'auto' | 'pro_included' | 'byok';
+  proDefaultModel?: string | null;
+  proModels?: AiModelOption[];
+  proBudget?: ProAiBudgetDto | null;
 }
 
 export interface AiModelOption {
@@ -34,6 +46,49 @@ export interface AiModelOption {
 export interface AiModelsResponseDto {
   provider: AiProviderId;
   models: AiModelOption[];
+}
+
+/**
+ * Provider da usare per una richiesta AI (docs/pro.md §5.1.4): crediti Pro inclusi se disponibili
+ * e non in modalità BYOK, altrimenti la chiave personale predefinita.
+ */
+export function resolveAiRequestProvider(aiKeys: AiKeysListDto | null): AiRequestProvider | null {
+  const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
+  const byokProvider = aiKeys?.defaultProvider ?? keyList[0]?.provider ?? null;
+  if (aiKeys?.proIncludedAvailable && aiKeys.aiBillingMode !== 'byok') {
+    return PRO_PROVIDER_ID;
+  }
+  return byokProvider;
+}
+
+export function isProAiAvailable(aiKeys: AiKeysListDto | null): boolean {
+  return Boolean(aiKeys?.proIncludedAvailable);
+}
+
+export const PRO_BUDGET_EXCEEDED_CODE = 'pro-ai-budget-exceeded';
+
+/**
+ * Messaggio leggibile per gli errori AI: avviso gentile con data di rinnovo per i crediti Pro esauriti
+ * e per il limite di richieste simultanee, altrimenti il dettaglio restituito dal server.
+ */
+export function describeAiError(
+  err: ApiError,
+  t: (key: string, params?: Record<string, string | number>) => string,
+  locale: string
+): string {
+  if (err.code === PRO_BUDGET_EXCEEDED_CODE) {
+    const date = err.periodEnd
+      ? new Date(err.periodEnd).toLocaleDateString(locale === 'en' ? 'en-GB' : 'it-IT', {
+          day: 'numeric',
+          month: 'long',
+        })
+      : '—';
+    return t('ai.proBudgetExceeded', { date });
+  }
+  if (err.code === 'pro-ai-concurrency-limit') {
+    return t('ai.proConcurrencyLimit');
+  }
+  return err.message;
 }
 
 export interface AiChapterEstimateDto {
@@ -56,6 +111,7 @@ export interface AiStreamMetaDto {
   responseLanguage: string;
   passageUsed: string;
   chunkCount: number;
+  billingSource?: 'byok' | 'pro_included';
 }
 
 export interface AiStreamDoneDto {
@@ -87,7 +143,7 @@ export interface AiActionPayload {
   targetLanguage?: string;
   responseLanguage?: string;
   locator?: Record<string, unknown>;
-  provider?: AiProviderId;
+  provider?: AiRequestProvider;
   model?: string;
 }
 
@@ -162,7 +218,7 @@ export function deleteAiKey(provider: AiProviderId): Promise<void> {
   });
 }
 
-export function fetchAiModels(provider?: AiProviderId): Promise<AiModelsResponseDto> {
+export function fetchAiModels(provider?: AiRequestProvider): Promise<AiModelsResponseDto> {
   const qs = provider ? `?provider=${encodeURIComponent(provider)}` : '';
   return apiFetch<AiModelsResponseDto>(`/api/v1/ai/models${qs}`);
 }
@@ -171,7 +227,7 @@ export function estimateChapterAi(payload: {
   documentId: string;
   action: 'chapter_summary' | 'chapter_questions';
   chapterText?: string;
-  provider?: AiProviderId;
+  provider?: AiRequestProvider;
   model?: string;
 }): Promise<AiChapterEstimateDto> {
   return apiFetch<AiChapterEstimateDto>('/api/v1/ai/estimate', {
@@ -187,7 +243,7 @@ export function suggestFlashcards(payload: {
   note?: string;
   context?: string;
   responseLanguage?: string;
-  provider?: AiProviderId;
+  provider?: AiRequestProvider;
   model?: string;
 }): Promise<SuggestCardsResponseDto> {
   return apiFetch<SuggestCardsResponseDto>('/api/v1/ai/cards/suggest', {
@@ -280,6 +336,7 @@ export async function streamAiAction(
       code: typeof errBody.code === 'string' ? errBody.code : 'error',
       title: typeof errBody.title === 'string' ? errBody.title : 'Errore',
       detail: typeof errBody.detail === 'string' ? errBody.detail : undefined,
+      periodEnd: typeof errBody.periodEnd === 'string' ? errBody.periodEnd : undefined,
     });
   }
 

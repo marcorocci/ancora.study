@@ -52,8 +52,30 @@ public class UserSettingsEntity {
     @Column(name = "reminder_email", nullable = false)
     private boolean reminderEmail;
 
+    @Column(name = "ai_billing_mode", length = 16, nullable = false)
+    private String aiBillingMode = "auto";
+
+    @Column(name = "pro_default_model", length = 128)
+    private String proDefaultModel;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    public String getAiBillingMode() {
+        return aiBillingMode;
+    }
+
+    public void setAiBillingMode(String aiBillingMode) {
+        this.aiBillingMode = aiBillingMode;
+    }
+
+    public String getProDefaultModel() {
+        return proDefaultModel;
+    }
+
+    public void setProDefaultModel(String proDefaultModel) {
+        this.proDefaultModel = proDefaultModel;
+    }
 
     public UUID getUserId() {
         return userId;

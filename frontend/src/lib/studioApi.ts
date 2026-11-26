@@ -1,4 +1,4 @@
-import type { AiProviderId } from './aiApi';
+import type { AiRequestProvider } from './aiApi';
 import type { HighlightLocator } from './annotationsApi';
 import { apiFetch } from './api';
 
@@ -129,7 +129,7 @@ export interface StudioGenerateRequestPayload {
   rangeEnd?: number | null;
   rangeText: string;
   responseLanguage?: string;
-  provider?: AiProviderId;
+  provider?: AiRequestProvider;
   model?: string;
   options?: StudioToolOptions;
 }
@@ -188,7 +188,7 @@ export function countStudioWords(text: string): number {
 
 export function estimateStudioCostUsd(
   wordCount: number,
-  provider: AiProviderId | null,
+  provider: AiRequestProvider | null,
   model: string
 ): string {
   if (wordCount <= 0) {

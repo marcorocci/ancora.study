@@ -43,6 +43,14 @@ public class RateLimitService {
         return consume("ai:" + clientKey, properties.aiCapacity(), properties.aiWindow());
     }
 
+    public RateLimitDecision checkBilling(String clientKey) {
+        return consume("billing:" + clientKey, properties.billingCapacity(), properties.billingWindow());
+    }
+
+    public RateLimitDecision checkWebhook(String clientKey) {
+        return consume("webhook:" + clientKey, properties.webhookCapacity(), properties.webhookWindow());
+    }
+
     public void resetAll() {
         buckets.clear();
     }

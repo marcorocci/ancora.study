@@ -31,7 +31,10 @@ public final class AccountDtos {
             boolean youtubeLinked,
             String youtubeChannelTitle,
             boolean transcriptionConsentGranted,
-            Instant createdAt
+            Instant createdAt,
+            String planTier,
+            Instant planExpiresAt,
+            boolean proAiAvailable
     ) {
     }
 
@@ -46,7 +49,9 @@ public final class AccountDtos {
             String timezone,
             LocalTime reminderTime,
             boolean reminderPush,
-            boolean reminderEmail
+            boolean reminderEmail,
+            String aiBillingMode,
+            String proDefaultModel
     ) {
     }
 
@@ -61,7 +66,25 @@ public final class AccountDtos {
             @Size(max = 64) String timezone,
             LocalTime reminderTime,
             Boolean reminderPush,
-            Boolean reminderEmail
+            Boolean reminderEmail,
+            @Size(max = 16) String aiBillingMode,
+            @Size(max = 128) String proDefaultModel
     ) {
+        public UpdateSettingsRequest(
+                String locale,
+                Map<String, Object> readerPrefs,
+                String defaultProvider,
+                String defaultModel,
+                BigDecimal desiredRetention,
+                String aiResponseLanguage,
+                String translateTo,
+                String timezone,
+                LocalTime reminderTime,
+                Boolean reminderPush,
+                Boolean reminderEmail
+        ) {
+            this(locale, readerPrefs, defaultProvider, defaultModel, desiredRetention, aiResponseLanguage,
+                    translateTo, timezone, reminderTime, reminderPush, reminderEmail, null, null);
+        }
     }
 }

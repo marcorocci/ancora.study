@@ -84,6 +84,16 @@ export function PrivacyPage() {
       data: t('legal.privacy.providers.ai.data'),
       where: t('legal.privacy.providers.ai.where'),
     },
+    {
+      name: t('legal.privacy.providers.proAi.name'),
+      data: t('legal.privacy.providers.proAi.data'),
+      where: t('legal.privacy.providers.proAi.where'),
+    },
+    {
+      name: t('legal.privacy.providers.paddle.name'),
+      data: t('legal.privacy.providers.paddle.data'),
+      where: t('legal.privacy.providers.paddle.where'),
+    },
   ];
 
   const retentions = [
@@ -193,6 +203,7 @@ export function TermsPage() {
     { title: t('legal.terms.contentTitle'), body: t('legal.terms.contentBody') },
     { title: t('legal.terms.byokTitle'), body: t('legal.terms.byokBody') },
     { title: t('legal.terms.takedownTitle'), body: t('legal.terms.takedownBody') },
+    { title: t('legal.terms.proTitle'), body: t('legal.terms.proBody') },
   ];
 
   return (

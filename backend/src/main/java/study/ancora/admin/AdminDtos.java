@@ -65,7 +65,16 @@ public final class AdminDtos {
             long videoUsedBytes,
             boolean onboardingCompleted,
             Instant lastActiveAt,
-            Instant createdAt
+            Instant createdAt,
+            String planTier,
+            Instant planExpiresAt
+    ) {
+    }
+
+    public record PatchAdminUserPlanRequest(
+            @NotBlank @Size(max = 16) String plan,
+            Instant expiresAt,
+            @Size(max = 300) String note
     ) {
     }
 
@@ -152,7 +161,10 @@ public final class AdminDtos {
             long openBlockingFeedbackCount,
             long openFeedbackCount,
             long failedJobsCount,
-            long openTakedownsCount
+            long openTakedownsCount,
+            long proUsersCount,
+            long sessionPassUsersCount,
+            double monthlyProAiSpendUsd
     ) {
     }
 

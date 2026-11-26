@@ -2,7 +2,7 @@
 
 Questo manuale guida passo dopo passo l'installazione e la gestione di **Ancora** sulla tua VPS Linux in UE (AMD EPYC 6 core, 12 GB RAM, 2 TB disco) su cui sono **già attivi Apache, Webmin / Virtualmin, altri siti in reverse proxy, Calibre e Docker**, senza alterare né interrompere nessuno dei servizi esistenti.
 
-> **Stato del manuale (Fase 11 — Completo per il lancio pubblico, Workspace Studio AI, Progetti Multi-Sorgente e Landing Page IT/EN conforme al Garante Privacy):** tutti i **12 capitoli** sono completi e operativi con architettura di dominio separata (**`ancora.study`** e **`www.ancora.study`** per la **Landing Page pubblica IT/EN**, **`app.ancora.study`** per la **Web App PWA + API**, **`files.ancora.study`** per lo storage S3 URL firmati, **`errors.ancora.study`** per GlitchTip e **`staging.ancora.study`** per lo staging): prerequisiti e gestione porte anti-conflitto, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, configurazione Apache + Let's Encrypt **sia tramite Webmin/Virtualmin (Percorso A) sia manuale con `certbot` (Percorso B)**, primo avvio con Garage + Flyway `V1`–`V11` + LibreTranslate, verifiche su PC e telefono, sicurezza e staging, backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e ripristino passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
+> **Stato del manuale (Fase 15 — Piano Pro con Paddle Billing v2 e Portafoglio AI incluso, oltre a Workspace Studio AI, Progetti Multi-Sorgente, OCR e Landing Page IT/EN conforme al Garante Privacy):** tutti i **13 capitoli** sono completi e operativi con architettura di dominio separata (**`ancora.study`** e **`www.ancora.study`** per la **Landing Page pubblica IT/EN**, **`app.ancora.study`** per la **Web App PWA + API**, **`files.ancora.study`** per lo storage S3 URL firmati, **`errors.ancora.study`** per GlitchTip e **`staging.ancora.study`** per lo staging): prerequisiti e gestione porte anti-conflitto, DNS e Mailgun UE (SPF/DKIM/DMARC), servizi esterni (GlitchTip, Umami, Google Cloud OAuth e YouTube Data API v3), file `.env`, configurazione Apache + Let's Encrypt **sia tramite Webmin/Virtualmin (Percorso A) sia manuale con `certbot` (Percorso B)**, primo avvio con Garage + Flyway `V1`–`V13` + LibreTranslate, verifiche su PC e telefono, sicurezza e staging, backup cifrato `restic` (14 giorni locale + 30 giorni esterno UE) con verifica notturna e ripristino passo per passo, aggiornamenti e rollback, monitoraggio e problemi frequenti.
 
 ### Quale configurazione Docker Compose usare?
 
@@ -1071,3 +1071,102 @@ sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/i
    ```
 2. **Posizione di `AllowEncodedSlashes NoDecode` (`files.ancora.study`):** in **Configure SSL Website → Edit Directives**, il blocco del Capitolo **5.2A** va incollato **fuori** dai blocchi `<Directory ...>`, subito prima di `</VirtualHost>`.
 3. **Conflitto con PHP-FPM di Virtualmin:** in **PHP Options** imposta **PHP script execution mode: Disabled**, così nessun handler `fcgi://` intercetta le rotte prima di `ProxyPass`.
+
+---
+
+## 13. Piano Pro: Paddle Billing e Portafoglio AI incluso (Fase 15)
+
+Il Piano Pro (`docs/pro.md`, `docs/adr/0005-piano-pro-paddle-e-portafoglio-ai.md`) si attiva **solo tramite variabili d'ambiente** in `infra/.env`. Finché `BILLING_PROVIDER=disabled` il checkout resta spento, ma puoi già concedere il Pro a mano da `/admin` (beta tester, il tuo account) e i crediti AI inclusi funzionano se configuri le chiavi master.
+
+> ⚠️ `BILLING_PROVIDER=mock` è **rifiutato all'avvio** con `APP_ENV=production`: in produzione usa solo `disabled` o `paddle`.
+
+### 13.1 Prima Paddle Sandbox, poi Live
+
+Ripeti gli stessi passi prima su **sandbox** (`https://sandbox-vendors.paddle.com`) e solo dopo il collaudo su **live** (`https://vendors.paddle.com`).
+
+1. **Approvazione dominio:** in *Paddle → Checkout → Website approval* richiedi l'approvazione di `app.ancora.study` (obbligatoria in live per aprire il checkout dal tuo sito).
+2. **Prodotto e 3 prezzi** (*Catalog → Products*): crea il prodotto «Ancora Pro» con:
+   - **Pro Mensile** — ricorrente mensile, `7,90 €` → copia l'ID `pri_…` in `PADDLE_PRICE_PRO_MONTHLY`
+   - **Pro Annuale** — ricorrente annuale, `59 €` → `PADDLE_PRICE_PRO_ANNUAL`
+   - **Pass Sessione d'Esame 90 giorni** — **una tantum** (nessun intervallo di fatturazione), `19 €` → `PADDLE_PRICE_SESSION_PASS_90D`
+   - Gli sconti studenti si gestiscono con i *Discounts* nativi di Paddle, senza modifiche al codice.
+3. **Default Payment Link** (*Checkout → Checkout settings*): `https://app.ancora.study/billing/checkout`. Paddle aggiunge `?_ptxn=txn_…` e la pagina apre il checkout anche dai link nelle email di Paddle (es. aggiornamento della carta).
+4. **Chiavi:**
+   - *Developer tools → Authentication → API keys*: crea una chiave con permessi su transactions, subscriptions, customers e customer portal sessions → `PADDLE_API_KEY`.
+   - *Developer tools → Authentication → Client-side tokens*: crea un token → `PADDLE_CLIENT_TOKEN` (pubblico, usato da Paddle.js nel browser).
+5. **Webhook** (*Developer tools → Notifications → New destination*):
+   - URL: `https://app.ancora.study/api/v1/billing/webhooks/paddle`
+   - Eventi: `subscription.created`, `subscription.activated`, `subscription.updated`, `subscription.resumed`, `subscription.past_due`, `subscription.paused`, `subscription.canceled`, `transaction.completed`, `adjustment.created`, `adjustment.updated`
+   - Copia il **secret key** (`pdl_ntfset_…`) in `PADDLE_WEBHOOK_SECRET`.
+6. **`infra/.env`** (sandbox):
+   ```bash
+   BILLING_PROVIDER=paddle
+   PADDLE_ENVIRONMENT=sandbox
+   PADDLE_API_BASE_URL=            # vuoto = https://sandbox-api.paddle.com
+   PADDLE_API_KEY=pdl_sdbx_apikey_...
+   PADDLE_CLIENT_TOKEN=test_...
+   PADDLE_WEBHOOK_SECRET=pdl_ntfset_...
+   PADDLE_PRICE_PRO_MONTHLY=pri_...
+   PADDLE_PRICE_PRO_ANNUAL=pri_...
+   PADDLE_PRICE_SESSION_PASS_90D=pri_...
+   ```
+   Per il **live** cambia `PADDLE_ENVIRONMENT=live` e sostituisci chiave, token, secret e ID prezzo con quelli dell'account live.
+7. Riavvia solo il backend (Flyway applica `V13__billing_pro_and_ai_credits.sql` in automatico):
+   ```bash
+   cd /opt/ancora
+   docker compose -f infra/docker-compose.yml up -d --build backend-api backend-worker
+   docker compose -f infra/docker-compose.yml logs --tail=50 backend-api | grep -i billing
+   ```
+   Nei log deve comparire `Billing provider Paddle attivo environment=sandbox`.
+
+### 13.2 Chiavi master AI con limite di spesa lato provider
+
+I crediti inclusi usano chiavi **del server**, mai visibili nel browser. Imposta **sempre** un tetto mensile anche presso il provider, come seconda difesa oltre al budget per utente di Ancora:
+
+1. **OpenRouter** (*Settings → Keys → Create key*): imposta il **Credit limit** mensile (es. `50 $` per la beta) → `PRO_AI_OPENROUTER_API_KEY`.
+2. **OpenAI** (opzionale, solo trascrizioni `gpt-4o-transcribe`): *Settings → Limits → Monthly budget* sul progetto dedicato → `PRO_AI_OPENAI_API_KEY`.
+3. Budget per utente ogni 30 giorni (default già sensati):
+   ```bash
+   PRO_AI_DEFAULT_MODEL=openai/gpt-4o-mini
+   PRO_AI_MONTHLY_BUDGET_MICROS=2500000      # 2,50 $
+   PRO_AI_MONTHLY_TRANSCRIBE_MINUTES=180     # 3 ore
+   ```
+4. Riavvia `backend-api` **e** `backend-worker` (il worker esegue le trascrizioni incluse).
+
+### 13.3 Verifica con un evento di prova
+
+1. Da *Paddle → Developer tools → Simulations* invia un evento simulato `subscription.created` alla tua destinazione: nello storico delle notifiche deve risultare consegnato con risposta `200`.
+2. Controlla che sia stato registrato (senza dati personali):
+   ```bash
+   docker compose -f infra/docker-compose.yml exec postgres \
+     psql -U ancora -d ancora -c "SELECT event_type, processing_state, received_at FROM billing_webhook_events ORDER BY received_at DESC LIMIT 5;"
+   ```
+   Un evento di prova senza utente collegato risulta `ignored`: è il comportamento corretto.
+3. Acquisto reale in sandbox con la carta di test Paddle `4242 4242 4242 4242`: dal Profilo → **Passa a Pro** → al ritorno compare «Piano Pro attivato» e `/admin` mostra **Utenti Pro attivi = 1**.
+4. Una firma errata deve essere rifiutata:
+   ```bash
+   curl -s -o /dev/null -w "%{http_code}\n" -X POST https://app.ancora.study/api/v1/billing/webhooks/paddle \
+     -H 'Content-Type: application/json' -H 'Paddle-Signature: ts=1;h1=00' -d '{}'
+   # atteso: 401
+   ```
+
+### 13.4 Concedere il Pro a mano (beta tester e account personale)
+
+In `/admin` → **Utenti** scegli la durata (senza scadenza, 30, 90 o 365 giorni) e premi **Concedi Pro**; **Revoca Pro** annulla solo i grant manuali, mai gli abbonamenti pagati. Ogni operazione resta nel registro di audit (`user.plan_grant` / `user.plan_revoke`).
+
+### 13.5 Kill-switch di emergenza
+
+Se la spesa AI cresce in modo anomalo:
+```bash
+# 1. In infra/.env svuota la chiave master testuale (e/o quella OpenAI)
+PRO_AI_OPENROUTER_API_KEY=
+# 2. Riavvia
+docker compose -f infra/docker-compose.yml up -d backend-api backend-worker
+```
+I crediti inclusi si disattivano subito: gli utenti Pro con una chiave personale continuano a usare l'AI con il proprio BYOK, gli altri vedono l'invito a collegare una chiave in Profilo (lo stesso comportamento del piano Free). Pagamenti, quote 30/50 GB e contenuti non sono toccati. Revoca anche la chiave dal pannello del provider se sospetti una compromissione.
+
+### 13.6 Problemi frequenti del Piano Pro
+
+- **Il checkout non si apre / errore CSP in console:** verifica che `frontend/nginx.conf` sia aggiornato (consente `cdn.paddle.com` e `*.paddle.com`) e che il dominio sia approvato in Paddle.
+- **Pagato ma il Pro non si attiva:** in Paddle controlla la consegna del webhook; un `401` indica `PADDLE_WEBHOOK_SECRET` errato o orologio del server fuori sincrono oltre 5 minuti (`timedatectl status`). Paddle ritenta automaticamente: una volta corretto, l'evento viene elaborato.
+- **Eliminazione account con abbonamento attivo e Paddle irraggiungibile:** l'account viene eliminato comunque (GDPR) e ricevi un'email su `ADMIN_ALERT_EMAIL` con l'ID dell'abbonamento da chiudere a mano in Paddle.

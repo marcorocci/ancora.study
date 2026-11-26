@@ -122,6 +122,10 @@ ancora:
     upload-window: ${RATELIMIT_UPLOAD_WINDOW:1m}
     ai-capacity: ${RATELIMIT_AI_CAPACITY:30}
     ai-window: ${RATELIMIT_AI_WINDOW:1m}
+    billing-capacity: ${RATELIMIT_BILLING_CAPACITY:20}
+    billing-window: ${RATELIMIT_BILLING_WINDOW:1m}
+    webhook-capacity: ${RATELIMIT_WEBHOOK_CAPACITY:120}
+    webhook-window: ${RATELIMIT_WEBHOOK_WINDOW:1m}
   library:
     max-document-bytes: ${MAX_DOCUMENT_BYTES:209715200}
     max-media-bytes: ${MAX_MEDIA_BYTES:2147483648}
@@ -192,3 +196,35 @@ ancora:
   admin:
     alert-email: ${ADMIN_ALERT_EMAIL:admin@ancora.study}
     max-screenshot-bytes: ${ADMIN_MAX_SCREENSHOT_BYTES:5242880}
+  billing:
+    # Fase 15 — Piano Pro (docs/pro.md): quote unificate Free 2/5 GB, Pro 30/50 GB
+    free-docs-quota-bytes: ${FREE_DOCS_QUOTA_BYTES:2147483648}
+    pro-docs-quota-bytes: ${PRO_DOCS_QUOTA_BYTES:32212254720}
+    free-video-quota-bytes: ${FREE_VIDEO_QUOTA_BYTES:5368709120}
+    pro-video-quota-bytes: ${PRO_VIDEO_QUOTA_BYTES:53687091200}
+    # disabled | paddle | mock (mock è bloccato all'avvio con APP_ENV=production)
+    provider: ${BILLING_PROVIDER:disabled}
+    paddle-environment: ${PADDLE_ENVIRONMENT:sandbox}
+    paddle-api-base-url: ${PADDLE_API_BASE_URL:}
+    paddle-api-key: ${PADDLE_API_KEY:}
+    paddle-client-token: ${PADDLE_CLIENT_TOKEN:}
+    paddle-webhook-secret: ${PADDLE_WEBHOOK_SECRET:}
+    paddle-price-pro-monthly: ${PADDLE_PRICE_PRO_MONTHLY:}
+    paddle-price-pro-annual: ${PADDLE_PRICE_PRO_ANNUAL:}
+    paddle-price-session-pass90d: ${PADDLE_PRICE_SESSION_PASS_90D:}
+    paddle-webhook-max-age-seconds: ${PADDLE_WEBHOOK_MAX_AGE_SECONDS:300}
+    past-due-grace-hours: ${BILLING_PAST_DUE_GRACE_HOURS:72}
+    session-pass-days: ${BILLING_SESSION_PASS_DAYS:90}
+    pro-monthly-display-price-eur: ${PRO_MONTHLY_DISPLAY_PRICE_EUR:7.90}
+    pro-annual-display-price-eur: ${PRO_ANNUAL_DISPLAY_PRICE_EUR:59.00}
+    session-pass-display-price-eur: ${SESSION_PASS_DISPLAY_PRICE_EUR:19.00}
+    pro-ai:
+      openrouter-api-key: ${PRO_AI_OPENROUTER_API_KEY:}
+      openai-api-key: ${PRO_AI_OPENAI_API_KEY:}
+      default-model: ${PRO_AI_DEFAULT_MODEL:openai/gpt-4o-mini}
+      monthly-budget-micros: ${PRO_AI_MONTHLY_BUDGET_MICROS:2500000}
+      monthly-transcribe-minutes: ${PRO_AI_MONTHLY_TRANSCRIBE_MINUTES:180}
+      max-concurrent-requests-per-user: ${PRO_AI_MAX_CONCURRENT:2}
+      reservation-ttl-minutes: ${PRO_AI_RESERVATION_TTL_MINUTES:10}
+      transcription-reservation-ttl-minutes: ${PRO_AI_TRANSCRIPTION_RESERVATION_TTL_MINUTES:45}
+      cycle-days: 30

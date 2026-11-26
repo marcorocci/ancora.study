@@ -13,7 +13,8 @@ public final class LogSanitizer {
     private static final String REDACTED = "[REDACTED]";
 
     private static final Pattern BEARER_OR_KEY_PATTERN = Pattern.compile(
-            "(?i)(bearer\\s+[A-Za-z0-9._\\-~+/]+=*|sk-or-v1-[A-Za-z0-9_\\-]{8,}|sk-ant-[A-Za-z0-9_\\-]{8,}|sk-[A-Za-z0-9_\\-]{8,}|ya29\\.[A-Za-z0-9._\\-]+)");
+            "(?i)(bearer\\s+[A-Za-z0-9._\\-~+/]+=*|sk-or-v1-[A-Za-z0-9_\\-]{8,}|sk-ant-[A-Za-z0-9_\\-]{8,}|sk-[A-Za-z0-9_\\-]{8,}|ya29\\.[A-Za-z0-9._\\-]+"
+                    + "|pdl_[A-Za-z0-9_\\-]{8,}|ts=\\d+;h1=[0-9a-f]{16,}(?:;h1=[0-9a-f]{16,})*)");
 
     private static final Set<String> SENSITIVE_FIELD_NAMES = Set.of(
             "authorization",
@@ -26,6 +27,10 @@ public final class LogSanitizer {
             "key",
             "token",
             "refresh_token",
+            "paddle-signature",
+            "webhook_secret",
+            "webhooksecret",
+            "client_token",
             "quote",
             "note",
             "prefix",

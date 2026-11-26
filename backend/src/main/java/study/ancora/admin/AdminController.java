@@ -42,6 +42,15 @@ public class AdminController {
         return adminService.patchUserStatus(CurrentUser.requireUserId(), id, request);
     }
 
+    @PatchMapping("/users/{id}/plan")
+    @Operation(summary = "Concede o revoca il Pro manuale admin_comp (scadenza opzionale) con audit obbligatorio (F-90)")
+    public AdminDtos.AdminUserItem patchUserPlan(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody AdminDtos.PatchAdminUserPlanRequest request
+    ) {
+        return adminService.patchUserPlan(CurrentUser.requireUserId(), id, request);
+    }
+
     @GetMapping("/feedback")
     @Operation(summary = "Elenco delle segnalazioni inviate dagli utenti (F-91)")
     public List<AdminDtos.FeedbackResponse> listFeedback(

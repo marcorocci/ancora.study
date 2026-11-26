@@ -83,7 +83,10 @@ public final class MediaDtos {
             int estimatedChunks,
             BigDecimal ratePerMinuteUsd,
             BigDecimal estimatedCostUsd,
-            String model
+            String model,
+            boolean canUseProCredits,
+            String billingSource,
+            Integer proMinutesRemaining
     ) {
     }
 

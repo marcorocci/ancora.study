@@ -37,6 +37,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setType(URI.create("https://ancora.study/problems/" + ex.getCode()));
         problem.setInstance(URI.create(request.getRequestURI()));
         problem.setProperty("code", ex.getCode());
+        ex.getProperties().forEach((key, value) -> {
+            if (!"code".equals(key)) {
+                problem.setProperty(key, value);
+            }
+        });
         return problem;
     }
 
