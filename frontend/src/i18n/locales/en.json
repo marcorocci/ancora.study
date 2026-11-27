@@ -82,14 +82,14 @@
   },
   "legal": {
     "backToApp": "Back",
-    "lastUpdated": "Last updated: November 19, 2026",
+    "lastUpdated": "Last updated: November 26, 2026",
     "privacy": {
       "title": "Privacy Policy (GDPR)",
       "intro": "Ancora is designed to keep your study materials private: every user sees only their own files, highlights, notes, and flashcards.",
       "dataHostedTitle": "1. Where data is hosted & service providers",
       "dataHostedBody": "Our database and file storage are hosted on servers in the European Union. Transactional emails (verification, password reset, requested reminders) are sent via Mailgun EU region (api.eu.mailgun.net). When you sign in with Google or connect your YouTube channel, we store your Google identifier and AES-256-GCM encrypted tokens (revocable anytime from Profile). With BYOK (bring your own key), selected passages are sent to OpenAI, Anthropic, or OpenRouter only when you explicitly trigger an AI action, under that provider's privacy terms.",
       "audioTranscriptionTitle": "2. Audio transcription with OpenAI on your request",
-      "audioTranscriptionBody": "For uploaded video and audio files, the audio track is sent to OpenAI (gpt-transcribe) solely upon your explicit request, using your personal API key and after explicit consent granted on your first transcription. Ancora never writes transcript text or audio contents to its application logs.",
+      "audioTranscriptionBody": "For uploaded video and audio files, the audio track is sent to OpenAI (gpt-transcribe) solely upon your explicit request and after explicit consent granted on your first transcription, using your personal API key or, on the Pro plan, Ancora's server key included in your subscription. Ancora never writes transcript text or audio contents to its application logs.",
       "cookiesTitle": "3. Cookies & analytics",
       "cookiesBody": "We only use strictly necessary technical cookies for session persistence and CSRF protection, alongside cookie-free self-hosted analytics (Umami). No advertising or tracking cookies are used.",
       "retentionTitle": "4. Data retention & inactive accounts",
@@ -127,6 +127,16 @@
           "name": "OpenAI, Anthropic, OpenRouter",
           "data": "Text passages and audio sent on demand using your own API key",
           "where": "Under the provider's terms, including outside the EU"
+        },
+        "paddle": {
+          "name": "Paddle.com Market Ltd",
+          "data": "Pro plan payments, VAT and invoices as Merchant of Record: Ancora never receives card details",
+          "where": "United Kingdom and EU, under Paddle terms"
+        },
+        "proAi": {
+          "name": "OpenRouter and OpenAI (Pro plan)",
+          "data": "Text passages, snips and audio sent only on your request with Ancora's server keys; no training on your data and no text in Ancora logs",
+          "where": "Under the provider terms, possibly outside the EU"
         }
       },
       "retentionCols": {
@@ -178,7 +188,9 @@
       "byokTitle": "3. Personal API keys (BYOK) & storage quotas",
       "byokBody": "When you configure personal API keys (OpenRouter, OpenAI, Anthropic), you remain responsible for usage billed by that provider; keys are stored encrypted and can be deleted anytime. Free plan quotas are 2 GB for documents (max 200 MB/file) and 5 GB for video (max 2 hours and 2 GB/file).",
       "takedownTitle": "4. Copyright notices & takedown",
-      "takedownBody": "Rights holders may send takedown notices to the dedicated address abuse@ancora.study specifying the work and reason: every request is formally logged, the reported item may be temporarily hidden with notice to the account holder, and a final decision is issued within 7 days."
+      "takedownBody": "Rights holders may send takedown notices to the dedicated address abuse@ancora.study specifying the work and reason: every request is formally logged, the reported item may be temporarily hidden with notice to the account holder, and a final decision is issued within 7 days.",
+      "proTitle": "5. Pro plan, subscriptions and Session Pass",
+      "proBody": "The Pro plan is sold by Paddle.com acting as Merchant of Record, which handles payment, VAT and invoicing. Pro Monthly and Pro Annual renew automatically until you cancel them from the customer portal; the Exam Session Pass lasts 90 days and never renews automatically. Included AI credits have a monthly cap and reset every 30-day cycle. If you go back to the Free plan no content is locked or deleted: everything stays readable and exportable (.md, .apkg, .tsv, ZIP) and only new uploads beyond the Free quota are paused."
     }
   },
   "library": {
@@ -236,7 +248,7 @@
       "comingSoonNote": "Paste a YouTube link or a direct link to a video or audio file.",
       "errorMediaTooLarge": "This file exceeds the 2 GB maximum limit for video and audio.",
       "errorMediaTooLong": "This file exceeds the 2-hour maximum duration limit for video and audio.",
-      "errorMediaQuotaExceeded": "Not enough video storage space left (5 GB on Free, 30 GB on Pro).",
+      "errorMediaQuotaExceeded": "Not enough video storage space left (5 GB on Free, 50 GB on Pro).",
       "errorSubtitleNeedsMedia": "Select the video or audio file together with the .srt/.vtt subtitle file.",
       "quotaDocsDynamic": "Documents: {used} of {quota} GB · max 200 MB per file",
       "quotaMediaDynamic": "Video: {used} of {quota} GB · max 2 hours and 2 GB per file"
@@ -606,7 +618,10 @@
     "langContent": "Book",
     "langIt": "Italian",
     "langEn": "English",
-    "privacyFooter": "Replies in {lang} · uses your own API key (provider privacy policy applies)"
+    "privacyFooter": "Replies in {lang} · uses your own API key (provider privacy policy applies)",
+    "proBudgetExceeded": "You have used up the AI credits included in Pro for this cycle: they renew on {date}. Meanwhile you can connect your own API key.",
+    "proBudgetExceededAction": "Connect a key in Profile",
+    "proConcurrencyLimit": "You already have two AI requests running: wait for one to finish and try again."
   },
   "media": {
     "playerRegionAria": "Video and audio player",
@@ -658,7 +673,8 @@
       "pasted": "pasted transcript",
       "transcribing": "transcribing",
       "noTranscript": "no transcript"
-    }
+    },
+    "transcribeIncludedInPro": "Included in your Pro plan ({minutes} min left this month)"
   },
   "onboarding": {
     "stepOfThree": "Step {step} of 3",
@@ -780,7 +796,18 @@
       "notifyUser": "Notify user",
       "restore": "Restore item",
       "remove": "Remove permanently"
-    }
+    },
+    "proMetrics": {
+      "aria": "Aggregated Pro plan metrics",
+      "proUsers": "Active Pro users",
+      "sessionPassUsers": "Active Session Passes",
+      "aiSpend": "Estimated Pro AI spend (30 days)"
+    },
+    "grantPro": "Grant Pro",
+    "revokePro": "Revoke Pro",
+    "grantDurationLabel": "Duration of granted Pro",
+    "grantDurationUnlimited": "Pro without expiry",
+    "grantDurationDays": "Pro for {days} days"
   },
   "studio": {
     "tabStudioAi": "AI Studio",
@@ -1029,5 +1056,67 @@
     "notebookButtonLabel": "Anki (.apkg)",
     "notebookDocumentAria": "Export book cards to Anki (.apkg)",
     "notebookProjectAria": "Export project cards to Anki (.apkg)"
+  },
+  "billing": {
+    "title": "Pro plan",
+    "subtitle": "More space, AI and transcriptions included, with no API keys to manage.",
+    "plansAria": "Available plans",
+    "pricePerMonth": "{price}/month",
+    "pricePerYear": "{price}/year",
+    "priceOnce": "{price} one-off",
+    "saveBadge": "Save",
+    "tier": {
+      "free": "Free plan",
+      "pro_monthly": "Pro Monthly",
+      "pro_annual": "Pro Annual",
+      "session_pass_90d": "90-day Exam Session Pass",
+      "admin_comp": "Pro Admin"
+    },
+    "featureStorage": "30 GB for documents and 50 GB for video and audio",
+    "featureAi": "Tutor, Studio AI, Snipping and AI chapters included",
+    "featureTranscription": "3 hours of audio transcription included every month",
+    "featureNoRenewal": "No automatic renewal: you pay only once",
+    "featureCancelAnytime": "Cancel anytime from the customer portal",
+    "choosePlan": "Choose this plan",
+    "choosePass": "Activate the Session Pass",
+    "noLockInTitle": "No lock-in, ever",
+    "noLockInBody": "If you go back to the Free plan, no book, note or flashcard is locked or deleted: everything stays readable and exportable.",
+    "merchantOfRecordNote": "Payments, VAT and invoices are handled by Paddle.com, our Merchant of Record.",
+    "alreadyPro": "Your Pro plan is already active.",
+    "checkoutDisabled": "Pro plan purchases are not available yet. Please try again later.",
+    "backToProfile": "Back to Profile",
+    "backToPlans": "Back to plans",
+    "checkoutTitle": "Complete your payment",
+    "checkoutMissingTxn": "There is no transaction to complete.",
+    "openingCheckout": "Opening secure checkout…",
+    "waitingConfirmation": "Payment received: activating your Pro plan…",
+    "checkoutClosed": "The checkout was closed before completing the payment.",
+    "pollTimeout": "Confirmation is taking longer than expected: you will get an email as soon as Pro is active.",
+    "mockCheckoutNotice": "Simulated checkout for local development: no real charge.",
+    "mockPay": "Simulate successful payment",
+    "mockCancel": "Cancel",
+    "profileGroup": "Plan and subscription",
+    "currentPlan": "Current plan",
+    "badgePass": "Session Pass · expires on {date}",
+    "endsOn": "Cancellation recorded: Pro stays active until {date}.",
+    "pastDueTitle": "Payment to update",
+    "pastDueBody": "We could not renew your subscription. Pro stays active for a few more days.",
+    "updatePayment": "Update payment",
+    "freePitch": "Pro gives you 30 GB for documents, 50 GB for media, and AI and transcriptions included.",
+    "upgradeCta": "Upgrade to Pro or activate the Session Pass (90 days)",
+    "aiCreditsLabel": "Monthly AI credits included",
+    "aiCreditsValue": "{remaining} left of {total}",
+    "renewsOn": "Renews on {date}",
+    "transcribeMinutesLabel": "Included transcription minutes",
+    "transcribeMinutesValue": "{used} / {limit} min",
+    "aiModeLabel": "AI mode",
+    "aiModeAuto": "Auto: Pro credits → personal key",
+    "aiModePro": "Pro credits only",
+    "aiModeByok": "Personal key only (BYOK)",
+    "proModelLabel": "Default Pro model",
+    "managePortal": "Manage subscription and invoices",
+    "extendPass": "Extend Session Pass (+90 days)",
+    "activatedNotice": "Pro plan activated. Happy studying!",
+    "byokOptionalForPro": "With the Pro plan personal keys are optional: use them only if you want."
   }
 }

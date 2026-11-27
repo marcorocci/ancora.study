@@ -191,7 +191,7 @@ Ogni requisito ha un ID e un criterio di accettazione verificabile. I valori num
 | --- | --- | --- |
 | F-70 | Aggiungere un video YouTube incollando il link; riproduzione con il player ufficiale incorporato (IFrame Player API) | Il video si riproduce nell'app; la qualità si adatta alla rete tramite YouTube |
 | F-71 | Trascrizione dei video YouTube: video propri con OAuth e API ufficiale (`captions.list`, `captions.download`); altri video con testo incollato dal pannello "Mostra trascrizione" o file .srt/.vtt | Il testo incollato con minutaggi viene diviso in segmenti con inizio e fine; nessun download di audio o video da YouTube |
-| F-72 | Caricamento di video e audio (MP4, WebM, MOV, MP3, M4A, WAV, OGG) o link diretto a un file; max 2 ore e 2 GB per file; quota video separata di 5 GB per utente nel piano Free (30 GB nel Pro) | Oltre i limiti, messaggio chiaro prima di iniziare il caricamento |
+| F-72 | Caricamento di video e audio (MP4, WebM, MOV, MP3, M4A, WAV, OGG) o link diretto a un file; max 2 ore e 2 GB per file; quota video separata di 5 GB per utente nel piano Free (50 GB nel Pro, F-150) | Oltre i limiti, messaggio chiaro prima di iniziare il caricamento |
 | F-73 | Sottotitoli .srt/.vtt caricati insieme al file e usati come trascrizione | Nessuna trascrizione AI se i sottotitoli sono presenti |
 | F-74 | Trascrizione automatica con gpt-transcribe (chiave OpenAI dell'utente): audio estratto, diviso in pezzi entro il limite dell'API, risultato riunito con i minutaggi | Prima di avviare viene mostrato il costo stimato (listino attuale 0,0045 $/minuto, valore configurabile) |
 | F-75 | Senza chiave OpenAI la trascrizione automatica è disattivata | Un messaggio spiega che serve una chiave OpenAI; restano i file .srt/.vtt |
@@ -217,6 +217,21 @@ Ogni requisito ha un ID e un criterio di accettazione verificabile. I valori num
 | F-92 | Lavori falliti (conversioni, trascrizioni, ricodifiche) con errore e Riprova | Riprova rimette il lavoro in coda |
 | F-93 | Richieste di rimozione: registrazione, contenuto nascosto all'utente, notifica all'utente, decisione finale | Ogni passaggio resta tracciato con data |
 | F-94 | Cruscotto con le metriche della beta, solo dati aggregati | Nessun contenuto degli utenti visibile |
+
+### Piano Pro (Fase 15, dopo l'MVP)
+
+Dettagli tecnici in `docs/pro.md` e `docs/adr/0005-piano-pro-paddle-e-portafoglio-ai.md`.
+
+| ID | Requisito | Criterio di accettazione |
+| --- | --- | --- |
+| F-150 | Quote di spazio: Free 2 GB documenti e 5 GB video/audio; Pro 30 GB documenti e 50 GB video/audio | Le quote cambiano subito all'attivazione o alla fine del Pro; oltre quota il nuovo caricamento è rifiutato con messaggio chiaro |
+| F-151 | Abbonamento Pro Mensile (7,90 €) e Pro Annuale (59 €) tramite checkout Paddle (Merchant of Record); sconti studenti solo con coupon Paddle | Il pagamento si completa senza che Ancora tratti dati di carta; un secondo abbonamento ricorrente attivo viene bloccato |
+| F-152 | Pass Sessione d'Esame: 19 € una tantum per 90 giorni di Pro, senza rinnovo automatico | Un secondo acquisto estende la scadenza senza perdere giorni; alla scadenza si torna a Free senza addebiti |
+| F-153 | Attivazione, rinnovo, pagamento non riuscito, disdetta e rimborso del piano gestiti in automatico dai webhook firmati di Paddle | Firma HMAC verificata; un evento ripetuto non ha effetti doppi e uno più vecchio non sovrascrive lo stato più recente; con pagamento non riuscito il Pro resta attivo per 72 ore |
+| F-154 | Portafoglio AI mensile incluso nel Pro: Tutor, Studio AI, ritagli, capitoli e traduzioni con modelli scelti lato server, budget per ciclo di 30 giorni | Oltre il budget la richiesta è rifiutata con la data di rinnovo; al massimo 2 richieste AI incluse simultanee per utente; costo stimato registrato senza testo (F-47) |
+| F-155 | Coesistenza con le chiavi personali (BYOK): modalità AI automatica (crediti Pro, poi chiave personale), solo crediti Pro o solo chiave personale; 180 minuti di trascrizione inclusi al mese | Gli utenti Free restano identici a prima (F-48, F-75); a budget esaurito la modalità automatica passa alla chiave personale se presente |
+| F-156 | Portale cliente Paddle per abbonamento, metodo di pagamento e fatture; nessun blocco al ritorno a Free; abbonamento revocato subito con l'eliminazione dell'account (F-04) | Dopo il downgrade ogni libro, nota e flashcard resta leggibile ed esportabile e il contatore di inattività (F-08) riparte da zero |
+| F-157 | Pro concesso o revocato a mano dall'admin (beta tester, account interni), con scadenza facoltativa, e metriche Pro aggregate (utenti Pro, Pass attivi, spesa AI del mese) | Ogni concessione o revoca finisce nel registro di audit (F-90); la revoca non tocca abbonamenti o Pass pagati; nessun contenuto degli utenti visibile (F-94) |
 
 ## Requisiti non funzionali
 
@@ -326,7 +341,8 @@ Qui c'è cosa devono contenere i documenti legali e come l'app li applica; i tes
 | Mailgun | Indirizzo email e testo delle email di servizio | Regione UE |
 | Google | Accesso con Google, sottotitoli dei video YouTube propri | Secondo le condizioni di Google |
 | OpenAI, Anthropic, OpenRouter | Passaggi di testo e audio inviati su richiesta, con la chiave dell'utente | Secondo le condizioni del provider, anche fuori UE |
-| Paddle (dopo l'MVP) | Dati di pagamento | Come Merchant of Record |
+| OpenRouter e OpenAI (Piano Pro) | Passaggi di testo e audio inviati su richiesta con le chiavi server di Ancora (F-154, F-155) | Secondo le condizioni del provider, anche fuori UE |
+| Paddle.com Market Ltd (Piano Pro) | Pagamenti, IVA e fatture; Ancora non riceve mai i dati della carta | Come Merchant of Record |
 
 | Dato | Conservazione |
 | --- | --- |
@@ -399,7 +415,7 @@ Nel PDF i `rects` servono solo a disegnare in fretta; se il testo non coincide, 
 | `transcript_segments` | `id`, `user_id`, `document_id`, `idx`, `start_ms`, `end_ms`, `text` | Indice su (`document_id`, `start_ms`); il testo serve anche alle azioni AI |
 | `media_chapters` | `document_id`, `start_ms`, `title`, `source` (youtube, ai) | Indice dei capitoli (F-79) |
 | `oauth_accounts` | `id`, `user_id`, `provider` (google), `subject`, `email`, `scopes`, `refresh_token_ciphertext`, `nonce` | Accesso con Google e permesso YouTube (NF-14) |
-| `users` (campi in più) | `storage_used_bytes`, `video_used_bytes`, `onboarding_done_at` | Quote Free: 2 GB documenti, 5 GB video; Pro: 20 GB documenti, 30 GB video |
+| `users` (campi in più) | `storage_used_bytes`, `video_used_bytes`, `onboarding_done_at` | Quote Free: 2 GB documenti, 5 GB video; Pro: 30 GB documenti, 50 GB video (F-150) |
 | `feedback` | `id`, `user_id`, `body`, `screenshot_key`, `page`, `created_at` | Segnala un problema (F-63) |
 | user\_settings (campi in più) | ai\_response\_language: ui, content oppure un codice lingua (es. it, en) | Lingua delle risposte AI (F-49) |
 | documents (campi in più) | language rilevata al caricamento; search\_config (regconfig di Postgres derivata da language); tsv su titolo, autore e testo estratto | Ricerca per lingua (NF-34) |
@@ -663,7 +679,7 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 
 ### Dopo l'MVP, in quest'ordine
 
-1. Piano Pro con AI inclusa e limiti mensili, pagamenti tramite Merchant of Record
+1. Piano Pro con AI inclusa e limiti mensili, pagamenti tramite Merchant of Record — fatto nella Fase 15 (F-150–F-157)
 2. Chat su un libro o più libri tramite tag (pgvector + ricerca full-text, citazioni cliccabili)
 3. Domande guida prima del capitolo e richiamo attivo dopo il capitolo
 4. Offline completo (libri scaricati sul dispositivo) ed esportazione verso Anki
@@ -713,20 +729,29 @@ Modello previsto:
 | Piano | Prezzo (IVA inclusa) | Cosa include |
 | --- | --- | --- |
 | Free | 0 € | Lettore completo, sottolineature, flashcard e ripasso; AI e trascrizioni solo con chiave propria; 2 GB di documenti e 5 GB di video |
-| Pro mensile | 9,99 € al mese | AI inclusa con tetto mensile, 5 ore di trascrizione al mese, chat su più libri tramite tag, 20 GB di documenti e 30 GB di video |
-| Pro annuale | 79 € all'anno | Come il mensile, circa il 34% in meno |
-| Studenti | 49 € all'anno | Pro annuale con verifica tramite email istituzionale |
-| Fondatori | 39 € all'anno, prezzo bloccato | Pro annuale, solo per i primi 100 utenti della beta |
+| Pro Mensile | 7,90 € al mese | AI inclusa con budget mensile, 3 ore di trascrizione al mese, 30 GB di documenti e 50 GB di video; chiavi personali sempre utilizzabili |
+| Pro Annuale | 59 € all'anno | Come il mensile, circa il 38% in meno (4,92 € al mese) |
+| Pass Sessione d'Esame | 19 € una tantum | Tutto il Pro per 90 giorni, senza rinnovo automatico |
 
-- **Tetto AI del Pro:** tarato perché il costo medio resti sotto circa 2 € per utente al mese; il numero di azioni si fissa dopo la scelta dei modelli, usando il registro d'uso (F-47).
-- **Margine indicativo per un annuale:** 79 € diventano circa 65 € netti con IVA al 22%, meno circa 4 € di commissione Paddle (5% + 0,50 $) e fino a circa 24 € di AI e trascrizioni: restano circa 37 € prima della VPS. Da verificare con il commercialista.
-- **Mensile intorno ai 10 $:** sotto i 10 $ Paddle applica il 10% di commissione.
+- **Sconti studenti:** solo tramite coupon (Discount) di Paddle sul Pro, senza piani dedicati né modifiche al codice.
+- **Budget AI del Pro:** 2,50 $ di costo API per utente ogni 30 giorni (trascrizioni comprese) e 180 minuti di trascrizione; entrambi configurabili (`PRO_AI_MONTHLY_BUDGET_MICROS`, `PRO_AI_MONTHLY_TRANSCRIBE_MINUTES`) e da ritarare sul registro d'uso (F-47).
+- **Commissione Paddle:** 5% + 0,50 $ per transazione, cioè circa 0,90 € sul Mensile (≈ 11%), 1,45 € sul Pass (≈ 7,6%) e 3,45 € sull'Annuale (≈ 5,8%). Sotto i 10 $ (il Mensile, circa 8,5 $) Paddle non pubblica una tariffa e rimanda a condizioni su misura: da chiedere a Paddle prima del lancio. Su un anno il Mensile costa circa 10,80 € di commissioni contro 3,45 € dell'Annuale.
+- **Margine indicativo nel caso peggiore** (budget AI esaurito in ogni ciclo, IVA al 22%, prima della VPS):
+
+  | Piano | Netto IVA | Paddle | AI massima | Resta circa |
+  | --- | --- | --- | --- | --- |
+  | Pro Mensile | 6,48 € | 0,90 € | 2,50 $ | 3,3 € |
+  | Pass 90 giorni | 15,57 € | 1,45 € | 7,50 $ (3 cicli) | 7 € |
+  | Pro Annuale | 48,36 € | 3,45 € | circa 30 $ (12 cicli) | 17–19 € |
+
+  Con un uso tipico (budget non esaurito) il margine è più alto. Da verificare con il commercialista, anche se la commissione Paddle si calcola sul prezzo con IVA o sul netto.
 
 ## Decisioni aperte
 
 Tra parentesi il momento entro cui serve ciascuna; le altre servono prima del lancio del piano Pro. Le scelte già fatte sono elencate sotto, perché l'AI che sviluppa non le rimetta in discussione.
 
-- [ ] Merchant of Record (es. Paddle) e forma fiscale, sentito un commercialista
+- [ ] Forma fiscale per vendere il Pro, sentito un commercialista (il Merchant of Record è deciso: Paddle)
+- [ ] Condizioni Paddle per il Pro Mensile sotto i 10 $ e attivazione dell'account live (prima del lancio del Pro)
 - [ ] Storage esterno per i backup (per ultimo, alla fine della fase 8; fino ad allora solo backup locali)
 - [ ] Revisione legale di informativa, termini e procedura di rimozione (prima della beta)
 
@@ -743,7 +768,8 @@ Decisioni già prese:
 - Interfaccia in italiano e inglese al lancio; altre lingue dopo, aggiungendo file di traduzione; contenuti in qualsiasi lingua
 - Nome del prodotto: Ancora ("di nuovo", il ripasso, e "àncora", le sottolineature ancorate al testo). Dominio: ancora.study. App su ancora.study, storage S3 su files.ancora.study, email di servizio da noreply@ancora.study con SPF, DKIM e DMARC
 - Email di servizio con Mailgun: dominio di invio creato nella regione UE (endpoint api.eu.mailgun.net, scelta definitiva per dominio); invio via API REST dal backend; SPF, DKIM e DMARC configurati nel DNS di ancora.study
-- Prezzi del Pro: 9,99 € al mese, 79 € all'anno, 49 € all'anno per gli studenti, 39 € all'anno bloccati per i primi 100 fondatori; Free con 5 GB di video
+- Prezzi del Pro: 7,90 € al mese, 59 € all'anno, Pass Sessione d'Esame 19 € per 90 giorni senza rinnovo; sconti studenti solo con coupon Paddle; Free con 2 GB di documenti e 5 GB di video, Pro con 30 GB e 50 GB
+- Merchant of Record: Paddle Billing (API v2), con provider simulato per lo sviluppo locale (ADR 0005)
 - Traduzione della selezione solo su richiesta, con il pulsante Traduci (mai automatica), quando la lingua del testo è diversa da quella dell'utente: modello AI piccolo con chiave propria, altrimenti LibreTranslate sulla VPS, così funziona anche nel piano Free senza chiave
 - Identità visiva "Carta e inchiostro": blu inchiostro #1F3A5F, ambra #F2B544, fondo carta #FAF8F3, Inter e Literata, logo con l'àncora e la sottolineatura; valori in docs/design/tokens.md
 

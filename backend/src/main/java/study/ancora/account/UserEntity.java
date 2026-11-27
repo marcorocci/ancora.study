@@ -39,6 +39,15 @@ public class UserEntity {
     @Column(name = "plan", length = 16, nullable = false)
     private String plan = "free";
 
+    @Column(name = "plan_tier", length = 24, nullable = false)
+    private String planTier = "free";
+
+    @Column(name = "plan_expires_at")
+    private Instant planExpiresAt;
+
+    @Column(name = "billing_customer_id", length = 128)
+    private String billingCustomerId;
+
     @Column(name = "age_confirmed_at", nullable = false)
     private Instant ageConfirmedAt;
 
@@ -142,6 +151,30 @@ public class UserEntity {
 
     public void setPlan(String plan) {
         this.plan = plan;
+    }
+
+    public String getPlanTier() {
+        return planTier;
+    }
+
+    public void setPlanTier(String planTier) {
+        this.planTier = planTier;
+    }
+
+    public Instant getPlanExpiresAt() {
+        return planExpiresAt;
+    }
+
+    public void setPlanExpiresAt(Instant planExpiresAt) {
+        this.planExpiresAt = planExpiresAt;
+    }
+
+    public String getBillingCustomerId() {
+        return billingCustomerId;
+    }
+
+    public void setBillingCustomerId(String billingCustomerId) {
+        this.billingCustomerId = billingCustomerId;
     }
 
     public Instant getAgeConfirmedAt() {

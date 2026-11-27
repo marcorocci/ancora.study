@@ -2404,8 +2404,14 @@ export function ReaderPage() {
       : initialLocator?.kind === 'media' && typeof initialLocator.start_ms === 'number'
         ? initialLocator.start_ms
         : 0;
-  const hasOpenAiKey = Boolean(aiKeys?.keys?.some((k) => k.provider === 'openai'));
-  const hasAnyAiKey = Boolean(aiKeys?.keys && aiKeys.keys.length > 0);
+  // Fase 15: i crediti Pro inclusi sbloccano Capitoli AI e trascrizione anche senza chiavi BYOK
+  const proModeAllowsIncluded = aiKeys?.aiBillingMode !== 'byok';
+  const hasOpenAiKey =
+    Boolean(aiKeys?.keys?.some((k) => k.provider === 'openai')) ||
+    (Boolean(aiKeys?.proTranscriptionAvailable) && proModeAllowsIncluded);
+  const hasAnyAiKey =
+    Boolean(aiKeys?.keys && aiKeys.keys.length > 0) ||
+    (Boolean(aiKeys?.proIncludedAvailable) && proModeAllowsIncluded);
   const isPdf = Boolean(doc) && !isMedia && (doc!.renderKind === 'pdf' || doc!.originalFormat === 'pdf');
   const activeRenderKind: 'pdf' | 'ebook' | 'media' = isMedia
     ? 'media'

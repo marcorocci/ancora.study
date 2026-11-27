@@ -42,6 +42,7 @@ public class StudioAiService {
 
     private static final Logger log = LoggerFactory.getLogger(StudioAiService.class);
 
+    private static final int STUDIO_ESTIMATED_OUTPUT_TOKENS = 2_500;
     private static final Set<String> ALLOWED_KINDS = Set.of("summary", "mindmap", "quiz", "flashcards");
     private static final Set<String> ALLOWED_RANGE_MODES = Set.of("page", "range", "chapter", "highlights", "selection");
     private static final Set<String> ALLOWED_PROJECT_MODES = Set.of("project_sources", "project_highlights");
@@ -188,8 +189,6 @@ public class StudioAiService {
 
         UserEntity user = userRepository.findById(userId).orElseThrow();
         UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
-        AiKeyAndUsageService.ResolvedKey resolved =
-                keyService.requireResolvedKey(userId, request.provider(), request.model());
 
         String replyLang = AiContextTextSplitter.resolveReplyLanguage(
                 request.responseLanguage(),
@@ -199,6 +198,11 @@ public class StudioAiService {
         );
         String rangeLabel = request.rangeLabel().trim();
         String defaultCitation = detectPrimaryCitation(trimmedText, doc.getRenderKind(), request.rangeStart());
+        String actionCode = "studio_" + kind;
+
+        AiKeyAndUsageService.ResolvedKey resolved = keyService.resolveAndReserveForAction(
+                userId, request.provider(), request.model(), actionCode,
+                OpenAiCompatibleSupport.estimateTokens(trimmedText.length()) + 900, STUDIO_ESTIMATED_OUTPUT_TOKENS);
 
         AiProvider.AiPromptSpec promptSpec = buildStudioPrompt(
                 kind,
@@ -212,21 +216,20 @@ public class StudioAiService {
         );
 
         UUID reqId = UUID.randomUUID();
-        String actionCode = "studio_" + kind;
         AiProvider.AiCompletionResult completion;
         try {
             completion = resolved.provider().completeSync(resolved.decryptedKey(), promptSpec);
         } catch (ApiProblemException apiEx) {
             keyService.recordRequest(
                     reqId, userId, doc.getId(), actionCode,
-                    resolved.provider().providerId(), resolved.model(),
+                    resolved,
                     0, 0, null, "failed"
             );
             throw apiEx;
         } catch (Exception ex) {
             keyService.recordRequest(
                     reqId, userId, doc.getId(), actionCode,
-                    resolved.provider().providerId(), resolved.model(),
+                    resolved,
                     0, 0, null, "failed"
             );
             log.warn("Studio AI generation failed requestId={} kind={} provider={}",
@@ -241,7 +244,7 @@ public class StudioAiService {
 
         keyService.recordRequest(
                 reqId, userId, doc.getId(), actionCode,
-                resolved.provider().providerId(), resolved.model(),
+                resolved,
                 completion.inputTokens(), completion.outputTokens(), null, "succeeded"
         );
 
@@ -394,8 +397,10 @@ public class StudioAiService {
 
         UserEntity user = userRepository.findById(userId).orElseThrow();
         UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
-        AiKeyAndUsageService.ResolvedKey resolved =
-                keyService.requireResolvedKey(userId, request.provider(), request.model());
+        String actionCode = "studio_" + kind;
+        AiKeyAndUsageService.ResolvedKey resolved = keyService.resolveAndReserveForAction(
+                userId, request.provider(), request.model(), actionCode,
+                OpenAiCompatibleSupport.estimateTokens(trimmedText.length()) + 900, STUDIO_ESTIMATED_OUTPUT_TOKENS);
 
         String replyLang = AiContextTextSplitter.resolveReplyLanguage(
                 request.responseLanguage(),
@@ -419,7 +424,6 @@ public class StudioAiService {
         );
 
         UUID reqId = UUID.randomUUID();
-        String actionCode = "studio_" + kind;
         UUID primaryDocId = sourceDocumentIds.isEmpty() ? null : sourceDocumentIds.getFirst();
         AiProvider.AiCompletionResult completion;
         try {
@@ -427,14 +431,14 @@ public class StudioAiService {
         } catch (ApiProblemException apiEx) {
             keyService.recordRequest(
                     reqId, userId, primaryDocId, actionCode,
-                    resolved.provider().providerId(), resolved.model(),
+                    resolved,
                     0, 0, null, "failed"
             );
             throw apiEx;
         } catch (RuntimeException ex) {
             keyService.recordRequest(
                     reqId, userId, primaryDocId, actionCode,
-                    resolved.provider().providerId(), resolved.model(),
+                    resolved,
                     0, 0, null, "failed"
             );
             throw new ApiProblemException(
@@ -447,7 +451,7 @@ public class StudioAiService {
 
         keyService.recordRequest(
                 reqId, userId, primaryDocId, actionCode,
-                resolved.provider().providerId(), resolved.model(),
+                resolved,
                 completion.inputTokens(), completion.outputTokens(), null, "succeeded"
         );
 

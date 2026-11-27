@@ -91,8 +91,9 @@ Queste fasi completano il percorso delineato in [SPEC.md § Dopo l'MVP](SPEC.md)
   2. **Sintesi vocale (TTS) sincronizzata** nei lettori ebook e PDF: lettura ad alta voce paragrafo per paragrafo con evidenziazione della frase attiva, controllo velocità (`0.8x–2x`) e possibilità di usare le voci neurali di sistema/browser a costo zero (o provider AI opzionale).
 - **Complessità:** Media-Alta (gestione quote storage mobile iOS/Safari) · **Impatto VPS:** Nullo (tutto lato client).
 
-### Fase 15 — Piano Pro chiavi-in-mano (Pagamenti Merchant of Record + Crediti AI inclusi)
+### Fase 15 — Piano Pro chiavi-in-mano (Pagamenti Merchant of Record + Crediti AI inclusi) ✅ Completata
 
+- **Stato (26 novembre 2026):** implementata secondo [`docs/pro.md`](pro.md) e [ADR 0005](adr/0005-piano-pro-paddle-e-portafoglio-ai.md): Paddle Billing v2 (con provider `mock` locale e `disabled`), Pro Mensile `7,90 €`, Pro Annuale `59 €`, Pass Sessione d'Esame `19 €`/90 giorni senza rinnovo, quote `30 GB`/`50 GB`, Portafoglio AI incluso con prenotazioni atomiche e piena coesistenza BYOK, grant Admin con audit. Configurazione in [MANUALE-VPS.md cap. 13](MANUALE-VPS.md). Resta da fare lato business: verifica fiscale col commercialista e attivazione dell'account Paddle live.
 - **Problema reale:** gli utenti meno tecnici vogliono iniziare subito con più spazio cloud (`30 GB` documenti / `50 GB` video) e usare Studio AI / trascrizioni senza doversi registrare su OpenRouter o OpenAI per creare chiavi API.
 - **Cosa include:**
   1. Integrazione con un **Merchant of Record** (es. *Paddle* o *Lemon Squeezy*, che incassano e versano autonomamente l'IVA nei vari paesi UE ed emettono fattura/ricevuta), previa verifica fiscale col commercialista.
@@ -176,7 +177,7 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 | **Fase 12 — OCR PDF scansionati + Export Anki** | Strutturale | Altissimo su dispense vecchie | Medio | `Tesseract` / `ocrmypdf` nel worker |
 | **Fase 13 — Ricerca Semantica `pgvector` + `#tag`** | Strutturale | Alto su librerie grandi | Medio | `pgvector` già installato in DB |
 | **Fase 14 — Offline completo libri + TTS** | Strutturale | Alto in mobilità + sblocca **C6** | Medio-Alto | Cache OPFS / Web Speech |
-| **Fase 15 — Piano Pro (Pagamenti + AI inclusa)** | Business | Monetizzazione & utenti non-BYOK | Medio + parte fiscale | Scelta Merchant of Record |
+| **Fase 15 — Piano Pro (Pagamenti + AI inclusa)** ✅ | Business | Monetizzazione & utenti non-BYOK | Completata (resta la parte fiscale) | Paddle Billing v2 scelto (ADR 0005) |
 
 ---
 

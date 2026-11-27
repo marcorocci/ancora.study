@@ -124,6 +124,33 @@ public class EmailService {
         );
     }
 
+    public void sendProActivatedEmail(String recipientEmail, String locale, boolean sessionPass, String expiresLabel) {
+        String profileUrl = trimTrailingSlash(appProperties.publicUrl()) + "/profile";
+        send(
+                recipientEmail,
+                EmailTemplates.proActivatedEmail(locale, sessionPass, expiresLabel, profileUrl),
+                sessionPass ? "session_pass_activated" : "pro_activated"
+        );
+    }
+
+    public void sendPaymentPastDueEmail(String recipientEmail, String locale) {
+        String profileUrl = trimTrailingSlash(appProperties.publicUrl()) + "/profile";
+        send(recipientEmail, EmailTemplates.paymentPastDueEmail(locale, profileUrl), "billing_past_due");
+    }
+
+    public void sendBackToFreeEmail(String recipientEmail, String locale) {
+        String profileUrl = trimTrailingSlash(appProperties.publicUrl()) + "/profile";
+        send(recipientEmail, EmailTemplates.backToFreeEmail(locale, profileUrl), "billing_back_to_free");
+    }
+
+    public void sendAdminBillingAlert(String adminEmail, String summary) {
+        if (adminEmail == null || adminEmail.isBlank()) {
+            return;
+        }
+        String adminUrl = trimTrailingSlash(appProperties.publicUrl()) + "/admin";
+        send(adminEmail.trim(), EmailTemplates.adminBillingAlertEmail(summary, adminUrl), "admin_billing_alert");
+    }
+
     private void send(String recipientEmail, EmailTemplates.RenderedEmail email, String kind) {
         String provider = mailProperties.provider().trim().toLowerCase(Locale.ROOT);
         switch (provider) {

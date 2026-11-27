@@ -812,7 +812,7 @@ function renderHomePage(locale) {
             >${escapeHtml(c.pricing.free.cta)} →</a>
           </div>
 
-          <!-- Piano Pro (In arrivo) -->
+          <!-- Piano Pro (Fase 15: Paddle Merchant of Record + AI inclusa) -->
           <div class="rounded-2xl border border-border-strong bg-surface-muted p-7 flex flex-col justify-between gap-6">
             <div class="flex flex-col gap-3">
               <div class="flex items-center justify-between gap-2">
@@ -832,11 +832,13 @@ function renderHomePage(locale) {
                   )
                   .join('')}
               </ul>
+              <p class="m-0 text-sm font-medium text-text" data-testid="pricing-session-pass-note">${escapeHtml(c.pricing.pro.sessionPassNote)}</p>
             </div>
 
             <a
-              href="${defaultAppUrl}/register"
-              data-app-path="/register"
+              href="${defaultAppUrl}/billing"
+              data-app-path="/billing"
+              data-testid="pricing-pro-cta"
               class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-paper text-center text-sm font-semibold text-text no-underline transition-colors inline-flex items-center justify-center"
             >${escapeHtml(c.pricing.pro.cta)}</a>
           </div>

@@ -114,6 +114,34 @@ test.describe('Fase 0 — Fondamenta E2E & Accessibilità', () => {
       });
     });
 
+    // Fase 15: sezione «Piano e abbonamento» del Profilo
+    await page.route('**/api/v1/billing/status', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          effectivePro: false,
+          plan: 'free',
+          planTier: 'free',
+          planExpiresAt: null,
+          subscriptionStatus: null,
+          cancelAtPeriodEnd: false,
+          currentPeriodStart: null,
+          currentPeriodEnd: null,
+          renewsAutomatically: false,
+          billingProvider: 'disabled',
+          checkoutEnabled: false,
+          paddleEnvironment: null,
+          paddleClientToken: null,
+          canOpenPortal: false,
+          plans: [],
+          aiBudget: { active: false, textCreditsConfigured: false, transcriptionCreditsConfigured: false },
+          storageDocsQuotaBytes: 2 * 1024 * 1024 * 1024,
+          storageVideoQuotaBytes: 5 * 1024 * 1024 * 1024,
+        }),
+      });
+    });
+
     await page.route('**/api/v1/review/stats**', async (route) => {
       await route.fulfill({
         status: 200,

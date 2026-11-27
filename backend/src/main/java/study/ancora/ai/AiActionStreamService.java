@@ -114,7 +114,7 @@ public class AiActionStreamService {
 
         DocumentEntity doc = loadOwnedDoc(userId, request.documentId());
         AiKeyAndUsageService.ResolvedKey resolved =
-                keyService.requireResolvedKey(userId, request.provider(), request.model());
+                keyService.resolveForEstimate(userId, request.provider(), request.model());
 
         String body = resolveBoundedChapterText(request.chapterText(), doc);
         List<String> slices = AiContextTextSplitter.chunkChapterByWords(body, aiProperties.chapterChunkWords());
@@ -137,7 +137,7 @@ public class AiActionStreamService {
                 inTok,
                 outTok,
                 cost,
-                resolved.provider().providerId(),
+                resolved.publicProviderId(),
                 resolved.model()
         );
     }
@@ -179,8 +179,6 @@ public class AiActionStreamService {
 
         UserEntity user = userRepository.findById(userId).orElseThrow();
         UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
-        AiKeyAndUsageService.ResolvedKey resolved =
-                keyService.requireResolvedKey(userId, request.provider(), request.model());
 
         String normalizedImageDataUrl = normalizeImageDataUrl(request.imageDataUrl());
         boolean hasImageSnip = normalizedImageDataUrl != null;
@@ -256,6 +254,18 @@ public class AiActionStreamService {
             shownPassage = effectiveSelection;
         }
 
+        // Risoluzione (ed eventuale prenotazione crediti Pro) solo dopo tutte le validazioni,
+        // così una richiesta rifiutata non trattiene mai budget o slot di concorrenza.
+        int chunkEstimate = chapterAction ? Math.max(1, slices.size()) : 1;
+        int estimatedInputTokens = OpenAiCompatibleSupport.estimateTokens(
+                effectiveSelection.length() + boundedCtx.length()
+                        + slices.stream().mapToInt(String::length).sum()
+                        + (request.question() != null ? request.question().length() : 0))
+                + 400 + (hasImageSnip ? 1_100 : 0) + (chunkEstimate > 1 ? chunkEstimate * 120 : 0);
+        int estimatedOutputTokens = 1_500 + (chunkEstimate > 1 ? chunkEstimate * 420 : 0);
+        AiKeyAndUsageService.ResolvedKey resolved = keyService.resolveAndReserveForAction(
+                userId, request.provider(), request.model(), action, estimatedInputTokens, estimatedOutputTokens);
+
         UUID reqId = UUID.randomUUID();
         SseEmitter emitter = new SseEmitter(180_000L);
         AtomicBoolean aborted = new AtomicBoolean(false);
@@ -266,22 +276,25 @@ public class AiActionStreamService {
         });
         emitter.onError(err -> aborted.set(true));
 
-        int chunkCount = chapterAction ? Math.max(1, slices.size()) : 1;
+        int chunkCount = chunkEstimate;
         boolean multiSourceFlag = projectMultiSource;
 
-        sseTasks.submit(() -> {
+        submitStreamTask(resolved, () -> {
+            // Una sola riga ai_requests per richiesta: evita il doppio insert se l'invio di "done" fallisce
+            AtomicBoolean recorded = new AtomicBoolean(false);
             int inTokens = 0;
             int outTokens = 0;
             try {
                 writeEvent(emitter, "meta", new AiDtos.AiStreamMetaEvent(
                         reqId,
                         action,
-                        resolved.provider().providerId(),
-                        resolved.provider().displayName(),
+                        resolved.publicProviderId(),
+                        resolved.publicProviderLabel(),
                         resolved.model(),
                         replyLang,
                         shownPassage,
-                        chunkCount
+                        chunkCount,
+                        resolved.billingSource()
                 ));
 
                 AiProvider.AiPromptSpec promptSpec;
@@ -289,9 +302,9 @@ public class AiActionStreamService {
                     List<String> summaries = new ArrayList<>(slices.size());
                     for (int idx = 0; idx < slices.size(); idx++) {
                         if (aborted.get()) {
-                            keyService.recordRequest(
-                                    reqId, userId, recordedDocId, action,
-                                    resolved.provider().providerId(), resolved.model(),
+                            recordOnce(
+                                    recorded, reqId, userId, recordedDocId, action,
+                                    resolved,
                                     inTokens, outTokens, null, "stopped"
                             );
                             finishEmitter(emitter);
@@ -366,9 +379,9 @@ public class AiActionStreamService {
                 outTokens += outcome.outputTokens();
 
                 if (!outcome.stopped() && !aborted.get() && emittedChars.get() == 0) {
-                    keyService.recordRequest(
-                            reqId, userId, recordedDocId, action,
-                            resolved.provider().providerId(), resolved.model(),
+                    recordOnce(
+                            recorded, reqId, userId, recordedDocId, action,
+                            resolved,
                             inTokens, outTokens, null, "failed"
                     );
                     sendErrorEvent(
@@ -381,9 +394,9 @@ public class AiActionStreamService {
 
                 String status = (outcome.stopped() || aborted.get()) ? "stopped" : "succeeded";
 
-                keyService.recordRequest(
-                        reqId, userId, recordedDocId, action,
-                        resolved.provider().providerId(), resolved.model(),
+                recordOnce(
+                        recorded, reqId, userId, recordedDocId, action,
+                        resolved,
                         inTokens, outTokens, null, status
                 );
 
@@ -392,23 +405,23 @@ public class AiActionStreamService {
                     emitter.complete();
                 }
             } catch (AiStreamCancelledException stopEx) {
-                keyService.recordRequest(
-                        reqId, userId, recordedDocId, action,
-                        resolved.provider().providerId(), resolved.model(),
+                recordOnce(
+                        recorded, reqId, userId, recordedDocId, action,
+                        resolved,
                         inTokens, outTokens, null, "stopped"
                 );
                 finishEmitter(emitter);
             } catch (ApiProblemException apiEx) {
-                keyService.recordRequest(
-                        reqId, userId, recordedDocId, action,
-                        resolved.provider().providerId(), resolved.model(),
+                recordOnce(
+                        recorded, reqId, userId, recordedDocId, action,
+                        resolved,
                         inTokens, outTokens, null, "failed"
                 );
                 sendErrorEvent(emitter, apiEx.getCode(), LogSanitizer.sanitizeText(apiEx.getMessage()));
             } catch (Exception ex) {
-                keyService.recordRequest(
-                        reqId, userId, recordedDocId, action,
-                        resolved.provider().providerId(), resolved.model(),
+                recordOnce(
+                        recorded, reqId, userId, recordedDocId, action,
+                        resolved,
                         inTokens, outTokens, null, "failed"
                 );
                 log.warn("AI streaming task failed requestId={} provider={}", reqId, resolved.provider().providerId());
@@ -417,6 +430,38 @@ public class AiActionStreamService {
         });
 
         return emitter;
+    }
+
+    /**
+     * Registra la richiesta (e chiude l'eventuale prenotazione Pro) al massimo una volta:
+     * se dopo la registrazione l'invio dell'evento finale fallisce, il ramo d'errore non
+     * tenta un secondo insert con lo stesso id (violazione di chiave primaria).
+     */
+    private void recordOnce(
+            AtomicBoolean recorded,
+            UUID reqId,
+            UUID userId,
+            UUID documentId,
+            String action,
+            AiKeyAndUsageService.ResolvedKey resolved,
+            int inputTokens,
+            int outputTokens,
+            Integer audioSeconds,
+            String status
+    ) {
+        if (recorded.compareAndSet(false, true)) {
+            keyService.recordRequest(reqId, userId, documentId, action, resolved,
+                    inputTokens, outputTokens, audioSeconds, status);
+        }
+    }
+
+    private void submitStreamTask(AiKeyAndUsageService.ResolvedKey resolved, Runnable task) {
+        try {
+            sseTasks.submit(task);
+        } catch (RuntimeException submitEx) {
+            keyService.releaseReservation(resolved);
+            throw submitEx;
+        }
     }
 
     public AiDtos.SuggestCardsResponse suggestCards(UUID userId, AiDtos.SuggestCardsRequest request) {
@@ -441,8 +486,6 @@ public class AiActionStreamService {
 
         UserEntity user = userRepository.findById(userId).orElseThrow();
         UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
-        AiKeyAndUsageService.ResolvedKey resolved =
-                keyService.requireResolvedKey(userId, request.provider(), request.model());
         String replyLang = AiContextTextSplitter.resolveReplyLanguage(
                 request.responseLanguage(),
                 settings != null ? settings.getAiResponseLanguage() : null,
@@ -460,6 +503,9 @@ public class AiActionStreamService {
                 + (request.note() != null && !request.note().isBlank() ? "\nNota: " + request.note().trim() : "")
                 + (!ctx.equals(request.quote().trim()) ? "\nContesto:\n" + ctx : "");
 
+        AiKeyAndUsageService.ResolvedKey resolved = keyService.resolveAndReserveForAction(
+                userId, request.provider(), request.model(), "suggest_cards",
+                OpenAiCompatibleSupport.estimateTokens(sysPrompt.length() + userPrompt.length()), 700);
         UUID reqId = UUID.randomUUID();
         try {
             AiProvider.AiCompletionResult out = resolved.provider().completeSync(
@@ -469,19 +515,19 @@ public class AiActionStreamService {
             List<AiDtos.ProposedCardDto> proposals = parseCardList(out.content(), request.quote());
             keyService.recordRequest(
                     reqId, userId, doc.getId(), "suggest_cards",
-                    resolved.provider().providerId(), resolved.model(),
+                    resolved,
                     out.inputTokens(), out.outputTokens(), null, "succeeded"
             );
             return new AiDtos.SuggestCardsResponse(
-                    resolved.provider().providerId(),
+                    resolved.publicProviderId(),
                     resolved.model(),
                     replyLang,
                     proposals
             );
-        } catch (ApiProblemException ex) {
+        } catch (RuntimeException ex) {
             keyService.recordRequest(
                     reqId, userId, doc.getId(), "suggest_cards",
-                    resolved.provider().providerId(), resolved.model(),
+                    resolved,
                     0, 0, null, "failed"
             );
             throw ex;

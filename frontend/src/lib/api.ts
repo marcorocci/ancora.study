@@ -5,6 +5,8 @@ export interface ProblemDetailPayload {
   detail?: string;
   code?: string;
   errors?: Record<string, string>;
+  /** Fase 15: data di rinnovo del ciclo per pro-ai-budget-exceeded */
+  periodEnd?: string;
 }
 
 export class ApiError extends Error {
@@ -12,6 +14,7 @@ export class ApiError extends Error {
   readonly code: string;
   readonly title: string;
   readonly fieldErrors: Record<string, string>;
+  readonly periodEnd: string | null;
 
   constructor(status: number, payload: ProblemDetailPayload) {
     super(payload.detail ?? payload.title ?? `HTTP ${status}`);
@@ -20,6 +23,7 @@ export class ApiError extends Error {
     this.code = payload.code ?? 'error';
     this.title = payload.title ?? 'Errore';
     this.fieldErrors = payload.errors ?? {};
+    this.periodEnd = typeof payload.periodEnd === 'string' ? payload.periodEnd : null;
   }
 }
 

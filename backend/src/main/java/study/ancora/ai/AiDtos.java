@@ -38,7 +38,13 @@ public final class AiDtos {
     public record AiKeysListResponse(
             List<ApiKeyResponse> keys,
             String defaultProvider,
-            String defaultModel
+            String defaultModel,
+            boolean proIncludedAvailable,
+            boolean proTranscriptionAvailable,
+            String aiBillingMode,
+            String proDefaultModel,
+            List<AiModelOption> proModels,
+            study.ancora.billing.BillingDtos.ProAiBudgetDto proBudget
     ) {
     }
 
@@ -182,7 +188,8 @@ public final class AiDtos {
             String model,
             String responseLanguage,
             String passageUsed,
-            int chunkCount
+            int chunkCount,
+            String billingSource
     ) {
     }
 
@@ -278,7 +285,16 @@ public final class AiDtos {
             int outputTokens,
             Integer audioSeconds,
             String status,
-            Instant createdAt
+            Instant createdAt,
+            String billingSource,
+            long estimatedCostMicros
+    ) {
+    }
+
+    public record AiBillingSourceBreakdown(
+            String billingSource,
+            long requestCount,
+            long estimatedCostMicros
     ) {
     }
 
@@ -287,7 +303,9 @@ public final class AiDtos {
             long totalInputTokens,
             long totalOutputTokens,
             List<AiModelUsageBreakdown> byModel,
-            List<AiUsageEntryDto> recent
+            List<AiUsageEntryDto> recent,
+            List<AiBillingSourceBreakdown> byBillingSource,
+            long proCycleSpentMicros
     ) {
     }
 }

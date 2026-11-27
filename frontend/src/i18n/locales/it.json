@@ -82,14 +82,14 @@
   },
   "legal": {
     "backToApp": "Indietro",
-    "lastUpdated": "Ultimo aggiornamento: 19 novembre 2026",
+    "lastUpdated": "Ultimo aggiornamento: 26 novembre 2026",
     "privacy": {
       "title": "Informativa sulla privacy (GDPR)",
       "intro": "Ancora è progettata per tenere privati i tuoi materiali di studio: ogni utente vede esclusivamente i propri file, sottolineature, note e flashcard.",
       "dataHostedTitle": "1. Dove sono ospitati i dati e quali fornitori usiamo",
       "dataHostedBody": "Il database e lo storage dei file risiedono su server nell'Unione Europea. Le email di servizio (verifica, recupero password, promemoria richiesti) vengono inviate tramite Mailgun nella regione UE (api.eu.mailgun.net). Se scegli l'accesso con Google o colleghi il tuo canale YouTube, trattiamo l'identificativo Google e i token cifrati AES-256-GCM (revocabili in ogni momento dal Profilo). Con la modalità BYOK (chiave propria), i passaggi selezionati vengono inviati a OpenAI, Anthropic o OpenRouter solo quando premi esplicitamente un'azione AI, secondo le condizioni del rispettivo fornitore.",
       "audioTranscriptionTitle": "2. Trascrizione dell'audio con OpenAI su tua richiesta",
-      "audioTranscriptionBody": "Per i file video e audio caricati, la traccia audio viene inviata a OpenAI (modello gpt-transcribe) esclusivamente su tua esplicita richiesta, usando la tua chiave API personale e dopo il consenso esplicito richiesto alla prima trascrizione. Ancora non registra mai nei propri log il testo delle trascrizioni né il contenuto dell'audio.",
+      "audioTranscriptionBody": "Per i file video e audio caricati, la traccia audio viene inviata a OpenAI (modello gpt-transcribe) esclusivamente su tua esplicita richiesta e dopo il consenso esplicito richiesto alla prima trascrizione, usando la tua chiave API personale oppure, nel Piano Pro, la chiave server di Ancora inclusa nell'abbonamento. Ancora non registra mai nei propri log il testo delle trascrizioni né il contenuto dell'audio.",
       "cookiesTitle": "3. Cookie e statistiche",
       "cookiesBody": "Usiamo esclusivamente cookie tecnici strettamente necessari per mantenere la sessione e proteggere dai tentativi CSRF, e statistiche aggregate self-hosted senza cookie (Umami). Non usiamo cookie pubblicitari né profilazione.",
       "retentionTitle": "4. Conservazione e account inattivi",
@@ -126,6 +126,16 @@
         "ai": {
           "name": "OpenAI, Anthropic, OpenRouter",
           "data": "Passaggi di testo e audio inviati su richiesta con la tua chiave",
+          "where": "Secondo le condizioni del provider, anche fuori UE"
+        },
+        "paddle": {
+          "name": "Paddle.com Market Ltd",
+          "data": "Pagamenti, IVA e fatture del Piano Pro come Merchant of Record: Ancora non riceve mai i dati della carta",
+          "where": "Regno Unito e UE, secondo le condizioni di Paddle"
+        },
+        "proAi": {
+          "name": "OpenRouter e OpenAI (Piano Pro)",
+          "data": "Passaggi di testo, ritagli e audio inviati solo su tua richiesta con le chiavi server di Ancora; nessun addestramento sui tuoi dati e nessun testo nei log di Ancora",
           "where": "Secondo le condizioni del provider, anche fuori UE"
         }
       },
@@ -178,7 +188,9 @@
       "byokTitle": "3. Chiavi API personali (BYOK) e quote",
       "byokBody": "Se inserisci chiavi API personali (OpenRouter, OpenAI, Anthropic), resti responsabile dei consumi presso il rispettivo provider; le chiavi sono custodite cifrate e puoi rimuoverle in ogni momento. Nel piano Free lo spazio massimo è di 2 GB per i documenti (max 200 MB/file) e 5 GB per i video (max 2 ore e 2 GB/file).",
       "takedownTitle": "4. Segnalazioni e rimozione contenuti",
-      "takedownBody": "Eventuali segnalazioni di violazione dei diritti possono essere inviate all'indirizzo dedicato abuse@ancora.study indicando l'opera e la motivazione: ogni richiesta viene registrata formalmente, il contenuto segnalato può essere nascosto temporaneamente con avviso all'utente interessato e la pratica riceve risposta ed esito definitivo entro 7 giorni."
+      "takedownBody": "Eventuali segnalazioni di violazione dei diritti possono essere inviate all'indirizzo dedicato abuse@ancora.study indicando l'opera e la motivazione: ogni richiesta viene registrata formalmente, il contenuto segnalato può essere nascosto temporaneamente con avviso all'utente interessato e la pratica riceve risposta ed esito definitivo entro 7 giorni.",
+      "proTitle": "5. Piano Pro, abbonamenti e Pass Sessione",
+      "proBody": "Il Piano Pro è venduto da Paddle.com in qualità di Merchant of Record, che gestisce pagamento, IVA e fattura. Pro Mensile e Pro Annuale si rinnovano automaticamente finché non li disdici dal portale cliente; il Pass Sessione d'Esame dura 90 giorni e non si rinnova mai automaticamente. I crediti AI inclusi hanno un tetto mensile e si azzerano a ogni ciclo di 30 giorni. Se torni al Piano Free nessun contenuto viene bloccato o eliminato: tutto resta leggibile ed esportabile (.md, .apkg, .tsv, ZIP) e sono sospesi solo i nuovi caricamenti oltre la quota Free."
     }
   },
   "library": {
@@ -236,7 +248,7 @@
       "comingSoonNote": "Incolla un link YouTube o il link diretto a un file video o audio.",
       "errorMediaTooLarge": "Il file supera il limite massimo di 2 GB per video e audio.",
       "errorMediaTooLong": "Il file supera la durata massima consentita di 2 ore per video e audio.",
-      "errorMediaQuotaExceeded": "Spazio video e audio esaurito (5 GB nel piano Free, 30 GB nel Pro).",
+      "errorMediaQuotaExceeded": "Spazio video e audio esaurito (5 GB nel piano Free, 50 GB nel Pro).",
       "errorSubtitleNeedsMedia": "Seleziona anche il file video o audio insieme ai sottotitoli .srt/.vtt.",
       "quotaDocsDynamic": "Documenti: {used} di {quota} GB · max 200 MB per file",
       "quotaMediaDynamic": "Video: {used} di {quota} GB · max 2 ore e 2 GB per file"
@@ -606,7 +618,10 @@
     "langContent": "Libro",
     "langIt": "Italiano",
     "langEn": "Inglese",
-    "privacyFooter": "Risposte in {lang} · la richiesta usa la tua chiave (vale l'informativa del provider)"
+    "privacyFooter": "Risposte in {lang} · la richiesta usa la tua chiave (vale l'informativa del provider)",
+    "proBudgetExceeded": "Hai esaurito i crediti AI inclusi nel Pro per questo ciclo: si rinnovano il {date}. Nel frattempo puoi collegare una tua chiave API.",
+    "proBudgetExceededAction": "Collega una chiave nel Profilo",
+    "proConcurrencyLimit": "Hai già due richieste AI in corso: attendi che una termini e riprova."
   },
   "media": {
     "playerRegionAria": "Player video e audio",
@@ -658,7 +673,8 @@
       "pasted": "trascrizione incollata",
       "transcribing": "trascrizione in corso",
       "noTranscript": "senza trascrizione"
-    }
+    },
+    "transcribeIncludedInPro": "Incluso nel tuo Piano Pro (restano {minutes} min questo mese)"
   },
   "onboarding": {
     "stepOfThree": "Passo {step} di 3",
@@ -780,7 +796,18 @@
       "notifyUser": "Avvisa utente",
       "restore": "Ripristina contenuto",
       "remove": "Rimuovi definitivamente"
-    }
+    },
+    "proMetrics": {
+      "aria": "Metriche aggregate del Piano Pro",
+      "proUsers": "Utenti Pro attivi",
+      "sessionPassUsers": "Pass Sessione attivi",
+      "aiSpend": "Spesa AI Pro stimata (30 gg)"
+    },
+    "grantPro": "Concedi Pro",
+    "revokePro": "Revoca Pro",
+    "grantDurationLabel": "Durata del Pro concesso",
+    "grantDurationUnlimited": "Pro senza scadenza",
+    "grantDurationDays": "Pro per {days} giorni"
   },
   "studio": {
     "tabStudioAi": "Studio AI",
@@ -1029,5 +1056,67 @@
     "notebookButtonLabel": "Anki (.apkg)",
     "notebookDocumentAria": "Esporta le carte del libro in Anki (.apkg)",
     "notebookProjectAria": "Esporta le carte del progetto in Anki (.apkg)"
+  },
+  "billing": {
+    "title": "Piano Pro",
+    "subtitle": "Più spazio, AI e trascrizioni incluse, senza dover gestire chiavi API.",
+    "plansAria": "Piani disponibili",
+    "pricePerMonth": "{price}/mese",
+    "pricePerYear": "{price}/anno",
+    "priceOnce": "{price} una tantum",
+    "saveBadge": "Risparmi",
+    "tier": {
+      "free": "Piano Free",
+      "pro_monthly": "Pro Mensile",
+      "pro_annual": "Pro Annuale",
+      "session_pass_90d": "Pass Sessione d'Esame 90 giorni",
+      "admin_comp": "Pro Admin"
+    },
+    "featureStorage": "30 GB per documenti e 50 GB per video e audio",
+    "featureAi": "Tutor, Studio AI, Snipping e Capitoli AI inclusi",
+    "featureTranscription": "3 ore di trascrizione audio al mese incluse",
+    "featureNoRenewal": "Nessun rinnovo automatico: paghi una volta sola",
+    "featureCancelAnytime": "Disdici quando vuoi dal portale cliente",
+    "choosePlan": "Scegli questo piano",
+    "choosePass": "Attiva il Pass Sessione",
+    "noLockInTitle": "Nessun blocco, mai",
+    "noLockInBody": "Se torni al Piano Free nessun libro, appunto o flashcard viene bloccato o eliminato: tutto resta leggibile ed esportabile.",
+    "merchantOfRecordNote": "Pagamenti, IVA e fatture sono gestiti da Paddle.com, nostro Merchant of Record.",
+    "alreadyPro": "Il tuo Piano Pro è già attivo.",
+    "checkoutDisabled": "Gli acquisti del Piano Pro non sono ancora disponibili. Riprova più avanti.",
+    "backToProfile": "Torna al Profilo",
+    "backToPlans": "Torna ai piani",
+    "checkoutTitle": "Completa il pagamento",
+    "checkoutMissingTxn": "Nessuna transazione da completare.",
+    "openingCheckout": "Apertura del pagamento sicuro…",
+    "waitingConfirmation": "Pagamento ricevuto: stiamo attivando il tuo Piano Pro…",
+    "checkoutClosed": "Il pagamento è stato chiuso prima di essere completato.",
+    "pollTimeout": "La conferma sta richiedendo più del previsto: riceverai un'email appena il Piano Pro sarà attivo.",
+    "mockCheckoutNotice": "Checkout simulato per lo sviluppo locale: nessun addebito reale.",
+    "mockPay": "Simula pagamento riuscito",
+    "mockCancel": "Annulla",
+    "profileGroup": "Piano e abbonamento",
+    "currentPlan": "Piano attuale",
+    "badgePass": "Pass Sessione · scade il {date}",
+    "endsOn": "Disdetta registrata: il Pro resta attivo fino al {date}.",
+    "pastDueTitle": "Pagamento da aggiornare",
+    "pastDueBody": "Non siamo riusciti a rinnovare il tuo abbonamento. Il Pro resta attivo ancora per qualche giorno.",
+    "updatePayment": "Aggiorna il pagamento",
+    "freePitch": "Con il Pro hai 30 GB per i documenti, 50 GB per i media e AI e trascrizioni incluse.",
+    "upgradeCta": "Passa a Pro o attiva Pass Sessione (90 gg)",
+    "aiCreditsLabel": "Crediti AI mensili inclusi",
+    "aiCreditsValue": "{remaining} residui di {total}",
+    "renewsOn": "Si rinnovano il {date}",
+    "transcribeMinutesLabel": "Minuti di trascrizione inclusi",
+    "transcribeMinutesValue": "{used} / {limit} min",
+    "aiModeLabel": "Modalità AI",
+    "aiModeAuto": "Auto: crediti Pro → chiave personale",
+    "aiModePro": "Solo crediti Pro",
+    "aiModeByok": "Solo chiave personale (BYOK)",
+    "proModelLabel": "Modello Pro predefinito",
+    "managePortal": "Gestisci abbonamento e fatture",
+    "extendPass": "Estendi Pass Sessione (+90 gg)",
+    "activatedNotice": "Piano Pro attivato. Buono studio!",
+    "byokOptionalForPro": "Con il Piano Pro le chiavi personali sono facoltative: le usi solo se vuoi."
   }
 }

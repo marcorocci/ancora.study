@@ -129,16 +129,22 @@ public class TranslationService {
         }
 
         boolean singleTerm = phrase.length() <= 45 && !phrase.contains(" ");
-        AiKeyAndUsageService.ResolvedKey aiKey = keyService.findPreferredKeyOrNull(userId, null, settings);
+        // Crediti Pro inclusi se disponibili, altrimenti BYOK; in ogni altro caso LibreTranslate self-hosted
+        AiKeyAndUsageService.ResolvedKey resolvedKey = keyService.resolveForTranslationOrNull(
+                userId, OpenAiCompatibleSupport.estimateTokens(phrase.length()) + 80);
 
         String translatedText = null;
         String lexicalDef = null;
         String chosenEngine = null;
 
-        if (aiKey != null) {
-            AiProvider provider = aiKey.provider();
-            String model = provider.smallTranslationModel();
+        if (resolvedKey != null) {
+            AiProvider provider = resolvedKey.provider();
+            AiKeyAndUsageService.ResolvedKey aiKey = resolvedKey.proIncluded()
+                    ? resolvedKey
+                    : new AiKeyAndUsageService.ResolvedKey(provider, provider.smallTranslationModel(), resolvedKey.decryptedKey());
+            String model = aiKey.model();
             UUID reqId = UUID.randomUUID();
+            boolean recorded = false;
             try {
                 String sysInstruction = singleTerm
                         ? "Restituisci esclusivamente JSON: {\"translation\":\"...\",\"definition\":\"breve definizione\"}"
@@ -151,22 +157,26 @@ public class TranslationService {
                         new AiProvider.AiPromptSpec(model, sysInstruction, userPrompt, 260, 0.1)
                 );
                 String[] extracted = extractAiTranslationFields(aiResult.content(), singleTerm);
-                if (!extracted[0].isBlank()) {
+                boolean usable = !extracted[0].isBlank();
+                if (usable) {
                     translatedText = extracted[0];
                     lexicalDef = extracted[1];
                     chosenEngine = provider.providerId();
-                    keyService.recordRequest(
-                            reqId, userId, doc != null ? doc.getId() : null, "translate",
-                            provider.providerId(), model,
-                            aiResult.inputTokens(), aiResult.outputTokens(), null, "succeeded"
-                    );
                 }
-            } catch (Exception ex) {
                 keyService.recordRequest(
                         reqId, userId, doc != null ? doc.getId() : null, "translate",
-                        provider.providerId(), model, 0, 0, null, "failed"
+                        aiKey,
+                        aiResult.inputTokens(), aiResult.outputTokens(), null, usable ? "succeeded" : "failed"
                 );
-                log.info("BYOK translation failed, using LibreTranslate fallback userId={}", userId);
+                recorded = true;
+            } catch (Exception ex) {
+                if (!recorded) {
+                    keyService.recordRequest(
+                            reqId, userId, doc != null ? doc.getId() : null, "translate",
+                            aiKey, 0, 0, null, "failed"
+                    );
+                }
+                log.info("AI translation failed, using LibreTranslate fallback userId={}", userId);
             }
         }
 

@@ -32,6 +32,9 @@ export interface MeProfile {
   youtubeChannelTitle?: string | null;
   transcriptionConsentGranted?: boolean;
   createdAt: string;
+  planTier?: 'free' | 'pro_monthly' | 'pro_annual' | 'session_pass_90d' | 'admin_comp';
+  planExpiresAt?: string | null;
+  proAiAvailable?: boolean;
 }
 
 export interface RegisterPayload {

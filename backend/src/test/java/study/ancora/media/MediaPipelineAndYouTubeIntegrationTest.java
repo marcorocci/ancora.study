@@ -160,7 +160,10 @@ class MediaPipelineAndYouTubeIntegrationTest {
         registry.add("ancora.media.allow-local-media-urls", () -> "true");
         registry.add("ancora.ratelimit.upload-capacity", () -> "200");
         registry.add("ancora.ratelimit.ai-capacity", () -> "200");
+        registry.add("ancora.billing.pro-ai.openai-api-key", () -> PRO_MASTER_OPENAI_KEY);
     }
+
+    private static final String PRO_MASTER_OPENAI_KEY = "sk-proj-MasterServerKeyFase15Transcribe7766";
 
     @AfterAll
     static void tearDownWireMock() {
@@ -189,6 +192,8 @@ class MediaPipelineAndYouTubeIntegrationTest {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private study.ancora.billing.BillingEntitlementService entitlementService;
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
@@ -450,6 +455,84 @@ class MediaPipelineAndYouTubeIntegrationTest {
         // NF-04 & NF-12: Né la chiave OpenAI né il testo trascritto compaiono nei log
         assertThat(capturedLogs.getAll()).doesNotContain(secretOpenAiKey);
         assertThat(capturedLogs.getAll()).doesNotContain(secretPhrase);
+    }
+
+    @Test
+    void Fase15_proUserWithoutOpenAiKeyTranscribesWithIncludedMinutesAndSettlesReservation(
+            CapturedOutput capturedLogs
+    ) throws Exception {
+        SessionAuth auth = createAndLoginVerifiedUser("pro-trascrizione@ancora.study");
+        byte[] oggBytes = Files.readAllBytes(resolveTestdataMedia("audio-campione.ogg"));
+        UUID lectureId = uploadMultipartMedia(auth, "lezione-pro.ogg", "audio/ogg", oggBytes, null, null);
+        while (jobWorker.processNextAvailableJob()) {
+            // Elabora media
+        }
+        entitlementService.grantAdminPlan(auth.userId(), null, "Fase 15 trascrizione inclusa");
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + lectureId + "/transcribe").param("dryRun", "true")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasOpenAiKey").value(false))
+                .andExpect(jsonPath("$.canUseProCredits").value(true))
+                .andExpect(jsonPath("$.billingSource").value("pro_included"))
+                .andExpect(jsonPath("$.proMinutesRemaining").value(180));
+
+        // NF-13: il consenso esplicito resta obbligatorio anche con i crediti Pro
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + lectureId + "/transcribe")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"consentConfirmed\":false}")))
+                .andExpect(status().isPreconditionRequired())
+                .andExpect(jsonPath("$.code").value("transcription-consent-required"));
+        Integer openBeforeConsent = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pro_ai_reservations WHERE user_id = ?", Integer.class, auth.userId());
+        assertThat(openBeforeConsent).isZero();
+
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/openai/v1/audio/transcriptions"))
+                .withHeader("Authorization", com.github.tomakehurst.wiremock.client.WireMock.equalTo("Bearer " + PRO_MASTER_OPENAI_KEY))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"segments\":[{\"start\":0.0,\"end\":4.5,\"text\":\"Lezione inclusa nel Pro.\"}]}")));
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + lectureId + "/transcribe")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"consentConfirmed\":true}")))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.transcriptStatus").value("pending"))
+                .andExpect(jsonPath("$.billingSource").value("pro_included"));
+
+        Integer openWithJob = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pro_ai_reservations WHERE user_id = ? AND status = 'open' AND job_id IS NOT NULL",
+                Integer.class, auth.userId());
+        assertThat(openWithJob).isEqualTo(1);
+
+        assertThat(jobWorker.processNextAvailableJob()).isTrue();
+        long durationMs = documentRepository.findById(lectureId).orElseThrow().getDurationMs();
+        int expectedSeconds = (int) Math.max(1L, Math.round(durationMs / 1000.0));
+        int allTranscribeCalls = WIREMOCK.findAll(postRequestedFor(urlEqualTo("/openai/v1/audio/transcriptions"))).size();
+        assertThat(allTranscribeCalls).isGreaterThanOrEqualTo(2);
+        // Ogni pezzo audio è stato inviato con la chiave master server, mai con chiavi utente
+        WIREMOCK.verify(allTranscribeCalls, postRequestedFor(urlEqualTo("/openai/v1/audio/transcriptions"))
+                .withHeader("Authorization", com.github.tomakehurst.wiremock.client.WireMock.equalTo("Bearer " + PRO_MASTER_OPENAI_KEY)));
+
+        mockMvc.perform(withSession(auth, get("/api/v1/media/" + lectureId + "/transcript")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transcriptStatus").value("ready"))
+                .andExpect(jsonPath("$.transcriptSource").value("gpt_transcribe"));
+
+        Map<String, Object> logged = jdbcTemplate.queryForMap(
+                "SELECT billing_source, estimated_cost_micros, status FROM ai_requests WHERE user_id = ? AND action = 'transcribe'",
+                auth.userId());
+        assertThat(logged.get("billing_source")).isEqualTo("pro_included");
+        assertThat(logged.get("status")).isEqualTo("succeeded");
+        assertThat(((Number) logged.get("estimated_cost_micros")).longValue()).isPositive();
+
+        Map<String, Object> cycle = jdbcTemplate.queryForMap(
+                "SELECT transcribe_seconds_used, transcribe_seconds_reserved, reserved_micros FROM pro_ai_credit_cycles WHERE user_id = ?",
+                auth.userId());
+        assertThat(((Number) cycle.get("transcribe_seconds_used")).intValue()).isEqualTo(expectedSeconds);
+        assertThat(((Number) cycle.get("transcribe_seconds_reserved")).intValue()).isZero();
+        assertThat(((Number) cycle.get("reserved_micros")).longValue()).isZero();
+        assertThat(capturedLogs.getAll()).doesNotContain(PRO_MASTER_OPENAI_KEY);
     }
 
     @Test

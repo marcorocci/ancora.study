@@ -27,8 +27,10 @@ import { useI18n } from '../i18n/I18nProvider';
 import {
   type AiKeysListDto,
   type AiModelOption,
-  type AiProviderId,
+  type AiRequestProvider,
+  describeAiError,
   fetchAiModels,
+  resolveAiRequestProvider,
   type VisualSnipCapture,
 } from '../lib/aiApi';
 import { ApiError } from '../lib/api';
@@ -114,10 +116,11 @@ type OpenStudioViewer =
 
 type NotebookSectionFilter = 'all' | 'highlights' | 'cards' | 'notes';
 
-const PROVIDER_DISPLAY: Record<AiProviderId, string> = {
+const PROVIDER_DISPLAY: Record<AiRequestProvider, string> = {
   openrouter: 'OpenRouter',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
+  pro: 'AI Pro',
 };
 
 const STUDIO_TOOL_PREFS_STORAGE_KEY = 'ancora_studio_tool_prefs_v1';
@@ -299,12 +302,14 @@ export function StudioWorkspacePanel({
   const settingsModelSelectId = useId();
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
-  const hasAnyKey = keyList.length > 0;
-  const activeProvider: AiProviderId | null =
-    aiKeys?.defaultProvider ?? keyList[0]?.provider ?? null;
+  // Fase 15: con il Piano Pro Studio AI funziona anche senza chiavi BYOK (crediti inclusi lato server)
+  const activeProvider: AiRequestProvider | null = resolveAiRequestProvider(aiKeys);
+  const hasAnyKey = keyList.length > 0 || activeProvider === 'pro';
+  const providerDefaultModel =
+    activeProvider === 'pro' ? (aiKeys?.proDefaultModel ?? null) : (aiKeys?.defaultModel ?? null);
 
   const [availableModels, setAvailableModels] = useState<AiModelOption[]>([]);
-  const [overrideModel, setOverrideModel] = useState<string>(aiKeys?.defaultModel ?? '');
+  const [overrideModel, setOverrideModel] = useState<string>(providerDefaultModel ?? '');
   const [overrideReplyLang, setOverrideReplyLang] = useState<string>(
     defaultResponseLanguage || 'ui'
   );
@@ -411,10 +416,10 @@ export function StudioWorkspacePanel({
   }, []);
 
   useEffect(() => {
-    if (aiKeys?.defaultModel && !overrideModel) {
-      setOverrideModel(aiKeys.defaultModel);
+    if (providerDefaultModel && !overrideModel) {
+      setOverrideModel(providerDefaultModel);
     }
-  }, [aiKeys?.defaultModel, overrideModel]);
+  }, [providerDefaultModel, overrideModel]);
 
   useEffect(() => {
     setOverrideReplyLang(defaultResponseLanguage || 'ui');
@@ -434,13 +439,13 @@ export function StudioWorkspacePanel({
         }
         setAvailableModels(res.models);
         const first = res.models[0];
-        setOverrideModel((prev) => prev || aiKeys?.defaultModel || first?.id || '');
+        setOverrideModel((prev) => prev || providerDefaultModel || first?.id || '');
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [activeProvider, aiKeys?.defaultModel, hasAnyKey]);
+  }, [activeProvider, providerDefaultModel, hasAnyKey]);
 
   // Applica eventuale range pre-impostato dall'indice dei capitoli (colonna sinistra):
   // se l'utente è già in Tutor aggiorna direttamente il Contesto Tutor, altrimenti Studio!
@@ -1028,7 +1033,7 @@ export function StudioWorkspacePanel({
     ]
   );
 
-  const effectiveModel = overrideModel || aiKeys?.defaultModel || '';
+  const effectiveModel = overrideModel || providerDefaultModel || '';
   const estimatedCost = useMemo(
     () => estimateStudioCostUsd(rangeWordCount, activeProvider, effectiveModel),
     [activeProvider, effectiveModel, rangeWordCount]
@@ -1184,7 +1189,7 @@ export function StudioWorkspacePanel({
         }
       } catch (err) {
         if (!controller.signal.aborted) {
-          setStudioError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+          setStudioError(err instanceof ApiError ? describeAiError(err, t, locale) : t('states.errorDefault'));
         }
       } finally {
         setPendingJobs((prev) => prev.filter((j) => j.jobId !== jobId));
@@ -1202,6 +1207,7 @@ export function StudioWorkspacePanel({
       focusDraft,
       hasAnyKey,
       isProjectStudioScope,
+      locale,
       overrideReplyLang,
       projectContext,
       rangeMode,

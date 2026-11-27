@@ -3,6 +3,7 @@ package study.ancora.ai;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.io.IOException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -67,10 +68,16 @@ public class AiController {
     public SseEmitter executeStreamingAction(
             @Valid @RequestBody AiDtos.AiActionRequest body,
             HttpServletResponse servletRes
-    ) {
+    ) throws IOException {
         servletRes.setHeader("X-Accel-Buffering", "no");
         servletRes.setHeader("Cache-Control", "no-cache, no-transform");
-        return actions.streamAction(CurrentUser.requireUserId(), body);
+        // Validazioni, chiavi e prenotazioni Pro avvengono qui: un errore resta una normale risposta 4xx
+        SseEmitter emitter = actions.streamAction(CurrentUser.requireUserId(), body);
+        // Commit sul thread della richiesta prima che il task di streaming scriva: gli header di sicurezza
+        // vengono scritti una sola volta qui, senza scritture concorrenti con il thread SSE.
+        servletRes.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+        servletRes.flushBuffer();
+        return emitter;
     }
 
     @PostMapping("/ai/cards/suggest")

@@ -29,7 +29,9 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    testTimeout: 15000,
+    // 30 s: il test del lettore EPUB (~3-5 s da solo) supera i 15 s solo per contesa CPU quando
+    // l'intera suite gira in parallelo con la strumentazione coverage (Fase 15, nessuna asserzione cambiata).
+    testTimeout: 30000,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],

@@ -1,7 +1,7 @@
 export const LEGAL_COPY = {
   it: {
     backHome: 'Torna alla home',
-    lastUpdated: 'Ultimo aggiornamento: 21 novembre 2026',
+    lastUpdated: 'Ultimo aggiornamento: 26 novembre 2026',
     openCookieModalBtn: 'Modifica le tue preferenze cookie ora',
     privacy: {
       metaTitle: 'Informativa sulla Privacy (GDPR) — Ancora',
@@ -47,6 +47,16 @@ export const LEGAL_COPY = {
           'OpenRouter, OpenAI, Anthropic (solo BYOK su richiesta)',
           'Passaggi di testo/immagini/audio inviati con chiave personale dell’utente',
           'Secondo l’informativa del provider scelto (anche extra-UE con garanzie SCC)',
+        ],
+        [
+          'OpenRouter e OpenAI (Piano Pro, AI inclusa)',
+          'Passaggi di testo/immagini/audio inviati solo su richiesta con le chiavi server di Ancora: nessun addestramento sui dati dell’utente e nessun testo nei log di Ancora',
+          'Secondo l’informativa del provider (anche extra-UE con garanzie SCC)',
+        ],
+        [
+          'Paddle.com Market Ltd (Merchant of Record)',
+          'Pagamenti, IVA e fatturazione del Piano Pro: Ancora non riceve né conserva mai i dati della carta',
+          'Regno Unito e Unione Europea, secondo l’informativa Paddle',
         ],
       ],
       retentionTitle: 'Tabella dei tempi di conservazione',
@@ -145,13 +155,17 @@ export const LEGAL_COPY = {
           title: '4. Segnalazioni sul diritto d’autore e rimozione (Notice & Takedown)',
           body: 'Eventuali segnalazioni documentate di violazione dei diritti possono essere trasmesse a abuse@ancora.study indicando l’opera e la motivazione: ogni segnalazione viene protocollata nel registro di audit, il contenuto può essere cautelativamente oscurato con notifica all’utente interessato e riceve decisione entro 7 giorni.',
         },
+        {
+          title: '5. Piano Pro, abbonamenti e Pass Sessione d’Esame',
+          body: 'Il Piano Pro è venduto da Paddle.com Market Ltd in qualità di Merchant of Record, che gestisce pagamento, IVA ed emissione della fattura. Pro Mensile e Pro Annuale si rinnovano automaticamente finché non vengono disdetti dal portale cliente; il Pass Sessione d’Esame dura 90 giorni e non si rinnova mai automaticamente. I crediti AI e i minuti di trascrizione inclusi hanno un tetto mensile e si azzerano a ogni ciclo di 30 giorni. Se torni al Piano Free nessun contenuto viene bloccato o eliminato: libri, appunti e flashcard restano leggibili ed esportabili (.md, .apkg, .tsv, ZIP) e sono sospesi solo i nuovi caricamenti oltre la quota Free.',
+        },
       ],
     },
   },
 
   en: {
     backHome: 'Back to home',
-    lastUpdated: 'Last updated: November 21, 2026',
+    lastUpdated: 'Last updated: November 26, 2026',
     openCookieModalBtn: 'Manage your cookie preferences now',
     privacy: {
       metaTitle: 'Privacy Policy (GDPR) — Ancora',
@@ -197,6 +211,16 @@ export const LEGAL_COPY = {
           'OpenRouter, OpenAI, Anthropic (BYOK on demand only)',
           'Text/image/audio excerpts sent on demand with your personal API key',
           'Under chosen provider terms (including outside EU under SCC safeguards)',
+        ],
+        [
+          'OpenRouter and OpenAI (Pro plan, AI included)',
+          'Text/image/audio excerpts sent only on demand with Ancora server keys: no training on user data and no text in Ancora logs',
+          'Under provider terms (including outside EU under SCC safeguards)',
+        ],
+        [
+          'Paddle.com Market Ltd (Merchant of Record)',
+          'Pro plan payments, VAT and invoicing: Ancora never receives or stores card details',
+          'United Kingdom and European Union, under Paddle privacy terms',
         ],
       ],
       retentionTitle: 'Data Retention Schedule',
@@ -294,6 +318,10 @@ export const LEGAL_COPY = {
         {
           title: '4. Copyright Notices & Takedown Procedure',
           body: 'Rights holders may submit documented takedown notices to abuse@ancora.study specifying the work and grounds: every request is logged in the audit trail, the reported item may be temporarily hidden with notice to the user, and a final decision is issued within 7 days.',
+        },
+        {
+          title: '5. Pro Plan, Subscriptions & Exam Session Pass',
+          body: 'The Pro plan is sold by Paddle.com Market Ltd acting as Merchant of Record, which handles payment, VAT and invoicing. Pro Monthly and Pro Annual renew automatically until cancelled from the customer portal; the Exam Session Pass lasts 90 days and never renews automatically. Included AI credits and transcription minutes have a monthly cap and reset every 30-day cycle. If you go back to the Free plan no content is locked or deleted: books, notes and flashcards stay readable and exportable (.md, .apkg, .tsv, ZIP) and only new uploads beyond the Free quota are paused.',
         },
       ],
     },

@@ -33,8 +33,13 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
+import study.ancora.account.UserSettingsEntity;
+import study.ancora.account.UserSettingsRepository;
 import study.ancora.ai.AiKeyAndUsageService;
 import study.ancora.ai.AiProperties;
+import study.ancora.billing.BillingEntitlementService;
+import study.ancora.billing.BillingPlans;
+import study.ancora.billing.ProAiBudgetService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.DocumentEntity;
 import study.ancora.library.DocumentRepository;
@@ -55,7 +60,10 @@ public class MediaTranscriptionService {
     private final MediaTranscriptService transcriptService;
     private final DocumentRepository documentRepository;
     private final UserRepository userRepository;
+    private final UserSettingsRepository settingsRepository;
     private final AiKeyAndUsageService aiKeyService;
+    private final BillingEntitlementService entitlementService;
+    private final ProAiBudgetService proAiBudgetService;
     private final FfmpegMediaProcessor ffmpegProcessor;
     private final AiProperties aiProperties;
     private final MediaProperties mediaProperties;
@@ -70,7 +78,10 @@ public class MediaTranscriptionService {
             MediaTranscriptService transcriptService,
             DocumentRepository documentRepository,
             UserRepository userRepository,
+            UserSettingsRepository settingsRepository,
             AiKeyAndUsageService aiKeyService,
+            BillingEntitlementService entitlementService,
+            ProAiBudgetService proAiBudgetService,
             FfmpegMediaProcessor ffmpegProcessor,
             AiProperties aiProperties,
             MediaProperties mediaProperties,
@@ -83,7 +94,10 @@ public class MediaTranscriptionService {
         this.transcriptService = transcriptService;
         this.documentRepository = documentRepository;
         this.userRepository = userRepository;
+        this.settingsRepository = settingsRepository;
         this.aiKeyService = aiKeyService;
+        this.entitlementService = entitlementService;
+        this.proAiBudgetService = proAiBudgetService;
         this.ffmpegProcessor = ffmpegProcessor;
         this.aiProperties = aiProperties;
         this.mediaProperties = mediaProperties;
@@ -116,6 +130,16 @@ public class MediaTranscriptionService {
         String openAiKey = aiKeyService.findDecryptedKeyForProvider(userId, "openai");
         boolean hasOpenAiKey = openAiKey != null && !openAiKey.isBlank();
         boolean consentAlreadyGranted = user.getTranscriptionConsentAt() != null;
+        UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
+        String aiMode = BillingPlans.normalizeAiMode(settings != null ? settings.getAiBillingMode() : null);
+        boolean canUseProCredits = entitlementService.proTranscriptionAvailable(user)
+                && !BillingPlans.AI_MODE_BYOK.equals(aiMode);
+        Integer proMinutesRemaining = canUseProCredits
+                ? proAiBudgetService.getSnapshot(userId).transcribeMinutesRemaining()
+                : null;
+        String plannedBillingSource = canUseProCredits
+                ? BillingPlans.BILLING_SOURCE_PRO
+                : (hasOpenAiKey ? BillingPlans.BILLING_SOURCE_BYOK : null);
 
         long durationMs = doc.getDurationMs() != null && doc.getDurationMs() > 0
                 ? doc.getDurationMs()
@@ -142,7 +166,10 @@ public class MediaTranscriptionService {
                     estimatedChunks,
                     rate,
                     estimatedCost,
-                    mediaProperties.transcribeModel()
+                    mediaProperties.transcribeModel(),
+                    canUseProCredits,
+                    plannedBillingSource,
+                    proMinutesRemaining
             );
         }
 
@@ -160,11 +187,14 @@ public class MediaTranscriptionService {
                     estimatedChunks,
                     rate,
                     BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP),
-                    mediaProperties.transcribeModel()
+                    mediaProperties.transcribeModel(),
+                    canUseProCredits,
+                    plannedBillingSource,
+                    proMinutesRemaining
             );
         }
 
-        if (!hasOpenAiKey) {
+        if (!hasOpenAiKey && !canUseProCredits) {
             throw new ApiProblemException(
                     HttpStatus.UNPROCESSABLE_ENTITY,
                     "openai-key-required",
@@ -189,16 +219,32 @@ public class MediaTranscriptionService {
             consentAlreadyGranted = true;
         }
 
+        // Crediti Pro inclusi: prenotazione dei secondi stimati solo dopo il consenso esplicito (NF-13)
+        UUID reservationId = null;
+        String billingSource = BillingPlans.BILLING_SOURCE_BYOK;
+        if (canUseProCredits) {
+            try {
+                int estimatedSeconds = (int) Math.max(1L, Math.round(durationMs / 1000.0));
+                reservationId = proAiBudgetService.reserveForTranscription(userId, null, estimatedSeconds).reservationId();
+                billingSource = BillingPlans.BILLING_SOURCE_PRO;
+            } catch (ApiProblemException budgetEx) {
+                if (!(BillingPlans.AI_MODE_AUTO.equals(aiMode) && hasOpenAiKey)) {
+                    throw budgetEx;
+                }
+            }
+        }
+
         doc.setTranscriptStatus("pending");
         doc.setUpdatedAt(now);
         documentRepository.save(doc);
 
+        UUID jobId = UUID.randomUUID();
         jdbcTemplate.update(
                 """
                 INSERT INTO jobs (id, user_id, type, document_id, status, attempts, max_attempts, run_after, created_at, updated_at)
                 VALUES (?, ?, ?, ?, 'queued', 0, 2, ?, ?, ?)
                 """,
-                UUID.randomUUID(),
+                jobId,
                 userId,
                 JOB_TYPE_TRANSCRIBE_MEDIA,
                 doc.getId(),
@@ -206,20 +252,27 @@ public class MediaTranscriptionService {
                 Timestamp.from(now),
                 Timestamp.from(now)
         );
+        if (reservationId != null) {
+            proAiBudgetService.attachJob(reservationId, jobId);
+        }
 
-        log.info("Queued automatic transcription documentId={} estimatedChunks={}", doc.getId(), estimatedChunks);
+        log.info("Queued automatic transcription documentId={} estimatedChunks={} billingSource={}",
+                doc.getId(), estimatedChunks, billingSource);
         return new MediaDtos.TranscribeResponse(
                 doc.getId(),
                 false,
                 "pending",
-                true,
+                hasOpenAiKey,
                 consentAlreadyGranted,
                 durationMs,
                 durationMinutes,
                 estimatedChunks,
                 rate,
                 estimatedCost,
-                mediaProperties.transcribeModel()
+                mediaProperties.transcribeModel(),
+                canUseProCredits,
+                billingSource,
+                proMinutesRemaining
         );
     }
 
@@ -230,17 +283,19 @@ public class MediaTranscriptionService {
         }
 
         UUID userId = doc.getUserId();
-        String openAiKey = aiKeyService.findDecryptedKeyForProvider(userId, "openai");
-        if (openAiKey == null || openAiKey.isBlank()) {
-            markTranscriptionFailed(doc.getId());
-            return;
-        }
-
-        Path workDir = null;
-        UUID aiReqId = UUID.randomUUID();
         int totalAudioSec = doc.getDurationMs() != null
                 ? (int) Math.max(1L, Math.round(doc.getDurationMs() / 1000.0))
                 : 1;
+
+        TranscriptionBilling billing = resolveWorkerBilling(userId, documentId, totalAudioSec);
+        if (billing == null) {
+            markTranscriptionFailed(doc.getId());
+            return;
+        }
+        String openAiKey = billing.apiKey();
+
+        Path workDir = null;
+        UUID aiReqId = UUID.randomUUID();
 
         try {
             workDir = Files.createTempDirectory("ancora-transcribe-" + documentId);
@@ -292,32 +347,34 @@ public class MediaTranscriptionService {
             DocumentEntity fresh = documentRepository.findById(documentId).orElseThrow();
             transcriptService.saveParsedSegments(fresh, realigned, "gpt_transcribe");
 
-            aiKeyService.recordRequest(
+            long costMicros = billing.reservationId() != null
+                    ? proAiBudgetService.settleTranscription(billing.reservationId(), totalAudioSec, true)
+                    : 0L;
+            aiKeyService.recordTranscriptionRequest(
                     aiReqId,
                     userId,
                     documentId,
-                    "transcribe",
-                    "openai",
                     mediaProperties.transcribeModel(),
-                    0,
-                    0,
                     totalAudioSec,
-                    "succeeded"
+                    "succeeded",
+                    billing.billingSource(),
+                    costMicros
             );
-            log.info("Completed automatic transcription documentId={} chunks={} segments={}",
-                    documentId, chunks.size(), realigned.size());
+            log.info("Completed automatic transcription documentId={} chunks={} segments={} billingSource={}",
+                    documentId, chunks.size(), realigned.size(), billing.billingSource());
         } catch (Exception ex) {
-            aiKeyService.recordRequest(
+            if (billing.reservationId() != null) {
+                proAiBudgetService.settleTranscription(billing.reservationId(), 0, false);
+            }
+            aiKeyService.recordTranscriptionRequest(
                     aiReqId,
                     userId,
                     documentId,
-                    "transcribe",
-                    "openai",
                     mediaProperties.transcribeModel(),
-                    0,
-                    0,
                     totalAudioSec,
-                    "failed"
+                    "failed",
+                    billing.billingSource(),
+                    0L
             );
             markTranscriptionFailed(documentId);
             log.warn("Automatic transcription failed documentId={} reason={}",
@@ -325,6 +382,50 @@ public class MediaTranscriptionService {
         } finally {
             deleteQuietly(workDir);
         }
+    }
+
+    private record TranscriptionBilling(String apiKey, String billingSource, UUID reservationId) {
+        @Override
+        public String toString() {
+            return "TranscriptionBilling[billingSource=" + billingSource + ", apiKey=[REDACTED]]";
+        }
+    }
+
+    /**
+     * Nel worker: usa la prenotazione Pro aperta del job, oppure (Riprova Admin F-92 o prenotazione scaduta)
+     * ne apre una nuova se l'utente è ancora Pro; altrimenti ripiega sulla chiave BYOK OpenAI.
+     * Restituisce null se non esiste alcuna sorgente di addebito valida.
+     */
+    private TranscriptionBilling resolveWorkerBilling(UUID userId, UUID documentId, int estimatedSeconds) {
+        UserEntity user = userRepository.findById(userId).orElse(null);
+        UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
+        String aiMode = BillingPlans.normalizeAiMode(settings != null ? settings.getAiBillingMode() : null);
+        boolean proAllowed = user != null
+                && entitlementService.proTranscriptionAvailable(user)
+                && !BillingPlans.AI_MODE_BYOK.equals(aiMode);
+        UUID openReservation = proAiBudgetService.findOpenTranscriptionReservation(documentId).orElse(null);
+
+        if (openReservation != null && proAllowed) {
+            return new TranscriptionBilling(proAiBudgetService.masterOpenAiKey(), BillingPlans.BILLING_SOURCE_PRO, openReservation);
+        }
+        if (openReservation != null) {
+            proAiBudgetService.settleTranscription(openReservation, 0, false);
+        }
+        if (proAllowed) {
+            try {
+                UUID fresh = proAiBudgetService.reserveForTranscription(userId, null, estimatedSeconds).reservationId();
+                return new TranscriptionBilling(proAiBudgetService.masterOpenAiKey(), BillingPlans.BILLING_SOURCE_PRO, fresh);
+            } catch (ApiProblemException budgetEx) {
+                if (!BillingPlans.AI_MODE_AUTO.equals(aiMode)) {
+                    return null;
+                }
+            }
+        }
+        String byokKey = aiKeyService.findDecryptedKeyForProvider(userId, "openai");
+        if (byokKey == null || byokKey.isBlank()) {
+            return null;
+        }
+        return new TranscriptionBilling(byokKey, BillingPlans.BILLING_SOURCE_BYOK, null);
     }
 
     private List<TranscriptParser.ChunkSegment> sendChunkToOpenAi(

@@ -25,6 +25,7 @@ import { BottomSheet } from '../../components/ui/BottomSheet';
 import { Button } from '../../components/ui/Button';
 import { CheckboxField } from '../../components/ui/CheckboxField';
 import { useI18n } from '../../i18n/I18nProvider';
+import { describeAiError } from '../../lib/aiApi';
 import { ApiError } from '../../lib/api';
 import {
   HIGHLIGHT_SWATCHES,
@@ -543,7 +544,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       setTranscriptStatus(started.transcriptStatus);
       setTranscribeSheetOpen(false);
     } catch (err) {
-      setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+      setTranscriptError(err instanceof ApiError ? describeAiError(err, t, locale) : t('states.errorDefault'));
     } finally {
       setStartingTranscribe(false);
     }
@@ -1169,6 +1170,14 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   ${estimate.estimatedCostUsd.toFixed(4)} USD
                 </strong>
               </div>
+              {estimate.billingSource === 'pro_included' && (
+                <p
+                  data-testid="media-transcribe-pro-included"
+                  className="m-0 pt-1.5 border-t border-divider text-sm font-semibold text-success"
+                >
+                  {t('media.transcribeIncludedInPro', { minutes: estimate.proMinutesRemaining ?? 0 })}
+                </p>
+              )}
             </div>
 
             {!estimate.consentGranted && (

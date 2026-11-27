@@ -17,6 +17,7 @@ import {
   fetchBetaMetricsApi,
   patchAdminFeedbackApi,
   patchAdminTakedownApi,
+  patchAdminUserPlanApi,
   patchAdminUserStatusApi,
   retryAdminJobApi,
   type FeedbackStatus,
@@ -56,12 +57,14 @@ export default function AdminPage() {
   const queryClient = useQueryClient();
 
   const userSearchId = useId();
+  const grantDaysId = useId();
   const tdDocInputId = useId();
   const tdEmailInputId = useId();
   const tdReasonInputId = useId();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [userSearch, setUserSearch] = useState('');
+  const [grantDays, setGrantDays] = useState('0');
   const [feedbackFilter, setFeedbackFilter] = useState<'all' | FeedbackStatus>('all');
   const [tdDocId, setTdDocId] = useState('');
   const [tdReporterEmail, setTdReporterEmail] = useState('');
@@ -113,6 +116,22 @@ export default function AdminPage() {
   const userStatusMut = useMutation({
     mutationFn: ({ id, status }: { id: string; status: 'active' | 'suspended' }) =>
       patchAdminUserStatusApi(id, status),
+    onSuccess: () => {
+      setActionError(null);
+      void invalidateAllAdmin();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : t('states.errorDefault')),
+  });
+
+  const userPlanMut = useMutation({
+    mutationFn: ({ id, plan }: { id: string; plan: 'pro' | 'free' }) => {
+      const days = Number.parseInt(grantDays, 10);
+      const expiresAt =
+        plan === 'pro' && Number.isFinite(days) && days > 0
+          ? new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+          : null;
+      return patchAdminUserPlanApi(id, plan, expiresAt, plan === 'pro' ? 'Grant manuale da pannello Admin' : undefined);
+    },
     onSuccess: () => {
       setActionError(null);
       void invalidateAllAdmin();
@@ -366,6 +385,27 @@ export default function AdminPage() {
                   />
                 </section>
 
+                <section
+                  aria-label={t('admin.proMetrics.aria')}
+                  data-testid="admin-pro-metrics"
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+                >
+                  <div className="bg-surface border border-border rounded-lg p-3.5 flex flex-col gap-1">
+                    <span className="text-xs text-text-muted">{t('admin.proMetrics.proUsers')}</span>
+                    <strong className="text-xl text-text tabular-nums">{metrics.proUsersCount ?? 0}</strong>
+                  </div>
+                  <div className="bg-surface border border-border rounded-lg p-3.5 flex flex-col gap-1">
+                    <span className="text-xs text-text-muted">{t('admin.proMetrics.sessionPassUsers')}</span>
+                    <strong className="text-xl text-text tabular-nums">{metrics.sessionPassUsersCount ?? 0}</strong>
+                  </div>
+                  <div className="bg-surface border border-border rounded-lg p-3.5 flex flex-col gap-1">
+                    <span className="text-xs text-text-muted">{t('admin.proMetrics.aiSpend')}</span>
+                    <strong className="text-xl text-text tabular-nums">
+                      ${(metrics.monthlyProAiSpendUsd ?? 0).toFixed(2)}
+                    </strong>
+                  </div>
+                </section>
+
                 <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
                   <section
                     aria-labelledby="overview-jobs-heading"
@@ -439,6 +479,21 @@ export default function AdminPage() {
                   placeholder={t('admin.userSearchPlaceholder')}
                   className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
                 />
+                <label htmlFor={grantDaysId} className="sr-only">
+                  {t('admin.grantDurationLabel')}
+                </label>
+                <select
+                  id={grantDaysId}
+                  data-testid="admin-grant-duration"
+                  value={grantDays}
+                  onChange={(e) => setGrantDays(e.target.value)}
+                  className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
+                >
+                  <option value="0">{t('admin.grantDurationUnlimited')}</option>
+                  <option value="30">{t('admin.grantDurationDays', { days: 30 })}</option>
+                  <option value="90">{t('admin.grantDurationDays', { days: 90 })}</option>
+                  <option value="365">{t('admin.grantDurationDays', { days: 365 })}</option>
+                </select>
               </div>
             </div>
 
@@ -469,8 +524,10 @@ export default function AdminPage() {
                               <span className="ml-2 text-xs font-semibold text-ink">(admin)</span>
                             )}
                           </td>
-                          <td className="p-3 uppercase text-xs font-semibold text-text-muted">
-                            {u.plan}
+                          <td className="p-3 text-xs font-semibold text-text-muted">
+                            <span data-testid={`admin-user-plan-${u.id}`}>
+                              {u.planTier && u.planTier !== 'free' ? u.planTier : u.plan}
+                            </span>
                           </td>
                           <td className="p-3 text-text-muted tabular-nums">
                             {formatGbShort(u.storageUsedBytes)} / {formatGbShort(u.videoUsedBytes)}
@@ -487,7 +544,21 @@ export default function AdminPage() {
                               {suspended ? t('admin.userStatus.suspended') : t('admin.userStatus.active')}
                             </span>
                           </td>
-                          <td className="p-3 text-right">
+                          <td className="p-3 text-right whitespace-nowrap">
+                            {(u.plan !== 'pro' || u.planTier === 'admin_comp') && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                className="mr-2"
+                                data-testid={`admin-toggle-plan-${u.id}`}
+                                disabled={userPlanMut.isPending}
+                                onClick={() =>
+                                  userPlanMut.mutate({ id: u.id, plan: u.plan === 'pro' ? 'free' : 'pro' })
+                                }
+                              >
+                                {u.plan === 'pro' ? t('admin.revokePro') : t('admin.grantPro')}
+                              </Button>
+                            )}
                             {!isSelf && (
                               <Button
                                 type="button"

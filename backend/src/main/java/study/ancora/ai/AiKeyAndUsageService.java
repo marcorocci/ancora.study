@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,36 +17,54 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import study.ancora.account.UserEntity;
+import study.ancora.account.UserRepository;
 import study.ancora.account.UserSettingsEntity;
 import study.ancora.account.UserSettingsRepository;
+import study.ancora.billing.BillingDtos;
+import study.ancora.billing.BillingEntitlementService;
+import study.ancora.billing.BillingPlans;
+import study.ancora.billing.ProAiBudgetService;
 import study.ancora.common.crypto.EncryptionService;
 import study.ancora.common.error.ApiProblemException;
 
 /**
- * Gestione chiavi BYOK cifrate AES-256-GCM (F-40, F-41, NF-04) e registro d'uso senza testo (F-47, NF-12).
+ * Gestione chiavi BYOK cifrate AES-256-GCM (F-40, F-41, NF-04), registro d'uso senza testo (F-47, NF-12)
+ * e risoluzione della sorgente di addebito AI in piena coesistenza tra BYOK e crediti inclusi nel Pro
+ * (docs/pro.md §4.3.1): gli utenti Free mantengono esattamente il comportamento BYOK precedente.
  */
 @Service
 public class AiKeyAndUsageService {
 
     private static final Logger log = LoggerFactory.getLogger(AiKeyAndUsageService.class);
     private static final List<String> FALLBACK_PROVIDER_ORDER = List.of("openrouter", "openai", "anthropic");
+    private static final Set<String> FALLBACK_TO_BYOK_CODES = Set.of("pro-ai-budget-exceeded", "pro-ai-concurrency-limit");
 
     private final JdbcTemplate jdbcTemplate;
     private final UserSettingsRepository settingsRepository;
+    private final UserRepository userRepository;
     private final EncryptionService encryptionService;
+    private final BillingEntitlementService entitlementService;
+    private final ProAiBudgetService proAiBudgetService;
     private final Clock clock;
     private final Map<String, AiProvider> providersById;
 
     public AiKeyAndUsageService(
             JdbcTemplate jdbcTemplate,
             UserSettingsRepository settingsRepository,
+            UserRepository userRepository,
             EncryptionService encryptionService,
+            BillingEntitlementService entitlementService,
+            ProAiBudgetService proAiBudgetService,
             List<AiProvider> providers,
             Clock clock
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.settingsRepository = settingsRepository;
+        this.userRepository = userRepository;
         this.encryptionService = encryptionService;
+        this.entitlementService = entitlementService;
+        this.proAiBudgetService = proAiBudgetService;
         this.clock = clock;
 
         Map<String, AiProvider> map = new LinkedHashMap<>();
@@ -68,10 +87,22 @@ public class AiKeyAndUsageService {
                 userId
         );
         UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
+        UserEntity user = userRepository.findById(userId).orElse(null);
+        boolean proText = user != null && entitlementService.proAiAvailable(user);
+        boolean proTranscription = user != null && entitlementService.proTranscriptionAvailable(user);
+        String proDefault = proText
+                ? proAiBudgetService.resolveProModel(null, settings != null ? settings.getProDefaultModel() : null)
+                : (settings != null ? settings.getProDefaultModel() : null);
         return new AiDtos.AiKeysListResponse(
                 keys,
                 settings != null ? settings.getDefaultProvider() : null,
-                settings != null ? settings.getDefaultModel() : null
+                settings != null ? settings.getDefaultModel() : null,
+                proText,
+                proTranscription,
+                BillingPlans.normalizeAiMode(settings != null ? settings.getAiBillingMode() : null),
+                proDefault,
+                proText ? proModelOptions() : List.of(),
+                proAiBudgetService.getSnapshot(userId)
         );
     }
 
@@ -174,11 +205,129 @@ public class AiKeyAndUsageService {
 
     @Transactional(readOnly = true)
     public AiDtos.AiModelsResponse listModels(UUID userId, String requestedProvider) {
-        ResolvedKey resolved = requireResolvedKey(userId, requestedProvider, null);
+        ResolvedKey resolved = resolveForEstimate(userId, requestedProvider, null);
+        if (resolved.proIncluded()) {
+            return new AiDtos.AiModelsResponse(BillingPlans.PRO_PROVIDER_ID, proModelOptions());
+        }
         return new AiDtos.AiModelsResponse(
                 resolved.provider().providerId(),
                 resolved.provider().listModels(resolved.decryptedKey())
         );
+    }
+
+    // =========================================================================
+    // Risoluzione della sorgente di addebito (BYOK | crediti Pro inclusi)
+    // =========================================================================
+
+    /**
+     * Risolve la chiave per un'azione AI e, se si usano i crediti Pro, prenota atomicamente il costo stimato.
+     * Ogni ResolvedKey restituito con reservationId deve essere chiuso con
+     * {@link #recordRequest(UUID, UUID, UUID, String, ResolvedKey, int, int, Integer, String)}
+     * oppure {@link #releaseReservation(ResolvedKey)}.
+     */
+    public ResolvedKey resolveAndReserveForAction(
+            UUID userId,
+            String requestedProvider,
+            String requestedModel,
+            String action,
+            int estimatedInputTokens,
+            int estimatedOutputTokens
+    ) {
+        return resolve(userId, requestedProvider, requestedModel, true, action, estimatedInputTokens, estimatedOutputTokens);
+    }
+
+    /** Come la risoluzione per azione ma senza prenotazione (stime di costo, elenco modelli). */
+    public ResolvedKey resolveForEstimate(UUID userId, String requestedProvider, String requestedModel) {
+        return resolve(userId, requestedProvider, requestedModel, false, "estimate", 0, 0);
+    }
+
+    /**
+     * Risoluzione silenziosa per la traduzione rapida: crediti Pro se disponibili, altrimenti BYOK,
+     * altrimenti null (il chiamante ripiega su LibreTranslate). Non solleva mai eccezioni.
+     */
+    public ResolvedKey resolveForTranslationOrNull(UUID userId, int estimatedInputTokens) {
+        try {
+            return resolve(userId, null, null, true, "translate", estimatedInputTokens, 260);
+        } catch (ApiProblemException ex) {
+            // Nessuna chiave BYOK, crediti Pro esauriti o non disponibili: ripiego su LibreTranslate
+            return null;
+        }
+    }
+
+    public void releaseReservation(ResolvedKey resolved) {
+        if (resolved != null && resolved.proIncluded() && resolved.reservationId() != null) {
+            try {
+                proAiBudgetService.settleText(resolved.reservationId(), resolved.model(), 0, 0, false);
+            } catch (RuntimeException ex) {
+                log.warn("Unable to release Pro AI reservation reason={}", ex.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private ResolvedKey resolve(
+            UUID userId,
+            String requestedProvider,
+            String requestedModel,
+            boolean reserve,
+            String action,
+            int estIn,
+            int estOut
+    ) {
+        String provider = requestedProvider == null || requestedProvider.isBlank()
+                ? null
+                : requestedProvider.trim().toLowerCase(Locale.ROOT);
+        boolean wantsPro = BillingPlans.PRO_PROVIDER_ID.equals(provider);
+        if (provider != null && !wantsPro) {
+            // Scelta esplicita di un provider BYOK: comportamento identico a prima
+            return requireResolvedKey(userId, provider, requestedModel);
+        }
+
+        UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
+        UserEntity user = userRepository.findById(userId).orElse(null);
+        boolean proAvailable = user != null && entitlementService.proAiAvailable(user);
+        String mode = proAvailable
+                ? BillingPlans.normalizeAiMode(settings != null ? settings.getAiBillingMode() : null)
+                : BillingPlans.AI_MODE_BYOK;
+
+        if (!proAvailable || BillingPlans.AI_MODE_BYOK.equals(mode)) {
+            // Utente Free (o modalità BYOK): F-48 preservato al 100% (422 ai-key-missing senza chiave)
+            return requireResolvedKey(userId, null, wantsPro ? null : requestedModel);
+        }
+
+        boolean allowByokFallback = BillingPlans.AI_MODE_AUTO.equals(mode);
+        String proModel;
+        try {
+            proModel = proAiBudgetService.resolveProModel(
+                    requestedModel, settings != null ? settings.getProDefaultModel() : null);
+        } catch (ApiProblemException modelEx) {
+            if (allowByokFallback && !wantsPro) {
+                ResolvedKey byok = findPreferredKeyOrNull(userId, requestedModel, settings);
+                if (byok != null) {
+                    return byok;
+                }
+            }
+            throw modelEx;
+        }
+
+        AiProvider openRouter = providersById.get("openrouter");
+        if (!reserve) {
+            return new ResolvedKey(openRouter, proModel, proAiBudgetService.masterOpenRouterKey(),
+                    BillingPlans.BILLING_SOURCE_PRO, null);
+        }
+        try {
+            BillingDtos.ReservationHandle handle =
+                    proAiBudgetService.reserveForText(userId, action, proModel, estIn, estOut);
+            return new ResolvedKey(openRouter, proModel, proAiBudgetService.masterOpenRouterKey(),
+                    BillingPlans.BILLING_SOURCE_PRO, handle.reservationId());
+        } catch (ApiProblemException budgetEx) {
+            if (allowByokFallback && FALLBACK_TO_BYOK_CODES.contains(budgetEx.getCode())) {
+                ResolvedKey byok = findPreferredKeyOrNull(userId, null, settings);
+                if (byok != null) {
+                    return byok;
+                }
+            }
+            throw budgetEx;
+        }
     }
 
     public ResolvedKey requireResolvedKey(UUID userId, String requestedProvider, String requestedModel) {
@@ -220,6 +369,37 @@ public class AiKeyAndUsageService {
         return null;
     }
 
+    // =========================================================================
+    // Registro d'uso senza testo (F-47, NF-12)
+    // =========================================================================
+
+    /**
+     * Registra una richiesta AI e, per i crediti Pro, chiude la prenotazione addebitando il costo reale.
+     */
+    public void recordRequest(
+            UUID id,
+            UUID userId,
+            UUID documentId,
+            String action,
+            ResolvedKey resolved,
+            int inputTokens,
+            int outputTokens,
+            Integer audioSeconds,
+            String status
+    ) {
+        long costMicros = 0L;
+        String billingSource = BillingPlans.BILLING_SOURCE_BYOK;
+        if (resolved.proIncluded()) {
+            billingSource = BillingPlans.BILLING_SOURCE_PRO;
+            costMicros = resolved.reservationId() != null
+                    ? proAiBudgetService.settleText(resolved.reservationId(), resolved.model(),
+                            inputTokens, outputTokens, "succeeded".equals(status))
+                    : proAiBudgetService.computeTextCostMicros(resolved.model(), inputTokens, outputTokens);
+        }
+        insertRequest(id, userId, documentId, action, resolved.provider().providerId(), resolved.model(),
+                inputTokens, outputTokens, audioSeconds, status, billingSource, costMicros);
+    }
+
     public void recordRequest(
             UUID id,
             UUID userId,
@@ -232,10 +412,45 @@ public class AiKeyAndUsageService {
             Integer audioSeconds,
             String status
     ) {
+        insertRequest(id, userId, documentId, action, provider, model, inputTokens, outputTokens, audioSeconds,
+                status, BillingPlans.BILLING_SOURCE_BYOK, 0L);
+    }
+
+    public void recordTranscriptionRequest(
+            UUID id,
+            UUID userId,
+            UUID documentId,
+            String model,
+            int audioSeconds,
+            String status,
+            String billingSource,
+            long costMicros
+    ) {
+        insertRequest(id, userId, documentId, "transcribe", "openai", model, 0, 0, audioSeconds, status,
+                billingSource, costMicros);
+    }
+
+    private void insertRequest(
+            UUID id,
+            UUID userId,
+            UUID documentId,
+            String action,
+            String provider,
+            String model,
+            int inputTokens,
+            int outputTokens,
+            Integer audioSeconds,
+            String status,
+            String billingSource,
+            long costMicros
+    ) {
         jdbcTemplate.update(
                 """
-                INSERT INTO ai_requests (id, user_id, document_id, action, provider, model, input_tokens, output_tokens, audio_seconds, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO ai_requests (
+                    id, user_id, document_id, action, provider, model, input_tokens, output_tokens,
+                    audio_seconds, status, billing_source, estimated_cost_micros, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 id,
                 userId,
@@ -247,6 +462,8 @@ public class AiKeyAndUsageService {
                 Math.max(0, outputTokens),
                 audioSeconds,
                 status,
+                billingSource,
+                Math.max(0L, costMicros),
                 Timestamp.from(Instant.now(clock))
         );
     }
@@ -278,9 +495,28 @@ public class AiKeyAndUsageService {
         long totalIn = byModel.stream().mapToLong(AiDtos.AiModelUsageBreakdown::inputTokens).sum();
         long totalOut = byModel.stream().mapToLong(AiDtos.AiModelUsageBreakdown::outputTokens).sum();
 
+        List<AiDtos.AiBillingSourceBreakdown> byBillingSource = jdbcTemplate.query(
+                """
+                SELECT billing_source,
+                       COUNT(*) AS req_count,
+                       COALESCE(SUM(estimated_cost_micros), 0) AS cost_micros
+                FROM ai_requests
+                WHERE user_id = ?
+                GROUP BY billing_source
+                ORDER BY billing_source ASC
+                """,
+                (rs, rowNum) -> new AiDtos.AiBillingSourceBreakdown(
+                        rs.getString("billing_source"),
+                        rs.getLong("req_count"),
+                        rs.getLong("cost_micros")
+                ),
+                userId
+        );
+
         List<AiDtos.AiUsageEntryDto> recent = jdbcTemplate.query(
                 """
-                SELECT id, document_id, action, provider, model, input_tokens, output_tokens, audio_seconds, status, created_at
+                SELECT id, document_id, action, provider, model, input_tokens, output_tokens, audio_seconds,
+                       status, billing_source, estimated_cost_micros, created_at
                 FROM ai_requests
                 WHERE user_id = ?
                 ORDER BY created_at DESC
@@ -289,7 +525,11 @@ public class AiKeyAndUsageService {
                 AiKeyAndUsageService::mapUsageRow,
                 userId
         );
-        return new AiDtos.AiUsageSummaryResponse(totalReqs, totalIn, totalOut, byModel, recent);
+        BillingDtos.ProAiBudgetDto budget = proAiBudgetService.getSnapshot(userId);
+        return new AiDtos.AiUsageSummaryResponse(
+                totalReqs, totalIn, totalOut, byModel, recent, byBillingSource,
+                budget.active() ? budget.spentMicros() : 0L
+        );
     }
 
     @Transactional
@@ -314,6 +554,13 @@ public class AiKeyAndUsageService {
 
     public String findDecryptedKeyForProvider(UUID userId, String providerId) {
         return decryptKeyOrNull(userId, providerId.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private List<AiDtos.AiModelOption> proModelOptions() {
+        return proAiBudgetService.proModels().stream()
+                .map(m -> new AiDtos.AiModelOption(
+                        m.id(), m.name(), BillingPlans.PRO_PROVIDER_ID, m.inputPerMillionUsd(), m.outputPerMillionUsd()))
+                .toList();
     }
 
     private String decryptKeyOrNull(UUID userId, String providerId) {
@@ -369,10 +616,44 @@ public class AiKeyAndUsageService {
                 rs.getInt("output_tokens"),
                 audioSeconds,
                 rs.getString("status"),
-                rs.getTimestamp("created_at").toInstant()
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getString("billing_source"),
+                rs.getLong("estimated_cost_micros")
         );
     }
 
-    public record ResolvedKey(AiProvider provider, String model, String decryptedKey) {
+    /**
+     * Chiave risolta per una singola chiamata. billingSource: byok | pro_included.
+     * reservationId è valorizzato solo per i crediti Pro prenotati. La chiave non compare mai in toString (NF-04).
+     */
+    public record ResolvedKey(
+            AiProvider provider,
+            String model,
+            String decryptedKey,
+            String billingSource,
+            UUID reservationId
+    ) {
+        public ResolvedKey(AiProvider provider, String model, String decryptedKey) {
+            this(provider, model, decryptedKey, BillingPlans.BILLING_SOURCE_BYOK, null);
+        }
+
+        public boolean proIncluded() {
+            return BillingPlans.BILLING_SOURCE_PRO.equals(billingSource);
+        }
+
+        /** Provider mostrato al client: "pro" per i crediti inclusi, altrimenti l'id BYOK. */
+        public String publicProviderId() {
+            return proIncluded() ? BillingPlans.PRO_PROVIDER_ID : provider.providerId();
+        }
+
+        public String publicProviderLabel() {
+            return proIncluded() ? "AI Pro" : provider.displayName();
+        }
+
+        @Override
+        public String toString() {
+            return "ResolvedKey[provider=" + provider.providerId() + ", model=" + model
+                    + ", billingSource=" + billingSource + ", decryptedKey=[REDACTED]]";
+        }
     }
 }

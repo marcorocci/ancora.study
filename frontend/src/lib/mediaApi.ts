@@ -39,6 +39,9 @@ export interface TranscribeEstimateOrStartDto {
   ratePerMinuteUsd: number;
   estimatedCostUsd: number;
   model: string;
+  canUseProCredits?: boolean;
+  billingSource?: 'byok' | 'pro_included' | null;
+  proMinutesRemaining?: number | null;
 }
 
 export interface MediaChapterDto {

@@ -29,6 +29,7 @@ import software.amazon.awssdk.services.s3.presigner.model.UploadPartPresignReque
 import study.ancora.account.AccountService;
 import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
+import study.ancora.billing.BillingEntitlementService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.pipeline.DocumentJobWorker;
 import study.ancora.media.MediaPipelineService;
@@ -44,13 +45,10 @@ import study.ancora.storage.StorageProperties;
 @Service
 public class UploadService {
 
-    private static final long FREE_DOCS_QUOTA_BYTES = 2L * 1024 * 1024 * 1024;
-    private static final long PRO_DOCS_QUOTA_BYTES = 20L * 1024 * 1024 * 1024;
-    private static final long FREE_VIDEO_QUOTA_BYTES = 5L * 1024 * 1024 * 1024;
-    private static final long PRO_VIDEO_QUOTA_BYTES = 30L * 1024 * 1024 * 1024;
     private static final Duration SESSION_RETENTION = Duration.ofHours(24);
 
     private final AccountService accountService;
+    private final BillingEntitlementService entitlementService;
     private final UserRepository userRepository;
     private final UploadSessionRepository uploadSessionRepository;
     private final DocumentRepository documentRepository;
@@ -64,6 +62,7 @@ public class UploadService {
 
     public UploadService(
             AccountService accountService,
+            BillingEntitlementService entitlementService,
             UserRepository userRepository,
             UploadSessionRepository uploadSessionRepository,
             DocumentRepository documentRepository,
@@ -76,6 +75,7 @@ public class UploadService {
             Clock clock
     ) {
         this.accountService = accountService;
+        this.entitlementService = entitlementService;
         this.userRepository = userRepository;
         this.uploadSessionRepository = uploadSessionRepository;
         this.documentRepository = documentRepository;
@@ -111,14 +111,13 @@ public class UploadService {
             );
         }
 
-        boolean isPro = "pro".equalsIgnoreCase(user.getPlan());
         String defaultContentType;
 
         if (mediaFormat != null) {
-            validateMediaLimitsBeforeUpload(user, isPro, request.sizeBytes(), request.durationSeconds());
+            validateMediaLimitsBeforeUpload(user, request.sizeBytes(), request.durationSeconds());
             defaultContentType = mediaFormat.contentType();
         } else {
-            validateDocumentLimitsBeforeUpload(user, isPro, request.sizeBytes());
+            validateDocumentLimitsBeforeUpload(user, request.sizeBytes());
             defaultContentType = docFormat.renderContentType();
         }
 
@@ -233,13 +232,12 @@ public class UploadService {
 
         long actualBytes = head.contentLength() != null ? head.contentLength() : session.getSizeBytes();
         UserEntity user = userRepository.findById(userId).orElseThrow();
-        boolean isPro = "pro".equalsIgnoreCase(user.getPlan());
 
         SupportedMediaFormat mediaFormat = SupportedMediaFormat.fromExtension(session.getFilename()).orElse(null);
         if (mediaFormat != null) {
-            validateMediaLimitsBeforeUpload(user, isPro, actualBytes, null);
+            validateMediaLimitsBeforeUpload(user, actualBytes, null);
         } else {
-            validateDocumentLimitsBeforeUpload(user, isPro, actualBytes);
+            validateDocumentLimitsBeforeUpload(user, actualBytes);
         }
 
         Instant now = Instant.now(clock);
@@ -301,7 +299,7 @@ public class UploadService {
         return LibraryDtos.DocumentResponse.fromEntity(saved, List.of());
     }
 
-    private void validateDocumentLimitsBeforeUpload(UserEntity user, boolean isPro, long sizeBytes) {
+    private void validateDocumentLimitsBeforeUpload(UserEntity user, long sizeBytes) {
         if (sizeBytes > libraryProperties.maxDocumentBytes()) {
             long maxMb = libraryProperties.maxDocumentBytes() / (1024 * 1024);
             throw new ApiProblemException(
@@ -311,7 +309,7 @@ public class UploadService {
                     "Il file supera il limite massimo di " + maxMb + " MB per documento."
             );
         }
-        long quota = isPro ? PRO_DOCS_QUOTA_BYTES : FREE_DOCS_QUOTA_BYTES;
+        long quota = entitlementService.docsQuotaBytes(user);
         if (user.getStorageUsedBytes() + sizeBytes > quota) {
             throw new ApiProblemException(
                     HttpStatus.BAD_REQUEST,
@@ -324,7 +322,6 @@ public class UploadService {
 
     private void validateMediaLimitsBeforeUpload(
             UserEntity user,
-            boolean isPro,
             long sizeBytes,
             Integer durationSeconds
     ) {
@@ -346,13 +343,13 @@ public class UploadService {
                     "Il file supera il limite massimo di " + maxHours + " ore per video e audio (F-72)."
             );
         }
-        long videoQuota = isPro ? PRO_VIDEO_QUOTA_BYTES : FREE_VIDEO_QUOTA_BYTES;
+        long videoQuota = entitlementService.videoQuotaBytes(user);
         if (user.getVideoUsedBytes() + sizeBytes > videoQuota) {
             throw new ApiProblemException(
                     HttpStatus.BAD_REQUEST,
                     "video-quota-exceeded",
                     "Spazio video e audio esaurito",
-                    "Non hai spazio sufficiente nella quota video e audio (5 GB nel piano Free, 30 GB nel Pro)."
+                    "Non hai spazio sufficiente nella quota video e audio (5 GB nel piano Free, 50 GB nel Pro)."
             );
         }
     }
