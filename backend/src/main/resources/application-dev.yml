@@ -21,6 +21,8 @@ ancora:
     provider: smtp
   google:
     redirect-uri: http://127.0.0.1:5173/api/v1/auth/google/callback
+  media:
+    youtube-redirect-uri: http://127.0.0.1:5173/api/v1/integrations/youtube/callback
   storage:
     endpoint: ${S3_ENDPOINT:http://127.0.0.1:3900}
     public-endpoint: ${S3_PUBLIC_ENDPOINT:http://127.0.0.1:3900}

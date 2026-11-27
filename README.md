@@ -173,7 +173,47 @@ Apri `http://127.0.0.1:5173` (le chiamate `/api` e `/actuator` vengono inoltrate
    - In locale le email **non** vengono spedite su Internet: finiscono istantaneamente in **Mailpit** su `http://127.0.0.1:8025`.
    - Apri `http://127.0.0.1:8025`, apri il messaggio *"Conferma il tuo indirizzo email"* e clicca il link di verifica per sbloccare il caricamento dei libri (`NF-10`).
 2. **Continua con Google (disattivato di default in locale):**
-   - Senza credenziali OAuth reali di Google Cloud Console (`GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`), il pulsante *Continua con Google* risponde *"L'accesso con Google non è configurato su questa istanza"*. Per testare in locale usa la registrazione con email + Mailpit (oppure imposta `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` con redirect URI `http://127.0.0.1:5173/api/v1/auth/google/callback`).
+   - Senza `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` il pulsante *Continua con Google* risponde *"L'accesso con Google non è configurato su questa istanza"*. Per la maggior parte dei test basta la registrazione con email + Mailpit.
+   - Per provarlo davvero segui «Continua con Google in locale» qui sotto.
+
+### Continua con Google in locale
+
+Il consenso (*Branding*, *Audience*, *Data Access*) è quello del progetto di produzione, configurato come in [`docs/MANUALE-VPS.md`](docs/MANUALE-VPS.md) §3.4. In locale serve solo un **client separato**, così il secret di produzione non finisce sul PC.
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → **Google Auth Platform** → **Clients** → **Create client** → *Web application*, nome `Ancora Local`.
+2. **Authorized redirect URIs** (Google accetta `http` solo per gli indirizzi di loopback; gli URI devono coincidere **esattamente**, porta compresa):
+
+   | Modalità | URI da registrare |
+   | --- | --- |
+   | 1 — Docker Compose (`:3000`) | `http://127.0.0.1:3000/api/v1/auth/google/callback`<br>`http://127.0.0.1:3000/api/v1/integrations/youtube/callback` |
+   | 2 — Sviluppo con Vite (`:5173`) | `http://127.0.0.1:5173/api/v1/auth/google/callback`<br>`http://127.0.0.1:5173/api/v1/integrations/youtube/callback` |
+
+   Se cambi `LOCAL_APP_PORT`, registra gli URI con la nuova porta. Le *Authorized JavaScript origins* non servono.
+3. Premi **Create** e **copia subito il Client secret**: Google lo mostra solo adesso (dopo, solo le ultime 4 cifre).
+4. Passa le credenziali all'app:
+   - **Modalità 1 (Docker):** crea `infra/.env` con solo queste due righe (Docker Compose lo legge in automatico perché sta nella cartella di `docker-compose.local.yml`; il file è già escluso da Git), poi riavvia con `.\infra\scripts\start-docker.cmd -NoBuild`:
+     ```env
+     GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
+     GOOGLE_CLIENT_SECRET=<secret>
+     ```
+   - **Modalità 2 (Vite):** Spring Boot non legge file `.env`. Imposta le variabili nello **stesso** terminale da cui lanci l'avvio (le finestre aperte da `start-dev.cmd` le ereditano):
+     ```powershell
+     $env:GOOGLE_CLIENT_ID = '<id>.apps.googleusercontent.com'
+     $env:GOOGLE_CLIENT_SECRET = '<secret>'
+     .\infra\scripts\start-dev.cmd
+     ```
+5. Apri l'app **sempre da `http://127.0.0.1:…`, mai da `http://localhost:…`**. Il cookie di sessione che conserva lo stato OAuth è legato al nome host: se parti da `localhost`, Google ti rimanda a `127.0.0.1`, il cookie non c'è e il backend risponde *"Sessione OAuth non valida"*.
+6. Controllo rapido: `http://127.0.0.1:3000/api/v1/system/status` (o `:5173`) deve riportare `"googleOAuthEnabled":true`.
+
+**Errori frequenti**
+
+| Messaggio | Causa |
+| --- | --- |
+| `Error 400: redirect_uri_mismatch` | L'URI mostrato nei dettagli dell'errore non è tra quelli del client (porta, `127.0.0.1` vs `localhost`, `/` finale). Le modifiche in console possono richiedere qualche minuto. |
+| `Error 401: invalid_client` | `GOOGLE_CLIENT_ID` o `GOOGLE_CLIENT_SECRET` sbagliati, con spazi o di un altro client. |
+| *Sessione OAuth non valida* | App aperta da `localhost`, oppure sono passati più di 15 minuti tra il clic e il ritorno da Google. |
+| *Accesso con Google non disponibile* | Il backend non vede le variabili: in modalità 2 non erano impostate nel terminale; in modalità 1 manca `infra/.env` o il container non è stato ricreato. |
+| `Error 403: access_denied` su *Collega canale YouTube* | App in stato *Testing* e il tuo indirizzo non è in **Audience → Test users**. |
 
 ---
 

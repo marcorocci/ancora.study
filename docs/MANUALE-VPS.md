@@ -170,25 +170,48 @@ Dopo il primo avvio (Capitolo 6):
 
 ### 3.4 Google Cloud — Accesso con Google (`F-06`, consenso incrementale)
 
+> La console Google ha sostituito la vecchia pagina *OAuth consent screen* con **Google Auth Platform** (menu **Branding**, **Audience**, **Data Access**, **Clients**). I passaggi sotto usano i nomi nuovi; il vecchio percorso *APIs & Services → OAuth consent screen* porta comunque lì.
+
 1. Apri [Google Cloud Console](https://console.cloud.google.com/) e crea un progetto dedicato (es. `Ancora Study`).
-2. Vai in **APIs & Services** → **OAuth consent screen**:
-   - **User Type:** *External*.
-   - **App name:** `Ancora` · **User support email:** la tua email.
-   - **App domain:**
-     - Application home page: `https://ancora.study`
-     - Application privacy policy link: `https://ancora.study/privacy`
-     - Application terms of service link: `https://ancora.study/terms`
-   - **Authorized domains:** `ancora.study` *(autorizza automaticamente sia `ancora.study` sia i sottodomini `app.ancora.study` e `staging.ancora.study`)*.
-   - **Scopes:** aggiungi **solo** gli scope standard non sensibili `openid`, `.../auth/userinfo.email` e `.../auth/userinfo.profile` *(il permesso per YouTube Data API verrà aggiunto nella Fase 7 come consenso incrementale solo quando l'utente collega il canale)*.
-3. Vai in **APIs & Services** → **Credentials** → **Create Credentials** → **OAuth client ID**:
-   - **Application type:** *Web application* (`Ancora Web`).
-   - **Authorized JavaScript origins:** `https://app.ancora.study` (e `https://staging.ancora.study` se usi staging).
-   - **Authorized redirect URIs:** `https://app.ancora.study/api/v1/auth/google/callback` (e `https://staging.ancora.study/api/v1/auth/google/callback` per staging).
-4. Copia `Client ID` e `Client Secret` in `/opt/ancora/infra/.env`:
+2. Apri **Google Auth Platform** (menu ☰ → *APIs & Services* → *OAuth consent screen*, oppure cerca «Google Auth Platform»). Se è la prima volta premi **Get started** e compila la procedura guidata:
+   - **App information:** App name `Ancora` · User support email: la tua email.
+   - **Audience:** *External*.
+   - **Contact information:** la tua email.
+   - Accetta le norme sui dati utente e premi **Create**.
+3. **Branding** → completa e salva:
+   - Application home page: `https://ancora.study`
+   - Application privacy policy link: `https://ancora.study/privacy`
+   - Application terms of service link: `https://ancora.study/terms`
+   - **Authorized domains:** `ancora.study` *(copre anche `app.ancora.study` e `staging.ancora.study`)*.
+4. **Data Access** → **Add or remove scopes**: seleziona **solo** `openid`, `.../auth/userinfo.email` e `.../auth/userinfo.profile`.
+   - Se nella tabella compare solo `openid`, spunta quello e incolla le altre due nel riquadro **Manually add scopes**, una per riga, poi premi **Add to table**:
+     ```text
+     https://www.googleapis.com/auth/userinfo.email
+     https://www.googleapis.com/auth/userinfo.profile
+     ```
+   - Controlla che tutte e tre siano spuntate (sono nella sezione *Your non-sensitive scopes*), premi **Update**, poi **Save** in fondo alla pagina.
+   - L'elenco serve a Google per mostrare e verificare i permessi. Ancora chiede comunque `openid email profile` al momento del login, quindi questo passaggio non blocca l'accesso. *(Lo scope YouTube si aggiunge al §3.5.)*
+5. **Audience** → **Publishing status**:
+   - Con i soli scope `openid`/`email`/`profile` l'accesso con Google funziona per **tutti** gli utenti anche in stato *Testing*, senza elenco *Test users* e senza scadenza dei token.
+   - Quando aggiungi lo scope YouTube (§3.5) valgono le regole di quel paragrafo.
+6. **Clients** → **Create client**:
+   - **Application type:** *Web application* · **Name:** `Ancora Web`.
+   - **Authorized JavaScript origins:** non servono (il flusso è tutto lato server); puoi lasciarle vuote.
+   - **Authorized redirect URIs** (devono coincidere **esattamente**, schema, host, porta e percorso; altrimenti Google risponde `redirect_uri_mismatch`):
+     - `https://app.ancora.study/api/v1/auth/google/callback`
+     - `https://app.ancora.study/api/v1/integrations/youtube/callback` *(serve dal §3.5, aggiungila subito)*
+     - *(solo se usi staging)* le stesse due con `https://staging.ancora.study`.
+   - Premi **Create**.
+7. **Copia subito il Client secret.** Google mostra il secret **solo al momento della creazione** (poi resta visibile solo nelle ultime 4 cifre). Usa **Download JSON** oppure copialo in un gestore di password. Se lo perdi: apri il client → **Add secret**, aggiorna `.env`, poi disattiva ed elimina il vecchio secret.
+8. Incolla i valori in `/opt/ancora/infra/.env`:
    ```env
    GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
    GOOGLE_CLIENT_SECRET=<secret>
    ```
+   Non serve impostare `GOOGLE_REDIRECT_URI`: `docker-compose.yml` lo ricava da `APP_PUBLIC_URL` (`${APP_PUBLIC_URL}/api/v1/auth/google/callback`). Quindi `APP_PUBLIC_URL` deve essere **esattamente** l'URL registrato al punto 6, senza `/` finale.
+9. Ricrea il backend (vedi §4.3, «Variabili lette a runtime dal backend») e verifica con `curl -s https://app.ancora.study/api/v1/system/status`: deve riportare `"googleOAuthEnabled":true`.
+
+**Per lo sviluppo sul PC** non usare questo client: crea un secondo client `Ancora Local` nello stesso progetto (vedi `README.md`, «Continua con Google in locale»). Così il secret di produzione non finisce sul PC e gli URI locali non stanno nel client di produzione.
 
 ### 3.5 Google Cloud — YouTube Data API v3 per sottotitoli del proprio canale (`F-70`, `F-71`, `NF-14`)
 
@@ -198,13 +221,14 @@ Ancora rispetta rigorosamente i Termini di Servizio di YouTube (`NF-14`): i vide
 2. *(Opzionale ma consigliato per metadati e capitoli nella descrizione dei video pubblici)* Vai in **APIs & Services** → **Credentials** → **Create Credentials** → **API key**:
    - In **API restrictions**, seleziona **Restrict key** e limita la chiave esclusivamente a **YouTube Data API v3**.
    - Incolla la chiave in `/opt/ancora/infra/.env` alla voce `YOUTUBE_API_KEY=<chiave-api>`.
-3. Vai in **APIs & Services** → **Credentials**, apri il tuo client **OAuth 2.0 Web application** (`Ancora Web`) e aggiungi tra gli **Authorized redirect URIs**:
-   - `https://app.ancora.study/api/v1/integrations/youtube/callback`
-   - *(e `https://staging.ancora.study/api/v1/integrations/youtube/callback` se usi staging)*
-4. Vai in **APIs & Services** → **OAuth consent screen** → **Edit App** → **Scopes**:
-   - Aggiungi lo scope `https://www.googleapis.com/auth/youtube.force-ssl` *(necessario per `captions.list` e `captions.download` sui video del proprio canale)*.
+3. **Google Auth Platform** → **Clients** → `Ancora Web`: controlla che tra gli **Authorized redirect URIs** ci sia `https://app.ancora.study/api/v1/integrations/youtube/callback` (aggiunto al §3.4, punto 6; con staging anche la variante `https://staging.ancora.study`). `YOUTUBE_OAUTH_REDIRECT_URI` viene ricavato da `APP_PUBLIC_URL` in `docker-compose.yml`, come per il login.
+4. **Google Auth Platform** → **Data Access** → **Add or remove scopes**:
+   - Aggiungi `https://www.googleapis.com/auth/youtube.force-ssl` *(necessario per `captions.list` e `captions.download` sui video del proprio canale)*; se non compare nell'elenco, incollalo in **Manually add scopes**. Premi **Update** → **Save**.
    - **Consenso incrementale:** Ancora **non** chiede mai questo permesso durante il normale *Continua con Google* (`F-06`), ma solo quando l'utente preme esplicitamente **Collega canale YouTube** in **Profilo** (`NF-14`). Alla disconnessione del canale, il backend revoca il token presso `https://oauth2.googleapis.com/revoke` e lo cancella dal database.
-   - **Nota sulla verifica Google:** finché l'app resta in stato *Testing*, aggiungi gli indirizzi Google autorizzati nell'elenco **Test users**; prima dell'apertura al pubblico oltre 100 utenti, invia la richiesta **Verify App** dalla schermata OAuth indicando l'informativa `https://app.ancora.study/privacy` (o `https://ancora.study/privacy`).
+5. **Stato di pubblicazione e verifica** (*Audience* e *Verification Center*): `youtube.force-ssl` è uno scope **sensibile**, quindi cambia il comportamento:
+   - **In stato *Testing*:** solo gli indirizzi in **Audience → Test users** (massimo 100) possono collegare il canale. Inoltre Google fa **scadere dopo 7 giorni** l'autorizzazione e il refresh token: dopo una settimana il canale risulta scollegato e va ricollegato. Il login con Google non è toccato da questi limiti.
+   - **In produzione senza verifica:** gli utenti vedono l'avviso «app non verificata» e c'è un tetto di 100 utenti in tutto.
+   - **Prima dell'apertura al pubblico:** imposta **Publish app** e invia la verifica dal **Verification Center**, indicando l'informativa `https://ancora.study/privacy` e spiegando l'uso di `captions.list`/`captions.download` solo sui video del canale dell'utente.
 
 ---
 
