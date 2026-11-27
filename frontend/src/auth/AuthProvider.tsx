@@ -1,9 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -69,8 +71,27 @@ export function AuthProvider({
   initialUser?: MeProfile | null;
 }) {
   const { setLocale } = useI18n();
-  const [user, setUser] = useState<MeProfile | null>(initialUser ?? null);
+  const queryClient = useQueryClient();
+  const [user, setUserState] = useState<MeProfile | null>(initialUser ?? null);
   const [isLoading, setIsLoading] = useState<boolean>(initialUser === undefined);
+  const currentUserIdRef = useRef<string | null>(initialUser?.id ?? null);
+
+  // Isolamento tra utenti sullo stesso dispositivo: le chiavi delle query non contengono l'utente,
+  // quindi a ogni cambio di identità (logout, login, sessione scaduta) si svuotano le cache in memoria
+  // prima che le pagine del nuovo utente le leggano. Senza questo, entro lo staleTime di 30 s
+  // il secondo utente vedeva libreria e progetti del precedente.
+  const setUser = useCallback(
+    (next: MeProfile | null) => {
+      const nextId = next?.id ?? null;
+      if (currentUserIdRef.current !== nextId) {
+        currentUserIdRef.current = nextId;
+        queryClient.clear();
+        void import('../lib/aiApi').then((mod) => mod.clearClientTranslationCache());
+      }
+      setUserState(next);
+    },
+    [queryClient]
+  );
 
   const applyProfile = useCallback(
     (profile: MeProfile | null) => {
@@ -79,7 +100,7 @@ export function AuthProvider({
         setLocale(profile.locale);
       }
     },
-    [setLocale]
+    [setLocale, setUser]
   );
 
   const refreshUser = useCallback(async (): Promise<MeProfile | null> => {
@@ -97,7 +118,7 @@ export function AuthProvider({
     } finally {
       setIsLoading(false);
     }
-  }, [applyProfile]);
+  }, [applyProfile, setUser]);
 
   useEffect(() => {
     if (initialUser !== undefined) {
@@ -152,12 +173,12 @@ export function AuthProvider({
   const logout = useCallback(async () => {
     await apiFetch<void>('/api/v1/auth/logout', { method: 'POST' });
     setUser(null);
-  }, []);
+  }, [setUser]);
 
   const deleteAccount = useCallback(async () => {
     await apiFetch<void>('/api/v1/me', { method: 'DELETE' });
     setUser(null);
-  }, []);
+  }, [setUser]);
 
   const exportData = useCallback(async () => {
     const blob = await apiDownloadBlob('/api/v1/me/export', 'POST');

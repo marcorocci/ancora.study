@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { ThemeProvider } from '../theme/ThemeProvider';
-import { AuthProvider, type MeProfile } from './AuthProvider';
+import { AuthProvider, type MeProfile, useAuth } from './AuthProvider';
 
 const UNVERIFIED_USER: MeProfile = {
   id: '00000000-0000-0000-0000-000000000010',
@@ -174,5 +174,61 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Accedi al tuo account' })
     ).toBeInTheDocument();
+  });
+
+  it('NF_03_clearsQueryCacheWhenSignedInUserChangesOnTheSameDevice', async () => {
+    const USER_A: MeProfile = { ...UNVERIFIED_USER, id: 'aaaaaaaa-0000-0000-0000-000000000001', email: 'a@esempio.it' };
+    const USER_B: MeProfile = { ...UNVERIFIED_USER, id: 'bbbbbbbb-0000-0000-0000-000000000002', email: 'b@esempio.it' };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/api/v1/auth/login')) return json(USER_B);
+      if (url.endsWith('/api/v1/me')) return json(USER_A);
+      return new Response(null, { status: 204 });
+    });
+
+    const client = new QueryClient();
+    const seedLibraryOfA = () =>
+      client.setQueryData(['library', 'documents'], [{ id: 'doc-a', title: 'Appunti privati di A' }]);
+    seedLibraryOfA();
+
+    let auth: ReturnType<typeof useAuth> | null = null;
+    function Probe() {
+      auth = useAuth();
+      return <span>{auth.user?.email ?? 'ospite'}</span>;
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <I18nProvider initialLocale="it">
+          <AuthProvider initialUser={USER_A}>
+            <Probe />
+          </AuthProvider>
+        </I18nProvider>
+      </QueryClientProvider>
+    );
+
+    // Stesso utente che ricarica il profilo: la cache resta (niente ricaricamenti inutili)
+    await act(async () => {
+      await auth!.refreshUser();
+    });
+    expect(client.getQueryData(['library', 'documents'])).toBeDefined();
+
+    // Logout: i dati di A spariscono dalla memoria
+    await act(async () => {
+      await auth!.logout();
+    });
+    expect(await screen.findByText('ospite')).toBeInTheDocument();
+    expect(client.getQueryData(['library', 'documents'])).toBeUndefined();
+
+    // Cambio utente senza logout (es. sessione scaduta e nuovo login): B non vede la cache di A
+    seedLibraryOfA();
+    await act(async () => {
+      await auth!.login({ email: 'b@esempio.it', password: 'PasswordSicura123' });
+    });
+    expect(await screen.findByText('b@esempio.it')).toBeInTheDocument();
+    expect(client.getQueryData(['library', 'documents'])).toBeUndefined();
   });
 });
