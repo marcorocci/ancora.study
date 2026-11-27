@@ -42,7 +42,6 @@ Prima o durante l'uso quotidiano in produzione ([MANUALE-VPS.md](MANUALE-VPS.md)
 
 - [ ] Verificare ricezione email reali da Mailgun UE (verifica indirizzo / reset password) e record DNS (`SPF`, `DKIM`, `DMARC`).
 - [ ] Promuovere il proprio account principale a `role = 'admin', plan = 'pro'` (`Cap. 6.4` del manuale).
-- [ ] *(Opzionale subito)* Creare `infra/scripts/import-folder.py` (solo libreria standard Python 3, con gestione CSRF/sessione, multipart S3 resumable e rispetto `429 Retry-After`) per importare in blocco i PDF già presenti sulla VPS.
 - [ ] Configurare quando desiderato i servizi opzionali: Google OAuth (`Cap. 3.4`), chiavi Web Push VAPID (`Cap. 4.2`) e backup giornalieri cifrati Restic (`Cap. 9`).
 - [ ] Inserire i dati completi del *Titolare del trattamento* in `landing/src/i18n/legalCopy.mjs` prima dell'apertura pubblica.
 
@@ -64,14 +63,13 @@ Qualsiasi nuova fase dovrebbe rispettare i 5 pilastri che distinguono Ancora da 
 
 Queste fasi completano il percorso delineato in [SPEC.md § Dopo l'MVP](SPEC.md) e ciò che è anticipato come *«In arrivo»* sulla landing page.
 
-### Fase 12 — OCR per PDF scansionati, Export Anki (`.apkg`) e Import massivo
+### Fase 12 — OCR per PDF scansionati ed Export Anki (`.apkg`)
 
 - **Problema reale:** in ambito universitario e professionale molte dispense, fotocopie o testi storici sono PDF scansionati (sole immagini senza testo selezionabile). Oggi non si possono sottolineare col testo né inviare come testo al Tutor.
 - **Cosa include:**
   1. Integrazione di `ocrmypdf` (`Tesseract` `ita+eng`, più lingue principali) nel container `backend-worker`, eseguito automaticamente (o su richiesta) quando `PDFBox` rileva pagine prive di livello testuale, con concorrenza limitata come `ffmpeg` (`NF-45`).
   2. Rigenerazione automatica di `document_chunks` al termine dell'OCR per abilitare ricerca full-text, sottolineature e Studio AI.
   3. **Esportazione verso Anki** (pacchetto `.apkg` o formato TSV pronto per Anki Desktop / AnkiDroid con tag, fonte e citazione pagina) per libro, `#tag` o Progetto.
-  4. Script CLI ufficiale `infra/scripts/import-folder.py` documentato nel manuale per importare intere cartelle da VPS o PC.
 - **Complessità:** Media · **Impatto VPS:** Medio su CPU durante l'OCR (gestito in coda worker a bassa priorità).
 
 ### Fase 13 — Ricerca Semantica Ibrida (`pgvector` + `tsvector`) e Studio per `#tag`
@@ -168,7 +166,6 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 
 | Proposta | Tipo | Valore per chi studia | Costo / Sforzo tecnico | Dipendenze |
 | --- | --- | --- | --- | --- |
-| **Script `import-folder.py` + setup finale VPS** | Operativo | Immediato (usi subito i tuoi PDF) | Molto basso (~1 ora) | Nessuna |
 | **Idea C1 — Simulatore d'Esame Orale** | Creativa | Altissimo e unico in Italia | Basso-Medio | Già tutto pronto (Fase 9–10) |
 | **Idea C2 — Metodo Feynman Inverso** | Creativa | Alto (vero studio attivo) | Basso-Medio | Già tutto pronto (Fase 9) |
 | **Idea C3 — Professore vs Manuale** | Creativa | Altissimo sui Progetti d'esame | Basso-Medio | Già tutto pronto (Fase 10) |
