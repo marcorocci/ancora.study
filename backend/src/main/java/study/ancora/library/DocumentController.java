@@ -106,9 +106,11 @@ public class DocumentController {
     @Operation(summary = "Reindirizza 302 a un URL firmato S3 valido 5 minuti per range request (F-20, F-21, NF-05)")
     public ResponseEntity<Void> redirectToSignedContent(
             @PathVariable UUID id,
-            @RequestParam(name = "original", defaultValue = "false") boolean original
+            @RequestParam(name = "original", defaultValue = "false") boolean original,
+            @RequestParam(name = "intent", required = false) String intent
     ) {
-        String signedUrl = libraryService.presignContentUrl(CurrentUser.requireUserId(), id, original);
+        boolean recordOpen = !"offline".equalsIgnoreCase(intent);
+        String signedUrl = libraryService.presignContentUrl(CurrentUser.requireUserId(), id, original, recordOpen);
         return ResponseEntity.status(HttpStatus.FOUND)
                 .header(HttpHeaders.LOCATION, URI.create(signedUrl).toString())
                 .cacheControl(CacheControl.noStore())
@@ -116,15 +118,18 @@ public class DocumentController {
     }
 
     @GetMapping("/{id}/content-url")
-    @Operation(summary = "Restituisce in JSON l'URL firmato S3 valido 5 minuti per i lettori con range request (F-20, F-21, NF-05, NF-21, NF-22)")
+    @Operation(summary = "Restituisce in JSON l'URL firmato S3 valido 5 minuti con dimensione ed ETag (F-20, F-21, F-140, NF-05, NF-21, NF-22)")
     public ResponseEntity<LibraryDtos.SignedContentUrlResponse> fetchSignedContentUrl(
             @PathVariable UUID id,
-            @RequestParam(name = "original", defaultValue = "false") boolean original
+            @RequestParam(name = "original", defaultValue = "false") boolean original,
+            @RequestParam(name = "intent", required = false) String intent
     ) {
+        boolean recordOpen = !"offline".equalsIgnoreCase(intent);
         LibraryDtos.SignedContentUrlResponse payload = libraryService.buildSignedContentUrlResponse(
                 CurrentUser.requireUserId(),
                 id,
-                original
+                original,
+                recordOpen
         );
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())

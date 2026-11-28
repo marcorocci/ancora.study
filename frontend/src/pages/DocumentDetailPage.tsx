@@ -12,7 +12,7 @@ import {
   ScanText,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
@@ -32,6 +32,7 @@ import {
   assignDocumentTags,
   createTag,
   deleteDocument,
+  type DocumentItem,
   fetchDocument,
   fetchTags,
   LIBRARY_QUERY_KEY,
@@ -41,6 +42,7 @@ import {
   requestDocumentOcr,
   TAGS_QUERY_KEY,
 } from '../lib/libraryApi';
+import { isOfflineNow } from '../lib/offlineSession';
 import {
   buildAnkiExportUrl,
   type CardItem,
@@ -48,15 +50,35 @@ import {
   STUDY_STATS_QUERY_KEY,
 } from '../lib/studyApi';
 
+// NF-20: scheda download offline caricata con React.lazy per lasciare Dexie fuori dal bundle iniziale
+const LazyDocumentOfflineCard = lazy(
+  () => import('../components/offline/DocumentOfflineCard')
+);
+
 type DetailTab = 'highlights' | 'notes' | 'cards';
 
 export function DocumentDetailPage() {
   const { id = '' } = useParams();
   const [searchParams] = useSearchParams();
   const { t, locale } = useI18n();
-  const { user, refreshUser } = useAuth();
+  const { user, isOfflineSession, refreshUser } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [networkOffline, setNetworkOffline] = useState<boolean>(() => isOfflineNow());
+  const isOffline = networkOffline || isOfflineSession;
+  const [offlineDocSnapshot, setOfflineDocSnapshot] = useState<DocumentItem | null>(null);
+  const [offlineCoverUrl, setOfflineCoverUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOnline = () => setNetworkOffline(false);
+    const onOffline = () => setNetworkOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   const titleInputId = useId();
   const authorInputId = useId();
@@ -126,7 +148,7 @@ export function DocumentDetailPage() {
   const docQuery = useQuery({
     queryKey: ['document', id],
     queryFn: () => fetchDocument(id),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && !isOffline,
     refetchInterval: (query) => {
       const st = query.state.data?.status;
       const ocrSt = query.state.data?.ocrStatus;
@@ -142,9 +164,44 @@ export function DocumentDetailPage() {
   const tagsQuery = useQuery({
     queryKey: TAGS_QUERY_KEY,
     queryFn: fetchTags,
+    enabled: !isOffline,
   });
 
-  const doc = docQuery.data;
+  // Fallback offline: carica lo snapshot e la copertina locale del documento scaricato (F-141)
+  useEffect(() => {
+    if (!id || !user?.id) {
+      return;
+    }
+    if (!isOffline && !docQuery.isError) {
+      return;
+    }
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    void import('../lib/offlineContentStore')
+      .then(async (mod) => {
+        const [stored, coverBlob] = await Promise.all([
+          mod.getOfflineDocument(user.id, id),
+          mod.loadOfflineCoverBlob(user.id, id),
+        ]);
+        if (cancelled) {
+          return;
+        }
+        setOfflineDocSnapshot(stored?.document ?? null);
+        if (coverBlob && typeof URL.createObjectURL === 'function') {
+          createdUrl = URL.createObjectURL(coverBlob);
+          setOfflineCoverUrl(createdUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [docQuery.isError, id, isOffline, user?.id]);
+
+  const doc = docQuery.data ?? offlineDocSnapshot ?? undefined;
 
   useEffect(() => {
     if (doc) {
@@ -216,6 +273,11 @@ export function DocumentDetailPage() {
   const deleteMut = useMutation({
     mutationFn: () => deleteDocument(id),
     onSuccess: async () => {
+      if (user?.id && id) {
+        await import('../lib/offlineContentStore')
+          .then((mod) => mod.removeOfflineDocument(user.id, id))
+          .catch(() => {});
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
@@ -276,7 +338,7 @@ export function DocumentDetailPage() {
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
   };
 
-  if (docQuery.isLoading) {
+  if (docQuery.isLoading && !offlineDocSnapshot && !isOffline) {
     return (
       <main className="px-5 py-6 max-w-[760px]">
         <LoadingState />
@@ -284,7 +346,22 @@ export function DocumentDetailPage() {
     );
   }
 
-  if (docQuery.isError || !doc) {
+  if (!doc) {
+    if (isOffline) {
+      return (
+        <main className="px-5 py-6 max-w-[760px] flex flex-col gap-4">
+          <h1 className="m-0 font-reading text-2xl font-semibold text-text">
+            {t('offline.notDownloadedTitle')}
+          </h1>
+          <p className="m-0 text-base text-text-muted">{t('offline.notDownloadedHint')}</p>
+          <Button variant="primary" asChild className="self-start">
+            <Link to="/library" className="no-underline">
+              {t('documentDetail.backToLibrary')}
+            </Link>
+          </Button>
+        </main>
+      );
+    }
     return (
       <main className="px-5 py-6 max-w-[760px]">
         <ErrorState onRetry={() => void docQuery.refetch()} />
@@ -334,6 +411,7 @@ export function DocumentDetailPage() {
 
         <Button
           variant="secondary"
+          disabled={isOffline}
           onClick={() => {
             setEditError(null);
             setEditOpen(true);
@@ -345,6 +423,7 @@ export function DocumentDetailPage() {
 
         <Button
           variant="danger"
+          disabled={isOffline}
           onClick={() => setDeleteOpen(true)}
           aria-label={t('documentDetail.deleteBook')}
         >
@@ -580,9 +659,11 @@ export function DocumentDetailPage() {
           aria-hidden="true"
           className="w-24 h-36 shrink-0 rounded-md overflow-hidden shadow-card bg-ink-solid text-on-ink flex items-end p-2.5"
         >
-          {doc.hasCover ? (
+          {doc.hasCover && (!isOffline || offlineCoverUrl) ? (
             <img
-              src={`/api/v1/documents/${encodeURIComponent(doc.id)}/cover`}
+              src={
+                offlineCoverUrl ?? `/api/v1/documents/${encodeURIComponent(doc.id)}/cover`
+              }
               alt=""
               className="w-full h-full object-cover -m-2.5 max-w-none"
               style={{ width: '96px', height: '144px' }}
@@ -652,7 +733,7 @@ export function DocumentDetailPage() {
           <span>{t('documentDetail.exportMarkdown')}</span>
         </a>
 
-        {doc.mediaSource !== 'youtube' && (
+        {!isOffline && doc.mediaSource !== 'youtube' && (
           <a
             href={`/api/v1/documents/${encodeURIComponent(doc.id)}/content?original=true`}
             target="_blank"
@@ -662,6 +743,13 @@ export function DocumentDetailPage() {
             <Download size={18} strokeWidth={2} aria-hidden="true" />
             <span>{t('documentDetail.downloadOriginal')}</span>
           </a>
+        )}
+
+        {/* Disponibilità offline sul dispositivo (F-140, F-143, lazy-loaded per NF-20) */}
+        {user?.id && (
+          <Suspense fallback={null}>
+            <LazyDocumentOfflineCard userId={user.id} doc={doc} isOffline={isOffline} />
+          </Suspense>
         )}
       </div>
 

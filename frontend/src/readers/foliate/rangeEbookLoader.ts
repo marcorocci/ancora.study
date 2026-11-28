@@ -1,4 +1,12 @@
-import { BlobWriter, type Entry, HttpRangeReader, TextWriter, ZipReader } from '@zip.js/zip.js';
+import {
+  BlobReader,
+  BlobWriter,
+  type Entry,
+  HttpRangeReader,
+  type Reader,
+  TextWriter,
+  ZipReader,
+} from '@zip.js/zip.js';
 import type { TocItem } from '../../lib/readerApi';
 import { sanitizeBookBodyHtml } from './epubCfi';
 
@@ -66,9 +74,54 @@ export async function openRangeEbook(
   return openRangeEpub(signedUrl);
 }
 
+/**
+ * Apre un ebook locale (OPFS o IndexedDB Blob) senza rete (F-141, Invariante 6, NF-06).
+ * EPUB e CBZ vengono letti a richiesta tramite `BlobReader` senza caricare l'archivio intero in RAM;
+ * FB2, MOBI e AZW3 vengono decodificati dal Blob locale attraverso la stessa sanitizzazione HTML.
+ */
+async function readBlobAsArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return blob.arrayBuffer();
+  }
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error ?? new Error('Errore lettura file locale'));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+async function readBlobAsText(blob: Blob): Promise<string> {
+  if (typeof blob.text === 'function') {
+    return blob.text();
+  }
+  return new TextDecoder('utf-8').decode(await readBlobAsArrayBuffer(blob));
+}
+
+export async function openLocalEbook(
+  blob: Blob,
+  originalFormat: string
+): Promise<RangeEbookBook> {
+  const fmt = originalFormat.trim().toLowerCase();
+
+  if (fmt === 'cbz') {
+    return openCbzFromReader(new BlobReader(blob));
+  }
+  if (fmt === 'fb2') {
+    return openFb2FromXml(await readBlobAsText(blob));
+  }
+  if (fmt === 'mobi' || fmt === 'azw3') {
+    return openPalmMobiFromBuffer(await readBlobAsArrayBuffer(blob));
+  }
+  return openEpubFromReader(new BlobReader(blob));
+}
+
 async function openRangeEpub(signedUrl: string): Promise<RangeEbookBook> {
-  const rangeReader = new HttpRangeReader(signedUrl);
-  const zipReader = new ZipReader(rangeReader, {
+  return openEpubFromReader(new HttpRangeReader(signedUrl));
+}
+
+async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBook> {
+  const zipReader = new ZipReader(reader, {
     useWebWorkers: typeof Worker !== 'undefined',
   });
   const entries = await zipReader.getEntries();
@@ -300,7 +353,11 @@ async function openRangeEpub(signedUrl: string): Promise<RangeEbookBook> {
 }
 
 async function openRangeCbz(signedUrl: string): Promise<RangeEbookBook> {
-  const zipReader = new ZipReader(new HttpRangeReader(signedUrl), {
+  return openCbzFromReader(new HttpRangeReader(signedUrl));
+}
+
+async function openCbzFromReader(reader: Reader<unknown>): Promise<RangeEbookBook> {
+  const zipReader = new ZipReader(reader, {
     useWebWorkers: typeof Worker !== 'undefined',
   });
   const entries = (await zipReader.getEntries())
@@ -352,6 +409,10 @@ async function openRangeCbz(signedUrl: string): Promise<RangeEbookBook> {
 async function openFb2(signedUrl: string): Promise<RangeEbookBook> {
   const res = await fetch(signedUrl);
   const xml = await res.text();
+  return openFb2FromXml(xml);
+}
+
+function openFb2FromXml(xml: string): RangeEbookBook {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xml, 'application/xml');
   const bookTitle = doc.querySelector('book-title')?.textContent?.trim() ?? null;
@@ -387,6 +448,10 @@ async function openFb2(signedUrl: string): Promise<RangeEbookBook> {
 async function openPalmMobi(signedUrl: string): Promise<RangeEbookBook> {
   const res = await fetch(signedUrl);
   const buf = await res.arrayBuffer();
+  return openPalmMobiFromBuffer(buf);
+}
+
+function openPalmMobiFromBuffer(buf: ArrayBuffer): RangeEbookBook {
   const bytes = new Uint8Array(buf);
   const view = new DataView(buf);
 

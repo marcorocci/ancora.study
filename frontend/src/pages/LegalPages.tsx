@@ -54,6 +54,10 @@ export function PrivacyPage() {
       title: t('legal.privacy.audioTranscriptionTitle'),
       body: t('legal.privacy.audioTranscriptionBody'),
     },
+    {
+      title: t('legal.privacy.offlineStorageTitle'),
+      body: t('legal.privacy.offlineStorageBody'),
+    },
     { title: t('legal.privacy.cookiesTitle'), body: t('legal.privacy.cookiesBody') },
     { title: t('legal.privacy.rightsTitle'), body: t('legal.privacy.rightsBody') },
   ];

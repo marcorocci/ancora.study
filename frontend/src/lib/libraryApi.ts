@@ -37,6 +37,7 @@ export interface DocumentItem {
   hasLowVideo?: boolean;
   transcriptStatus?: 'none' | 'pending' | 'ready' | 'failed' | string;
   transcriptSource?: string | null;
+  transcriptUpdatedAt?: string | null;
   ocrStatus?: 'none' | 'recommended' | 'queued' | 'processing' | 'ready' | 'failed' | string;
   ocrLanguage?: string | null;
   ocrPagesMissingText?: number;

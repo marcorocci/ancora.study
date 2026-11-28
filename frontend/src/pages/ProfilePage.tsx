@@ -1,8 +1,22 @@
 import { ChevronRight, Download, LogOut, MessageSquareWarning, Shield, Trash2 } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import {
+  type ChangeEvent,
+  type FormEvent,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+} from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { PlanAndBillingSection } from '../components/billing/PlanAndBillingSection';
+
+// NF-20: sezione gestione spazio offline caricata on-demand per mantenere Dexie fuori dal bundle iniziale
+const LazyProfileOfflineSection = lazy(
+  () => import('../components/offline/ProfileOfflineSection')
+);
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
@@ -542,6 +556,12 @@ export function ProfilePage() {
           </div>
         </div>
       </section>
+
+      {user && (
+        <Suspense fallback={null}>
+          <LazyProfileOfflineSection userId={user.id} />
+        </Suspense>
+      )}
 
       {user && (
         <PlanAndBillingSection

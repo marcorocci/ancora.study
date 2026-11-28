@@ -27,7 +27,7 @@ import {
   resolveCfiElement,
   resolveRangeCfi,
 } from './epubCfi';
-import { openRangeEbook, type RangeEbookBook } from './rangeEbookLoader';
+import { openLocalEbook, openRangeEbook, type RangeEbookBook } from './rangeEbookLoader';
 
 export interface EbookReaderHandle {
   goToSection: (sectionIndex: number) => void;
@@ -41,7 +41,8 @@ export interface EbookReaderHandle {
 }
 
 interface EbookReaderViewProps {
-  signedUrl: string;
+  signedUrl?: string | null;
+  localBlob?: Blob | null;
   originalFormat: string;
   documentTitle: string;
   documentLanguage: string | null;
@@ -168,6 +169,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
   function EbookReaderView(
     {
       signedUrl,
+      localBlob = null,
       originalFormat,
       documentTitle,
       documentLanguage,
@@ -615,13 +617,17 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       ]
     );
 
-    // Apertura libro tramite zip.js + HttpRangeReader (NF-22)
+    // Apertura libro tramite Blob locale (F-141) oppure zip.js + HttpRangeReader (NF-22)
     useEffect(() => {
       let cancelled = false;
       setLoadError(null);
       setReady(false);
 
-      openRangeEbook(signedUrl, originalFormat)
+      const openPromise = localBlob
+        ? openLocalEbook(localBlob, originalFormat)
+        : openRangeEbook(signedUrl ?? '', originalFormat);
+
+      openPromise
         .then(async (book) => {
           if (cancelled) {
             await book.dispose();
@@ -654,7 +660,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         }
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [signedUrl, originalFormat]);
+    }, [localBlob, signedUrl, originalFormat]);
 
     useEffect(() => {
       if (!ready) {

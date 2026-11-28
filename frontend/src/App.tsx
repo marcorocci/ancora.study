@@ -50,7 +50,22 @@ function HomeEntryRedirect() {
           setTarget(stats.dueTodayCount > 0 ? '/study' : '/library');
         }
       })
-      .catch(() => {
+      .catch(async () => {
+        if (cancelled) {
+          return;
+        }
+        if (user?.id) {
+          try {
+            const syncMod = await import('./lib/offlineSync');
+            const localStats = await syncMod.buildOfflineReviewStats(user.id);
+            if (!cancelled) {
+              setTarget(localStats.dueTodayCount > 0 ? '/study' : '/library');
+              return;
+            }
+          } catch {
+            // Fallback a /library
+          }
+        }
         if (!cancelled) {
           setTarget('/library');
         }

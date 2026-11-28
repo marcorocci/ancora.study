@@ -8,12 +8,20 @@ Questo file vale per qualsiasi agente AI che lavora nel repository (Claude Code 
 - Le decisioni architetturali sono in `docs/adr/`; il manuale della VPS è `docs/MANUALE-VPS.md` e va aggiornato nello stesso commit di ogni modifica a installazione, configurazione o servizi esterni.
 - Documentazione, commenti e messaggi all'utente sono in italiano; testi dell'interfaccia sempre in italiano **e** inglese (parità verificata dai test, NF-32).
 
+## Scrivere un piano: prove, misure e revisione critica prima della consegna
+
+Quando ti viene chiesto di scrivere un piano, segui `docs/TEMPLATE-PIANO.md` e queste regole:
+
+1. **Ogni affermazione sul codice esistente ha la sua prova.** «Il codice fa già X» si scrive solo con il link `file:riga` alla funzione letta **per intero** (non solo l'inizio del file). Senza prova è un'**[Assunzione]**, e ogni assunzione ha una prova pratica nel primo passo dell'esecuzione.
+2. **Misura prima di pianificare.** Peso del bundle iniziale, limiti e paginazione delle API riusate, dimensione dei file: si misurano con un comando e il valore va nel piano. «Resta sotto il limite» senza una misura è un errore del piano.
+3. **Revisione critica prima della consegna.** Scritto il piano, fallo rivedere da un agente separato (che non l'ha scritto) con il compito di trovare problemi leggendo il codice e rispondendo alle domande del modello. Correggi il piano e consegnalo a Marco insieme all'elenco di cosa è stato trovato e corretto.
+
 ## Eseguire un piano: prima la revisione
 
 Quando ti viene chiesto di eseguire un piano (es. `docs/pro.md`), **non scrivere codice subito**. Prima fai una revisione del piano rispetto al codice reale:
 
 1. Leggi il piano e i file che tocca.
-2. Controllalo con le domande di `docs/TEMPLATE-PIANO.md` (regole sempre vere, dati esistenti, stati reali dei sistemi esterni, casi di errore, risorse condivise, punti di ingresso dell'utente, processi e configurazione, sicurezza).
+2. Controllalo con le domande di `docs/TEMPLATE-PIANO.md` (regole sempre vere, dati esistenti, codice riusato, stati reali dei sistemi esterni, casi di errore, tempo e versioni, limiti del dispositivo e budget misurati, risorse condivise, punti di ingresso dell'utente, processi e configurazione, sicurezza).
 3. Verifica che ogni ID di requisito citato esista davvero in `docs/SPEC.md`.
 4. Presenta a Marco un elenco breve: **errori trovati** (con la correzione proposta), **assunzioni da verificare** e **domande aperte**. Aspetta la sua risposta sulle domande che cambiano il risultato.
 5. Solo dopo esegui, registrando nell'ADR della fase le deviazioni dal piano e il motivo.
@@ -28,6 +36,15 @@ Se la revisione non trova nulla, dillo esplicitamente e procedi.
 - **Prenotazioni e lock:** prima le validazioni, poi la prenotazione; ogni prenotazione si chiude in tutti i percorsi (successo, stop, errore). Una registrazione avviene una volta sola anche se il passaggio successivo fallisce.
 - **Streaming SSE:** gli header della risposta si fissano sul thread della richiesta prima che il thread dello stream scriva (vedi `AiController.executeStreamingAction`).
 - **Processi:** il codice può girare in `backend-api` e in `backend-worker`; ogni variabile d'ambiente va passata a tutti i processi che la usano (`infra/.env.example`, `infra/docker-compose.yml`, `infra/docker-compose.local.yml`).
+
+## Regole nate dagli errori della Fase 14A
+
+- **Riuso solo dopo averlo letto tutto:** prima di riusare un endpoint o una funzione, controlla limiti, paginazione ed effetti nascosti (es. una lettura che scrive `last_opened_at`, una risposta paginata il cui cursore fa saltare righe, un campo della risposta che il client ignora).
+- **Il dato può cambiare mentre lo usi:** se un file o una riga può essere riscritto durante un'operazione lunga (es. l'OCR riscrive lo stesso file mentre lo si scarica a blocchi), serve un controllo di versione (ETag, `renderVersion`) e una verifica finale prima di considerare il risultato valido.
+- **Ogni rilascio cambia i nomi dei file del frontend:** ciò che deve funzionare offline va rimesso in cache dopo ogni aggiornamento, non solo la prima volta.
+- **Rete lenta non è rete assente:** ogni chiamata da cui dipende l'avvio o l'apertura di un contenuto ha un tempo massimo; `502/503/504` e risposte non-JSON significano «server irraggiungibile», non «sessione scaduta».
+- **Limiti del dispositivo:** niente file interi in memoria (blocchi, `Blob.slice()`); ogni API del browser recente ha un ripiego verificato per i browser che non la supportano (iPhone in particolare).
+- **Bundle iniziale:** le pagine importate staticamente in `App.tsx` sono nel bundle iniziale; le librerie pesanti (es. Dexie) vi entrano solo con `import()`.
 
 ## Controlli prima di dichiarare finito
 

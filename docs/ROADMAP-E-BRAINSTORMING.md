@@ -83,11 +83,10 @@ Queste fasi completano il percorso delineato in [SPEC.md § Dopo l'MVP](SPEC.md)
 
 ### Fase 14 — Offline Completo dei Contenuti ("Scarica sul dispositivo") & Sintesi Vocale (TTS)
 
-- **Problema reale:** oggi offline funzionano annotazioni, note e sessioni di ripasso FSRS (`IndexedDB`), ma per aprire un PDF o ascoltare una lezione in treno/aereo serve rete per le `Range` request su Garage S3.
-- **Cosa include:**
-  1. Pulsante **«Rendi disponibile offline»** su singoli libri, EPUB o tracce audio Opus, salvati in `Cache Storage` / `Origin Private File System (OPFS)` con indicatore dello spazio occupato sul telefono/tablet e rimozione in un tocco.
-  2. **Sintesi vocale (TTS) sincronizzata** nei lettori ebook e PDF: lettura ad alta voce paragrafo per paragrafo con evidenziazione della frase attiva, controllo velocità (`0.8x–2x`) e possibilità di usare le voci neurali di sistema/browser a costo zero (o provider AI opzionale).
-- **Complessità:** Media-Alta (gestione quote storage mobile iOS/Safari) · **Impatto VPS:** Nullo (tutto lato client).
+- **Fase 14A — Offline completo dei contenuti ✅ Completata (28 novembre 2026):** implementata secondo [`docs/fase-14a.md`](fase-14a.md) e [ADR 0006](adr/0006-offline-completo-contenuti.md) (`F-140`–`F-144`): download esplicito di PDF, ebook (tutti i formati) e audio Opus / video 480p con trascrizione e capitoli (escluso YouTube `F-70`), storage duale OPFS + ripiego IndexedDB a blocchi da 2 MB, controllo ETag/integrità e rinnovo URL firmati, avvio a freddo senza rete con sessione offline fail-closed (30 gg), lettura a blocchi locali (`LocalBlobPdfRangeTransport` / `BlobReader`), ripasso FSRS offline con correzione della paginazione `/api/v1/sync` oltre 200 elementi, e gestione spazio in Profilo.
+- **Fase 14B — Sintesi vocale (TTS) sincronizzata (Prossima):**
+  - Lettura ad alta voce paragrafo per paragrafo nei lettori ebook e PDF con evidenziazione della frase attiva, controllo velocità (`0.8x–2x`) e voci neurali di sistema/browser a costo zero (Web Speech API, anche offline).
+- **Complessità:** Media · **Impatto VPS:** Nullo (tutto lato client).
 
 ### Fase 15 — Piano Pro chiavi-in-mano (Pagamenti Merchant of Record + Crediti AI inclusi) ✅ Completata
 

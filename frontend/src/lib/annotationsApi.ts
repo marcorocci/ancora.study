@@ -58,6 +58,7 @@ export interface NoteItem {
 export interface SyncDeltaResponse {
   serverTime: string;
   hasMore: boolean;
+  nextCursor?: string | null;
   highlights: HighlightItem[];
   notes: NoteItem[];
   positions: ReadingPositionPayload[];
@@ -197,9 +198,23 @@ export async function fetchDocumentNotesApi(documentId: string): Promise<NoteIte
   return Array.isArray(res) ? res : [];
 }
 
-export async function pullSyncDeltaApi(since?: string): Promise<SyncDeltaResponse> {
-  const qs = since ? `?since=${encodeURIComponent(since)}` : '';
-  return apiFetch<SyncDeltaResponse>(`/api/v1/sync${qs}`);
+export async function pullSyncDeltaApi(
+  since?: string,
+  cursor?: string,
+  limit?: number
+): Promise<SyncDeltaResponse> {
+  const params = new URLSearchParams();
+  if (since && !cursor) {
+    params.set('since', since);
+  }
+  if (cursor) {
+    params.set('cursor', cursor);
+  }
+  if (typeof limit === 'number' && limit > 0) {
+    params.set('limit', String(limit));
+  }
+  const qs = params.toString();
+  return apiFetch<SyncDeltaResponse>(`/api/v1/sync${qs ? `?${qs}` : ''}`);
 }
 
 export async function pushSyncOperationsApi(

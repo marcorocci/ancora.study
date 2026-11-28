@@ -11,17 +11,33 @@ import {
   pushSyncOperationsApi,
   type SyncOperationPayload,
 } from './annotationsApi';
+import type { DocumentItem } from './libraryApi';
+import type { MediaChapterDto, TranscriptSegmentDto } from './mediaApi';
+import {
+  DEFAULT_READER_PREFS,
+  fetchReaderPrefs,
+  fetchReadingPosition,
+  normalizeReaderPrefs,
+  type ReaderPrefs,
+  type ReadingLocator,
+  type ReadingPositionPayload,
+  saveReaderPrefs,
+  saveReadingPosition,
+} from './readerApi';
 import {
   type CardItem,
   type CardType,
   fetchCardsApi,
+  type ReviewQueueDto,
+  type ReviewQueueItem,
+  type ReviewStatsDto,
   submitReviewApi,
 } from './studyApi';
 
 /**
- * Coda di scrittura offline e cache locale in IndexedDB con Dexie (NF-24, NF-25):
- * sottolineature, note, flashcard e ripassi fatti senza rete vengono salvati subito
- * in IndexedDB e inviati in blocco a `/api/v1/sync` appena torna la connessione.
+ * Coda di scrittura offline e cache locale in IndexedDB con Dexie (NF-24, NF-25, F-140..F-144):
+ * sottolineature, note, posizioni di lettura, flashcard, ripassi e contenuti scaricati
+ * sono sempre separati per `userId` (NF-03) e sincronizzati con `/api/v1/sync`.
  */
 
 export interface StoredHighlight extends HighlightItem {
@@ -44,14 +60,76 @@ export interface StoredOutboxItem extends SyncOperationPayload {
 export interface StoredSyncMeta {
   userId: string;
   lastServerTime: string;
+  pendingCursor?: string | null;
+  pendingServerTime?: string | null;
 }
 
-class AncoraOfflineDb extends Dexie {
+export interface StoredReaderPrefs {
+  userId: string;
+  prefs: ReaderPrefs;
+  updatedAt: string;
+}
+
+export interface StoredReadingPosition {
+  userId: string;
+  documentId: string;
+  locator: ReadingLocator | null;
+  progress: number;
+  updatedAt: string;
+}
+
+export type OfflineDocumentStatus = 'downloading' | 'ready' | 'evicted';
+export type OfflineStorageBackend = 'opfs' | 'idb';
+export type OfflineMediaVariant = 'audio' | 'low';
+
+export interface StoredOfflineDocument {
+  userId: string;
+  documentId: string;
+  document: DocumentItem;
+  storageBackend: OfflineStorageBackend;
+  fileKey: string;
+  coverKey: string | null;
+  mimeType: string;
+  sizeBytes: number;
+  etag: string | null;
+  renderVersion: number;
+  mediaVariant: OfflineMediaVariant | null;
+  transcriptStatus: string;
+  transcriptUpdatedAt: string | null;
+  downloadedAt: string;
+  status: OfflineDocumentStatus;
+}
+
+export interface StoredOfflineBlobChunk {
+  fileKey: string;
+  index: number;
+  userId: string;
+  documentId: string;
+  blob: Blob;
+}
+
+export interface StoredOfflineTranscript {
+  userId: string;
+  documentId: string;
+  transcriptStatus: string;
+  transcriptSource: string | null;
+  durationMs: number | null;
+  segments: TranscriptSegmentDto[];
+  chapters: MediaChapterDto[];
+  updatedAt: string;
+}
+
+export class AncoraOfflineDb extends Dexie {
   highlights!: Table<StoredHighlight, string>;
   notes!: Table<StoredNote, string>;
   cards!: Table<StoredCard, string>;
   outbox!: Table<StoredOutboxItem, number>;
   syncMeta!: Table<StoredSyncMeta, string>;
+  readerPrefs!: Table<StoredReaderPrefs, string>;
+  readingPositions!: Table<StoredReadingPosition, [string, string]>;
+  offlineDocuments!: Table<StoredOfflineDocument, [string, string]>;
+  offlineBlobChunks!: Table<StoredOfflineBlobChunk, [string, number]>;
+  offlineTranscripts!: Table<StoredOfflineTranscript, [string, string]>;
 
   constructor() {
     super('ancora_offline_v1');
@@ -68,6 +146,19 @@ class AncoraOfflineDb extends Dexie {
       outbox: '++seq, opId, userId',
       syncMeta: 'userId',
     });
+    // Migrazione additiva v2 -> v3 (Fase 14A): conserva intatti i 5 store esistenti
+    this.version(3).stores({
+      highlights: 'id, [userId+documentId], userId, updatedAt',
+      notes: 'id, [userId+documentId], userId, updatedAt',
+      cards: 'id, [userId+documentId], userId, due, updatedAt',
+      outbox: '++seq, opId, userId, [userId+entity+documentId]',
+      syncMeta: 'userId',
+      readerPrefs: 'userId',
+      readingPositions: '[userId+documentId], userId, updatedAt',
+      offlineDocuments: '[userId+documentId], userId, status, downloadedAt',
+      offlineBlobChunks: '[fileKey+index], fileKey, userId, [userId+documentId]',
+      offlineTranscripts: '[userId+documentId], userId, updatedAt',
+    });
   }
 }
 
@@ -76,12 +167,16 @@ const memoryFallbackHighlights = new Map<string, StoredHighlight>();
 const memoryFallbackNotes = new Map<string, StoredNote>();
 const memoryFallbackCards = new Map<string, StoredCard>();
 const memoryFallbackOutbox: StoredOutboxItem[] = [];
-const memoryFallbackMeta = new Map<string, string>();
+const memoryFallbackMeta = new Map<string, StoredSyncMeta>();
+const memoryFallbackReaderPrefs = new Map<string, StoredReaderPrefs>();
+const memoryFallbackPositions = new Map<string, StoredReadingPosition>();
+
+const MAX_SYNC_PULL_PAGES = 100;
 
 const hasIndexedDb = (): boolean =>
   typeof indexedDB !== 'undefined' && indexedDB !== null;
 
-function getDb(): AncoraOfflineDb | null {
+export function getOfflineDb(): AncoraOfflineDb | null {
   if (!hasIndexedDb()) {
     return null;
   }
@@ -89,6 +184,10 @@ function getDb(): AncoraOfflineDb | null {
     dbInstance = new AncoraOfflineDb();
   }
   return dbInstance;
+}
+
+function posMapKey(userId: string, documentId: string): string {
+  return `${userId}:${documentId}`;
 }
 
 function generateUuid(): string {
@@ -122,8 +221,8 @@ function notifySyncListeners(): void {
   }
 }
 
-async function putLocalHighlight(item: StoredHighlight): Promise<void> {
-  const db = getDb();
+export async function putLocalHighlight(item: StoredHighlight): Promise<void> {
+  const db = getOfflineDb();
   if (db) {
     if (item.deletedAt) {
       await db.highlights.delete(item.id);
@@ -137,8 +236,8 @@ async function putLocalHighlight(item: StoredHighlight): Promise<void> {
   }
 }
 
-async function putLocalNote(item: StoredNote): Promise<void> {
-  const db = getDb();
+export async function putLocalNote(item: StoredNote): Promise<void> {
+  const db = getOfflineDb();
   if (db) {
     if (item.deletedAt) {
       await db.notes.delete(item.id);
@@ -152,8 +251,8 @@ async function putLocalNote(item: StoredNote): Promise<void> {
   }
 }
 
-async function putLocalCard(item: StoredCard): Promise<void> {
-  const db = getDb();
+export async function putLocalCard(item: StoredCard): Promise<void> {
+  const db = getOfflineDb();
   if (db) {
     if (item.deletedAt) {
       await db.cards.delete(item.id);
@@ -167,8 +266,268 @@ async function putLocalCard(item: StoredCard): Promise<void> {
   }
 }
 
+export async function cacheCardsLocally(userId: string, cards: CardItem[]): Promise<void> {
+  for (const card of cards) {
+    await putLocalCard({ ...card, userId });
+  }
+}
+
+/**
+ * Aggiorna la posizione di lettura locale con regola last-write-wins (F-22, F-142).
+ * Se esiste già una posizione locale più recente, non viene sovrascritta da una più vecchia.
+ */
+export async function putLocalReadingPosition(
+  userId: string,
+  pos: ReadingPositionPayload
+): Promise<StoredReadingPosition> {
+  const incomingUpdatedAt = pos.updatedAt ?? new Date().toISOString();
+  const next: StoredReadingPosition = {
+    userId,
+    documentId: pos.documentId,
+    locator: pos.locator,
+    progress: Math.min(1, Math.max(0, Number(pos.progress) || 0)),
+    updatedAt: incomingUpdatedAt,
+  };
+
+  const db = getOfflineDb();
+  if (db) {
+    const existing = await db.readingPositions.get([userId, pos.documentId]);
+    if (existing && existing.updatedAt > next.updatedAt) {
+      return existing;
+    }
+    await db.readingPositions.put(next);
+    // Aggiorna anche la copia snapshot del documento offline se presente
+    const offlineDoc = await db.offlineDocuments.get([userId, pos.documentId]);
+    if (offlineDoc) {
+      await db.offlineDocuments.put({
+        ...offlineDoc,
+        document: {
+          ...offlineDoc.document,
+          progress: next.progress,
+          readingLocator: next.locator ?? offlineDoc.document.readingLocator,
+        },
+      });
+    }
+    return next;
+  }
+
+  const key = posMapKey(userId, pos.documentId);
+  const existing = memoryFallbackPositions.get(key);
+  if (existing && existing.updatedAt > next.updatedAt) {
+    return existing;
+  }
+  memoryFallbackPositions.set(key, next);
+  return next;
+}
+
+export async function loadLocalReadingPosition(
+  userId: string,
+  documentId: string
+): Promise<ReadingPositionPayload | null> {
+  const db = getOfflineDb();
+  const stored = db
+    ? await db.readingPositions.get([userId, documentId])
+    : memoryFallbackPositions.get(posMapKey(userId, documentId));
+  if (!stored) {
+    return null;
+  }
+  return {
+    documentId: stored.documentId,
+    locator: stored.locator,
+    progress: stored.progress,
+    updatedAt: stored.updatedAt,
+  };
+}
+
+export async function loadReadingPositionOfflineFirst(
+  userId: string,
+  documentId: string
+): Promise<ReadingPositionPayload> {
+  const local = await loadLocalReadingPosition(userId, documentId);
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (isOnline) {
+    try {
+      const pending = await getPendingOutboxCount(userId);
+      if (pending > 0) {
+        await syncNow(userId);
+      }
+      const remote = await fetchReadingPosition(documentId);
+      if (remote.locator && remote.updatedAt) {
+        const merged = await putLocalReadingPosition(userId, remote);
+        return {
+          documentId: merged.documentId,
+          locator: merged.locator,
+          progress: merged.progress,
+          updatedAt: merged.updatedAt,
+        };
+      }
+      if (local) {
+        return local;
+      }
+      return remote;
+    } catch {
+      // Fallback locale
+    }
+  }
+  return (
+    local ?? {
+      documentId,
+      locator: null,
+      progress: 0,
+      updatedAt: null,
+    }
+  );
+}
+
+/**
+ * Salva la posizione di lettura offline-first (F-22, F-142):
+ * - Aggiorna subito `readingPositions` in locale.
+ * - Online invia direttamente `PUT /api/v1/documents/:id/position` (evitando un intero ciclo `/sync`
+ *   a ogni cambio pagina e preservando il contratto F-22).
+ * - Offline (o se la richiesta fallisce) deduplica l'outbox mantenendo al massimo 1 operazione
+ *   `position` per `(userId, documentId)` da inviare a `/api/v1/sync` al ritorno online.
+ */
+export async function saveReadingPositionOfflineFirst(params: {
+  userId: string;
+  documentId: string;
+  locator: ReadingLocator;
+  progress: number;
+}): Promise<ReadingPositionPayload> {
+  const nowIso = new Date().toISOString();
+  const clamped = Math.min(1, Math.max(0, Number(params.progress.toFixed(4))));
+
+  const saved = await putLocalReadingPosition(params.userId, {
+    documentId: params.documentId,
+    locator: params.locator,
+    progress: clamped,
+    updatedAt: nowIso,
+  });
+
+  // Rimuove eventuali vecchie operazioni `position` per (userId, documentId) (Invariante 7)
+  const db = getOfflineDb();
+  const clearExistingPositionOutbox = async () => {
+    if (db) {
+      const existingOps = await db.outbox
+        .where('[userId+entity+documentId]')
+        .equals([params.userId, 'position', params.documentId])
+        .toArray();
+      const seqs = existingOps
+        .map((o) => o.seq)
+        .filter((s): s is number => typeof s === 'number');
+      if (seqs.length > 0) {
+        await db.outbox.bulkDelete(seqs);
+      }
+    } else {
+      for (let i = memoryFallbackOutbox.length - 1; i >= 0; i--) {
+        const o = memoryFallbackOutbox[i];
+        if (
+          o &&
+          o.userId === params.userId &&
+          o.entity === 'position' &&
+          o.documentId === params.documentId
+        ) {
+          memoryFallbackOutbox.splice(i, 1);
+        }
+      }
+    }
+  };
+
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (isOnline) {
+    try {
+      const remote = await saveReadingPosition(params.documentId, params.locator, clamped, nowIso);
+      await clearExistingPositionOutbox();
+      const merged = await putLocalReadingPosition(params.userId, remote);
+      return {
+        documentId: merged.documentId,
+        locator: merged.locator,
+        progress: merged.progress,
+        updatedAt: merged.updatedAt,
+      };
+    } catch {
+      // Rete caduta durante il salvataggio: ripiega in coda offline deduplicata
+    }
+  }
+
+  await clearExistingPositionOutbox();
+  await enqueueOutbox({
+    opId: generateUuid(),
+    userId: params.userId,
+    entity: 'position',
+    action: 'upsert',
+    documentId: params.documentId,
+    clientUpdatedAt: nowIso,
+    payload: {
+      locator: params.locator,
+      progress: clamped,
+    },
+  });
+
+  notifySyncListeners();
+  return {
+    documentId: saved.documentId,
+    locator: saved.locator,
+    progress: saved.progress,
+    updatedAt: saved.updatedAt,
+  };
+}
+
+export async function putLocalReaderPrefs(userId: string, prefs: ReaderPrefs): Promise<ReaderPrefs> {
+  const normalized = normalizeReaderPrefs(prefs);
+  const record: StoredReaderPrefs = {
+    userId,
+    prefs: normalized,
+    updatedAt: new Date().toISOString(),
+  };
+  const db = getOfflineDb();
+  if (db) {
+    await db.readerPrefs.put(record);
+  } else {
+    memoryFallbackReaderPrefs.set(userId, record);
+  }
+  return normalized;
+}
+
+export async function loadLocalReaderPrefs(userId: string): Promise<ReaderPrefs | null> {
+  const db = getOfflineDb();
+  const stored = db
+    ? await db.readerPrefs.get(userId)
+    : memoryFallbackReaderPrefs.get(userId);
+  return stored ? normalizeReaderPrefs(stored.prefs) : null;
+}
+
+export async function loadReaderPrefsOfflineFirst(userId: string): Promise<ReaderPrefs> {
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (isOnline) {
+    try {
+      const remote = await fetchReaderPrefs();
+      return await putLocalReaderPrefs(userId, remote);
+    } catch {
+      // Fallback locale
+    }
+  }
+  return (await loadLocalReaderPrefs(userId)) ?? { ...DEFAULT_READER_PREFS };
+}
+
+export async function saveReaderPrefsOfflineFirst(
+  userId: string,
+  prefs: ReaderPrefs
+): Promise<ReaderPrefs> {
+  const savedLocal = await putLocalReaderPrefs(userId, prefs);
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (isOnline) {
+    try {
+      const remote = await saveReaderPrefs(savedLocal);
+      return await putLocalReaderPrefs(userId, remote);
+    } catch {
+      // Mantiene preferenze locali anche se offline
+    }
+  }
+  return savedLocal;
+}
+
 async function enqueueOutbox(op: StoredOutboxItem): Promise<void> {
-  const db = getDb();
+  const db = getOfflineDb();
   if (db) {
     await db.outbox.add(op);
   } else {
@@ -177,7 +536,7 @@ async function enqueueOutbox(op: StoredOutboxItem): Promise<void> {
 }
 
 export async function getPendingOutboxCount(userId: string): Promise<number> {
-  const db = getDb();
+  const db = getOfflineDb();
   if (db) {
     return db.outbox.where('userId').equals(userId).count();
   }
@@ -187,7 +546,9 @@ export async function getPendingOutboxCount(userId: string): Promise<number> {
 let activeFlushPromise: Promise<boolean> | null = null;
 
 /**
- * Invia la coda offline (`POST /api/v1/sync`) e scarica le novità incrementali (`GET /api/v1/sync?since=`).
+ * Invia la coda offline (`POST /api/v1/sync`) e scarica TUTTE le pagine di novità
+ * incrementali (`GET /api/v1/sync?since=&cursor=`) finché `hasMore` è falso (NF-24, NF-25, F-142).
+ * Applica sottolineature, note, posizioni di lettura e flashcard.
  */
 export async function syncNow(userId: string): Promise<boolean> {
   if (!userId) {
@@ -202,7 +563,7 @@ export async function syncNow(userId: string): Promise<boolean> {
 
   activeFlushPromise = (async () => {
     try {
-      const db = getDb();
+      const db = getOfflineDb();
       const pendingOps = db
         ? await db.outbox.where('userId').equals(userId).sortBy('seq')
         : memoryFallbackOutbox.filter((o) => o.userId === userId);
@@ -246,35 +607,79 @@ export async function syncNow(userId: string): Promise<boolean> {
         for (const n of pushRes.notes) {
           await putLocalNote({ ...n, userId });
         }
+        for (const p of pushRes.positions ?? []) {
+          await putLocalReadingPosition(userId, p);
+        }
         for (const c of pushRes.cards ?? []) {
           await putLocalCard({ ...c, userId });
         }
       }
 
-      // Sincronizzazione incrementale leggera (< 1 KB se non ci sono novità, NF-24)
-      const since = db
-        ? (await db.syncMeta.get(userId))?.lastServerTime
+      // Pull paginato con cursore composito (F-142): continua finché hasMore === false
+      const existingMeta = db
+        ? await db.syncMeta.get(userId)
         : memoryFallbackMeta.get(userId);
-      const delta = await pullSyncDeltaApi(since);
+      const since = existingMeta?.lastServerTime || undefined;
+      let cursor = existingMeta?.pendingCursor || undefined;
+      let finalServerTime: string | null = null;
 
-      const deltaCards = delta.cards ?? [];
-      if (delta.highlights.length > 0 || delta.notes.length > 0 || deltaCards.length > 0) {
-        hasChanges = true;
-      }
-      for (const hl of delta.highlights) {
-        await putLocalHighlight({ ...hl, userId });
-      }
-      for (const n of delta.notes) {
-        await putLocalNote({ ...n, userId });
-      }
-      for (const c of deltaCards) {
-        await putLocalCard({ ...c, userId });
+      for (let page = 0; page < MAX_SYNC_PULL_PAGES; page++) {
+        const delta = await pullSyncDeltaApi(since, cursor);
+
+        const deltaCards = delta.cards ?? [];
+        const deltaPositions = delta.positions ?? [];
+        if (
+          delta.highlights.length > 0 ||
+          delta.notes.length > 0 ||
+          deltaPositions.length > 0 ||
+          deltaCards.length > 0
+        ) {
+          hasChanges = true;
+        }
+        for (const hl of delta.highlights) {
+          await putLocalHighlight({ ...hl, userId });
+        }
+        for (const n of delta.notes) {
+          await putLocalNote({ ...n, userId });
+        }
+        for (const p of deltaPositions) {
+          await putLocalReadingPosition(userId, p);
+        }
+        for (const c of deltaCards) {
+          await putLocalCard({ ...c, userId });
+        }
+
+        if (delta.hasMore && delta.nextCursor) {
+          cursor = delta.nextCursor;
+          const partialMeta: StoredSyncMeta = {
+            userId,
+            lastServerTime: existingMeta?.lastServerTime ?? '',
+            pendingCursor: cursor,
+            pendingServerTime: delta.serverTime,
+          };
+          if (db) {
+            await db.syncMeta.put(partialMeta);
+          } else {
+            memoryFallbackMeta.set(userId, partialMeta);
+          }
+        } else {
+          finalServerTime = delta.serverTime;
+          break;
+        }
       }
 
-      if (db) {
-        await db.syncMeta.put({ userId, lastServerTime: delta.serverTime });
-      } else {
-        memoryFallbackMeta.set(userId, delta.serverTime);
+      if (finalServerTime) {
+        const completeMeta: StoredSyncMeta = {
+          userId,
+          lastServerTime: finalServerTime,
+          pendingCursor: null,
+          pendingServerTime: null,
+        };
+        if (db) {
+          await db.syncMeta.put(completeMeta);
+        } else {
+          memoryFallbackMeta.set(userId, completeMeta);
+        }
       }
 
       if (hasChanges) {
@@ -315,7 +720,7 @@ export async function loadHighlightsOfflineFirst(
     }
   }
 
-  const db = getDb();
+  const db = getOfflineDb();
   const local = db
     ? await db.highlights.where('[userId+documentId]').equals([userId, documentId]).toArray()
     : Array.from(memoryFallbackHighlights.values()).filter(
@@ -347,7 +752,7 @@ export async function loadNotesOfflineFirst(
     }
   }
 
-  const db = getDb();
+  const db = getOfflineDb();
   const local = db
     ? await db.notes.where('[userId+documentId]').equals([userId, documentId]).toArray()
     : Array.from(memoryFallbackNotes.values()).filter(
@@ -410,7 +815,7 @@ export async function deleteHighlightOfflineFirst(
   highlightId: string
 ): Promise<void> {
   const nowIso = new Date().toISOString();
-  const db = getDb();
+  const db = getOfflineDb();
   if (db) {
     await db.highlights.delete(highlightId);
   } else {
@@ -469,7 +874,7 @@ export async function saveNoteOfflineFirst(params: {
 
 export async function deleteNoteOfflineFirst(userId: string, noteId: string): Promise<void> {
   const nowIso = new Date().toISOString();
-  const db = getDb();
+  const db = getOfflineDb();
   if (db) {
     await db.notes.delete(noteId);
   } else {
@@ -510,7 +915,7 @@ export async function loadCardsOfflineFirst(
     }
   }
 
-  const db = getDb();
+  const db = getOfflineDb();
   const local = db
     ? await db.cards.where('[userId+documentId]').equals([userId, documentId]).toArray()
     : Array.from(memoryFallbackCards.values()).filter(
@@ -518,6 +923,154 @@ export async function loadCardsOfflineFirst(
       );
 
   return local.sort((a, b) => a.due.localeCompare(b.due));
+}
+
+export async function loadLocalCardsForUser(
+  userId: string,
+  documentId?: string
+): Promise<CardItem[]> {
+  const db = getOfflineDb();
+  const rows = db
+    ? documentId
+      ? await db.cards.where('[userId+documentId]').equals([userId, documentId]).toArray()
+      : await db.cards.where('userId').equals(userId).toArray()
+    : Array.from(memoryFallbackCards.values()).filter(
+        (c) =>
+          c.userId === userId &&
+          !c.deletedAt &&
+          (!documentId || c.documentId === documentId)
+      );
+  return rows.filter((c) => !c.deletedAt).sort((a, b) => a.due.localeCompare(b.due));
+}
+
+/**
+ * Calcola le statistiche di ripasso offline dalle carte in IndexedDB (F-142).
+ */
+export async function buildOfflineReviewStats(
+  userId: string,
+  nowMs = Date.now()
+): Promise<ReviewStatsDto> {
+  const allCards = await loadLocalCardsForUser(userId);
+  const db = getOfflineDb();
+  const offlineDocs = db
+    ? await db.offlineDocuments.where('userId').equals(userId).toArray()
+    : [];
+  const docMetaMap = new Map(offlineDocs.map((d) => [d.documentId, d.document]));
+
+  const nowIso = new Date(nowMs).toISOString();
+  const byDocMap = new Map<
+    string,
+    {
+      documentId: string;
+      title: string;
+      hasCover: boolean;
+      renderKind: string;
+      dueCards: number;
+      totalCards: number;
+    }
+  >();
+  let dueTodayCount = 0;
+
+  for (const card of allCards) {
+    const isDue = !card.due || card.due <= nowIso;
+    if (isDue) {
+      dueTodayCount++;
+    }
+    const existing = byDocMap.get(card.documentId);
+    if (existing) {
+      existing.totalCards += 1;
+      if (isDue) {
+        existing.dueCards += 1;
+      }
+    } else {
+      const meta = docMetaMap.get(card.documentId);
+      const inferredKind =
+        meta?.renderKind ??
+        (card.locator?.kind === 'media'
+          ? 'media'
+          : card.locator?.kind === 'ebook'
+            ? 'ebook'
+            : 'pdf');
+      byDocMap.set(card.documentId, {
+        documentId: card.documentId,
+        title: card.documentTitle || meta?.title || 'Documento',
+        hasCover: Boolean(meta?.hasCover),
+        renderKind: inferredKind,
+        dueCards: isDue ? 1 : 0,
+        totalCards: 1,
+      });
+    }
+  }
+
+  const byDocument = Array.from(byDocMap.values()).sort((a, b) => b.dueCards - a.dueCards);
+  const dueDocumentCount = byDocument.filter((d) => d.dueCards > 0).length;
+
+  return {
+    dueTodayCount,
+    totalCardsCount: allCards.length,
+    estimatedMinutes: dueTodayCount === 0 ? 0 : Math.max(1, Math.ceil(dueTodayCount * 0.4)),
+    dueDocumentCount,
+    reviewedLast30Days: 0,
+    byDocument,
+    last30Days: [],
+  };
+}
+
+/**
+ * Costruisce la coda di ripasso FSRS offline alternando le carte tra documenti (F-53, F-142).
+ * Gli intervalli mostrati offline sono provvisori; al ritorno online il server ricalcola FSRS
+ * con il timestamp reale del ripasso (`ReviewService.applySyncReview`).
+ */
+export async function buildOfflineReviewQueue(
+  userId: string,
+  documentId?: string,
+  limit = 100,
+  nowMs = Date.now()
+): Promise<ReviewQueueDto> {
+  const cards = await loadLocalCardsForUser(userId, documentId);
+  const nowIso = new Date(nowMs).toISOString();
+  const dueCards = cards.filter((c) => !c.due || c.due <= nowIso);
+
+  // Interleaving per documento come sul backend
+  const buckets = new Map<string, CardItem[]>();
+  for (const c of dueCards) {
+    const arr = buckets.get(c.documentId) ?? [];
+    arr.push(c);
+    buckets.set(c.documentId, arr);
+  }
+  const interleaved: CardItem[] = [];
+  const queues = Array.from(buckets.values());
+  let idx = 0;
+  while (interleaved.length < limit) {
+    let added = false;
+    for (const q of queues) {
+      if (idx < q.length && interleaved.length < limit) {
+        interleaved.push(q[idx]!);
+        added = true;
+      }
+    }
+    if (!added) {
+      break;
+    }
+    idx++;
+  }
+
+  const items: ReviewQueueItem[] = interleaved.map((card) => ({
+    card,
+    intervals: {
+      againSeconds: 60,
+      hardSeconds: 360,
+      goodSeconds: card.reps > 0 ? Math.max(86400, Math.round((card.scheduledDays || 1) * 86400 * 1.5)) : 86400,
+      easySeconds: card.reps > 0 ? Math.max(345600, Math.round((card.scheduledDays || 1) * 86400 * 2.5)) : 345600,
+    },
+  }));
+
+  return {
+    dueTotal: dueCards.length,
+    estimatedMinutes: dueCards.length === 0 ? 0 : Math.max(1, Math.ceil(dueCards.length * 0.4)),
+    documentCount: buckets.size,
+    items,
+  };
 }
 
 export async function saveCardOfflineFirst(params: {
@@ -588,7 +1141,7 @@ export async function saveCardOfflineFirst(params: {
 
 export async function deleteCardOfflineFirst(userId: string, cardId: string): Promise<void> {
   const nowIso = new Date().toISOString();
-  const db = getDb();
+  const db = getOfflineDb();
   if (db) {
     await db.cards.delete(cardId);
   } else {
@@ -712,13 +1265,52 @@ export function startOfflineAutoSync(userId: string | null): () => void {
   return cleanupOnlineListener;
 }
 
+/**
+ * Cancella tutti i dati di sincronizzazione per uno specifico utente (usato solo su F-04 Elimina account).
+ */
+export async function purgeUserSyncData(userId: string): Promise<void> {
+  for (const [k, v] of memoryFallbackHighlights.entries()) {
+    if (v.userId === userId) memoryFallbackHighlights.delete(k);
+  }
+  for (const [k, v] of memoryFallbackNotes.entries()) {
+    if (v.userId === userId) memoryFallbackNotes.delete(k);
+  }
+  for (const [k, v] of memoryFallbackCards.entries()) {
+    if (v.userId === userId) memoryFallbackCards.delete(k);
+  }
+  for (let i = memoryFallbackOutbox.length - 1; i >= 0; i--) {
+    if (memoryFallbackOutbox[i]?.userId === userId) memoryFallbackOutbox.splice(i, 1);
+  }
+  memoryFallbackMeta.delete(userId);
+  memoryFallbackReaderPrefs.delete(userId);
+  for (const [k, v] of memoryFallbackPositions.entries()) {
+    if (v.userId === userId) memoryFallbackPositions.delete(k);
+  }
+
+  const db = getOfflineDb();
+  if (db) {
+    await Promise.all([
+      db.highlights.where('userId').equals(userId).delete(),
+      db.notes.where('userId').equals(userId).delete(),
+      db.cards.where('userId').equals(userId).delete(),
+      db.outbox.where('userId').equals(userId).delete(),
+      db.syncMeta.delete(userId),
+      db.readerPrefs.delete(userId),
+      db.readingPositions.where('userId').equals(userId).delete(),
+    ]);
+  }
+  notifySyncListeners();
+}
+
 export async function clearAllOfflineCachesForTest(): Promise<void> {
   memoryFallbackHighlights.clear();
   memoryFallbackNotes.clear();
   memoryFallbackCards.clear();
   memoryFallbackOutbox.length = 0;
   memoryFallbackMeta.clear();
-  const db = getDb();
+  memoryFallbackReaderPrefs.clear();
+  memoryFallbackPositions.clear();
+  const db = getOfflineDb();
   if (db) {
     await Promise.all([
       db.highlights.clear(),
@@ -726,6 +1318,11 @@ export async function clearAllOfflineCachesForTest(): Promise<void> {
       db.cards.clear(),
       db.outbox.clear(),
       db.syncMeta.clear(),
+      db.readerPrefs.clear(),
+      db.readingPositions.clear(),
+      db.offlineDocuments.clear(),
+      db.offlineBlobChunks.clear(),
+      db.offlineTranscripts.clear(),
     ]);
   }
 }

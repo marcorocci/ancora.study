@@ -238,6 +238,7 @@ interface StudioWorkspacePanelProps {
   onDeleteHighlight: (highlightId: string) => void;
   onClose: () => void;
   hideCloseButton?: boolean;
+  isOffline?: boolean;
 }
 
 /**
@@ -293,6 +294,7 @@ export function StudioWorkspacePanel({
   onDeleteHighlight,
   onClose,
   hideCloseButton = false,
+  isOffline = false,
 }: StudioWorkspacePanelProps) {
   const { t, locale } = useI18n();
   const modalRangeFromId = useId();
@@ -1470,8 +1472,9 @@ export function StudioWorkspacePanel({
     rangeMode === 'page' &&
     rangeWordCount === 0 &&
     (extractingRange || totalUnits === 0);
-  const gridButtonsDisabled = !hasAnyKey || isInitialBootPending;
+  const gridButtonsDisabled = isOffline || !hasAnyKey || isInitialBootPending;
   const confirmGenerateDisabled =
+    isOffline ||
     !hasAnyKey ||
     Boolean(activeGuardrailError) ||
     (!isProjectStudioScope && (extractingRange || rangeWordCount === 0));
@@ -1611,8 +1614,19 @@ export function StudioWorkspacePanel({
             : 'hidden'
         }
       >
+        {/* Stato offline: AI e Studio AI richiedono connessione (F-142) */}
+        {isOffline && activeTab === 'ai' && (
+          <div
+            role="status"
+            data-testid="studio-offline-banner"
+            className="p-3 rounded-lg bg-surface-muted border border-border text-xs text-text-muted leading-relaxed shrink-0"
+          >
+            {t('offline.aiRequiresOnline')}
+          </div>
+        )}
+
         {/* Stato senza chiave BYOK visibile subito anche in Studio (F-48) */}
-        {!hasAnyKey && activeTab === 'ai' && (
+        {!isOffline && !hasAnyKey && activeTab === 'ai' && (
           <div
             data-testid="ai-no-key-banner"
             className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
@@ -1981,6 +1995,7 @@ export function StudioWorkspacePanel({
           hideHeader
           compactStudioMode
           isTabActive={activeTab === 'tutor'}
+          isOffline={isOffline}
         />
       </div>
 

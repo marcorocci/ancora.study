@@ -10,7 +10,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import study.ancora.common.error.ApiProblemException;
@@ -37,6 +40,7 @@ public class MediaTranscriptService {
     private final JdbcTemplate jdbcTemplate;
     private final LanguageAndSearchConfigResolver languageResolver;
     private final DocumentChunkService documentChunkService;
+    private final S3Client s3Client;
     private final S3Presigner s3Presigner;
     private final StorageProperties storageProperties;
     private final LibraryProperties libraryProperties;
@@ -47,6 +51,7 @@ public class MediaTranscriptService {
             JdbcTemplate jdbcTemplate,
             LanguageAndSearchConfigResolver languageResolver,
             DocumentChunkService documentChunkService,
+            S3Client s3Client,
             S3Presigner s3Presigner,
             StorageProperties storageProperties,
             LibraryProperties libraryProperties,
@@ -56,6 +61,7 @@ public class MediaTranscriptService {
         this.jdbcTemplate = jdbcTemplate;
         this.languageResolver = languageResolver;
         this.documentChunkService = documentChunkService;
+        this.s3Client = s3Client;
         this.s3Presigner = s3Presigner;
         this.storageProperties = storageProperties;
         this.libraryProperties = libraryProperties;
@@ -236,6 +242,16 @@ public class MediaTranscriptService {
             UUID documentId,
             String rawVariant
     ) {
+        return resolveSignedMediaVariant(userId, documentId, rawVariant, true);
+    }
+
+    @Transactional
+    public MediaDtos.SignedMediaVariantResponse resolveSignedMediaVariant(
+            UUID userId,
+            UUID documentId,
+            String rawVariant,
+            boolean recordOpen
+    ) {
         DocumentEntity doc = requireOwnedMediaDocument(userId, documentId);
         if ("youtube".equalsIgnoreCase(doc.getMediaSource())) {
             throw new ApiProblemException(
@@ -311,8 +327,27 @@ public class MediaTranscriptService {
         }
 
         Instant now = Instant.now(clock);
-        doc.setLastOpenedAt(now);
-        documentRepository.save(doc);
+        if (recordOpen) {
+            doc.setLastOpenedAt(now);
+            documentRepository.save(doc);
+        }
+
+        Long exactBytes = null;
+        String etag = null;
+        try {
+            HeadObjectResponse head = s3Client.headObject(HeadObjectRequest.builder()
+                    .bucket(storageProperties.bucket())
+                    .key(targetKey)
+                    .build());
+            if (head.contentLength() != null && head.contentLength() > 0) {
+                exactBytes = head.contentLength();
+            }
+            if (head.eTag() != null && !head.eTag().isBlank()) {
+                etag = head.eTag().trim();
+            }
+        } catch (Exception ignored) {
+            // Best-effort: se HeadObject non risponde restituiamo comunque l'URL firmato
+        }
 
         String signedUrl = s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
                         .signatureDuration(libraryProperties.signedUrlTtl())
@@ -330,7 +365,9 @@ public class MediaTranscriptService {
                 resolvedVariant,
                 contentType,
                 doc.getDurationMs(),
-                now.plus(libraryProperties.signedUrlTtl())
+                now.plus(libraryProperties.signedUrlTtl()),
+                exactBytes,
+                etag
         );
     }
 

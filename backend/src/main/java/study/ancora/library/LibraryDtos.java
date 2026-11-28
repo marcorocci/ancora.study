@@ -59,6 +59,7 @@ public final class LibraryDtos {
             boolean hasLowVideo,
             String transcriptStatus,
             String transcriptSource,
+            Instant transcriptUpdatedAt,
             String ocrStatus,
             String ocrLanguage,
             int ocrPagesMissingText,
@@ -70,7 +71,7 @@ public final class LibraryDtos {
             Instant createdAt
     ) {
         public static DocumentResponse fromEntity(DocumentEntity doc, List<TagSummary> tags) {
-            return fromEntity(doc, tags, 0.0, null, 0L, 0L, 0L);
+            return fromEntity(doc, tags, 0.0, null, 0L, 0L, 0L, null);
         }
 
         public static DocumentResponse fromEntity(
@@ -79,7 +80,7 @@ public final class LibraryDtos {
                 double progress,
                 Map<String, Object> readingLocator
         ) {
-            return fromEntity(doc, tags, progress, readingLocator, 0L, 0L, 0L);
+            return fromEntity(doc, tags, progress, readingLocator, 0L, 0L, 0L, null);
         }
 
         public static DocumentResponse fromEntity(
@@ -90,7 +91,7 @@ public final class LibraryDtos {
                 long highlightCount,
                 long noteCount
         ) {
-            return fromEntity(doc, tags, progress, readingLocator, highlightCount, noteCount, 0L);
+            return fromEntity(doc, tags, progress, readingLocator, highlightCount, noteCount, 0L, null);
         }
 
         public static DocumentResponse fromEntity(
@@ -101,6 +102,19 @@ public final class LibraryDtos {
                 long highlightCount,
                 long noteCount,
                 long cardCount
+        ) {
+            return fromEntity(doc, tags, progress, readingLocator, highlightCount, noteCount, cardCount, null);
+        }
+
+        public static DocumentResponse fromEntity(
+                DocumentEntity doc,
+                List<TagSummary> tags,
+                double progress,
+                Map<String, Object> readingLocator,
+                long highlightCount,
+                long noteCount,
+                long cardCount,
+                Instant transcriptUpdatedAt
         ) {
             String category = SupportedFormat.fromExtension("x." + doc.getOriginalFormat())
                     .map(SupportedFormat::category)
@@ -132,6 +146,7 @@ public final class LibraryDtos {
                     doc.getVideoLowKey() != null && !doc.getVideoLowKey().isBlank(),
                     doc.getTranscriptStatus(),
                     doc.getTranscriptSource(),
+                    transcriptUpdatedAt,
                     doc.getOcrStatus() != null ? doc.getOcrStatus() : "none",
                     doc.getOcrLanguage(),
                     Math.max(0, doc.getOcrPagesMissingText()),
@@ -185,8 +200,18 @@ public final class LibraryDtos {
             String renderKind,
             String originalFormat,
             long sizeBytes,
-            Instant expiresAt
+            Instant expiresAt,
+            String etag
     ) {
+        public SignedContentUrlResponse(
+                String url,
+                String renderKind,
+                String originalFormat,
+                long sizeBytes,
+                Instant expiresAt
+        ) {
+            this(url, renderKind, originalFormat, sizeBytes, expiresAt, null);
+        }
     }
 
     public record RequestOcrRequest(

@@ -6,7 +6,12 @@ import { useAuth } from '../auth/AuthProvider';
 import { Button } from '../components/ui/Button';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
-import { submitReviewOfflineFirst } from '../lib/offlineSync';
+import { isOfflineNow } from '../lib/offlineSession';
+import {
+  buildOfflineReviewQueue,
+  cacheCardsLocally,
+  submitReviewOfflineFirst,
+} from '../lib/offlineSync';
 import {
   buildCardReaderHref,
   fetchReviewQueueApi,
@@ -23,7 +28,7 @@ import {
 export function ReviewSessionPage() {
   const [searchParams] = useSearchParams();
   const { t, locale } = useI18n();
-  const { user } = useAuth();
+  const { user, isOfflineSession } = useAuth();
   const queryClient = useQueryClient();
 
   const documentFilter = searchParams.get('document') ?? undefined;
@@ -36,11 +41,44 @@ export function ReviewSessionPage() {
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [offlineMode, setOfflineMode] = useState(false);
+  const [offlineDocIds, setOfflineDocIds] = useState<Set<string>>(new Set());
   const cardShownAtRef = useRef<number>(Date.now());
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
     setError(false);
+
+    const loadOfflineFallback = async () => {
+      if (!user?.id) {
+        setError(true);
+        return;
+      }
+      const [localQueue, offlineStore] = await Promise.all([
+        buildOfflineReviewQueue(user.id, documentFilter, 100),
+        import('../lib/offlineContentStore').then((m) => m.listOfflineDocuments(user.id)).catch(() => []),
+      ]);
+      setOfflineDocIds(
+        new Set(offlineStore.filter((d) => d.status === 'ready').map((d) => d.documentId))
+      );
+      setOfflineMode(true);
+      setQueue(localQueue.items);
+      setCurrentIndex(0);
+      setRevealed(false);
+      cardShownAtRef.current = Date.now();
+    };
+
+    if (isOfflineNow() || isOfflineSession) {
+      try {
+        await loadOfflineFallback();
+      } catch {
+        setError(true);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     try {
       const res = await fetchReviewQueueApi({
         documentId: documentFilter,
@@ -48,16 +86,27 @@ export function ReviewSessionPage() {
         projectId: projectFilter,
         limit: 100,
       });
+      if (user?.id && res.items.length > 0) {
+        void cacheCardsLocally(
+          user.id,
+          res.items.map((item) => item.card)
+        );
+      }
+      setOfflineMode(false);
       setQueue(res.items);
       setCurrentIndex(0);
       setRevealed(false);
       cardShownAtRef.current = Date.now();
     } catch {
-      setError(true);
+      try {
+        await loadOfflineFallback();
+      } catch {
+        setError(true);
+      }
     } finally {
       setLoading(false);
     }
-  }, [documentFilter, projectFilter, tagFilter]);
+  }, [documentFilter, isOfflineSession, projectFilter, tagFilter, user?.id]);
 
   useEffect(() => {
     void loadQueue();
@@ -272,19 +321,21 @@ export function ReviewSessionPage() {
                 </blockquote>
               )}
 
-              <Link
-                to={buildCardReaderHref(card)}
-                data-testid="review-open-in-book"
-                onClick={(e) => e.stopPropagation()}
-                className="self-start min-h-touch inline-flex items-center gap-1.5 text-ink text-base-sm font-semibold no-underline hover:underline"
-              >
-                <BookOpen size={16} strokeWidth={2} aria-hidden="true" />
-                <span>
-                  {card.locator?.kind === 'media'
-                    ? t('review.openInVideo')
-                    : t('review.openInBook')}
-                </span>
-              </Link>
+              {(!offlineMode || offlineDocIds.has(card.documentId)) && (
+                <Link
+                  to={buildCardReaderHref(card)}
+                  data-testid="review-open-in-book"
+                  onClick={(e) => e.stopPropagation()}
+                  className="self-start min-h-touch inline-flex items-center gap-1.5 text-ink text-base-sm font-semibold no-underline hover:underline"
+                >
+                  <BookOpen size={16} strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    {card.locator?.kind === 'media'
+                      ? t('review.openInVideo')
+                      : t('review.openInBook')}
+                  </span>
+                </Link>
+              )}
             </div>
           )}
         </article>

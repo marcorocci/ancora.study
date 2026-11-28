@@ -31,6 +31,7 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
@@ -256,10 +257,16 @@ public class LibraryService {
         List<RowWithPosition> pageRows = hasMore ? fetched.subList(0, effectiveLimit) : fetched;
 
         List<UUID> docIds = pageRows.stream().map(r -> r.doc().getId()).toList();
+        List<UUID> mediaReadyTranscriptIds = pageRows.stream()
+                .map(RowWithPosition::doc)
+                .filter(d -> "media".equals(d.getRenderKind()) && "ready".equals(d.getTranscriptStatus()))
+                .map(DocumentEntity::getId)
+                .toList();
         Map<UUID, List<LibraryDtos.TagSummary>> tagsByDoc = loadTagsForDocuments(userId, docIds);
         Map<UUID, Long> highlightsByDoc = loadActiveCountsByDocument(userId, docIds, "highlights");
         Map<UUID, Long> notesByDoc = loadActiveCountsByDocument(userId, docIds, "notes");
         Map<UUID, Long> cardsByDoc = loadActiveCountsByDocument(userId, docIds, "cards");
+        Map<UUID, Instant> transcriptUpdatedByDoc = loadTranscriptUpdatedAtByDocument(userId, mediaReadyTranscriptIds);
 
         List<LibraryDtos.DocumentResponse> items = pageRows.stream()
                 .map(r -> LibraryDtos.DocumentResponse.fromEntity(
@@ -269,7 +276,8 @@ public class LibraryService {
                         r.locator(),
                         highlightsByDoc.getOrDefault(r.doc().getId(), 0L),
                         notesByDoc.getOrDefault(r.doc().getId(), 0L),
-                        cardsByDoc.getOrDefault(r.doc().getId(), 0L)
+                        cardsByDoc.getOrDefault(r.doc().getId(), 0L),
+                        transcriptUpdatedByDoc.get(r.doc().getId())
                 ))
                 .toList();
 
@@ -517,6 +525,11 @@ public class LibraryService {
 
     @Transactional
     public String presignContentUrl(UUID userId, UUID documentId, boolean original) {
+        return presignContentUrl(userId, documentId, original, true);
+    }
+
+    @Transactional
+    public String presignContentUrl(UUID userId, UUID documentId, boolean original, boolean recordOpen) {
         DocumentEntity doc = requireUserDocument(userId, documentId);
 
         if (!original && !"ready".equals(doc.getStatus())) {
@@ -541,8 +554,10 @@ public class LibraryService {
             );
         }
 
-        doc.setLastOpenedAt(Instant.now(clock));
-        documentRepository.save(doc);
+        if (recordOpen) {
+            doc.setLastOpenedAt(Instant.now(clock));
+            documentRepository.save(doc);
+        }
 
         GetObjectRequest getReq = GetObjectRequest.builder()
                 .bucket(storageProperties.bucket())
@@ -563,22 +578,36 @@ public class LibraryService {
             UUID documentId,
             boolean original
     ) {
+        return buildSignedContentUrlResponse(userId, documentId, original, true);
+    }
+
+    @Transactional
+    public LibraryDtos.SignedContentUrlResponse buildSignedContentUrlResponse(
+            UUID userId,
+            UUID documentId,
+            boolean original,
+            boolean recordOpen
+    ) {
         DocumentEntity doc = requireUserDocument(userId, documentId);
-        String signedUrl = presignContentUrl(userId, documentId, original);
+        String signedUrl = presignContentUrl(userId, documentId, original, recordOpen);
         String targetKey = original
                 ? doc.getOriginalKey()
                 : (doc.getRenderKey() != null && !doc.getRenderKey().isBlank() ? doc.getRenderKey() : doc.getOriginalKey());
 
         long exactBytes = doc.getSizeBytes();
+        String etag = null;
         if (targetKey != null && !targetKey.isBlank()) {
             try {
-                Long headLen = s3Client.headObject(HeadObjectRequest.builder()
-                                .bucket(storageProperties.bucket())
-                                .key(targetKey)
-                                .build())
-                        .contentLength();
+                HeadObjectResponse head = s3Client.headObject(HeadObjectRequest.builder()
+                        .bucket(storageProperties.bucket())
+                        .key(targetKey)
+                        .build());
+                Long headLen = head.contentLength();
                 if (headLen != null && headLen > 0) {
                     exactBytes = headLen;
+                }
+                if (head.eTag() != null && !head.eTag().isBlank()) {
+                    etag = head.eTag().trim();
                 }
             } catch (Exception ignored) {
                 // Fallback su sizeBytes salvato sul documento se HeadObject non è disponibile
@@ -591,7 +620,8 @@ public class LibraryService {
                 doc.getRenderKind(),
                 doc.getOriginalFormat(),
                 exactBytes,
-                expiresAt
+                expiresAt,
+                etag
         );
     }
 
@@ -633,6 +663,9 @@ public class LibraryService {
                 .getOrDefault(doc.getId(), 0L);
         long cardCount = loadActiveCountsByDocument(userId, single, "cards")
                 .getOrDefault(doc.getId(), 0L);
+        Instant transcriptUpdatedAt = ("media".equals(doc.getRenderKind()) && "ready".equals(doc.getTranscriptStatus()))
+                ? loadTranscriptUpdatedAtByDocument(userId, single).get(doc.getId())
+                : null;
         LibraryDtos.ReadingPositionResponse pos = queryReadingPosition(userId, doc.getId());
         return LibraryDtos.DocumentResponse.fromEntity(
                 doc,
@@ -641,8 +674,33 @@ public class LibraryService {
                 pos.locator(),
                 highlightCount,
                 noteCount,
-                cardCount
+                cardCount,
+                transcriptUpdatedAt
         );
+    }
+
+    private Map<UUID, Instant> loadTranscriptUpdatedAtByDocument(UUID userId, List<UUID> documentIds) {
+        if (documentIds.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(documentIds.size(), "?"));
+        List<Object> args = new ArrayList<>();
+        args.add(userId);
+        args.addAll(documentIds);
+
+        Map<UUID, Instant> updatedByDoc = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT document_id, MAX(created_at) AS max_created_at FROM transcript_segments"
+                        + " WHERE user_id = ? AND document_id IN (" + placeholders + ") GROUP BY document_id",
+                rs -> {
+                    Timestamp ts = rs.getTimestamp("max_created_at");
+                    if (ts != null) {
+                        updatedByDoc.put(rs.getObject("document_id", UUID.class), ts.toInstant());
+                    }
+                },
+                args.toArray()
+        );
+        return updatedByDoc;
     }
 
     private Map<UUID, Long> loadActiveCountsByDocument(UUID userId, List<UUID> documentIds, String table) {
