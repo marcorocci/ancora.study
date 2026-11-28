@@ -1,16 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Bell, Download } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { useAuth } from '../auth/AuthProvider';
 import { Button } from '../components/ui/Button';
 import { ErrorState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
 import { apiFetch } from '../lib/api';
 import { fetchTags, TAGS_QUERY_KEY } from '../lib/libraryApi';
+import { isOfflineNow } from '../lib/offlineSession';
 import { fetchProjectsApi, PROJECTS_QUERY_KEY } from '../lib/projectsApi';
 import {
   buildAnkiExportUrl,
   fetchReviewStatsApi,
+  type ReviewStatsDto,
   STUDY_STATS_QUERY_KEY,
 } from '../lib/studyApi';
 
@@ -48,8 +51,23 @@ function formatStartDateLabel(isoDate: string | undefined, locale: 'it' | 'en'):
  */
 export function StudyPage() {
   const { t, locale } = useI18n();
+  const { user, isOfflineSession } = useAuth();
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [networkOffline, setNetworkOffline] = useState<boolean>(() => isOfflineNow());
+  const isOffline = networkOffline || isOfflineSession;
+  const [offlineStats, setOfflineStats] = useState<ReviewStatsDto | null>(null);
+
+  useEffect(() => {
+    const onOnline = () => setNetworkOffline(false);
+    const onOffline = () => setNetworkOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   const statsQuery = useQuery({
     queryKey: [
@@ -58,24 +76,49 @@ export function StudyPage() {
       selectedProjectId ?? 'all-projects',
     ],
     queryFn: () => fetchReviewStatsApi(selectedTagId, selectedProjectId),
+    enabled: !isOffline,
   });
 
   const tagsQuery = useQuery({
     queryKey: TAGS_QUERY_KEY,
     queryFn: fetchTags,
+    enabled: !isOffline,
   });
 
   const projectsQuery = useQuery({
     queryKey: PROJECTS_QUERY_KEY,
     queryFn: fetchProjectsApi,
+    enabled: !isOffline,
   });
 
   const settingsQuery = useQuery({
     queryKey: ['study-reminder-settings'],
     queryFn: () => apiFetch<ReminderSettingsSummary>('/api/v1/settings'),
+    enabled: !isOffline,
   });
 
-  if (statsQuery.isError) {
+  // Fallback offline su carte memorizzate in IndexedDB (F-142, caricamento lazy di Dexie per NF-20)
+  useEffect(() => {
+    if (!user?.id || (!isOffline && !statsQuery.isError)) {
+      return;
+    }
+    let cancelled = false;
+    void import('../lib/offlineSync')
+      .then((mod) => mod.buildOfflineReviewStats(user.id))
+      .then((localStats) => {
+        if (!cancelled) {
+          setOfflineStats(localStats);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOffline, statsQuery.isError, user?.id]);
+
+  const usingOfflineStats = isOffline || (statsQuery.isError && offlineStats !== null);
+
+  if (statsQuery.isError && !usingOfflineStats) {
     return (
       <main className="px-5 pt-5 pb-6 sidebar:px-10 sidebar:py-8 flex flex-col gap-5 max-w-[760px]">
         <header>
@@ -88,7 +131,7 @@ export function StudyPage() {
     );
   }
 
-  const stats = statsQuery.data ?? {
+  const stats = (usingOfflineStats ? offlineStats : statsQuery.data) ?? {
     dueTodayCount: 0,
     totalCardsCount: 0,
     estimatedMinutes: 0,
@@ -155,6 +198,16 @@ export function StudyPage() {
           {t('study.title')}
         </h1>
       </header>
+
+      {usingOfflineStats && (
+        <div
+          role="status"
+          data-testid="study-offline-banner"
+          className="px-3.5 py-2.5 rounded-lg bg-surface-muted border border-border text-sm text-text"
+        >
+          {t('offline.studyOfflineBanner')}
+        </div>
+      )}
 
       {/* Hero Ripasso di oggi (Studio.dc.html righe 27-35) */}
       <section

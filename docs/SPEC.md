@@ -218,6 +218,30 @@ Ogni requisito ha un ID e un criterio di accettazione verificabile. I valori num
 | F-93 | Richieste di rimozione: registrazione, contenuto nascosto all'utente, notifica all'utente, decisione finale | Ogni passaggio resta tracciato con data |
 | F-94 | Cruscotto con le metriche della beta, solo dati aggregati | Nessun contenuto degli utenti visibile |
 
+### OCR dei PDF scansionati ed esportazione Anki (Fase 12, dopo l'MVP)
+
+Dettagli tecnici in `docs/adr/0004-ocr-pdf-scansionati-e-export-anki.md`.
+
+| ID | Requisito | Criterio di accettazione |
+| --- | --- | --- |
+| F-120 | Rilevamento automatico dei PDF scansionati (pagine immagine prive di livello testuale, escludendo pagine bianche) senza ritardare l'apertura immediata del file | Un PDF scansionato raggiunge subito stato `ready` con conteggio delle pagine senza testo; pagine bianche non generano falsi positivi |
+| F-121 | Riconoscimento ottico del testo (OCR) nel worker (`ocrmypdf` + Tesseract, lingue selezionabili, concorrenza limitata `NF-45`), automatico fino a 80 pagine o avviabile su richiesta (`POST /documents/{id}/ocr`) | L'OCR gira in coda a bassa priorità senza degradare lo stato del documento in caso di errore; al termine rigenera `render.pdf` linearizzato (`NF-21`), incrementa `render_version` e aggiorna indice full-text e `document_chunks` |
+| F-122 | Controllo OCR nell'interfaccia (Dettaglio e Lettore): stato avanzamento, scelta lingua, avvio o riesecuzione forzata | L'utente vede stato e lingua dell'OCR, può avviarlo manualmente e al termine il testo del PDF diventa selezionabile e ricercabile |
+| F-123 | Esportazione delle flashcard in formato nativo Anki `.apkg` (`GET /cards/export?format=apkg`) per libro, tag, Progetto o intera libreria | Il pacchetto contiene modelli Basic e Cloze compatibili tema chiaro/scuro, mazzi gerarchici, citazioni fonte, matematica `\(...\)` / `\[...\]` e GUID stabili senza dipendenze JS nel frontend (`NF-20`) |
+| F-124 | Esportazione alternativa `.tsv` per Anki 2.1.54+ (`GET /cards/export?format=tsv`) con direttive native di separatore, tipo nota, mazzo e tag | Il file TSV si importa direttamente in Anki Desktop / AnkiDroid con tag e citazioni intatti |
+
+### Offline completo dei contenuti (Fase 14A, dopo l'MVP)
+
+Dettagli tecnici in `docs/fase-14a.md` e `docs/adr/0006-offline-completo-contenuti.md`.
+
+| ID | Requisito | Criterio di accettazione |
+| --- | --- | --- |
+| F-140 | Download esplicito sul dispositivo («Rendi disponibile offline» / «Rimuovi dal dispositivo») per PDF, ebook e audio/video caricati e pronti; mai per YouTube (`F-70`). Per i video: di default audio Opus + trascrizione, con opzione «Scarica anche video 480p» se pronta. Avanzamento, annullamento e controllo spazio | Il contenuto scaricato mostra stato «Offline» in Libreria e Dettaglio; l'annullamento libera subito lo spazio; con spazio insufficiente compare un messaggio chiaro senza corrompere altri download; un file cambiato sul server durante il download non viene mai salvato come pronto |
+| F-141 | Avvio a freddo e apertura senza rete: sessione offline valida 30 giorni dall'ultimo accesso riuscito (`F-02`), codice dei lettori rimesso in cache anche dopo un aggiornamento dell'app, Libreria con filtro «Offline», lettura PDF/ebook a blocchi dal file locale e riproduzione media locale con trascrizione e capitoli | Con rete spenta e ricaricamento completo l'utente apre Libreria, un PDF, un EPUB e un audio scaricati senza errori; con rete lenta o server irraggiungibile l'app entra in modalità offline entro 8 s |
+| F-142 | Continuità di studio offline: posizione di lettura (`F-22`), sottolineature, note, flashcard e ripasso FSRS su tutte le carte dell'utente, sincronizzati tramite `/api/v1/sync` al ritorno online; avviso chiaro per AI, Tutor, Traduci, YouTube e Progetti | Le modifiche offline compaiono subito e arrivano al server al ritorno online; il mazzo offline include tutte le carte anche oltre 200; posizioni aggiornate su altri dispositivi vengono applicate |
+| F-143 | Integrità e gestione dello spazio sul dispositivo: nuova versione sul server (OCR o nuova trascrizione) segnalata con «Aggiorna»; copia locale rimossa all'eliminazione del contenuto (`F-15`) o dell'account (`F-04`); sezione in Profilo con elenco, spazio usato, rimozione singola o totale e stato coda sincronizzazione | Dopo OCR o nuova trascrizione la copia locale è segnalata come aggiornabile; eliminando un contenuto la copia sparisce; dal Profilo si libera spazio anche offline |
+| F-144 | Separazione per utente e trasparenza: dati e file locali separati per `user_id` (`NF-03`); logout e `401/403` chiudono subito la sessione offline conservando la coda modifiche non ancora inviata; i file scaricati restano non cifrati sul dispositivo fino a rimozione o eliminazione account e lo dichiara l'informativa | Un secondo utente sullo stesso browser non vede i contenuti del primo nell'app; dopo il logout l'avvio offline porta a `/login`; l'informativa chiarisce la conservazione locale dei file scaricati |
+
 ### Piano Pro (Fase 15, dopo l'MVP)
 
 Dettagli tecnici in `docs/pro.md` e `docs/adr/0005-piano-pro-paddle-e-portafoglio-ai.md`.
@@ -682,8 +706,8 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 1. Piano Pro con AI inclusa e limiti mensili, pagamenti tramite Merchant of Record — fatto nella Fase 15 (F-150–F-157)
 2. Chat su un libro o più libri tramite tag (pgvector + ricerca full-text, citazioni cliccabili)
 3. Domande guida prima del capitolo e richiamo attivo dopo il capitolo
-4. Offline completo (libri scaricati sul dispositivo) ed esportazione verso Anki
-5. OCR per i PDF scansionati, sintesi vocale, app negli store con Capacitor; trascrizione automatica dei video YouTube pubblici tramite servizio esterno, se gli utenti la chiedono
+4. Offline completo (libri e media caricati scaricati sul dispositivo, ripasso FSRS offline) — fatto nella Fase 14A (F-140–F-144); esportazione verso Anki — fatto nella Fase 12 (F-123–F-124)
+5. OCR per i PDF scansionati — fatto nella Fase 12 (F-120–F-122); sintesi vocale (Fase 14B), app negli store con Capacitor; trascrizione automatica dei video YouTube pubblici tramite servizio esterno, se gli utenti la chiedono
 
 ## Rischi e mitigazioni
 

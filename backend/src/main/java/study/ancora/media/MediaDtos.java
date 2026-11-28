@@ -119,7 +119,19 @@ public final class MediaDtos {
             String resolvedVariant,
             String contentType,
             Long durationMs,
-            Instant expiresAt
+            Instant expiresAt,
+            Long sizeBytes,
+            String etag
     ) {
+        public SignedMediaVariantResponse(
+                String url,
+                String requestedVariant,
+                String resolvedVariant,
+                String contentType,
+                Long durationMs,
+                Instant expiresAt
+        ) {
+            this(url, requestedVariant, resolvedVariant, contentType, durationMs, expiresAt, null, null);
+        }
     }
 }

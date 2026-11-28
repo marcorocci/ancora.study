@@ -261,37 +261,64 @@ public class CardService {
             boolean includeDeleted,
             int limitPlusOne
     ) {
-        String sql = includeDeleted
-                ? """
-                  SELECT c.id, c.document_id, d.title AS document_title, c.highlight_id,
-                         c.type, c.front, c.back,
-                         COALESCE(c.origin_quote, h.quote) AS effective_quote,
-                         c.locator::text AS locator_json,
-                         c.due, c.stability, c.difficulty, c.step,
-                         c.elapsed_days, c.scheduled_days, c.reps, c.lapses, c.state, c.last_review,
-                         c.created_at, c.updated_at, c.deleted_at
-                  FROM cards c
-                  JOIN documents d ON d.id = c.document_id AND d.user_id = c.user_id
-                  LEFT JOIN highlights h ON h.id = c.highlight_id AND h.user_id = c.user_id
-                  WHERE c.user_id = ? AND c.updated_at > ?
-                  ORDER BY c.updated_at ASC, c.id ASC
-                  LIMIT ?
-                  """
-                : """
-                  SELECT c.id, c.document_id, d.title AS document_title, c.highlight_id,
-                         c.type, c.front, c.back,
-                         COALESCE(c.origin_quote, h.quote) AS effective_quote,
-                         c.locator::text AS locator_json,
-                         c.due, c.stability, c.difficulty, c.step,
-                         c.elapsed_days, c.scheduled_days, c.reps, c.lapses, c.state, c.last_review,
-                         c.created_at, c.updated_at, c.deleted_at
-                  FROM cards c
-                  JOIN documents d ON d.id = c.document_id AND d.user_id = c.user_id
-                  LEFT JOIN highlights h ON h.id = c.highlight_id AND h.user_id = c.user_id
-                  WHERE c.user_id = ? AND c.deleted_at IS NULL AND c.updated_at > ?
-                  ORDER BY c.updated_at ASC, c.id ASC
-                  LIMIT ?
-                  """;
+        return pullCardsDelta(userId, effectiveSince, null, null, includeDeleted, limitPlusOne);
+    }
+
+    @Transactional(readOnly = true)
+    public List<StudyDtos.CardResponse> pullCardsDelta(
+            UUID userId,
+            Instant effectiveSince,
+            Instant afterUpdatedAt,
+            UUID afterId,
+            boolean includeDeleted,
+            int limitPlusOne
+    ) {
+        String deletedFilter = includeDeleted ? "" : " AND c.deleted_at IS NULL";
+        if (afterUpdatedAt != null && afterId != null) {
+            String sql = """
+                    SELECT c.id, c.document_id, d.title AS document_title, c.highlight_id,
+                           c.type, c.front, c.back,
+                           COALESCE(c.origin_quote, h.quote) AS effective_quote,
+                           c.locator::text AS locator_json,
+                           c.due, c.stability, c.difficulty, c.step,
+                           c.elapsed_days, c.scheduled_days, c.reps, c.lapses, c.state, c.last_review,
+                           c.created_at, c.updated_at, c.deleted_at
+                    FROM cards c
+                    JOIN documents d ON d.id = c.document_id AND d.user_id = c.user_id
+                    LEFT JOIN highlights h ON h.id = c.highlight_id AND h.user_id = c.user_id
+                    WHERE c.user_id = ?""" + deletedFilter + """
+                      AND (c.updated_at > ? OR (c.updated_at = ? AND c.id > ?))
+                    ORDER BY c.updated_at ASC, c.id ASC
+                    LIMIT ?
+                    """;
+            Timestamp afterTs = Timestamp.from(afterUpdatedAt);
+            return jdbcTemplate.query(
+                    sql,
+                    (rs, rowNum) -> mapCardRow(rs, includeDeleted),
+                    userId,
+                    afterTs,
+                    afterTs,
+                    afterId,
+                    limitPlusOne
+            );
+        }
+
+        String sql = """
+                SELECT c.id, c.document_id, d.title AS document_title, c.highlight_id,
+                       c.type, c.front, c.back,
+                       COALESCE(c.origin_quote, h.quote) AS effective_quote,
+                       c.locator::text AS locator_json,
+                       c.due, c.stability, c.difficulty, c.step,
+                       c.elapsed_days, c.scheduled_days, c.reps, c.lapses, c.state, c.last_review,
+                       c.created_at, c.updated_at, c.deleted_at
+                FROM cards c
+                JOIN documents d ON d.id = c.document_id AND d.user_id = c.user_id
+                LEFT JOIN highlights h ON h.id = c.highlight_id AND h.user_id = c.user_id
+                WHERE c.user_id = ?""" + deletedFilter + """
+                  AND c.updated_at > ?
+                ORDER BY c.updated_at ASC, c.id ASC
+                LIMIT ?
+                """;
         return jdbcTemplate.query(
                 sql,
                 (rs, rowNum) -> mapCardRow(rs, includeDeleted),

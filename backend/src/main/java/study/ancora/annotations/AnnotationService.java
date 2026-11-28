@@ -2,6 +2,7 @@ package study.ancora.annotations;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -10,6 +11,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -453,68 +455,228 @@ public class AnnotationService {
 
     @Transactional(readOnly = true)
     public AnnotationDtos.SyncDeltaResponse pullSync(UUID userId, Instant since, Integer limitParam) {
+        return pullSync(userId, since, null, limitParam);
+    }
+
+    @Transactional(readOnly = true)
+    public AnnotationDtos.SyncDeltaResponse pullSync(
+            UUID userId,
+            Instant since,
+            String cursorParam,
+            Integer limitParam
+    ) {
         int limit = limitParam == null ? 200 : Math.clamp(limitParam, 1, 500);
-        Instant effectiveSince = since != null ? since : Instant.EPOCH;
-        boolean includeDeleted = since != null && since.isAfter(Instant.EPOCH);
-        Instant serverTime = Instant.now(clock);
+        SyncCursor decoded = decodeSyncCursor(cursorParam);
 
-        List<AnnotationDtos.HighlightResponse> highlights = jdbcTemplate.query(
-                includeDeleted
-                        ? """
-                          SELECT id, document_id, color, locator::text AS locator_json, quote, note,
-                                 created_at, updated_at, deleted_at
-                          FROM highlights
-                          WHERE user_id = ? AND updated_at > ?
-                          ORDER BY updated_at ASC, id ASC
-                          LIMIT ?
-                          """
-                        : """
-                          SELECT id, document_id, color, locator::text AS locator_json, quote, note,
-                                 created_at, updated_at, deleted_at
-                          FROM highlights
-                          WHERE user_id = ? AND deleted_at IS NULL AND updated_at > ?
-                          ORDER BY updated_at ASC, id ASC
-                          LIMIT ?
-                          """,
-                (rs, rowNum) -> mapHighlightRow(rs, includeDeleted),
-                userId,
-                Timestamp.from(effectiveSince),
-                limit + 1
-        );
+        Instant effectiveSince = decoded != null
+                ? decoded.since()
+                : (since != null ? since : Instant.EPOCH);
+        boolean includeDeleted = decoded != null
+                ? decoded.includeDeleted()
+                : (since != null && since.isAfter(Instant.EPOCH));
+        Instant serverTime = decoded != null
+                ? decoded.serverTime()
+                : Instant.now(clock);
 
+        StreamCursor hCur = decoded != null ? decoded.highlights() : StreamCursor.START;
+        StreamCursor nCur = decoded != null ? decoded.notes() : StreamCursor.START;
+        StreamCursor pCur = decoded != null ? decoded.positions() : StreamCursor.START;
+        StreamCursor cCur = decoded != null ? decoded.cards() : StreamCursor.START;
+
+        List<AnnotationDtos.HighlightResponse> highlights = hCur.done()
+                ? List.of()
+                : queryHighlightsDelta(userId, effectiveSince, hCur, includeDeleted, limit + 1);
         boolean hasMoreHighlights = highlights.size() > limit;
         if (hasMoreHighlights) {
             highlights = highlights.subList(0, limit);
         }
+        StreamCursor nextH = hasMoreHighlights
+                ? StreamCursor.at(highlights.getLast().updatedAt(), highlights.getLast().id())
+                : StreamCursor.DONE;
 
-        List<AnnotationDtos.NoteResponse> notes = jdbcTemplate.query(
-                includeDeleted
-                        ? """
-                          SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
-                          FROM notes
-                          WHERE user_id = ? AND document_id IS NOT NULL AND updated_at > ?
-                          ORDER BY updated_at ASC, id ASC
-                          LIMIT ?
-                          """
-                        : """
-                          SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
-                          FROM notes
-                          WHERE user_id = ? AND document_id IS NOT NULL AND deleted_at IS NULL AND updated_at > ?
-                          ORDER BY updated_at ASC, id ASC
-                          LIMIT ?
-                          """,
-                (rs, rowNum) -> mapNoteRow(rs, includeDeleted),
-                userId,
-                Timestamp.from(effectiveSince),
-                limit + 1
-        );
-
+        List<AnnotationDtos.NoteResponse> notes = nCur.done()
+                ? List.of()
+                : queryNotesDelta(userId, effectiveSince, nCur, includeDeleted, limit + 1);
         boolean hasMoreNotes = notes.size() > limit;
         if (hasMoreNotes) {
             notes = notes.subList(0, limit);
         }
+        StreamCursor nextN = hasMoreNotes
+                ? StreamCursor.at(notes.getLast().updatedAt(), notes.getLast().id())
+                : StreamCursor.DONE;
 
-        List<LibraryDtos.ReadingPositionResponse> positions = jdbcTemplate.query(
+        List<LibraryDtos.ReadingPositionResponse> positions = pCur.done()
+                ? List.of()
+                : queryPositionsDelta(userId, effectiveSince, pCur, limit + 1);
+        boolean hasMorePositions = positions.size() > limit;
+        if (hasMorePositions) {
+            positions = positions.subList(0, limit);
+        }
+        StreamCursor nextP = hasMorePositions
+                ? StreamCursor.at(positions.getLast().updatedAt(), positions.getLast().documentId())
+                : StreamCursor.DONE;
+
+        List<StudyDtos.CardResponse> cards = cCur.done()
+                ? List.of()
+                : cardService.pullCardsDelta(
+                        userId,
+                        effectiveSince,
+                        cCur.updatedAt(),
+                        cCur.id(),
+                        includeDeleted,
+                        limit + 1
+                );
+        boolean hasMoreCards = cards.size() > limit;
+        if (hasMoreCards) {
+            cards = cards.subList(0, limit);
+        }
+        StreamCursor nextC = hasMoreCards
+                ? StreamCursor.at(cards.getLast().updatedAt(), cards.getLast().id())
+                : StreamCursor.DONE;
+
+        boolean hasMore = hasMoreHighlights || hasMoreNotes || hasMorePositions || hasMoreCards;
+        String nextCursor = hasMore
+                ? encodeSyncCursor(new SyncCursor(
+                        includeDeleted,
+                        effectiveSince,
+                        serverTime,
+                        nextH,
+                        nextN,
+                        nextP,
+                        nextC
+                ))
+                : null;
+
+        return new AnnotationDtos.SyncDeltaResponse(
+                serverTime,
+                hasMore,
+                nextCursor,
+                highlights,
+                notes,
+                positions,
+                cards
+        );
+    }
+
+    private List<AnnotationDtos.HighlightResponse> queryHighlightsDelta(
+            UUID userId,
+            Instant effectiveSince,
+            StreamCursor cursor,
+            boolean includeDeleted,
+            int limitPlusOne
+    ) {
+        String deletedFilter = includeDeleted ? "" : " AND deleted_at IS NULL";
+        if (cursor.hasPosition()) {
+            Timestamp afterTs = Timestamp.from(cursor.updatedAt());
+            return jdbcTemplate.query(
+                    """
+                    SELECT id, document_id, color, locator::text AS locator_json, quote, note,
+                           created_at, updated_at, deleted_at
+                    FROM highlights
+                    WHERE user_id = ?""" + deletedFilter + """
+                      AND (updated_at > ? OR (updated_at = ? AND id > ?))
+                    ORDER BY updated_at ASC, id ASC
+                    LIMIT ?
+                    """,
+                    (rs, rowNum) -> mapHighlightRow(rs, includeDeleted),
+                    userId,
+                    afterTs,
+                    afterTs,
+                    cursor.id(),
+                    limitPlusOne
+            );
+        }
+        return jdbcTemplate.query(
+                """
+                SELECT id, document_id, color, locator::text AS locator_json, quote, note,
+                       created_at, updated_at, deleted_at
+                FROM highlights
+                WHERE user_id = ?""" + deletedFilter + """
+                  AND updated_at > ?
+                ORDER BY updated_at ASC, id ASC
+                LIMIT ?
+                """,
+                (rs, rowNum) -> mapHighlightRow(rs, includeDeleted),
+                userId,
+                Timestamp.from(effectiveSince),
+                limitPlusOne
+        );
+    }
+
+    private List<AnnotationDtos.NoteResponse> queryNotesDelta(
+            UUID userId,
+            Instant effectiveSince,
+            StreamCursor cursor,
+            boolean includeDeleted,
+            int limitPlusOne
+    ) {
+        String deletedFilter = includeDeleted ? "" : " AND deleted_at IS NULL";
+        if (cursor.hasPosition()) {
+            Timestamp afterTs = Timestamp.from(cursor.updatedAt());
+            return jdbcTemplate.query(
+                    """
+                    SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
+                    FROM notes
+                    WHERE user_id = ? AND document_id IS NOT NULL""" + deletedFilter + """
+                      AND (updated_at > ? OR (updated_at = ? AND id > ?))
+                    ORDER BY updated_at ASC, id ASC
+                    LIMIT ?
+                    """,
+                    (rs, rowNum) -> mapNoteRow(rs, includeDeleted),
+                    userId,
+                    afterTs,
+                    afterTs,
+                    cursor.id(),
+                    limitPlusOne
+            );
+        }
+        return jdbcTemplate.query(
+                """
+                SELECT id, document_id, project_id, body, created_at, updated_at, deleted_at
+                FROM notes
+                WHERE user_id = ? AND document_id IS NOT NULL""" + deletedFilter + """
+                  AND updated_at > ?
+                ORDER BY updated_at ASC, id ASC
+                LIMIT ?
+                """,
+                (rs, rowNum) -> mapNoteRow(rs, includeDeleted),
+                userId,
+                Timestamp.from(effectiveSince),
+                limitPlusOne
+        );
+    }
+
+    private List<LibraryDtos.ReadingPositionResponse> queryPositionsDelta(
+            UUID userId,
+            Instant effectiveSince,
+            StreamCursor cursor,
+            int limitPlusOne
+    ) {
+        if (cursor.hasPosition()) {
+            Timestamp afterTs = Timestamp.from(cursor.updatedAt());
+            return jdbcTemplate.query(
+                    """
+                    SELECT document_id, locator::text AS locator_json, progress, updated_at
+                    FROM reading_positions
+                    WHERE user_id = ?
+                      AND (updated_at > ? OR (updated_at = ? AND document_id > ?))
+                    ORDER BY updated_at ASC, document_id ASC
+                    LIMIT ?
+                    """,
+                    (rs, rowNum) -> new LibraryDtos.ReadingPositionResponse(
+                            rs.getObject("document_id", UUID.class),
+                            parseJsonMap(rs.getString("locator_json")),
+                            rs.getDouble("progress"),
+                            rs.getTimestamp("updated_at").toInstant()
+                    ),
+                    userId,
+                    afterTs,
+                    afterTs,
+                    cursor.id(),
+                    limitPlusOne
+            );
+        }
+        return jdbcTemplate.query(
                 """
                 SELECT document_id, locator::text AS locator_json, progress, updated_at
                 FROM reading_positions
@@ -530,24 +692,122 @@ public class AnnotationService {
                 ),
                 userId,
                 Timestamp.from(effectiveSince),
-                limit
+                limitPlusOne
         );
+    }
 
-        List<StudyDtos.CardResponse> cards =
-                cardService.pullCardsDelta(userId, effectiveSince, includeDeleted, limit + 1);
-        boolean hasMoreCards = cards.size() > limit;
-        if (hasMoreCards) {
-            cards = cards.subList(0, limit);
+    private String encodeSyncCursor(SyncCursor cursor) {
+        try {
+            Map<String, Object> raw = new LinkedHashMap<>();
+            raw.put("v", 1);
+            raw.put("incDel", cursor.includeDeleted());
+            raw.put("since", cursor.since().toString());
+            raw.put("st", cursor.serverTime().toString());
+            raw.put("h", cursor.highlights().toRaw());
+            raw.put("n", cursor.notes().toRaw());
+            raw.put("p", cursor.positions().toRaw());
+            raw.put("c", cursor.cards().toRaw());
+            byte[] json = objectMapper.writeValueAsBytes(raw);
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(json);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Impossibile codificare il cursore di sincronizzazione", ex);
+        }
+    }
+
+    private SyncCursor decodeSyncCursor(String encoded) {
+        if (encoded == null || encoded.isBlank()) {
+            return null;
+        }
+        try {
+            byte[] bytes = Base64.getUrlDecoder().decode(encoded.trim());
+            Map<String, Object> raw = objectMapper.readValue(
+                    new String(bytes, StandardCharsets.UTF_8),
+                    MAP_TYPE
+            );
+            int version = raw.get("v") instanceof Number num ? num.intValue() : 0;
+            if (version != 1) {
+                throw invalidSyncCursor();
+            }
+            boolean incDel = Boolean.TRUE.equals(raw.get("incDel"));
+            Instant since = Instant.parse(String.valueOf(raw.get("since")));
+            Instant st = Instant.parse(String.valueOf(raw.get("st")));
+            return new SyncCursor(
+                    incDel,
+                    since,
+                    st,
+                    StreamCursor.fromRaw(raw.get("h")),
+                    StreamCursor.fromRaw(raw.get("n")),
+                    StreamCursor.fromRaw(raw.get("p")),
+                    StreamCursor.fromRaw(raw.get("c"))
+            );
+        } catch (ApiProblemException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw invalidSyncCursor();
+        }
+    }
+
+    private static ApiProblemException invalidSyncCursor() {
+        return new ApiProblemException(
+                HttpStatus.BAD_REQUEST,
+                "invalid-sync-cursor",
+                "Cursore di sincronizzazione non valido",
+                "Il parametro cursor della sincronizzazione è malformato."
+        );
+    }
+
+    private record StreamCursor(boolean done, Instant updatedAt, UUID id) {
+        static final StreamCursor START = new StreamCursor(false, null, null);
+        static final StreamCursor DONE = new StreamCursor(true, null, null);
+
+        static StreamCursor at(Instant updatedAt, UUID id) {
+            return new StreamCursor(false, updatedAt, id);
         }
 
-        return new AnnotationDtos.SyncDeltaResponse(
-                serverTime,
-                hasMoreHighlights || hasMoreNotes || hasMoreCards,
-                highlights,
-                notes,
-                positions,
-                cards
-        );
+        boolean hasPosition() {
+            return !done && updatedAt != null && id != null;
+        }
+
+        Object toRaw() {
+            if (done) {
+                return "DONE";
+            }
+            if (updatedAt == null || id == null) {
+                return null;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("t", updatedAt.toString());
+            m.put("id", id.toString());
+            return m;
+        }
+
+        static StreamCursor fromRaw(Object raw) {
+            if (raw == null) {
+                return START;
+            }
+            if ("DONE".equals(raw)) {
+                return DONE;
+            }
+            if (raw instanceof Map<?, ?> map) {
+                Object tObj = map.get("t");
+                Object idObj = map.get("id");
+                if (tObj instanceof String t && idObj instanceof String id) {
+                    return at(Instant.parse(t), UUID.fromString(id));
+                }
+            }
+            throw invalidSyncCursor();
+        }
+    }
+
+    private record SyncCursor(
+            boolean includeDeleted,
+            Instant since,
+            Instant serverTime,
+            StreamCursor highlights,
+            StreamCursor notes,
+            StreamCursor positions,
+            StreamCursor cards
+    ) {
     }
 
     @Transactional

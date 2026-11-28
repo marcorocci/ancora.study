@@ -115,6 +115,7 @@ interface AiPanelProps {
   isTabActive?: boolean;
   externalModel?: string;
   externalReplyLang?: string;
+  isOffline?: boolean;
 }
 
 const PROVIDER_NAMES: Record<AiRequestProvider, string> = {
@@ -156,6 +157,7 @@ export function AiPanelContent({
   isTabActive = true,
   externalModel,
   externalReplyLang,
+  isOffline = false,
 }: AiPanelProps) {
   const { t, locale } = useI18n();
   const inlineQuestionInputId = useId();
@@ -714,6 +716,7 @@ export function AiPanelContent({
 
   const hasScopeGuardrail = Boolean(tutorScope?.guardrailError);
   const canComposeQuestion =
+    !isOffline &&
     hasAnyKey &&
     !hasScopeGuardrail &&
     (compactStudioMode || Boolean(selectedQuote) || Boolean(activeSnip));
@@ -1019,8 +1022,19 @@ export function AiPanelContent({
 
         {/* Area scorrevole: Contesto attivo (Ritaglio / Citazione / Pagina) + Conversazione */}
         <div className="flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-0.5 relative">
+          {/* Stato offline: il Tutor AI richiede connessione (F-142) */}
+          {isOffline && (
+            <div
+              role="status"
+              data-testid={!isModalView && isTabActive ? 'tutor-offline-banner' : undefined}
+              className="p-3 rounded-lg bg-surface-muted border border-border text-xs text-text-muted leading-relaxed shrink-0"
+            >
+              {t('offline.aiRequiresOnline')}
+            </div>
+          )}
+
           {/* Stato senza chiave BYOK (F-48) */}
-          {!hasAnyKey && (
+          {!isOffline && !hasAnyKey && (
             <div
               data-testid={!isModalView && isTabActive ? 'ai-no-key-banner' : undefined}
               className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"

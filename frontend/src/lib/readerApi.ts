@@ -62,6 +62,7 @@ export interface SignedContentUrlPayload {
   originalFormat: string;
   sizeBytes: number;
   expiresAt: string;
+  etag?: string | null;
 }
 
 export interface TocItem {
@@ -124,10 +125,12 @@ export async function saveReaderPrefs(prefs: ReaderPrefs): Promise<ReaderPrefs> 
 }
 
 export async function fetchSignedContentUrl(
-  documentId: string
+  documentId: string,
+  intent?: 'offline'
 ): Promise<SignedContentUrlPayload> {
+  const qs = intent ? `?intent=${encodeURIComponent(intent)}` : '';
   return apiFetch<SignedContentUrlPayload>(
-    `/api/v1/documents/${encodeURIComponent(documentId)}/content-url`
+    `/api/v1/documents/${encodeURIComponent(documentId)}/content-url${qs}`
   );
 }
 

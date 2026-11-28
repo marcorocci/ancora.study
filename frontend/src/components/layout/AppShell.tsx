@@ -21,29 +21,30 @@ const SIDEBAR_COLOR_HEX: Record<ProjectColor, string> = {
 
 export function AppShell() {
   const { t } = useI18n();
-  const { user } = useAuth();
+  const { user, isOfflineSession } = useAuth();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const [isOffline, setIsOffline] = useState<boolean>(() =>
+  const [networkOffline, setNetworkOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
+  const isOffline = networkOffline || isOfflineSession;
   const [resendSent, setResendSent] = useState(false);
 
   const tagsQuery = useQuery({
     queryKey: TAGS_QUERY_KEY,
     queryFn: fetchTags,
-    enabled: Boolean(user),
+    enabled: Boolean(user) && !isOffline,
   });
 
   const projectsQuery = useQuery({
     queryKey: PROJECTS_QUERY_KEY,
     queryFn: fetchProjectsApi,
-    enabled: Boolean(user),
+    enabled: Boolean(user) && !isOffline,
   });
 
   useEffect(() => {
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
+    const handleOnline = () => setNetworkOffline(false);
+    const handleOffline = () => setNetworkOffline(true);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {

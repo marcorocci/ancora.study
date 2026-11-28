@@ -91,11 +91,22 @@ public final class AnnotationDtos {
     public record SyncDeltaResponse(
             Instant serverTime,
             boolean hasMore,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String nextCursor,
             List<HighlightResponse> highlights,
             List<NoteResponse> notes,
             List<LibraryDtos.ReadingPositionResponse> positions,
             List<StudyDtos.CardResponse> cards
     ) {
+        public SyncDeltaResponse(
+                Instant serverTime,
+                boolean hasMore,
+                List<HighlightResponse> highlights,
+                List<NoteResponse> notes,
+                List<LibraryDtos.ReadingPositionResponse> positions,
+                List<StudyDtos.CardResponse> cards
+        ) {
+            this(serverTime, hasMore, null, highlights, notes, positions, cards);
+        }
     }
 
     public record SyncOperation(

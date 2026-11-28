@@ -58,12 +58,13 @@ async function ensureCsrfToken(): Promise<string | null> {
 
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit & { json?: unknown } = {}
+  options: RequestInit & { json?: unknown; timeoutMs?: number } = {}
 ): Promise<T> {
-  const method = (options.method ?? 'GET').toUpperCase();
-  const headers = new Headers(options.headers);
+  const { json, timeoutMs, signal: callerSignal, ...fetchRest } = options;
+  const method = (fetchRest.method ?? 'GET').toUpperCase();
+  const headers = new Headers(fetchRest.headers);
 
-  if (options.json !== undefined) {
+  if (json !== undefined) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -74,13 +75,39 @@ export async function apiFetch<T>(
     }
   }
 
-  const response = await fetch(path, {
-    ...options,
-    method,
-    headers,
-    credentials: 'include',
-    body: options.json !== undefined ? JSON.stringify(options.json) : options.body,
-  });
+  let timeoutController: AbortController | null = null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  let effectiveSignal: AbortSignal | undefined = callerSignal ?? undefined;
+
+  if (typeof timeoutMs === 'number' && timeoutMs > 0 && typeof AbortController !== 'undefined') {
+    timeoutController = new AbortController();
+    const ctrl = timeoutController;
+    timeoutId = setTimeout(() => ctrl.abort(), timeoutMs);
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        ctrl.abort();
+      } else {
+        callerSignal.addEventListener('abort', () => ctrl.abort(), { once: true });
+      }
+    }
+    effectiveSignal = ctrl.signal;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...fetchRest,
+      method,
+      headers,
+      credentials: 'include',
+      signal: effectiveSignal,
+      body: json !== undefined ? JSON.stringify(json) : fetchRest.body,
+    });
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+  }
 
   if (!response.ok) {
     let payload: ProblemDetailPayload = {};

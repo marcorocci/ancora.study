@@ -2,9 +2,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Crop,
+  Download,
   FileText,
   FolderKanban,
   Hand,
@@ -22,6 +24,7 @@ import {
   ScanText,
   Search,
   Sparkles,
+  Trash2,
   Video,
   X,
 } from 'lucide-react';
@@ -70,12 +73,18 @@ import {
   deleteNoteOfflineFirst,
   loadCardsOfflineFirst,
   loadHighlightsOfflineFirst,
+  loadLocalReadingPosition,
   loadNotesOfflineFirst,
+  loadReaderPrefsOfflineFirst,
+  loadReadingPositionOfflineFirst,
   saveCardOfflineFirst,
   saveHighlightOfflineFirst,
   saveNoteOfflineFirst,
+  saveReaderPrefsOfflineFirst,
+  saveReadingPositionOfflineFirst,
   subscribeToAnnotationSync,
 } from '../lib/offlineSync';
+import { isOfflineNow } from '../lib/offlineSession';
 import {
   DEFAULT_READER_PREFS,
   type EbookReadingLocator,
@@ -108,7 +117,10 @@ import {
 import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi';
 import { type CardItem, type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
-import type { MediaReaderHandle } from '../readers/media/MediaReaderView';
+import type {
+  LocalOfflineTranscriptData,
+  MediaReaderHandle,
+} from '../readers/media/MediaReaderView';
 import type { PdfFitMode, PdfReaderHandle, PdfSearchMatch } from '../readers/pdf/PdfReaderView';
 import { type SelectionAnchorRect, SelectionToolbar } from '../readers/SelectionToolbar';
 import type {
@@ -182,7 +194,7 @@ export function ReaderPage() {
   const isProjectMode = Boolean(projectId);
   const [searchParams, setSearchParams] = useSearchParams();
   const { t, locale } = useI18n();
-  const { user } = useAuth();
+  const { user, isOfflineSession } = useAuth();
   const queryClient = useQueryClient();
 
   const mobileSearchInputId = useId();
@@ -209,6 +221,7 @@ export function ReaderPage() {
   const pendingCrossSourceJumpRef = useRef<PendingCrossSourceJump | null>(null);
   const prevActiveDocIdRef = useRef<string>('');
   const userChoseFitModeRef = useRef(false);
+  const userHasMovedRef = useRef(false);
 
   const [project, setProject] = useState<ProjectItem | null>(null);
   const [projectNotebook, setProjectNotebook] = useState<ProjectNotebookDto>({
@@ -313,8 +326,150 @@ export function ReaderPage() {
 
   const [loading, setLoading] = useState(true);
   const [fatalError, setFatalError] = useState(false);
+  const [networkOffline, setNetworkOffline] = useState<boolean>(() => isOfflineNow());
+  const [localBlob, setLocalBlob] = useState<Blob | null>(null);
+  const [localMediaVariant, setLocalMediaVariant] = useState<'audio' | 'low' | null>(null);
+  const [localTranscript, setLocalTranscript] = useState<LocalOfflineTranscriptData | null>(null);
+  const [offlineEvictedNotice, setOfflineEvictedNotice] = useState(false);
+  const [offlineUnavailableNotice, setOfflineUnavailableNotice] = useState(false);
+  const [offlineProjectBlocked, setOfflineProjectBlocked] = useState(false);
+  const [offlineFallbackDocs, setOfflineFallbackDocs] = useState<
+    Array<{ documentId: string; title: string }>
+  >([]);
+  const [readerOfflineRecord, setReaderOfflineRecord] = useState<{
+    status: string;
+    sizeBytes: number;
+    sizeLabel: string;
+    mediaVariant: 'audio' | 'low' | null;
+  } | null>(null);
+  const [readerOfflineProgress, setReaderOfflineProgress] = useState<number | null>(null);
+  const [readerOfflineRemoving, setReaderOfflineRemoving] = useState(false);
+  const offlineToggleBtnRef = useRef<HTMLButtonElement | null>(null);
 
+  const isOffline = networkOffline || isOfflineSession;
   const userId = user?.id ?? '';
+
+  useEffect(() => {
+    const onOnline = () => setNetworkOffline(false);
+    const onOffline = () => setNetworkOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // F-140: stato download offline sul lettore singolo (caricamento dinamico per NF-20)
+  useEffect(() => {
+    if (!userId || !doc?.id || isProjectMode || doc.status !== 'ready') {
+      setReaderOfflineRecord(null);
+      setReaderOfflineProgress(null);
+      return;
+    }
+    const targetDocId = doc.id;
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+
+    const syncOfflineStatus = async () => {
+      try {
+        const mod = await import('../lib/offlineContentStore');
+        const active = mod.getActiveDownloadProgress(userId, targetDocId);
+        const stored = await mod.getOfflineDocument(userId, targetDocId);
+        if (cancelled) {
+          return;
+        }
+        setReaderOfflineProgress(active ? active.percent : null);
+        setReaderOfflineRecord(
+          stored
+            ? {
+                status: stored.status,
+                sizeBytes: stored.sizeBytes,
+                sizeLabel: mod.formatOfflineBytes(stored.sizeBytes),
+                mediaVariant: stored.mediaVariant,
+              }
+            : null
+        );
+        if (!unsub) {
+          unsub = mod.subscribeToOfflineStore(() => {
+            void syncOfflineStatus();
+          });
+        }
+      } catch {
+        // Ignora errori storage locale
+      }
+    };
+
+    void syncOfflineStatus();
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, [doc?.id, doc?.status, isProjectMode, userId]);
+
+  const isDocYouTube =
+    doc?.mediaSource === 'youtube' || doc?.originalFormat?.toLowerCase() === 'youtube';
+  const isReaderOfflineReady = readerOfflineRecord?.status === 'ready';
+  const isReaderOfflineDownloading = readerOfflineProgress !== null;
+  const canShowReaderOfflineBtn =
+    Boolean(userId && doc && !isProjectMode && doc.status === 'ready' && !isDocYouTube) &&
+    (isReaderOfflineReady || isReaderOfflineDownloading || !isOffline);
+
+  const handleReaderOfflineHeaderAction = useCallback(async () => {
+    if (!userId || !doc || isProjectMode || doc.status !== 'ready' || isDocYouTube) {
+      return;
+    }
+    if (isReaderOfflineDownloading) {
+      const mod = await import('../lib/offlineContentStore');
+      mod.cancelOfflineDownload(userId, doc.id);
+      return;
+    }
+    if (isReaderOfflineReady) {
+      if (doc.renderKind !== 'media') {
+        setSettingsOpen((v) => {
+          if (!v) {
+            setPendingSelection(null);
+            setEditingHighlight(null);
+            setEditingHighlightRect(null);
+          }
+          return !v;
+        });
+      }
+      return;
+    }
+    if (isOffline) {
+      return;
+    }
+    try {
+      const mod = await import('../lib/offlineContentStore');
+      await mod.downloadDocumentOffline(userId, doc, {
+        mediaVariant: doc.renderKind === 'media' ? 'audio' : undefined,
+      });
+    } catch {
+      // Gestito tramite stato dello store locale (es. annullamento / rete)
+    }
+  }, [
+    doc,
+    isDocYouTube,
+    isOffline,
+    isProjectMode,
+    isReaderOfflineDownloading,
+    isReaderOfflineReady,
+    userId,
+  ]);
+
+  const handleReaderOfflineRemove = useCallback(async () => {
+    if (!userId || !doc || isOffline || readerOfflineRemoving) {
+      return;
+    }
+    setReaderOfflineRemoving(true);
+    try {
+      const mod = await import('../lib/offlineContentStore');
+      await mod.removeOfflineDocument(userId, doc.id);
+    } finally {
+      setReaderOfflineRemoving(false);
+    }
+  }, [doc, isOffline, readerOfflineRemoving, userId]);
 
   const refreshProjectNotebook = useCallback(async () => {
     if (!projectId) {
@@ -521,7 +676,8 @@ export function ReaderPage() {
       }
       if (
         aaPopoverRef.current?.contains(target) ||
-        aaToggleBtnRef.current?.contains(target)
+        aaToggleBtnRef.current?.contains(target) ||
+        offlineToggleBtnRef.current?.contains(target)
       ) {
         return;
       }
@@ -583,18 +739,27 @@ export function ReaderPage() {
         return;
       }
       pendingSaveRef.current = null;
-      void saveReadingPosition(docId, pending.locator, pending.progress)
+      const savePromise = userId
+        ? saveReadingPositionOfflineFirst({
+            userId,
+            documentId: docId,
+            locator: pending.locator,
+            progress: pending.progress,
+          })
+        : saveReadingPosition(docId, pending.locator, pending.progress);
+      void savePromise
         .then(() => {
           void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
           void queryClient.invalidateQueries({ queryKey: ['document', docId] });
         })
         .catch(() => {});
     },
-    [queryClient]
+    [queryClient, userId]
   );
 
   const schedulePositionSave = useCallback(
     (locator: ReadingLocator, nextProgress: number) => {
+      userHasMovedRef.current = true;
       pendingSaveRef.current = { locator, progress: nextProgress };
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
@@ -606,20 +771,17 @@ export function ReaderPage() {
     [id, flushPendingPosition]
   );
 
-  const applySourceDataToState = useCallback(
-    async (targetDocId: string, isCancelled: () => boolean) => {
-      const [docData, posData] = await Promise.all([
-        fetchDocument(targetDocId),
-        fetchReadingPosition(targetDocId),
-      ]);
-      const isMediaDoc = docData.renderKind === 'media';
-      const isReadyForSignedUrl = docData.status === 'ready';
-      const urlData =
-        isMediaDoc || !isReadyForSignedUrl ? null : await fetchSignedContentUrl(targetDocId);
-      if (isCancelled()) {
-        return docData;
-      }
-
+  const applyResolvedSource = useCallback(
+    (
+      targetDocId: string,
+      docData: DocumentItem,
+      posData: { locator: ReadingLocator | null; progress: number },
+      nextSignedUrl: string | null,
+      nextSizeBytes: number,
+      nextLocalBlob: Blob | null,
+      nextLocalVariant: 'audio' | 'low' | null,
+      nextLocalTranscript: LocalOfflineTranscriptData | null
+    ) => {
       const pendingJump =
         pendingCrossSourceJumpRef.current?.docId === targetDocId
           ? pendingCrossSourceJumpRef.current
@@ -647,8 +809,11 @@ export function ReaderPage() {
       }
 
       setDoc(docData);
-      setSignedUrl(urlData ? urlData.url : null);
-      setContentSizeBytes(urlData?.sizeBytes || docData.sizeBytes || 0);
+      setSignedUrl(nextSignedUrl);
+      setLocalBlob(nextLocalBlob);
+      setLocalMediaVariant(nextLocalVariant);
+      setLocalTranscript(nextLocalTranscript);
+      setContentSizeBytes(nextSizeBytes || docData.sizeBytes || 0);
       setInitialLocator(effectiveLocator);
       setProgress(posData.progress);
       setLocationLabel('');
@@ -675,9 +840,134 @@ export function ReaderPage() {
       } else {
         setCurrentMediaSeconds(0);
       }
-      return docData;
     },
     []
+  );
+
+  const applySourceDataToState = useCallback(
+    async (targetDocId: string, isCancelled: () => boolean) => {
+      userHasMovedRef.current = false;
+      setOfflineEvictedNotice(false);
+      setOfflineUnavailableNotice(false);
+
+      // F-141: se il contenuto è già scaricato sul dispositivo, apre SUBITO dal file locale
+      // senza attendere la rete; online rinfresca metadati/posizione in background solo se l'utente non si è mosso.
+      if (userId) {
+        try {
+          const storeMod = await import('../lib/offlineContentStore');
+          const resolved = await storeMod.resolveOfflineBinary(userId, targetDocId);
+          if (isCancelled()) {
+            return null;
+          }
+          if (resolved.status === 'ready') {
+            const [localPos, storedTr] = await Promise.all([
+              loadLocalReadingPosition(userId, targetDocId),
+              resolved.record.document.renderKind === 'media'
+                ? storeMod.loadOfflineTranscript(userId, targetDocId)
+                : Promise.resolve(null),
+            ]);
+            if (isCancelled()) {
+              return resolved.record.document;
+            }
+            const fallbackLocator =
+              localPos?.locator ??
+              ((resolved.record.document.readingLocator as ReadingLocator | null | undefined) ?? null);
+            const fallbackProgress = localPos?.progress ?? resolved.record.document.progress ?? 0;
+
+            applyResolvedSource(
+              targetDocId,
+              resolved.record.document,
+              { locator: fallbackLocator, progress: fallbackProgress },
+              null,
+              resolved.record.sizeBytes,
+              resolved.blob,
+              resolved.record.mediaVariant,
+              storedTr
+                ? {
+                    transcriptStatus: storedTr.transcriptStatus,
+                    transcriptSource: storedTr.transcriptSource,
+                    durationMs: storedTr.durationMs,
+                    segments: storedTr.segments,
+                    chapters: storedTr.chapters,
+                  }
+                : null
+            );
+
+            // Rinfresco leggero in background se siamo online
+            if (!isOfflineNow()) {
+              void Promise.all([
+                fetchDocument(targetDocId).catch(() => null),
+                fetchReadingPosition(targetDocId).catch(() => null),
+              ]).then(([freshDoc, freshPos]) => {
+                if (isCancelled()) {
+                  return;
+                }
+                if (freshDoc) {
+                  setDoc(freshDoc);
+                }
+                if (
+                  freshPos?.locator &&
+                  !userHasMovedRef.current &&
+                  (!localPos?.updatedAt || (freshPos.updatedAt && freshPos.updatedAt > localPos.updatedAt))
+                ) {
+                  setInitialLocator(freshPos.locator);
+                  setProgress(freshPos.progress);
+                  if (freshPos.locator.kind === 'pdf') {
+                    pdfRef.current?.goToPage(freshPos.locator.page);
+                  } else if (freshPos.locator.kind === 'ebook' && freshPos.locator.cfi) {
+                    ebookRef.current?.jumpToCfi(freshPos.locator.cfi);
+                  } else if (freshPos.locator.kind === 'media') {
+                    mediaRef.current?.seekToMs(freshPos.locator.start_ms);
+                  }
+                }
+              });
+            }
+            return resolved.record.document;
+          }
+          if (resolved.status === 'evicted') {
+            setOfflineEvictedNotice(true);
+            if (isOfflineNow()) {
+              setDoc(resolved.record.document);
+              setLocalBlob(null);
+              setSignedUrl(null);
+              return null;
+            }
+          }
+        } catch {
+          // Prosegue sul flusso online standard
+        }
+      }
+
+      if (isOfflineNow()) {
+        setOfflineUnavailableNotice(true);
+        return null;
+      }
+
+      const [docData, posData] = await Promise.all([
+        fetchDocument(targetDocId),
+        userId ? loadReadingPositionOfflineFirst(userId, targetDocId) : fetchReadingPosition(targetDocId),
+      ]);
+      const isMediaDoc = docData.renderKind === 'media';
+      const isReadyForSignedUrl = docData.status === 'ready';
+      const urlData =
+        isMediaDoc || !isReadyForSignedUrl ? null : await fetchSignedContentUrl(targetDocId);
+      if (isCancelled()) {
+        return docData;
+      }
+
+      applyResolvedSource(
+        targetDocId,
+        docData,
+        posData,
+        urlData ? urlData.url : null,
+        urlData?.sizeBytes || docData.sizeBytes || 0,
+        null,
+        null,
+        null
+      );
+      return docData;
+    },
+    [applyResolvedSource, userId]
   );
 
   // Avvio lettore singolo (/read/:id)
@@ -688,14 +978,19 @@ export function ReaderPage() {
     let cancelled = false;
     setLoading(true);
     setFatalError(false);
+    setOfflineProjectBlocked(false);
 
-    Promise.all([fetchReaderPrefs(), applySourceDataToState(routeDocId, () => cancelled)])
+    const prefsPromise = userId
+      ? loadReaderPrefsOfflineFirst(userId)
+      : fetchReaderPrefs().catch(() => ({ ...DEFAULT_READER_PREFS }));
+
+    Promise.all([prefsPromise, applySourceDataToState(routeDocId, () => cancelled)])
       .then(([prefsData, docData]) => {
         if (cancelled) {
           return;
         }
         setPrefs(prefsData);
-        if (docData.renderKind === 'media') {
+        if (docData && docData.renderKind === 'media') {
           setRightPanelOpen(false);
         }
         setLoading(false);
@@ -711,9 +1006,9 @@ export function ReaderPage() {
       cancelled = true;
       flushPendingPosition(routeDocId);
     };
-  }, [applySourceDataToState, flushPendingPosition, isProjectMode, routeDocId]);
+  }, [applySourceDataToState, flushPendingPosition, isProjectMode, routeDocId, userId]);
 
-  // Avvio workspace Progetto multi-sorgente (/projects/:projectId, F-111)
+  // Avvio workspace Progetto multi-sorgente (/projects/:projectId, F-111; offline fuori ambito 14A)
   useEffect(() => {
     if (!isProjectMode || !projectId) {
       return;
@@ -721,10 +1016,39 @@ export function ReaderPage() {
     let cancelled = false;
     setLoading(true);
     setFatalError(false);
+    setOfflineProjectBlocked(false);
     setLeftColumnTab('sources');
     if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
       setLeftPanelOpen(true);
       setRightPanelOpen(true);
+    }
+
+    if (isOfflineNow()) {
+      setOfflineProjectBlocked(true);
+      if (userId) {
+        void import('../lib/offlineContentStore')
+          .then((mod) => mod.listOfflineDocuments(userId))
+          .then((list) => {
+            if (!cancelled) {
+              setOfflineFallbackDocs(
+                list
+                  .filter((d) => d.status === 'ready')
+                  .map((d) => ({ documentId: d.documentId, title: d.document.title }))
+              );
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (!cancelled) {
+              setLoading(false);
+            }
+          });
+      } else {
+        setLoading(false);
+      }
+      return () => {
+        cancelled = true;
+      };
     }
 
     const requestedDocParam = searchParams.get('doc');
@@ -732,7 +1056,7 @@ export function ReaderPage() {
     Promise.all([
       fetchProjectApi(projectId),
       fetchProjectNotebookApi(projectId),
-      fetchReaderPrefs(),
+      userId ? loadReaderPrefsOfflineFirst(userId) : fetchReaderPrefs(),
     ])
       .then(async ([projData, nbData, prefsData]) => {
         if (cancelled) {
@@ -762,6 +1086,7 @@ export function ReaderPage() {
         } else {
           setDoc(null);
           setSignedUrl(null);
+          setLocalBlob(null);
         }
         if (!cancelled) {
           setLoading(false);
@@ -769,7 +1094,11 @@ export function ReaderPage() {
       })
       .catch(() => {
         if (!cancelled) {
-          setFatalError(true);
+          if (isOfflineNow()) {
+            setOfflineProjectBlocked(true);
+          } else {
+            setFatalError(true);
+          }
           setLoading(false);
         }
       });
@@ -781,7 +1110,7 @@ export function ReaderPage() {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applySourceDataToState, flushPendingPosition, isProjectMode, projectId]);
+  }, [applySourceDataToState, flushPendingPosition, isProjectMode, projectId, userId]);
 
   // Cambio sorgente al centro nel Progetto senza smontare la colonna destra Studio/Tutor/Quaderno
   useEffect(() => {
@@ -1188,11 +1517,14 @@ export function ReaderPage() {
   }, [highlights, jumpToHighlightLocator, loading, searchParams, setSearchParams]);
 
   // Rinnovo automatico URL firmato ogni 4 minuti prima della scadenza dei 5 minuti (NF-05)
+  // Saltato se stiamo leggendo dal Blob locale o se siamo offline (F-141)
   useEffect(() => {
     if (
       !id ||
       loading ||
       fatalError ||
+      localBlob ||
+      isOffline ||
       doc?.renderKind === 'media' ||
       (doc && doc.status !== 'ready')
     ) {
@@ -1204,7 +1536,7 @@ export function ReaderPage() {
         .catch(() => {});
     }, 240_000);
     return () => clearInterval(timer);
-  }, [id, loading, fatalError, doc]);
+  }, [id, loading, fatalError, localBlob, isOffline, doc]);
 
   // Polling leggero mentre l'OCR gira in background sul PDF aperto (Fase 12, ADR 0004)
   useEffect(() => {
@@ -1442,7 +1774,11 @@ export function ReaderPage() {
     (patch: Partial<ReaderPrefs>) => {
       setPrefs((prev) => {
         const next = { ...prev, ...patch };
-        void saveReaderPrefs(next).catch(() => {});
+        if (userId) {
+          void saveReaderPrefsOfflineFirst(userId, next).catch(() => {});
+        } else {
+          void saveReaderPrefs(next).catch(() => {});
+        }
         return next;
       });
       if (patch.pdfLayout && isThreeColumnDesktop && !userChoseFitModeRef.current) {
@@ -1450,7 +1786,7 @@ export function ReaderPage() {
         setZoomScale(1);
       }
     },
-    [isThreeColumnDesktop]
+    [isThreeColumnDesktop, userId]
   );
 
   const bumpReaderReady = useCallback(() => {
@@ -2385,10 +2721,79 @@ export function ReaderPage() {
     );
   }
 
+  if (offlineProjectBlocked) {
+    return (
+      <main
+        data-testid="project-offline-notice"
+        className="min-h-screen bg-paper text-text flex items-center justify-center p-6"
+      >
+        <section className="w-full max-w-[480px] p-6 bg-surface border border-border rounded-xl shadow-card flex flex-col gap-4">
+          <h1 className="m-0 font-reading text-2xl font-semibold text-text">
+            {t('offline.projectOnlineOnlyTitle')}
+          </h1>
+          <p className="m-0 text-base text-text-muted leading-relaxed">
+            {t('offline.projectOnlineOnlyHint')}
+          </p>
+          {offlineFallbackDocs.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <p className="m-0 text-sm font-semibold text-text">
+                {t('offline.projectOfflineSourcesHeading')}
+              </p>
+              <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
+                {offlineFallbackDocs.map((item) => (
+                  <li key={item.documentId}>
+                    <Link
+                      to={`/read/${encodeURIComponent(item.documentId)}`}
+                      className="min-h-touch px-3 rounded-lg border border-border bg-paper text-ink font-medium text-base-sm flex items-center no-underline hover:bg-surface-muted"
+                    >
+                      {item.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Button variant="primary" asChild>
+            <Link to="/library" className="no-underline">
+              {t('reader.backToLibrary')}
+            </Link>
+          </Button>
+        </section>
+      </main>
+    );
+  }
+
+  if (offlineUnavailableNotice || (offlineEvictedNotice && isOffline)) {
+    return (
+      <main
+        data-testid="reader-offline-unavailable"
+        className="min-h-screen bg-paper text-text flex items-center justify-center p-6"
+      >
+        <section className="w-full max-w-[460px] p-6 bg-surface border border-border rounded-xl shadow-card flex flex-col gap-4">
+          <h1 className="m-0 font-reading text-2xl font-semibold text-text">
+            {offlineEvictedNotice
+              ? t('offline.evictedTitle')
+              : t('offline.notDownloadedTitle')}
+          </h1>
+          <p className="m-0 text-base text-text-muted leading-relaxed">
+            {offlineEvictedNotice
+              ? t('offline.evictedHint')
+              : t('offline.notDownloadedHint')}
+          </p>
+          <Button variant="primary" asChild>
+            <Link to="/library" className="no-underline">
+              {t('reader.backToLibrary')}
+            </Link>
+          </Button>
+        </section>
+      </main>
+    );
+  }
+
   const isMedia = doc?.renderKind === 'media';
   if (
     fatalError ||
-    (isProjectMode ? !project : !doc || (!isMedia && !signedUrl))
+    (isProjectMode ? !project : !doc || (!isMedia && !signedUrl && !localBlob))
   ) {
     return (
       <main className="min-h-screen bg-paper text-text flex items-center justify-center p-6">
@@ -2451,6 +2856,22 @@ export function ReaderPage() {
                 hasOpenAiKey={hasOpenAiKey}
                 hasAnyAiKey={hasAnyAiKey}
                 highlights={highlights}
+                localBlob={localBlob}
+                localMediaVariant={localMediaVariant}
+                localTranscript={localTranscript}
+                isOffline={isOffline}
+                offlineStatus={
+                  canShowReaderOfflineBtn
+                    ? isReaderOfflineDownloading
+                      ? 'downloading'
+                      : isReaderOfflineReady
+                        ? 'ready'
+                        : 'idle'
+                    : null
+                }
+                offlinePercent={readerOfflineProgress}
+                offlineSizeLabel={readerOfflineRecord?.sizeLabel ?? ''}
+                onOfflineAction={() => void handleReaderOfflineHeaderAction()}
                 onOpenAnnotations={() => toggleStudioTab('notebook')}
                 onOpenStudio={() => {
                   setAiInitialAction(null);
@@ -2486,7 +2907,9 @@ export function ReaderPage() {
                 existingNote={editingHighlight?.note ?? null}
                 isExistingHighlight={Boolean(editingHighlight)}
                 selectedQuote={editingHighlight?.quote ?? pendingSelection?.quote ?? ''}
-                showTranslateButton={isLanguageDifferent(doc.language, userTranslateTo || locale)}
+                showTranslateButton={
+                  !isOffline && isLanguageDifferent(doc.language, userTranslateTo || locale)
+                }
                 onSelectColor={(c) => void handleSelectHighlightColor(c)}
                 onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
                 onSaveQuickCard={handleSaveQuickCardFromSelection}
@@ -2562,6 +2985,7 @@ export function ReaderPage() {
                   onUpdateHighlightNote={handleUpdateInlineHighlightNote}
                   onDeleteHighlight={handleDeleteHighlightById}
                   onClose={closeStudioPanel}
+                  isOffline={isOffline}
                 />
               </Suspense>
             </aside>
@@ -2619,6 +3043,7 @@ export function ReaderPage() {
                     onDeleteHighlight={handleDeleteHighlightById}
                     onClose={closeStudioPanel}
                     hideCloseButton
+                    isOffline={isOffline}
                   />
                 </Suspense>
               </div>
@@ -2874,6 +3299,38 @@ export function ReaderPage() {
             </div>
           </div>
         </>
+      )}
+
+      {!isProjectMode && doc && isReaderOfflineReady && (
+        <div
+          data-testid="reader-settings-offline-section"
+          className="pt-3 border-t border-divider flex flex-col gap-2"
+        >
+          <div className="flex items-center gap-2 text-sm font-medium text-text">
+            <CheckCircle2
+              size={16}
+              strokeWidth={2}
+              className="text-success shrink-0"
+              aria-hidden="true"
+            />
+            <span>
+              {t('offline.readyStatus', { size: readerOfflineRecord?.sizeLabel ?? '' })}
+            </span>
+          </div>
+          {!isOffline && (
+            <Button
+              type="button"
+              variant="ghost"
+              data-testid="reader-settings-offline-remove"
+              disabled={readerOfflineRemoving}
+              onClick={() => void handleReaderOfflineRemove()}
+              className="w-full justify-center text-danger border border-border"
+            >
+              <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('offline.removeButton')}</span>
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -3346,6 +3803,55 @@ export function ReaderPage() {
             </button>
           )}
 
+          {doc && !isMedia && canShowReaderOfflineBtn && (
+            <button
+              ref={offlineToggleBtnRef}
+              type="button"
+              data-testid="reader-offline-btn"
+              aria-label={
+                isReaderOfflineDownloading
+                  ? t('offline.quickCancelAria', {
+                      title: doc.title,
+                      percent: String(readerOfflineProgress ?? 0),
+                    })
+                  : isReaderOfflineReady
+                    ? t('offline.readerReadyAria', {
+                        size: readerOfflineRecord?.sizeLabel ?? '',
+                      })
+                    : t('offline.quickDownloadAria', { title: doc.title })
+              }
+              title={
+                isReaderOfflineDownloading
+                  ? t('offline.quickCancelAria', {
+                      title: doc.title,
+                      percent: String(readerOfflineProgress ?? 0),
+                    })
+                  : isReaderOfflineReady
+                    ? t('offline.readerReadyAria', {
+                        size: readerOfflineRecord?.sizeLabel ?? '',
+                      })
+                    : t('offline.quickDownloadAria', { title: doc.title })
+              }
+              onClick={() => void handleReaderOfflineHeaderAction()}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+              style={{
+                color: isReaderOfflineReady
+                  ? prefs.theme === 'dark'
+                    ? '#6EE7B7'
+                    : '#2E6F40'
+                  : palette.text,
+              }}
+            >
+              {isReaderOfflineDownloading ? (
+                <Loader2 size={19} strokeWidth={2} className="animate-spin" aria-hidden="true" />
+              ) : isReaderOfflineReady ? (
+                <CheckCircle2 size={19} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Download size={19} strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
+          )}
+
           {isThreeColumnDesktop && (
             <>
               <button
@@ -3639,7 +4145,7 @@ export function ReaderPage() {
                 <p className="m-0 text-sm text-text-muted max-w-md">{doc.error}</p>
               )}
             </div>
-          ) : sourceLoading || !doc || (!isMedia && !signedUrl) ? (
+          ) : sourceLoading || !doc || (!isMedia && !signedUrl && !localBlob) ? (
             <div className="flex-grow min-h-0 flex items-center justify-center p-6">
               <LoadingState />
             </div>
@@ -3738,6 +4244,10 @@ export function ReaderPage() {
                     hasOpenAiKey={hasOpenAiKey}
                     hasAnyAiKey={hasAnyAiKey}
                     highlights={highlights}
+                    localBlob={localBlob}
+                    localMediaVariant={localMediaVariant}
+                    localTranscript={localTranscript}
+                    isOffline={isOffline}
                     onOpenAnnotations={() => toggleStudioTab('notebook')}
                     onOpenStudio={() => {
                       setAiInitialAction(null);
@@ -3769,7 +4279,8 @@ export function ReaderPage() {
                   <LazyPdfReader
                     key={`${id}-${pdfReloadSeq}`}
                     ref={pdfRef}
-                    signedUrl={signedUrl!}
+                    signedUrl={signedUrl}
+                    localBlob={localBlob}
                     sizeBytes={contentSizeBytes}
                     layout={prefs.pdfLayout}
                     theme={prefs.theme}
@@ -3804,7 +4315,8 @@ export function ReaderPage() {
                   <LazyEbookReader
                     key={id}
                     ref={ebookRef}
-                    signedUrl={signedUrl!}
+                    signedUrl={signedUrl}
+                    localBlob={localBlob}
                     originalFormat={doc.originalFormat}
                     documentTitle={doc.title}
                     documentLanguage={doc.language}
@@ -3961,7 +4473,9 @@ export function ReaderPage() {
                 editingHighlight ? editingHighlightRect : pendingSelection?.anchorRect ?? null
               }
               containerRect={readerMainRect}
-              showTranslateButton={isLanguageDifferent(doc.language, userTranslateTo || locale)}
+              showTranslateButton={
+                !isOffline && isLanguageDifferent(doc.language, userTranslateTo || locale)
+              }
               onSelectColor={(c) => void handleSelectHighlightColor(c)}
               onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
               onSaveQuickCard={handleSaveQuickCardFromSelection}
@@ -4090,6 +4604,7 @@ export function ReaderPage() {
                 onDeleteHighlight={handleDeleteHighlightById}
                 onClose={closeStudioPanel}
                 hideCloseButton={settingsOpen && isThreeColumnDesktop}
+                isOffline={isOffline}
               />
             </Suspense>
           </aside>
@@ -4352,6 +4867,7 @@ export function ReaderPage() {
                     onDeleteHighlight={handleDeleteHighlightById}
                     onClose={closeStudioPanel}
                     hideCloseButton
+                    isOffline={isOffline}
                   />
                 </Suspense>
               </div>

@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  CheckCircle2,
+  Download,
   FolderKanban,
   Info,
   LayoutGrid,
@@ -62,6 +64,7 @@ import {
   probeClientMediaDurationSeconds,
 } from '../lib/mediaApi';
 import { type UploadProgressInfo, uploadFileMultipart } from '../lib/multipartUpload';
+import { isOfflineNow } from '../lib/offlineSession';
 import {
   deleteProjectApi,
   fetchProjectsApi,
@@ -113,10 +116,163 @@ const FILE_ACCEPT =
 
 export function LibraryPage() {
   const { t } = useI18n();
-  const { user, refreshUser } = useAuth();
+  const { user, isOfflineSession, refreshUser } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [networkOffline, setNetworkOffline] = useState<boolean>(() => isOfflineNow());
+  const isOffline = networkOffline || isOfflineSession;
+  const [offlineOnly, setOfflineOnly] = useState<boolean>(false);
+  const [offlineReadyDocs, setOfflineReadyDocs] = useState<DocumentItem[]>([]);
+  const [offlineCoverUrls, setOfflineCoverUrls] = useState<Record<string, string>>({});
+  const [activeDownloads, setActiveDownloads] = useState<Record<string, number>>({});
+  const [offlineErrorBanner, setOfflineErrorBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOnline = () => setNetworkOffline(false);
+    const onOffline = () => setNetworkOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // F-140, F-141: carica dinamicamente l'indice locale dei contenuti offline (zero Dexie nel bundle iniziale, NF-20)
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid) {
+      setOfflineReadyDocs([]);
+      setActiveDownloads({});
+      return;
+    }
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+    let createdUrls: string[] = [];
+    let lastCoverSig = '';
+
+    const loadOfflineIndex = async () => {
+      try {
+        const mod = await import('../lib/offlineContentStore');
+        if (cancelled) {
+          return;
+        }
+        const activeList = mod.listActiveDownloadsForUser(uid);
+        const nextActive: Record<string, number> = {};
+        for (const p of activeList) {
+          nextActive[p.documentId] = p.percent;
+        }
+        setActiveDownloads(nextActive);
+
+        const list = await mod.listOfflineDocuments(uid);
+        const ready = list.filter((r) => r.status === 'ready');
+        if (cancelled) {
+          return;
+        }
+        setOfflineReadyDocs(ready.map((r) => r.document));
+
+        const coverSig = ready
+          .filter((r) => Boolean(r.coverKey))
+          .map((r) => `${r.documentId}:${r.coverKey}`)
+          .sort()
+          .join('|');
+
+        if (coverSig !== lastCoverSig) {
+          const prevUrls = createdUrls;
+          const nextUrls: string[] = [];
+          const nextCovers: Record<string, string> = {};
+          if (typeof URL.createObjectURL === 'function') {
+            await Promise.all(
+              ready
+                .filter((r) => Boolean(r.coverKey))
+                .map(async (r) => {
+                  const blob = await mod.loadOfflineCoverBlob(uid, r.documentId);
+                  if (blob && !cancelled) {
+                    const u = URL.createObjectURL(blob);
+                    nextUrls.push(u);
+                    nextCovers[r.documentId] = u;
+                  }
+                })
+            );
+          }
+          if (!cancelled) {
+            createdUrls = nextUrls;
+            lastCoverSig = coverSig;
+            setOfflineCoverUrls(nextCovers);
+            for (const u of prevUrls) {
+              URL.revokeObjectURL(u);
+            }
+          } else {
+            for (const u of nextUrls) {
+              URL.revokeObjectURL(u);
+            }
+          }
+        }
+
+        if (!unsub) {
+          unsub = mod.subscribeToOfflineStore(() => {
+            void loadOfflineIndex();
+          });
+        }
+      } catch {
+        // Ignora errori storage locale
+      }
+    };
+
+    void loadOfflineIndex();
+    return () => {
+      cancelled = true;
+      unsub?.();
+      for (const u of createdUrls) {
+        URL.revokeObjectURL(u);
+      }
+    };
+  }, [user?.id]);
+
+  const handleQuickOfflineToggle = async (doc: DocumentItem) => {
+    const uid = user?.id;
+    if (!uid || isOffline) {
+      return;
+    }
+    const isYouTube =
+      doc.mediaSource === 'youtube' || doc.originalFormat?.toLowerCase() === 'youtube';
+    if (doc.status !== 'ready' || isYouTube) {
+      return;
+    }
+    setOfflineErrorBanner(null);
+    try {
+      const mod = await import('../lib/offlineContentStore');
+      if (mod.getActiveDownloadProgress(uid, doc.id)) {
+        mod.cancelOfflineDownload(uid, doc.id);
+        return;
+      }
+      const existing = await mod.getOfflineDocument(uid, doc.id);
+      if (existing?.status === 'ready') {
+        await mod.removeOfflineDocument(uid, doc.id);
+        return;
+      }
+      await mod.downloadDocumentOffline(uid, doc, {
+        mediaVariant: doc.renderKind === 'media' ? 'audio' : undefined,
+      });
+    } catch (err) {
+      const mod = await import('../lib/offlineContentStore');
+      if (err instanceof mod.OfflineStoreError) {
+        if (err.code === 'aborted') {
+          return;
+        }
+        if (err.code === 'quota-exceeded') {
+          setOfflineErrorBanner(t('offline.errorQuota'));
+          return;
+        }
+        if (err.code === 'file-changed') {
+          setOfflineErrorBanner(t('offline.errorFileChanged'));
+          return;
+        }
+      }
+      setOfflineErrorBanner(t('offline.errorGeneric'));
+    }
+  };
 
   const desktopSearchId = useId();
   const mobileSearchId = useId();
@@ -150,6 +306,7 @@ export function LibraryPage() {
   const projectsQuery = useQuery({
     queryKey: PROJECTS_QUERY_KEY,
     queryFn: fetchProjectsApi,
+    enabled: !isOffline,
   });
 
   const deleteProjectMut = useMutation({
@@ -196,6 +353,7 @@ export function LibraryPage() {
   const tagsQuery = useQuery({
     queryKey: TAGS_QUERY_KEY,
     queryFn: fetchTags,
+    enabled: !isOffline,
   });
 
   const docsQuery = useInfiniteQuery({
@@ -210,6 +368,7 @@ export function LibraryPage() {
       },
     ],
     initialPageParam: undefined as string | undefined,
+    enabled: !isOffline,
     queryFn: ({ pageParam }) =>
       fetchDocuments({
         q: searchQuery,
@@ -426,10 +585,37 @@ export function LibraryPage() {
     { id: 'media', label: t('library.filters.media') },
   ];
 
-  const allItems = docsQuery.data?.pages.flatMap((p) => p.items) ?? [];
-  const totalCount = docsQuery.data?.pages[0]?.totalCount ?? 0;
+  const offlineReadyIdSet = new Set(offlineReadyDocs.map((d) => d.id));
+  const useOfflineList = isOffline || offlineOnly || (docsQuery.isError && offlineReadyDocs.length > 0);
+  const filteredOfflineDocs = offlineReadyDocs.filter((doc) => {
+    if (category !== 'all' && doc.category !== category) {
+      return false;
+    }
+    if (selectedFormat !== 'all' && doc.originalFormat.toLowerCase() !== selectedFormat) {
+      return false;
+    }
+    if (selectedTagIds.length > 0 && !doc.tags.some((tg) => selectedTagIds.includes(tg.id))) {
+      return false;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      const hay = `${doc.title} ${doc.author ?? ''}`.toLowerCase();
+      if (!hay.includes(q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const allItems = useOfflineList
+    ? filteredOfflineDocs
+    : (docsQuery.data?.pages.flatMap((p) => p.items) ?? []);
+  const totalCount = useOfflineList
+    ? filteredOfflineDocs.length
+    : (docsQuery.data?.pages[0]?.totalCount ?? 0);
   const hasActiveFilters =
     category !== 'all' ||
+    offlineOnly ||
     searchQuery.trim().length > 0 ||
     selectedFormat !== 'all' ||
     selectedTagIds.length > 0;
@@ -499,6 +685,7 @@ export function LibraryPage() {
         <Button
           variant="secondary"
           data-testid="library-header-new-project"
+          disabled={isOffline}
           onClick={() => {
             setEditingProject(null);
             setProjectModalOpen(true);
@@ -511,6 +698,8 @@ export function LibraryPage() {
 
         <Button
           variant="primary"
+          disabled={isOffline}
+          title={isOffline ? t('offline.addUnavailableOffline') : undefined}
           onClick={() => {
             setUploadError(null);
             setAddSheetOpen(true);
@@ -544,9 +733,10 @@ export function LibraryPage() {
         {categories.map((cat) => (
           <Chip
             key={cat.id}
-            active={!projectsViewActive && category === cat.id && selectedTagIds.length === 0}
+            active={!projectsViewActive && !offlineOnly && category === cat.id && selectedTagIds.length === 0}
             onClick={() => {
               setProjectsViewActive(false);
+              setOfflineOnly(false);
               setCategory(cat.id);
               if (cat.id === 'all' && selectedTagIds.length > 0) {
                 const next = new URLSearchParams(searchParams);
@@ -559,15 +749,32 @@ export function LibraryPage() {
           </Chip>
         ))}
 
-        <Chip
-          data-testid="library-filter-projects"
-          active={projectsViewActive}
-          onClick={() => setProjectsViewActive((prev) => !prev)}
-        >
-          {t('projects.categoryFilter', {
-            count: String(projectsQuery.data?.length ?? 0),
-          })}
-        </Chip>
+        {(offlineReadyDocs.length > 0 || isOffline) && (
+          <Chip
+            data-testid="library-filter-offline"
+            active={!projectsViewActive && (offlineOnly || isOffline)}
+            onClick={() => {
+              setProjectsViewActive(false);
+              if (!isOffline) {
+                setOfflineOnly((prev) => !prev);
+              }
+            }}
+          >
+            {t('offline.filterChip', { count: String(offlineReadyDocs.length) })}
+          </Chip>
+        )}
+
+        {!isOffline && (
+          <Chip
+            data-testid="library-filter-projects"
+            active={projectsViewActive}
+            onClick={() => setProjectsViewActive((prev) => !prev)}
+          >
+            {t('projects.categoryFilter', {
+              count: String(projectsQuery.data?.length ?? 0),
+            })}
+          </Chip>
+        )}
 
         {(tagsQuery.data ?? []).map((tag) => (
           <Chip
@@ -744,18 +951,30 @@ export function LibraryPage() {
             ))}
           </section>
         )
-      ) : docsQuery.isLoading ? (
+      ) : !useOfflineList && docsQuery.isLoading ? (
         <LoadingState />
-      ) : docsQuery.isError ? (
+      ) : !useOfflineList && docsQuery.isError ? (
         <ErrorState onRetry={() => void docsQuery.refetch()} />
       ) : allItems.length === 0 ? (
-        hasActiveFilters ? (
+        isOffline ? (
+          <EmptyState
+            icon={<BookOpen size={22} strokeWidth={2} aria-hidden="true" />}
+            title={t('offline.libraryOfflineEmptyTitle')}
+            description={t('offline.libraryOfflineEmptyDescription')}
+          />
+        ) : hasActiveFilters ? (
           <EmptyState
             icon={<Search size={22} strokeWidth={2} aria-hidden="true" />}
             title={t('library.noMatchesTitle')}
             description={t('library.noMatchesDescription')}
             action={
-              <Button variant="secondary" onClick={resetAllFilters}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setOfflineOnly(false);
+                  resetAllFilters();
+                }}
+              >
                 {t('library.resetFilters')}
               </Button>
             }
@@ -832,7 +1051,7 @@ export function LibraryPage() {
           })()}
 
           {/* Sezione dedicata Progetti di studio direttamente nella Home (scopribilità Web + Mobile) */}
-          {!hasActiveFilters && (
+          {!hasActiveFilters && !isOffline && (
             <section
               data-testid="home-projects-section"
               aria-label={t('projects.sidebarHeading')}
@@ -947,21 +1166,65 @@ export function LibraryPage() {
             {t('library.allItemsHeading', { count: totalCount })}
           </h2>
 
+          {isOffline && (
+            <div
+              role="status"
+              data-testid="library-offline-banner"
+              className="px-3.5 py-2.5 rounded-lg bg-surface-muted border border-border text-sm text-text"
+            >
+              {t('offline.libraryOfflineBanner')}
+            </div>
+          )}
+
+          {offlineErrorBanner && (
+            <div
+              role="alert"
+              data-testid="library-offline-error"
+              className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-danger/10 border border-danger text-sm text-danger"
+            >
+              <span>{offlineErrorBanner}</span>
+              <button
+                type="button"
+                aria-label={t('reader.close')}
+                onClick={() => setOfflineErrorBanner(null)}
+                className="w-touch h-touch shrink-0 inline-flex items-center justify-center rounded-md bg-transparent border-0 text-danger cursor-pointer"
+              >
+                <X size={16} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {viewMode === 'grid' ? (
             <div className="grid grid-cols-3 sidebar:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-3 gap-y-5 sidebar:gap-x-5 sidebar:gap-y-6">
               {allItems.map((doc) => (
-                <GridDocumentCard key={doc.id} doc={doc} />
+                <GridDocumentCard
+                  key={doc.id}
+                  doc={doc}
+                  isOfflineAvailable={offlineReadyIdSet.has(doc.id)}
+                  downloadPercent={activeDownloads[doc.id]}
+                  localCoverUrl={offlineCoverUrls[doc.id]}
+                  isOffline={isOffline}
+                  onToggleOffline={(d) => void handleQuickOfflineToggle(d)}
+                />
               ))}
             </div>
           ) : (
             <div className="flex flex-col gap-2.5">
               {allItems.map((doc) => (
-                <ListDocumentRow key={doc.id} doc={doc} />
+                <ListDocumentRow
+                  key={doc.id}
+                  doc={doc}
+                  isOfflineAvailable={offlineReadyIdSet.has(doc.id)}
+                  downloadPercent={activeDownloads[doc.id]}
+                  localCoverUrl={offlineCoverUrls[doc.id]}
+                  isOffline={isOffline}
+                  onToggleOffline={(d) => void handleQuickOfflineToggle(d)}
+                />
               ))}
             </div>
           )}
 
-          {docsQuery.hasNextPage && (
+          {!useOfflineList && docsQuery.hasNextPage && (
             <div className="flex justify-center pt-2">
               <Button
                 variant="secondary"
@@ -1326,10 +1589,32 @@ export function LibraryPage() {
   );
 }
 
-function GridDocumentCard({ doc }: { doc: DocumentItem }) {
+function GridDocumentCard({
+  doc,
+  isOfflineAvailable = false,
+  downloadPercent,
+  localCoverUrl,
+  isOffline = false,
+  onToggleOffline,
+}: {
+  doc: DocumentItem;
+  isOfflineAvailable?: boolean;
+  downloadPercent?: number;
+  localCoverUrl?: string;
+  isOffline?: boolean;
+  onToggleOffline?: (doc: DocumentItem) => void;
+}) {
   const { t } = useI18n();
   const isProcessing = doc.status === 'uploaded' || doc.status === 'processing';
   const isFailed = doc.status === 'failed';
+  const isYouTube =
+    doc.mediaSource === 'youtube' || doc.originalFormat?.toLowerCase() === 'youtube';
+  const isDownloading = typeof downloadPercent === 'number';
+  const canQuickOffline =
+    !isProcessing && !isFailed && !isYouTube && !isOffline && Boolean(onToggleOffline);
+  const coverSrc =
+    localCoverUrl ??
+    (!isOffline && doc.hasCover ? `/api/v1/documents/${encodeURIComponent(doc.id)}/cover` : null);
 
   const pct = Math.round(doc.progress * 100);
   const subtitle = isProcessing
@@ -1344,109 +1629,222 @@ function GridDocumentCard({ doc }: { doc: DocumentItem }) {
           .filter(Boolean)
           .join(' · ');
 
+  const quickOfflineLabel = isDownloading
+    ? t('offline.quickCancelAria', { title: doc.title, percent: String(downloadPercent) })
+    : isOfflineAvailable
+      ? t('offline.quickRemoveAria', { title: doc.title })
+      : t('offline.quickDownloadAria', { title: doc.title });
+
   return (
-    <Link
-      to={`/documents/${encodeURIComponent(doc.id)}`}
-      className="min-h-touch flex flex-col gap-1.5 no-underline text-text group"
-    >
-      <div className="aspect-[2/3] w-full rounded-md overflow-hidden relative bg-surface border border-border">
-        {isProcessing ? (
-          <div className="w-full h-full bg-surface-muted border border-dashed border-border-strong flex flex-col items-center justify-center gap-2 p-2 text-center">
-            <Loader2 size={22} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
-            <span className="text-xs text-text-muted">{t('library.processingBadge')}</span>
-          </div>
-        ) : isFailed ? (
-          <div className="w-full h-full bg-danger/10 flex flex-col items-center justify-center gap-2 p-2.5 text-center">
-            <AlertTriangle size={22} strokeWidth={2} className="text-danger" aria-hidden="true" />
-            <span className="text-xs font-medium text-danger line-clamp-3">
-              {doc.error ?? t('library.failedBadge')}
+    <div className="relative flex flex-col gap-1.5 group">
+      <Link
+        to={`/documents/${encodeURIComponent(doc.id)}`}
+        className="min-h-touch flex flex-col gap-1.5 no-underline text-text"
+      >
+        <div className="aspect-[2/3] w-full rounded-md overflow-hidden relative bg-surface border border-border">
+          {!canQuickOffline && isOfflineAvailable && !isProcessing && !isFailed && (
+            <span
+              data-testid={`doc-offline-badge-${doc.id}`}
+              className="absolute top-1.5 right-1.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-pill bg-surface/95 border border-border text-[11px] font-semibold text-ink shadow-raised"
+            >
+              <CheckCircle2 size={12} strokeWidth={2.2} className="text-success" aria-hidden="true" />
+              <span>{t('offline.badge')}</span>
             </span>
-          </div>
-        ) : doc.hasCover ? (
-          <img
-            src={`/api/v1/documents/${encodeURIComponent(doc.id)}/cover`}
-            alt=""
-            loading="lazy"
-            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="w-full h-full bg-ink-solid text-on-ink p-2.5 flex flex-col justify-between"
-          >
-            <span className="self-start text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/15">
-              {doc.originalFormat.toUpperCase()}
-            </span>
-            <span className="font-serif text-sm leading-snug line-clamp-3">{doc.title}</span>
-          </div>
-        )}
-      </div>
-      <span className="text-base-sm font-semibold leading-snug line-clamp-2 group-hover:text-ink">
-        {doc.title}
-      </span>
-      <span className="text-sm text-text-muted truncate">{subtitle}</span>
-      {pct > 0 && !isProcessing && !isFailed && (
-        <span className="h-1 rounded-pill bg-border overflow-hidden block">
-          <span className="block h-1 bg-[#F2B544]" style={{ width: `${pct}%` }} />
+          )}
+          {isProcessing ? (
+            <div className="w-full h-full bg-surface-muted border border-dashed border-border-strong flex flex-col items-center justify-center gap-2 p-2 text-center">
+              <Loader2 size={22} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
+              <span className="text-xs text-text-muted">{t('library.processingBadge')}</span>
+            </div>
+          ) : isFailed ? (
+            <div className="w-full h-full bg-danger/10 flex flex-col items-center justify-center gap-2 p-2.5 text-center">
+              <AlertTriangle size={22} strokeWidth={2} className="text-danger" aria-hidden="true" />
+              <span className="text-xs font-medium text-danger line-clamp-3">
+                {doc.error ?? t('library.failedBadge')}
+              </span>
+            </div>
+          ) : coverSrc ? (
+            <img
+              src={coverSrc}
+              alt=""
+              loading="lazy"
+              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="w-full h-full bg-ink-solid text-on-ink p-2.5 flex flex-col justify-between"
+            >
+              <span className="self-start text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/15">
+                {doc.originalFormat.toUpperCase()}
+              </span>
+              <span className="font-serif text-sm leading-snug line-clamp-3">{doc.title}</span>
+            </div>
+          )}
+        </div>
+        <span className="text-base-sm font-semibold leading-snug line-clamp-2 group-hover:text-ink">
+          {doc.title}
         </span>
+        <span className="text-sm text-text-muted truncate">{subtitle}</span>
+        {pct > 0 && !isProcessing && !isFailed && (
+          <span className="h-1 rounded-pill bg-border overflow-hidden block">
+            <span className="block h-1 bg-[#F2B544]" style={{ width: `${pct}%` }} />
+          </span>
+        )}
+      </Link>
+
+      {canQuickOffline && (
+        <button
+          type="button"
+          data-testid={`library-offline-toggle-${doc.id}`}
+          aria-label={quickOfflineLabel}
+          title={quickOfflineLabel}
+          onClick={() => onToggleOffline?.(doc)}
+          className="absolute top-0.5 right-0.5 z-10 w-touch h-touch min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-transparent border-0 cursor-pointer"
+        >
+          <span
+            data-testid={isOfflineAvailable ? `doc-offline-badge-${doc.id}` : undefined}
+            className={`w-8 h-8 rounded-full inline-flex items-center justify-center border shadow-raised transition-colors ${
+              isDownloading
+                ? 'bg-surface/95 border-ink text-ink'
+                : isOfflineAvailable
+                  ? 'bg-surface/95 border-border text-success hover:bg-surface'
+                  : 'bg-surface/95 border-border text-text hover:bg-surface hover:text-ink'
+            }`}
+          >
+            {isDownloading ? (
+              <Loader2 size={15} strokeWidth={2.2} className="animate-spin" aria-hidden="true" />
+            ) : isOfflineAvailable ? (
+              <CheckCircle2 size={16} strokeWidth={2.2} aria-hidden="true" />
+            ) : (
+              <Download size={15} strokeWidth={2.2} aria-hidden="true" />
+            )}
+          </span>
+        </button>
       )}
-    </Link>
+    </div>
   );
 }
 
-function ListDocumentRow({ doc }: { doc: DocumentItem }) {
+function ListDocumentRow({
+  doc,
+  isOfflineAvailable = false,
+  downloadPercent,
+  localCoverUrl,
+  isOffline = false,
+  onToggleOffline,
+}: {
+  doc: DocumentItem;
+  isOfflineAvailable?: boolean;
+  downloadPercent?: number;
+  localCoverUrl?: string;
+  isOffline?: boolean;
+  onToggleOffline?: (doc: DocumentItem) => void;
+}) {
   const { t } = useI18n();
   const isProcessing = doc.status === 'uploaded' || doc.status === 'processing';
   const isFailed = doc.status === 'failed';
+  const isYouTube =
+    doc.mediaSource === 'youtube' || doc.originalFormat?.toLowerCase() === 'youtube';
+  const isDownloading = typeof downloadPercent === 'number';
+  const canQuickOffline =
+    !isProcessing && !isFailed && !isYouTube && !isOffline && Boolean(onToggleOffline);
+  const coverSrc =
+    localCoverUrl ??
+    (!isOffline && doc.hasCover ? `/api/v1/documents/${encodeURIComponent(doc.id)}/cover` : null);
+
+  const quickOfflineLabel = isDownloading
+    ? t('offline.quickCancelAria', { title: doc.title, percent: String(downloadPercent) })
+    : isOfflineAvailable
+      ? t('offline.quickRemoveAria', { title: doc.title })
+      : t('offline.quickDownloadAria', { title: doc.title });
 
   return (
-    <Link
-      to={`/documents/${encodeURIComponent(doc.id)}`}
-      className="min-h-touch flex items-center gap-3.5 p-3 rounded-lg bg-surface border border-border no-underline text-text hover:border-border-strong transition-colors"
-    >
-      <div className="w-12 h-16 shrink-0 rounded overflow-hidden bg-surface-muted border border-border flex items-center justify-center">
-        {isProcessing ? (
-          <Loader2 size={18} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
-        ) : isFailed ? (
-          <AlertTriangle size={18} strokeWidth={2} className="text-danger" aria-hidden="true" />
-        ) : doc.hasCover ? (
-          <img
-            src={`/api/v1/documents/${encodeURIComponent(doc.id)}/cover`}
-            alt=""
-            loading="lazy"
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <span className="text-[10px] font-bold text-ink">
-            {doc.originalFormat.toUpperCase()}
-          </span>
-        )}
-      </div>
+    <div className="min-h-touch flex items-center gap-2 p-2.5 rounded-lg bg-surface border border-border hover:border-border-strong transition-colors">
+      <Link
+        to={`/documents/${encodeURIComponent(doc.id)}`}
+        className="min-h-touch flex-grow min-w-0 flex items-center gap-3.5 no-underline text-text"
+      >
+        <div className="w-12 h-16 shrink-0 rounded overflow-hidden bg-surface-muted border border-border flex items-center justify-center">
+          {isProcessing ? (
+            <Loader2 size={18} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
+          ) : isFailed ? (
+            <AlertTriangle size={18} strokeWidth={2} className="text-danger" aria-hidden="true" />
+          ) : coverSrc ? (
+            <img
+              src={coverSrc}
+              alt=""
+              loading="lazy"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <span className="text-[10px] font-bold text-ink">
+              {doc.originalFormat.toUpperCase()}
+            </span>
+          )}
+        </div>
 
-      <div className="flex-grow min-w-0 flex flex-col gap-0.5">
-        <span className="text-base font-semibold truncate">{doc.title}</span>
-        <span className="text-sm text-text-muted truncate">
-          {isFailed
-            ? (doc.error ?? t('library.failedBadge'))
-            : isProcessing
-              ? t('library.processingBadge')
-              : [doc.author, doc.originalFormat.toUpperCase(), doc.language?.toUpperCase()]
-                  .filter(Boolean)
-                  .join(' · ')}
-        </span>
-        {doc.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1 mt-1">
-            {doc.tags.map((tag) => (
+        <div className="flex-grow min-w-0 flex flex-col gap-0.5">
+          <span className="flex items-center gap-2 min-w-0">
+            <span className="text-base font-semibold truncate">{doc.title}</span>
+            {isOfflineAvailable && !isProcessing && !isFailed && (
               <span
-                key={tag.id}
-                className="px-2 py-0.5 rounded-pill bg-ink-tint text-ink text-xs font-medium"
+                data-testid={`doc-offline-badge-${doc.id}`}
+                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-pill bg-surface-muted border border-border text-[11px] font-semibold text-ink"
               >
-                # {tag.name}
+                <CheckCircle2 size={11} strokeWidth={2.2} className="text-success" aria-hidden="true" />
+                <span>{t('offline.badge')}</span>
               </span>
-            ))}
-          </div>
-        )}
-      </div>
-    </Link>
+            )}
+          </span>
+          <span className="text-sm text-text-muted truncate">
+            {isFailed
+              ? (doc.error ?? t('library.failedBadge'))
+              : isProcessing
+                ? t('library.processingBadge')
+                : [doc.author, doc.originalFormat.toUpperCase(), doc.language?.toUpperCase()]
+                    .filter(Boolean)
+                    .join(' · ')}
+          </span>
+          {doc.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1">
+              {doc.tags.map((tag) => (
+                <span
+                  key={tag.id}
+                  className="px-2 py-0.5 rounded-pill bg-ink-tint text-ink text-xs font-medium"
+                >
+                  # {tag.name}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </Link>
+
+      {canQuickOffline && (
+        <button
+          type="button"
+          data-testid={`library-offline-toggle-${doc.id}`}
+          aria-label={quickOfflineLabel}
+          title={quickOfflineLabel}
+          onClick={() => onToggleOffline?.(doc)}
+          className={`shrink-0 w-touch h-touch min-w-touch min-h-touch inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+            isDownloading
+              ? 'bg-surface-muted border-ink text-ink'
+              : isOfflineAvailable
+                ? 'bg-surface-muted border-border text-success hover:bg-surface'
+                : 'bg-transparent border-transparent text-text-muted hover:bg-surface-muted hover:text-ink'
+          }`}
+        >
+          {isDownloading ? (
+            <Loader2 size={18} strokeWidth={2} className="animate-spin" aria-hidden="true" />
+          ) : isOfflineAvailable ? (
+            <CheckCircle2 size={18} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <Download size={18} strokeWidth={2} aria-hidden="true" />
+          )}
+        </button>
+      )}
+    </div>
   );
 }

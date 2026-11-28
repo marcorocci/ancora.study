@@ -28,8 +28,8 @@ export const LEGAL_COPY = {
           body: 'Sul sito vetrina ancora.study e sull’applicazione app.ancora.study non vengono mai utilizzati cookie di profilazione pubblicitaria né traccianti di terze parti. Gli strumenti tecnici necessari e la misurazione statistica anonima opzionale (Umami self-hosted in UE, soggetta a blocco preventivo fino ad eventuale accettazione) sono descritti in dettaglio nella Cookie Policy dedicata.',
         },
         {
-          title: '5. Conservazione dei dati e account gratuiti inattivi',
-          body: 'I dati restano attivi finché mantieni l’account. Quando elimini l’account dal Profilo, righe del database e file nello storage vengono cancellati immediatamente (e decadono dai backup cifrati entro 30 giorni). Per gli account Free senza accessi per 12 mesi inviamo un preavviso via email; dopo 13 mesi di inattività i file caricati vengono rimossi, mentre un singolo accesso azzera il conteggio.',
+          title: '5. Conservazione dei dati, contenuti offline e account gratuiti inattivi',
+          body: 'I dati restano attivi finché mantieni l’account. Quando elimini l’account dal Profilo, righe del database e file nello storage vengono cancellati immediatamente (e decadono dai backup cifrati entro 30 giorni). Se scegli di rendere disponibili offline singoli libri o audio su un dispositivo, la copia locale resta salvata nello storage del browser (OPFS o IndexedDB), separata per account all’interno dell’app ma non cifrata sul disco locale, finché non la rimuovi dal Profilo o elimini l’account. Per gli account Free senza accessi per 12 mesi inviamo un preavviso via email; dopo 13 mesi di inattività i file caricati vengono rimossi, mentre un singolo accesso azzera il conteggio.',
         },
         {
           title: '6. Diritti dell’interessato (artt. 15–22 GDPR) e reclamo al Garante',
@@ -192,8 +192,8 @@ export const LEGAL_COPY = {
           body: 'Neither ancora.study nor app.ancora.study ever uses advertising, profiling, or cross-site tracking cookies. Strictly necessary technical storage and optional EU self-hosted statistics (Umami, prior-blocked unless you opt in) are detailed in our dedicated Cookie Policy.',
         },
         {
-          title: '5. Data Retention & Inactive Free Accounts',
-          body: 'Your data stays active while you keep your account. Deleting your account from Profile immediately erases database rows and storage files (with encrypted backup copies expiring within 30 days). Free accounts without a sign-in for 12 months receive an advance email notice; after 13 months of inactivity uploaded files are removed, while signing in once resets the timer.',
+          title: '5. Data Retention, Offline Contents & Inactive Free Accounts',
+          body: 'Your data stays active while you keep your account. Deleting your account from Profile immediately erases database rows and storage files (with encrypted backup copies expiring within 30 days). If you explicitly download books or audio for offline use on a device, that local copy stays in browser storage (OPFS or IndexedDB), separated per account inside the app but unencrypted on local disk, until you remove it from Profile or delete your account. Free accounts without a sign-in for 12 months receive an advance email notice; after 13 months of inactivity uploaded files are removed, while signing in once resets the timer.',
         },
         {
           title: '6. Your GDPR Rights (Arts. 15–22) & Supervisory Authority',

@@ -391,8 +391,46 @@ class S3PdfRangeTransport extends PDFDataRangeTransport {
   }
 }
 
+/**
+ * Trasporto a blocchi da 64 KB su un Blob/File locale (OPFS o IndexedDB, F-141, Invariante 6):
+ * legge solo gli intervalli richiesti da PDF.js via `blob.slice().arrayBuffer()`, evitando
+ * di copiare un PDF da 200 MB intero in RAM su dispositivi mobili.
+ */
+class LocalBlobPdfRangeTransport extends PDFDataRangeTransport {
+  private readonly blob: Blob;
+  private aborted = false;
+
+  constructor(blob: Blob) {
+    super(blob.size, null);
+    this.blob = blob;
+  }
+
+  override requestDataRange(begin: number, end: number): void {
+    if (this.aborted) {
+      return;
+    }
+    const clampedEnd = Math.min(this.blob.size, Math.max(begin, end));
+    void this.blob
+      .slice(begin, clampedEnd)
+      .arrayBuffer()
+      .then((buf) => {
+        if (!this.aborted) {
+          this.onDataRange(begin, new Uint8Array(buf));
+        }
+      })
+      .catch(() => {
+        // Ignora errori durante chiusura del lettore
+      });
+  }
+
+  override abort(): void {
+    this.aborted = true;
+  }
+}
+
 interface PdfReaderViewProps {
-  signedUrl: string;
+  signedUrl?: string | null;
+  localBlob?: Blob | null;
   sizeBytes?: number;
   layout: ReaderLayout;
   theme: ReaderTheme;
@@ -463,6 +501,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
   function PdfReaderView(
     {
       signedUrl,
+      localBlob = null,
       sizeBytes = 0,
       layout,
       theme,
@@ -495,8 +534,8 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
   ) {
     const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
     const rangeTransportRef = useRef<S3PdfRangeTransport | null>(null);
-    const signedUrlRef = useRef(signedUrl);
-    signedUrlRef.current = signedUrl;
+    const signedUrlRef = useRef(signedUrl ?? '');
+    signedUrlRef.current = signedUrl ?? '';
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const zoomScaleRef = useRef(zoomScale);
     zoomScaleRef.current = zoomScale;
@@ -547,13 +586,21 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       viewportOffsetY: number;
     } | null>(null);
 
-    const docSourceKey = useMemo(() => signedUrl.split('?')[0] || signedUrl, [signedUrl]);
+    const docSourceKey = useMemo(() => {
+      if (localBlob) {
+        return `local-blob:${localBlob.size}:${localBlob.type}`;
+      }
+      const url = signedUrl ?? '';
+      return url.split('?')[0] || url;
+    }, [localBlob, signedUrl]);
     const effectiveHandMode = handMode || spacePanActive;
     const isZoomed = zoomScale > 1.03;
 
     // Rinnovo URL firmato in-place
     useEffect(() => {
-      rangeTransportRef.current?.updateUrl(signedUrl);
+      if (signedUrl) {
+        rangeTransportRef.current?.updateUrl(signedUrl);
+      }
     }, [signedUrl]);
 
     // Spazio tenuto premuto abilita temporaneamente lo Strumento Mano su PDF zoomato/desktop
@@ -593,98 +640,128 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       };
     }, []);
 
-    // Caricamento PDF via Range Request da 64 KB (NF-21 & NF-26)
+    // Caricamento PDF via Range Request da 64 KB (NF-21, NF-26) o da Blob locale (F-141, Invariante 6)
     useEffect(() => {
       let cancelled = false;
       setLoadError(null);
       setFirstPageRendered(false);
       initialScrolledSyncedRef.current = false;
 
-      const activeUrl = signedUrlRef.current;
-      const rangeTransport =
-        sizeBytes > RANGE_CHUNK_SIZE * 2
-          ? new S3PdfRangeTransport(sizeBytes, activeUrl)
-          : undefined;
-      rangeTransportRef.current = rangeTransport ?? null;
+      let activeRangeTransport: PDFDataRangeTransport | undefined;
+      let loadingTask: ReturnType<typeof getDocument> | null = null;
 
-      const loadingTask = getDocument(
-        rangeTransport
-          ? {
-              range: rangeTransport,
-              length: sizeBytes,
+      const startLoading = async () => {
+        if (localBlob) {
+          rangeTransportRef.current = null;
+          if (localBlob.size > RANGE_CHUNK_SIZE * 2) {
+            const blobTransport = new LocalBlobPdfRangeTransport(localBlob);
+            activeRangeTransport = blobTransport;
+            loadingTask = getDocument({
+              range: blobTransport,
+              length: localBlob.size,
               rangeChunkSize: RANGE_CHUNK_SIZE,
               disableAutoFetch: true,
               disableStream: true,
+            });
+          } else {
+            const buf = await localBlob.arrayBuffer();
+            if (cancelled) {
+              return;
             }
-          : {
-              url: activeUrl,
-              rangeChunkSize: RANGE_CHUNK_SIZE,
-              disableAutoFetch: true,
-              disableStream: true,
-            }
-      );
-
-      loadingTask.promise
-        .then(async (pdfDoc) => {
-          if (cancelled) {
-            await pdfDoc.destroy();
-            return;
+            loadingTask = getDocument({
+              data: new Uint8Array(buf),
+            });
           }
-          pdfDocRef.current = pdfDoc;
-          const total = pdfDoc.numPages;
-          setNumPages(total);
-          const clampedStart = Math.min(Math.max(1, initialPage), Math.max(1, total));
-          setCurrentPage(clampedStart);
-          onContentReadyRef.current?.();
+        } else {
+          const activeUrl = signedUrlRef.current;
+          const s3Transport =
+            sizeBytes > RANGE_CHUNK_SIZE * 2
+              ? new S3PdfRangeTransport(sizeBytes, activeUrl)
+              : undefined;
+          rangeTransportRef.current = s3Transport ?? null;
+          activeRangeTransport = s3Transport;
 
-          void (async () => {
-            try {
-              const outline = await pdfDoc.getOutline();
-              if (!outline || cancelled) {
-                onTocReady([]);
-                return;
-              }
-              const items: TocItem[] = [];
-              let idx = 0;
-              for (const node of outline) {
-                let pageNumber = 1;
-                if (typeof node.dest === 'string') {
-                  const dest = await pdfDoc.getDestination(node.dest);
-                  if (dest && dest[0]) {
-                    pageNumber = (await pdfDoc.getPageIndex(dest[0])) + 1;
-                  }
-                } else if (Array.isArray(node.dest) && node.dest[0]) {
-                  pageNumber = (await pdfDoc.getPageIndex(node.dest[0])) + 1;
+          loadingTask = getDocument(
+            s3Transport
+              ? {
+                  range: s3Transport,
+                  length: sizeBytes,
+                  rangeChunkSize: RANGE_CHUNK_SIZE,
+                  disableAutoFetch: true,
+                  disableStream: true,
                 }
-                items.push({
-                  id: `pdf-toc-${idx++}`,
-                  label: node.title || `Pagina ${pageNumber}`,
-                  pageNumber,
-                });
-              }
-              if (!cancelled) {
-                onTocReady(items);
-              }
-            } catch {
-              if (!cancelled) {
-                onTocReady([]);
-              }
+              : {
+                  url: activeUrl,
+                  rangeChunkSize: RANGE_CHUNK_SIZE,
+                  disableAutoFetch: true,
+                  disableStream: true,
+                }
+          );
+        }
+
+        const pdfDoc = await loadingTask.promise;
+        if (cancelled) {
+          await pdfDoc.destroy();
+          return;
+        }
+        pdfDocRef.current = pdfDoc;
+        const total = pdfDoc.numPages;
+        setNumPages(total);
+        const clampedStart = Math.min(Math.max(1, initialPage), Math.max(1, total));
+        setCurrentPage(clampedStart);
+        onContentReadyRef.current?.();
+
+        void (async () => {
+          try {
+            const outline = await pdfDoc.getOutline();
+            if (!outline || cancelled) {
+              onTocReady([]);
+              return;
             }
-          })();
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setLoadError(errorLabel);
+            const items: TocItem[] = [];
+            let idx = 0;
+            for (const node of outline) {
+              let pageNumber = 1;
+              if (typeof node.dest === 'string') {
+                const dest = await pdfDoc.getDestination(node.dest);
+                if (dest && dest[0]) {
+                  pageNumber = (await pdfDoc.getPageIndex(dest[0])) + 1;
+                }
+              } else if (Array.isArray(node.dest) && node.dest[0]) {
+                pageNumber = (await pdfDoc.getPageIndex(node.dest[0])) + 1;
+              }
+              items.push({
+                id: `pdf-toc-${idx++}`,
+                label: node.title || `Pagina ${pageNumber}`,
+                pageNumber,
+              });
+            }
+            if (!cancelled) {
+              onTocReady(items);
+            }
+          } catch {
+            if (!cancelled) {
+              onTocReady([]);
+            }
           }
-        });
+        })();
+      };
+
+      void startLoading().catch(() => {
+        if (!cancelled) {
+          setLoadError(errorLabel);
+        }
+      });
 
       return () => {
         cancelled = true;
-        rangeTransport?.abort();
-        if (rangeTransportRef.current === rangeTransport) {
+        activeRangeTransport?.abort();
+        if (rangeTransportRef.current === activeRangeTransport) {
           rangeTransportRef.current = null;
         }
-        void loadingTask.destroy();
+        if (loadingTask) {
+          void loadingTask.destroy();
+        }
         const prev = pdfDocRef.current;
         pdfDocRef.current = null;
         if (prev) {
@@ -692,7 +769,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         }
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [docSourceKey, sizeBytes]);
+    }, [docSourceKey, localBlob, sizeBytes]);
 
     // Emette posizione pagina e percentuale verso il componente padre
     useEffect(() => {

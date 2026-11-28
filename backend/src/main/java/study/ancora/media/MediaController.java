@@ -106,14 +106,16 @@ public class MediaController {
     }
 
     @GetMapping("/{id}/content")
-    @Operation(summary = "Redirect 302 o JSON con URL firmato per la variante original, low (480p) o audio (Opus) (F-77, F-80, NF-05, NF-27)")
+    @Operation(summary = "Redirect 302 o JSON con URL firmato, dimensione ed ETag per original, low (480p) o audio (Opus) (F-77, F-80, F-140, NF-05, NF-27)")
     public ResponseEntity<?> getMediaVariantContent(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "low") String variant,
-            @RequestParam(defaultValue = "true") boolean redirect
+            @RequestParam(defaultValue = "true") boolean redirect,
+            @RequestParam(name = "intent", required = false) String intent
     ) {
+        boolean recordOpen = !"offline".equalsIgnoreCase(intent);
         MediaDtos.SignedMediaVariantResponse signed =
-                transcriptService.resolveSignedMediaVariant(CurrentUser.requireUserId(), id, variant);
+                transcriptService.resolveSignedMediaVariant(CurrentUser.requireUserId(), id, variant, recordOpen);
         if (redirect) {
             return ResponseEntity.status(HttpStatus.FOUND)
                     .header(HttpHeaders.LOCATION, URI.create(signed.url()).toASCIIString())

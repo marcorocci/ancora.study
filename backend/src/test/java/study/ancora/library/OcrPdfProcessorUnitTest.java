@@ -7,13 +7,18 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,10 +27,16 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
+import software.amazon.awssdk.services.s3.S3Client;
+import study.ancora.library.pipeline.DocumentChunkService;
 import study.ancora.library.pipeline.DocumentValidationException;
 import study.ancora.library.pipeline.ExternalCommandRunner;
+import study.ancora.library.pipeline.LanguageAndSearchConfigResolver;
 import study.ancora.library.pipeline.OcrPdfProcessor;
+import study.ancora.library.pipeline.OcrPipelineService;
 import study.ancora.library.pipeline.PdfProcessor;
+import study.ancora.storage.StorageProperties;
 
 /**
  * Test unitari su rilevamento pagine scansionate, whitelist lingue OCR,
@@ -66,6 +77,67 @@ class OcrPdfProcessorUnitTest {
         PdfProcessor.PdfTextScanSummary mixedSummary = processor.inspectPdfText(mixedPdf);
         assertThat(mixedSummary.pageCount()).isEqualTo(3);
         assertThat(mixedSummary.scannedPagesCount()).isEqualTo(1);
+    }
+
+    @Test
+    void F_120_shouldTriggerPostUploadOcrIgnoresCoversAndIsolatedFiguresInTextbooks() {
+        // Nessuna pagina scansionata -> mai OCR
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(1, 0)).isFalse();
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(250, 0)).isFalse();
+
+        // PDF brevi (<= 5 pagine): basta 1 pagina scansionata
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(1, 1)).isTrue();
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(3, 1)).isTrue();
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(5, 1)).isTrue();
+
+        // Libri / dispense digitali nativi (> 5 pagine) con copertina, quarta o figure isolate -> NO OCR
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(6, 1)).isFalse();
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(10, 2)).isFalse();
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(200, 2)).isFalse();
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(300, 17)).isFalse(); // 5.6% < 15%
+
+        // PDF con una quota reale di pagine scansionate (>= 3 e >= 15%) -> SI OCR
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(20, 3)).isTrue(); // 15%
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(200, 30)).isTrue(); // 15%
+        assertThat(OcrPipelineService.shouldTriggerPostUploadOcr(300, 290)).isTrue();
+
+        // Verifica end-to-end su configurePostUploadOcr: libro nativo di 240 pagine con 2 copertine -> ocrStatus=none, zero job
+        DocumentRepository repo = mock(DocumentRepository.class);
+        OcrPdfProcessor ocrProc = mock(OcrPdfProcessor.class);
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(ocrProc.isAvailable()).thenReturn(true);
+
+        UUID docId = UUID.randomUUID();
+        DocumentEntity textbook = new DocumentEntity();
+        textbook.setId(docId);
+        textbook.setUserId(UUID.randomUUID());
+        textbook.setRenderKind("pdf");
+        textbook.setPageCount(240);
+        when(repo.findById(docId)).thenReturn(Optional.of(textbook));
+
+        LibraryProperties libProps = new LibraryProperties(
+                209_715_200L, 2_147_483_648L, 7200, 5_242_880,
+                Duration.ofMinutes(5), Duration.ofMinutes(15), Duration.ofMinutes(5), 2000L
+        );
+        OcrPipelineService service = new OcrPipelineService(
+                repo,
+                ocrProc,
+                mock(PdfProcessor.class),
+                mock(LanguageAndSearchConfigResolver.class),
+                mock(DocumentChunkService.class),
+                mock(S3Client.class),
+                mock(StorageProperties.class),
+                libProps,
+                jdbc,
+                Clock.systemUTC()
+        );
+
+        service.configurePostUploadOcr(docId, 2, "it");
+
+        assertThat(textbook.getOcrStatus()).isEqualTo("none");
+        assertThat(textbook.getOcrPagesMissingText()).isEqualTo(2);
+        verify(repo).save(textbook);
+        verify(jdbc, never()).update(any(String.class), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

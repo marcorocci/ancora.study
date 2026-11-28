@@ -66,6 +66,8 @@ export interface SignedMediaVariantDto {
   contentType: string;
   durationMs: number | null;
   expiresAt: string;
+  sizeBytes?: number | null;
+  etag?: string | null;
 }
 
 export const MEDIA_EXTENSIONS = ['mp4', 'webm', 'mov', 'mp3', 'm4a', 'wav', 'ogg', 'opus'] as const;
@@ -269,9 +271,11 @@ export async function suggestMediaChaptersApi(documentId: string): Promise<Media
 
 export async function fetchSignedMediaVariantApi(
   documentId: string,
-  variant: 'original' | 'low' | 'audio'
+  variant: 'original' | 'low' | 'audio',
+  intent?: 'offline'
 ): Promise<SignedMediaVariantDto> {
+  const intentParam = intent ? `&intent=${encodeURIComponent(intent)}` : '';
   return apiFetch<SignedMediaVariantDto>(
-    `/api/v1/media/${encodeURIComponent(documentId)}/content?variant=${encodeURIComponent(variant)}&redirect=false`
+    `/api/v1/media/${encodeURIComponent(documentId)}/content?variant=${encodeURIComponent(variant)}&redirect=false${intentParam}`
   );
 }

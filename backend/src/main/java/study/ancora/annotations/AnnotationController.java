@@ -124,13 +124,14 @@ public class AnnotationController {
     // --- Sincronizzazione incrementale e coda offline (NF-24, NF-25) ---
 
     @GetMapping("/sync")
-    @Operation(summary = "Restituisce le modifiche a sottolineature, note e posizioni successive a since (< 1 KB senza novità, NF-24)")
+    @Operation(summary = "Restituisce le modifiche a sottolineature, note, posizioni e carte successive a since con paginazione a cursore (< 1 KB senza novità, NF-24, F-142)")
     public ResponseEntity<AnnotationDtos.SyncDeltaResponse> pullSyncChanges(
             @RequestParam(name = "since", required = false) Instant since,
+            @RequestParam(name = "cursor", required = false) String cursor,
             @RequestParam(name = "limit", required = false) Integer limit
     ) {
         AnnotationDtos.SyncDeltaResponse delta =
-                annotationService.pullSync(CurrentUser.requireUserId(), since, limit);
+                annotationService.pullSync(CurrentUser.requireUserId(), since, cursor, limit);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(delta);

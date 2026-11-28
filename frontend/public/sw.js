@@ -3,8 +3,9 @@
 // Regola di sicurezza NF-05: non memorizza mai in cache /api/* né URL firmati S3.
 // ==============================================================================
 
-const SHELL_CACHE = 'ancora-shell-v16';
-const ASSETS_CACHE = 'ancora-assets-v16';
+const SHELL_CACHE = 'ancora-shell-v17';
+const ASSETS_CACHE = 'ancora-assets-v17';
+const MAX_ASSETS_ENTRIES = 120;
 const SHARE_DB_NAME = 'ancora-share-target';
 const SHARE_STORE_NAME = 'shared_items';
 
@@ -140,7 +141,13 @@ self.addEventListener('fetch', (event) => {
         }
         const net = await fetch(request);
         if (net.ok) {
-          void cache.put(request, net.clone());
+          void cache.put(request, net.clone()).then(async () => {
+            const keys = await cache.keys();
+            if (keys.length > MAX_ASSETS_ENTRIES) {
+              const overflow = keys.slice(0, keys.length - MAX_ASSETS_ENTRIES);
+              await Promise.all(overflow.map((k) => cache.delete(k)));
+            }
+          });
         }
         return net;
       })

@@ -1,5 +1,7 @@
 import {
+  CheckCircle2,
   ChevronLeft,
+  Download,
   FileUp,
   Headphones,
   Highlighter,
@@ -58,12 +60,28 @@ export interface MediaReaderHandle {
   extractRangeText: (fromSeconds: number, toSeconds: number) => Promise<string>;
 }
 
+export interface LocalOfflineTranscriptData {
+  transcriptStatus: string;
+  transcriptSource: string | null;
+  durationMs: number | null;
+  segments: TranscriptSegmentDto[];
+  chapters: MediaChapterDto[];
+}
+
 export interface MediaReaderViewProps {
   doc: DocumentItem;
   initialTimeMs: number;
   hasOpenAiKey: boolean;
   hasAnyAiKey: boolean;
   highlights: HighlightItem[];
+  localBlob?: Blob | null;
+  localMediaVariant?: 'audio' | 'low' | null;
+  localTranscript?: LocalOfflineTranscriptData | null;
+  isOffline?: boolean;
+  offlineStatus?: 'idle' | 'downloading' | 'ready' | null;
+  offlinePercent?: number | null;
+  offlineSizeLabel?: string;
+  onOfflineAction?: () => void;
   onOpenAnnotations: () => void;
   onOpenStudio?: () => void;
   onContentReady?: () => void;
@@ -89,6 +107,14 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     hasOpenAiKey,
     hasAnyAiKey,
     highlights,
+    localBlob = null,
+    localMediaVariant = null,
+    localTranscript = null,
+    isOffline = false,
+    offlineStatus = null,
+    offlinePercent = null,
+    offlineSizeLabel = '',
+    onOfflineAction,
     onOpenAnnotations,
     onOpenStudio,
     onContentReady,
@@ -111,9 +137,32 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
 
   const isYouTube = doc.mediaSource === 'youtube' && Boolean(doc.youtubeVideoId);
   const nativeAudioFile = isAudioOnlyFormat(doc.originalFormat);
+  const offlineLockedToAudioOnly =
+    Boolean(isOffline && !isYouTube && !nativeAudioFile && localMediaVariant === 'audio');
 
-  const [audioOnly, setAudioOnly] = useState<boolean>(nativeAudioFile);
+  const [audioOnly, setAudioOnly] = useState<boolean>(
+    nativeAudioFile || offlineLockedToAudioOnly
+  );
   const [preferOriginalQuality, setPreferOriginalQuality] = useState(false);
+
+  useEffect(() => {
+    if (offlineLockedToAudioOnly && !audioOnly) {
+      setAudioOnly(true);
+    }
+  }, [audioOnly, offlineLockedToAudioOnly]);
+
+  const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!localBlob || typeof URL.createObjectURL !== 'function') {
+      setLocalObjectUrl(null);
+      return;
+    }
+    const objUrl = URL.createObjectURL(localBlob);
+    setLocalObjectUrl(objUrl);
+    return () => {
+      URL.revokeObjectURL(objUrl);
+    };
+  }, [localBlob]);
   const [speedIdx, setSpeedIdx] = useState(2); // 1x
   const playbackRate = PLAYBACK_SPEEDS[speedIdx] ?? 1;
 
@@ -145,16 +194,31 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const [startingTranscribe, setStartingTranscribe] = useState(false);
 
   const activeVariant: 'audio' | 'low' | 'original' =
-    audioOnly || nativeAudioFile ? 'audio' : preferOriginalQuality ? 'original' : 'low';
+    audioOnly || nativeAudioFile || offlineLockedToAudioOnly
+      ? 'audio'
+      : preferOriginalQuality && !isOffline
+        ? 'original'
+        : 'low';
 
-  const fallbackMediaStreamUrl = !isYouTube
+  // Regola video con solo audio scaricato (F-140, F-141):
+  // - Online con solo audio locale: video in streaming normale; locale usato in modalità «Solo audio».
+  // - Offline con solo audio locale: bloccato su Solo audio dal Blob locale.
+  // - Con video 480p locale: usato sia per 'low' sia per 'audio' (salvo qualità originale online).
+  const canServeActiveVariantLocally = Boolean(
+    localObjectUrl &&
+      !isYouTube &&
+      ((localMediaVariant === 'audio' && activeVariant === 'audio') ||
+        (localMediaVariant === 'low' && (activeVariant === 'low' || activeVariant === 'audio')))
+  );
+
+  const fallbackMediaStreamUrl = !isYouTube && !isOffline
     ? `/api/v1/media/${encodeURIComponent(doc.id)}/content?variant=${activeVariant}`
     : '';
   const [resolvedMediaStreamUrl, setResolvedMediaStreamUrl] = useState<string | null>(null);
 
   useEffect(() => {
     setResolvedMediaStreamUrl(null);
-    if (isYouTube) {
+    if (isYouTube || canServeActiveVariantLocally || isOffline) {
       return;
     }
     let cancelled = false;
@@ -170,9 +234,11 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     return () => {
       cancelled = true;
     };
-  }, [activeVariant, doc.id, isYouTube]);
+  }, [activeVariant, canServeActiveVariantLocally, doc.id, isOffline, isYouTube]);
 
-  const mediaStreamUrl = resolvedMediaStreamUrl ?? fallbackMediaStreamUrl;
+  const mediaStreamUrl = canServeActiveVariantLocally
+    ? (localObjectUrl ?? '')
+    : (resolvedMediaStreamUrl ?? fallbackMediaStreamUrl);
 
   const seekToMs = useCallback(
     (targetMs: number) => {
@@ -235,8 +301,27 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     [currentTimeMs, doc.durationMs, durationMs, extractRangeText, seekToMs]
   );
 
-  // Caricamento iniziale a blocchi di minutaggio (NF-24) e capitoli (F-79)
+  // Caricamento iniziale da trascrizione locale (F-141) o a blocchi di minutaggio dal server (NF-24, F-79)
   const loadInitialTranscriptAndChapters = useCallback(async () => {
+    if (localTranscript) {
+      setTranscriptStatus(localTranscript.transcriptStatus);
+      setTranscriptSource(localTranscript.transcriptSource);
+      if (localTranscript.durationMs && localTranscript.durationMs > 0) {
+        setDurationMs(localTranscript.durationMs);
+      }
+      setSegments(localTranscript.segments);
+      setNextFromMs(null);
+      setChapters(localTranscript.chapters);
+      if (localTranscript.segments.length > 0) {
+        onContentReady?.();
+      }
+      if (isOffline) {
+        return;
+      }
+    }
+    if (isOffline) {
+      return;
+    }
     try {
       const [win, chList] = await Promise.all([
         fetchTranscriptWindowApi(doc.id, 0, 1_800_000, 600),
@@ -254,9 +339,9 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
         onContentReady?.();
       }
     } catch {
-      // Mantiene stato documento iniziale
+      // Mantiene stato locale/documento iniziale
     }
-  }, [doc.id, onContentReady]);
+  }, [doc.id, isOffline, localTranscript, onContentReady]);
 
   useEffect(() => {
     void loadInitialTranscriptAndChapters();
@@ -351,7 +436,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   }, [initialTimeMs, isYouTube]);
 
   const handleToggleAudioOnly = () => {
-    if (nativeAudioFile) {
+    if (nativeAudioFile || offlineLockedToAudioOnly) {
       return;
     }
     const resumeTimeSec = currentTimeMs / 1000;
@@ -625,6 +710,50 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
           <span className="text-xs text-text-muted truncate">{sourceSubtitle}</span>
         </div>
 
+        {offlineStatus && onOfflineAction && (
+          offlineStatus === 'ready' ? (
+            <span
+              data-testid="reader-offline-btn"
+              title={t('offline.readerReadyAria', { size: offlineSizeLabel })}
+              className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-success shrink-0"
+            >
+              <CheckCircle2 size={20} strokeWidth={2} aria-hidden="true" />
+              <span className="sr-only">
+                {t('offline.readerReadyAria', { size: offlineSizeLabel })}
+              </span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-testid="reader-offline-btn"
+              onClick={onOfflineAction}
+              aria-label={
+                offlineStatus === 'downloading'
+                  ? t('offline.quickCancelAria', {
+                      title: doc.title,
+                      percent: String(offlinePercent ?? 0),
+                    })
+                  : t('offline.quickDownloadAria', { title: doc.title })
+              }
+              title={
+                offlineStatus === 'downloading'
+                  ? t('offline.quickCancelAria', {
+                      title: doc.title,
+                      percent: String(offlinePercent ?? 0),
+                    })
+                  : t('offline.quickDownloadAria', { title: doc.title })
+              }
+              className="w-touch h-touch inline-flex items-center justify-center rounded-lg bg-transparent border-0 text-text hover:bg-surface cursor-pointer shrink-0"
+            >
+              {offlineStatus === 'downloading' ? (
+                <Loader2 size={20} strokeWidth={2} className="animate-spin text-ink" aria-hidden="true" />
+              ) : (
+                <Download size={20} strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
+          )
+        )}
+
         <button
           type="button"
           onClick={onOpenAnnotations}
@@ -654,28 +783,40 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
         <div className="shrink-0 flex flex-col sidebar:border-r sidebar:border-border bg-paper">
           <section aria-label={t('media.playerRegionAria')} className="bg-[#121417]">
             {isYouTube && doc.youtubeVideoId ? (
-              <YouTubeEmbeddedPlayer
-                ref={ytRef}
-                videoId={doc.youtubeVideoId}
-                title={doc.title}
-                initialTimeMs={initialTimeMs}
-                durationMs={effectiveDurationMs}
-                playbackRate={playbackRate}
-                audioOnly={audioOnly}
-                playAriaLabel={t('media.playAria')}
-                pauseAriaLabel={t('media.pauseAria')}
-                audioOnlyBadgeLabel={t('media.audioOnly')}
-                onTimeUpdateMs={(ms) => {
-                  setCurrentTimeMs(ms);
-                  const sec = Math.floor(ms / 1000);
-                  if (sec !== lastSavedSecRef.current && sec % 4 === 0) {
-                    lastSavedSecRef.current = sec;
-                    const prog = effectiveDurationMs > 0 ? Math.min(1, ms / effectiveDurationMs) : 0;
-                    onPositionChange({ kind: 'media', start_ms: ms }, prog);
-                  }
-                }}
-                onDurationMs={(d) => setDurationMs(d)}
-              />
+              isOffline ? (
+                <div
+                  data-testid="media-youtube-offline-notice"
+                  className="h-[219px] px-6 flex flex-col items-center justify-center text-center gap-2 bg-[#121417] text-on-ink"
+                >
+                  <p className="m-0 text-base font-semibold">{t('offline.youtubeUnavailableTitle')}</p>
+                  <p className="m-0 text-sm text-on-ink-muted max-w-[360px]">
+                    {t('offline.youtubeUnavailableHint')}
+                  </p>
+                </div>
+              ) : (
+                <YouTubeEmbeddedPlayer
+                  ref={ytRef}
+                  videoId={doc.youtubeVideoId}
+                  title={doc.title}
+                  initialTimeMs={initialTimeMs}
+                  durationMs={effectiveDurationMs}
+                  playbackRate={playbackRate}
+                  audioOnly={audioOnly}
+                  playAriaLabel={t('media.playAria')}
+                  pauseAriaLabel={t('media.pauseAria')}
+                  audioOnlyBadgeLabel={t('media.audioOnly')}
+                  onTimeUpdateMs={(ms) => {
+                    setCurrentTimeMs(ms);
+                    const sec = Math.floor(ms / 1000);
+                    if (sec !== lastSavedSecRef.current && sec % 4 === 0) {
+                      lastSavedSecRef.current = sec;
+                      const prog = effectiveDurationMs > 0 ? Math.min(1, ms / effectiveDurationMs) : 0;
+                      onPositionChange({ kind: 'media', start_ms: ms }, prog);
+                    }
+                  }}
+                  onDurationMs={(d) => setDurationMs(d)}
+                />
+              )
             ) : audioOnly || nativeAudioFile ? (
               <div
                 data-testid="media-audio-only-stage"
@@ -686,7 +827,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                     mediaElRef.current = el;
                   }}
                   data-testid="html5-audio-element"
-                  src={mediaStreamUrl}
+                  src={mediaStreamUrl || undefined}
                   preload="metadata"
                   onLoadedMetadata={(e) => {
                     const dur = e.currentTarget.duration;
@@ -753,7 +894,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                     mediaElRef.current = el;
                   }}
                   data-testid="html5-video-element"
-                  src={mediaStreamUrl}
+                  src={mediaStreamUrl || undefined}
                   controls
                   playsInline
                   preload="metadata"
@@ -818,11 +959,15 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 type="button"
                 data-testid="media-audio-only-button"
                 aria-pressed={audioOnly}
+                disabled={offlineLockedToAudioOnly}
+                title={offlineLockedToAudioOnly ? t('offline.videoOfflineAudioOnlyHint') : undefined}
                 onClick={handleToggleAudioOnly}
-                className={`min-h-touch flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium cursor-pointer shrink-0 border ${
-                  audioOnly
-                    ? 'bg-ink-solid text-on-ink border-ink-solid'
-                    : 'bg-surface text-text border-border'
+                className={`min-h-touch flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium shrink-0 border ${
+                  offlineLockedToAudioOnly
+                    ? 'bg-ink-solid text-on-ink border-ink-solid opacity-75 cursor-not-allowed'
+                    : audioOnly
+                      ? 'bg-ink-solid text-on-ink border-ink-solid cursor-pointer'
+                      : 'bg-surface text-text border-border cursor-pointer'
                 }`}
               >
                 <Headphones size={16} strokeWidth={2} aria-hidden="true" />

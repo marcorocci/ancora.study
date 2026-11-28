@@ -38,6 +38,9 @@ import study.ancora.storage.StorageProperties;
 public class OcrPipelineService {
 
     public static final String JOB_TYPE_OCR_DOCUMENT = "OCR_DOCUMENT";
+    static final int SHORT_PDF_MAX_PAGES = 5;
+    static final int LONG_PDF_MIN_SCANNED_PAGES = 3;
+    static final int LONG_PDF_MIN_SCANNED_PERCENT = 15;
     private static final Logger log = LoggerFactory.getLogger(OcrPipelineService.class);
 
     private final DocumentRepository documentRepository;
@@ -76,6 +79,28 @@ public class OcrPipelineService {
     }
 
     /**
+     * Decide se un PDF appena caricato ha abbastanza pagine immagine prive di testo da giustificare
+     * l'avvio automatico o la raccomandazione dell'OCR (F-120).
+     *
+     * <p>Evita falsi positivi sui libri digitali nativi che contengono copertina, quarta di copertina,
+     * frontespizi grafici o singole figure/tavole a piena pagina senza testo selezionabile:
+     * - PDF brevi (<= 5 pagine, es. singole scansioni o mini-dispense): basta 1 pagina scansionata;
+     * - PDF più lunghi (> 5 pagine): servono almeno 3 pagine scansionate E almeno il 15% del totale.
+     * L'OCR resta comunque avviabile manualmente su qualsiasi PDF pronto.
+     */
+    public static boolean shouldTriggerPostUploadOcr(int pageCount, int scannedPagesCount) {
+        if (scannedPagesCount <= 0) {
+            return false;
+        }
+        int totalPages = Math.max(pageCount, scannedPagesCount);
+        if (totalPages <= SHORT_PDF_MAX_PAGES) {
+            return true;
+        }
+        return scannedPagesCount >= LONG_PDF_MIN_SCANNED_PAGES
+                && (scannedPagesCount * 100L) >= (totalPages * (long) LONG_PDF_MIN_SCANNED_PERCENT);
+    }
+
+    /**
      * Invocato al termine di {@code PROCESS_DOCUMENT} su un PDF: imposta {@code ocr_pages_missing_text}
      * e decide se accodare automaticamente {@code OCR_DOCUMENT} o segnalarlo come {@code recommended}.
      */
@@ -90,16 +115,20 @@ public class OcrPipelineService {
         doc.setOcrError(null);
         doc.setOcrForce(false);
 
-        if (safeScanned == 0) {
+        int pageCount = doc.getPageCount() != null ? doc.getPageCount() : safeScanned;
+        if (!shouldTriggerPostUploadOcr(pageCount, safeScanned)) {
             doc.setOcrStatus("none");
             documentRepository.save(doc);
+            if (safeScanned > 0) {
+                log.info("Skipped auto-OCR for mostly-text PDF documentId={} pageCount={} imageOnlyPages={}",
+                        doc.getId(), pageCount, safeScanned);
+            }
             return;
         }
 
         String defaultLang = OcrPdfProcessor.resolveDefaultLanguageForDocument(detectedLanguage);
         doc.setOcrLanguage(defaultLang);
 
-        int pageCount = doc.getPageCount() != null ? doc.getPageCount() : safeScanned;
         boolean underAutoCap = safeScanned <= libraryProperties.ocrAutoMaxPages()
                 && pageCount <= libraryProperties.ocrMaxPages();
         boolean canAutoEnqueue = libraryProperties.isOcrAutoEnqueueEnabled()
