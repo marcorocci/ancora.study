@@ -289,13 +289,14 @@ describe('Fase 7 — Video, audio, trascrizioni, limiti pre-caricamento e canale
     const onPos = vi.fn();
     const onSummarize = vi.fn();
 
-    // 1. F-75: Senza chiave OpenAI il pulsante è disattivato con messaggio chiaro
+    // 0. Finché aiKeys non ha risposto, non lampeggia l'avviso di chiave OpenAI mancante
     const { rerender } = renderWithProviders(
       <MediaReaderView
         doc={SAMPLE_MEDIA_DOC}
         initialTimeMs={0}
         hasOpenAiKey={false}
         hasAnyAiKey={false}
+        aiKeysLoaded={false}
         highlights={[]}
         onOpenAnnotations={() => {}}
         onPositionChange={onPos}
@@ -303,6 +304,36 @@ describe('Fase 7 — Video, audio, trascrizioni, limiti pre-caricamento e canale
         onSelectExistingHighlight={() => {}}
         onSummarizeChapter={onSummarize}
       />
+    );
+
+    expect(await screen.findByTestId('media-auto-transcribe-btn')).toBeDisabled();
+    expect(screen.queryByTestId('media-missing-openai-hint')).toBeNull();
+
+    // 1. F-75: Senza chiave OpenAI (a caricamento completato) il pulsante è disattivato con messaggio chiaro
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider initialLocale="it">
+          <ThemeProvider>
+            <AuthProvider initialUser={TEST_USER}>
+              <MemoryRouter>
+                <MediaReaderView
+                  doc={SAMPLE_MEDIA_DOC}
+                  initialTimeMs={0}
+                  hasOpenAiKey={false}
+                  hasAnyAiKey={false}
+                  aiKeysLoaded={true}
+                  highlights={[]}
+                  onOpenAnnotations={() => {}}
+                  onPositionChange={onPos}
+                  onSelectPassage={() => {}}
+                  onSelectExistingHighlight={() => {}}
+                  onSummarizeChapter={onSummarize}
+                />
+              </MemoryRouter>
+            </AuthProvider>
+          </ThemeProvider>
+        </I18nProvider>
+      </QueryClientProvider>
     );
 
     expect(await screen.findByTestId('media-missing-openai-hint')).toBeInTheDocument();

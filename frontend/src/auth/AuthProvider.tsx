@@ -16,10 +16,12 @@ import { ApiError, apiDownloadBlob, apiFetch } from '../lib/api';
 import {
   AUTH_BOOTSTRAP_TIMEOUT_MS,
   clearOfflineSession,
+  clearTocHashCacheForUser,
   isOfflineNow,
   isServerUnreachableError,
   isValidMeProfilePayload,
   loadValidOfflineSession,
+  resolveSafeReturnTo,
   saveOfflineSession,
 } from '../lib/offlineSession';
 
@@ -267,7 +269,11 @@ export function AuthProvider({
 
   const logout = useCallback(async () => {
     authEpochRef.current += 1;
+    const uid = currentUserIdRef.current;
     clearOfflineSession();
+    if (uid) {
+      clearTocHashCacheForUser(uid);
+    }
     setIsOfflineSession(false);
     try {
       await apiFetch<void>('/api/v1/auth/logout', { method: 'POST' });
@@ -281,6 +287,9 @@ export function AuthProvider({
     const uid = currentUserIdRef.current;
     await apiFetch<void>('/api/v1/me', { method: 'DELETE' });
     clearOfflineSession();
+    if (uid) {
+      clearTocHashCacheForUser(uid);
+    }
     setIsOfflineSession(false);
     if (uid) {
       try {
@@ -358,6 +367,7 @@ export function RequireAuth() {
 
 export function RedirectIfAuthenticated() {
   const { user, isLoading } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -368,7 +378,7 @@ export function RedirectIfAuthenticated() {
   }
 
   if (user) {
-    return <Navigate to="/library" replace />;
+    return <Navigate to={resolveSafeReturnTo(location.state)} replace />;
   }
 
   return <Outlet />;

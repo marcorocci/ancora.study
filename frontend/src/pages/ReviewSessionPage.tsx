@@ -1,11 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { BookOpen, CheckCircle2, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, GraduationCap, Lock, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { Button } from '../components/ui/Button';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
+import { ApiError } from '../lib/api';
+import {
+  EXAM_OVERVIEW_QUERY_PREFIX,
+  EXAMS_QUERY_KEY,
+  fetchExamQueueApi,
+} from '../lib/examApi';
 import { isOfflineNow } from '../lib/offlineSession';
 import {
   buildOfflineReviewQueue,
@@ -21,9 +27,14 @@ import {
   STUDY_STATS_QUERY_KEY,
 } from '../lib/studyApi';
 
+interface SessionQueueItem extends ReviewQueueItem {
+  examExtra?: boolean;
+  projectedRetrievability?: number | null;
+}
+
 /**
  * Sessione di ripasso a schermo intero senza barra di navigazione inferiore
- * (Ripasso.dc.html, F-50, F-52, F-53, F-54, NF-25, NF-30).
+ * (Ripasso.dc.html, F-50, F-52, F-53, F-54, F-164, NF-25, NF-30).
  */
 export function ReviewSessionPage() {
   const [searchParams] = useSearchParams();
@@ -34,13 +45,21 @@ export function ReviewSessionPage() {
   const documentFilter = searchParams.get('document') ?? undefined;
   const tagFilter = searchParams.get('tag') ?? undefined;
   const projectFilter = searchParams.get('project') ?? undefined;
+  const examMode = searchParams.get('exam') === '1' && Boolean(projectFilter);
+  const backHref =
+    examMode && projectFilter
+      ? `/projects/${encodeURIComponent(projectFilter)}/exam`
+      : '/study';
 
-  const [queue, setQueue] = useState<ReviewQueueItem[]>([]);
+  const [queue, setQueue] = useState<SessionQueueItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [examBlockedReason, setExamBlockedReason] = useState<
+    'pro-required' | 'exam-not-found' | null
+  >(null);
   const [offlineMode, setOfflineMode] = useState(false);
   const [offlineDocIds, setOfflineDocIds] = useState<Set<string>>(new Set());
   const cardShownAtRef = useRef<number>(Date.now());
@@ -48,6 +67,7 @@ export function ReviewSessionPage() {
   const loadQueue = useCallback(async () => {
     setLoading(true);
     setError(false);
+    setExamBlockedReason(null);
 
     const loadOfflineFallback = async () => {
       if (!user?.id) {
@@ -80,24 +100,38 @@ export function ReviewSessionPage() {
     }
 
     try {
-      const res = await fetchReviewQueueApi({
-        documentId: documentFilter,
-        tagId: tagFilter,
-        projectId: projectFilter,
-        limit: 100,
-      });
-      if (user?.id && res.items.length > 0) {
+      const items: SessionQueueItem[] = examMode && projectFilter
+        ? (await fetchExamQueueApi(projectFilter, 100)).items
+        : (
+            await fetchReviewQueueApi({
+              documentId: documentFilter,
+              tagId: tagFilter,
+              projectId: projectFilter,
+              limit: 100,
+            })
+          ).items;
+      if (user?.id && items.length > 0) {
         void cacheCardsLocally(
           user.id,
-          res.items.map((item) => item.card)
+          items.map((item) => item.card)
         );
       }
       setOfflineMode(false);
-      setQueue(res.items);
+      setQueue(items);
       setCurrentIndex(0);
       setRevealed(false);
       cardShownAtRef.current = Date.now();
-    } catch {
+    } catch (err) {
+      if (examMode && err instanceof ApiError) {
+        if (err.status === 402) {
+          setExamBlockedReason('pro-required');
+          return;
+        }
+        if (err.status === 404) {
+          setExamBlockedReason('exam-not-found');
+          return;
+        }
+      }
       try {
         await loadOfflineFallback();
       } catch {
@@ -106,7 +140,7 @@ export function ReviewSessionPage() {
     } finally {
       setLoading(false);
     }
-  }, [documentFilter, isOfflineSession, projectFilter, tagFilter, user?.id]);
+  }, [documentFilter, examMode, isOfflineSession, projectFilter, tagFilter, user?.id]);
 
   useEffect(() => {
     void loadQueue();
@@ -139,6 +173,10 @@ export function ReviewSessionPage() {
           fallbackIntervalSeconds: fallbackSeconds,
         });
         void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
+        if (projectFilter) {
+          void queryClient.invalidateQueries({ queryKey: EXAM_OVERVIEW_QUERY_PREFIX });
+          void queryClient.invalidateQueries({ queryKey: EXAMS_QUERY_KEY });
+        }
         setRevealed(false);
         setCurrentIndex((idx) => idx + 1);
         cardShownAtRef.current = Date.now();
@@ -146,7 +184,7 @@ export function ReviewSessionPage() {
         setSubmitting(false);
       }
     },
-    [activeItem, queryClient, submitting, user?.id]
+    [activeItem, projectFilter, queryClient, submitting, user?.id]
   );
 
   // Scorciatoie da tastiera su desktop: Spazio per girare, 1-4 per valutare
@@ -171,6 +209,37 @@ export function ReviewSessionPage() {
     return (
       <main className="min-h-screen bg-paper text-text flex items-center justify-center p-6">
         <LoadingState />
+      </main>
+    );
+  }
+
+  if (examBlockedReason) {
+    const isProBlocked = examBlockedReason === 'pro-required';
+    return (
+      <main className="min-h-screen bg-paper text-text flex items-center justify-center p-6">
+        <section
+          data-testid={`review-exam-blocked-${examBlockedReason}`}
+          className="w-full max-w-[460px] p-6 bg-surface border border-border rounded-xl shadow-card flex flex-col items-center text-center gap-4"
+        >
+          {isProBlocked ? (
+            <Lock size={40} strokeWidth={1.8} className="text-amber-text" aria-hidden="true" />
+          ) : (
+            <GraduationCap size={40} strokeWidth={1.8} className="text-ink" aria-hidden="true" />
+          )}
+          <h1 className="m-0 font-reading text-2xl font-semibold text-text">
+            {isProBlocked ? t('review.examProBlockedTitle') : t('review.examNotFoundTitle')}
+          </h1>
+          <p className="m-0 text-base text-text-muted leading-relaxed">
+            {isProBlocked
+              ? t('review.examProBlockedDescription')
+              : t('review.examNotFoundDescription')}
+          </p>
+          <Button variant="primary" asChild className="w-full">
+            <Link to={backHref} className="no-underline">
+              {t('review.examBackToExam')}
+            </Link>
+          </Button>
+        </section>
       </main>
     );
   }
@@ -203,8 +272,8 @@ export function ReviewSessionPage() {
               : t('review.completedDescription', { count: String(totalCount) })}
           </p>
           <Button variant="primary" asChild className="w-full">
-            <Link to="/study" className="no-underline">
-              {t('review.backToStudy')}
+            <Link to={backHref} data-testid="review-completed-back-link" className="no-underline">
+              {examMode ? t('review.examBackToExam') : t('review.backToStudy')}
             </Link>
           </Button>
         </section>
@@ -224,13 +293,16 @@ export function ReviewSessionPage() {
       <header className="px-3 pt-3 pb-2 flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <Link
-            to="/study"
+            to={backHref}
+            data-testid="review-header-close-link"
             aria-label={t('review.endSessionAria')}
             className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text hover:bg-surface-muted no-underline"
           >
             <X size={22} strokeWidth={2} aria-hidden="true" />
           </Link>
-          <span className="flex-grow text-base-sm font-semibold">{t('review.headerTitle')}</span>
+          <span className="flex-grow text-base-sm font-semibold">
+            {examMode ? t('review.examHeaderTitle') : t('review.headerTitle')}
+          </span>
           <span
             data-testid="review-counter"
             className="text-sm text-text-muted tabular-nums pr-2"
@@ -248,6 +320,16 @@ export function ReviewSessionPage() {
             style={{ width: `${progressPct}%` }}
           />
         </div>
+
+        {examMode && offlineMode && (
+          <div
+            role="status"
+            data-testid="review-exam-offline-banner"
+            className="mx-2 px-3 py-2 rounded-lg bg-amber-tint text-amber-text text-xs font-medium"
+          >
+            {t('review.examOfflineNotice')}
+          </div>
+        )}
       </header>
 
       {/* Carta attiva (Ripasso.dc.html righe 32-47) */}
@@ -263,14 +345,31 @@ export function ReviewSessionPage() {
             !revealed ? 'cursor-pointer' : ''
           }`}
         >
-          {/* Provenienza: libro e posizione (F-50) */}
-          <span
-            data-testid="review-card-source"
-            className="self-start inline-flex items-center gap-1.5 px-2.5 py-1 bg-surface-muted rounded-pill text-xs text-text-muted"
-          >
-            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-ink-solid inline-block" />
-            <span>{sourceLabel}</span>
-          </span>
+          {/* Provenienza: libro e posizione (F-50) + badge anticipo esame (F-164) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              data-testid="review-card-source"
+              className="self-start inline-flex items-center gap-1.5 px-2.5 py-1 bg-surface-muted rounded-pill text-xs text-text-muted"
+            >
+              <span aria-hidden="true" className="w-2 h-2 rounded-full bg-ink-solid inline-block" />
+              <span>{sourceLabel}</span>
+            </span>
+            {activeItem?.examExtra && (
+              <span
+                data-testid="review-exam-extra-badge"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-pill bg-amber-tint text-amber-text text-xs font-semibold"
+              >
+                <GraduationCap size={13} strokeWidth={2} aria-hidden="true" />
+                <span>
+                  {t('review.examExtraBadge', {
+                    percent: String(
+                      Math.round((activeItem.projectedRetrievability ?? 0) * 100)
+                    ),
+                  })}
+                </span>
+              </span>
+            )}
+          </div>
 
           {/* Fronte della carta (Domanda o Frase con buco Cloze) */}
           <p

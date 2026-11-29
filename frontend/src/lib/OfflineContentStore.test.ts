@@ -1086,7 +1086,7 @@ describe('Fase 14A — Motore Offline Content Store, Sync Paginato, Lettori Loca
       'src/pages/StudyPage.tsx',
     ];
     const forbiddenStaticImport =
-      /^\s*import\s+(?!type\b)[^;]*from\s+['"](?:dexie|[^'"]*offlineSync|[^'"]*offlineContentStore)['"]/m;
+      /^\s*import\s+(?!type\b)[^;]*from\s+['"](?:dexie|[^'"]*offlineSync|[^'"]*offlineContentStore|[^'"]*examApi)['"]/m;
 
     for (const relPath of guardedFiles) {
       const fullPath = resolve(process.cwd(), relPath);

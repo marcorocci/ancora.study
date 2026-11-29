@@ -8,9 +8,9 @@ Questo documento raccoglie la fotografia aggiornata di **Ancora** (`ancora.study
 
 ## 1. Dove siamo oggi (Stato dell'arte)
 
-### 1.1 Fasi completate (`Fasi 0 → 12`)
+### 1.1 Fasi completate
 
-Tutte le 9 fasi dell'MVP originario più 4 fasi di evoluzione prodotto sono completate, verificate in CI e pronte per il rilascio:
+Tutte le 9 fasi dell'MVP originario e le successive fasi di evoluzione completate, verificate in CI e pronte per il rilascio:
 
 | Fase | Ambito | Stato |
 | --- | --- | --- |
@@ -27,6 +27,8 @@ Tutte le 9 fasi dell'MVP originario più 4 fasi di evoluzione prodotto sono comp
 | **Fase 10** | **Progetti di Studio Multi-Sorgente** (`/projects/:projectId`), chunking `document_chunks`, salto incrociato `[Fonte · p. X ↗]`, upload al volo e ripasso FSRS per progetto ([ADR 0003](adr/0003-progetti-multi-sorgente-e-workspace-condiviso.md)) | Completata |
 | **Fase 11** | **Landing Page pubblica** statica IT/EN (`ancora.study` / `www.ancora.study`), mockup interattivo dal vivo, banner cookie conforme alle Linee Guida del Garante Privacy e separazione da `app.ancora.study` | Completata |
 | **Fase 12** | **OCR per PDF scansionati & Export Anki (`.apkg` / `.tsv`)**: rilevamento scansioni, `ocrmypdf` + Tesseract (`ita+eng`, `fra`, `deu`, `spa`) nel worker protetto `NF-45`, rigenerazione `document_chunks`, esportazione Anki per libro, `#tag`, Progetto e libreria ([ADR 0004](adr/0004-ocr-pdf-scansionati-e-export-anki.md)) | Completata |
+| **Fase 14A** | **Offline completo dei contenuti ("Scarica sul dispositivo")**: download esplicito di PDF, ebook e audio/video caricati in OPFS / IndexedDB a blocchi da 2 MB, avvio a freddo senza rete (sessione 30 gg), ripasso FSRS offline completo oltre 200 elementi ([docs/fase-14a.md](fase-14a.md), [ADR 0006](adr/0006-offline-completo-contenuti.md)) | Completata |
+| **Fase 15** | **Piano Pro chiavi-in-mano (Paddle Billing v2 + Portafoglio AI incluso)**: Pro Mensile/Annuale e Pass Sessione d'Esame 90 gg, quote `30 GB`/`50 GB`, crediti AI e trascrizioni inclusi in coesistenza con BYOK, grant Admin con audit ([docs/pro.md](pro.md), [ADR 0005](adr/0005-piano-pro-paddle-e-portafoglio-ai.md)) | Completata |
 
 ### 1.2 Salute ingegneristica e architettura live
 
@@ -34,7 +36,7 @@ Tutte le 9 fasi dell'MVP originario più 4 fasi di evoluzione prodotto sono comp
   - `https://ancora.study` → Landing SEO statica IT/EN (zero Service Worker, JS `~2,5 KB` gzip).
   - `https://app.ancora.study` → Web App PWA + API REST + streaming SSE (`ANCORA_SESSION` isolato).
   - `https://files.ancora.study` → Storage S3 Garage con URL firmati brevi e `Range` request.
-- **Suite automatica verde:** `127` test backend (JUnit 5 + Testcontainers), `54` test unitari frontend (Vitest), `30` test E2E Playwright (`390 px` e `1280 px`, `Slow 3G`, `0` violazioni `axe-core` WCAG 2.1 AA), bundle iniziale app `~172 KB` gzip (`<= 200 KB`, `NF-20`).
+- **Suite automatica verde:** `127` test backend (JUnit 5 + Testcontainers), `54` test unitari frontend (Vitest), `30` test E2E Playwright (`390 px` e `1280 px`, `Slow 3G`, `0` violazioni `axe-core` WCAG 2.1 AA), bundle iniziale app `188,6 KB` gzip (misurato il 29/11; limite `<= 200 KB`, `NF-20`).
 
 ### 1.3 Ultimi ritocchi operativi post-avvio sulla VPS
 
@@ -84,9 +86,13 @@ Queste fasi completano il percorso delineato in [SPEC.md § Dopo l'MVP](SPEC.md)
 ### Fase 14 — Offline Completo dei Contenuti ("Scarica sul dispositivo") & Sintesi Vocale (TTS)
 
 - **Fase 14A — Offline completo dei contenuti ✅ Completata (28 novembre 2026):** implementata secondo [`docs/fase-14a.md`](fase-14a.md) e [ADR 0006](adr/0006-offline-completo-contenuti.md) (`F-140`–`F-144`): download esplicito di PDF, ebook (tutti i formati) e audio Opus / video 480p con trascrizione e capitoli (escluso YouTube `F-70`), storage duale OPFS + ripiego IndexedDB a blocchi da 2 MB, controllo ETag/integrità e rinnovo URL firmati, avvio a freddo senza rete con sessione offline fail-closed (30 gg), lettura a blocchi locali (`LocalBlobPdfRangeTransport` / `BlobReader`), ripasso FSRS offline con correzione della paginazione `/api/v1/sync` oltre 200 elementi, e gestione spazio in Profilo.
-- **Fase 14B — Sintesi vocale (TTS) sincronizzata (Prossima):**
-  - Lettura ad alta voce paragrafo per paragrafo nei lettori ebook e PDF con evidenziazione della frase attiva, controllo velocità (`0.8x–2x`) e voci neurali di sistema/browser a costo zero (Web Speech API, anche offline).
-- **Complessità:** Media · **Impatto VPS:** Nullo (tutto lato client).
+- **Fase 14B — TTS con Web Speech API: accantonata (29 novembre 2026):**
+  - Scartata dopo valutazione tecnica per limiti strutturali della Web Speech API: la qualità delle voci italiane varia molto da browser a browser (Edge e Chrome hanno voci buone ma solo online; Windows, Firefox e Linux offrono voci robotiche, quindi «voci neurali anche offline» è vero solo in parte), su iPhone — e di solito su Android — la lettura si interrompe a schermo spento o con l'app in secondo piano, l'evento `onboundary` è inaffidabile (evidenziazione possibile solo a livello di frase e non di parola), su Android `pause()` di fatto ferma la lettura, e il testo grezzo dei PDF (intestazioni, numeri di pagina, sillabazione, formule) viene letto male.
+- **Fase 14C — Sintesi vocale neurale lato server (idea, da valutare):**
+  - Generazione lato server con motore open source (**Kokoro**, Apache-2.0 con voci italiane, o **Piper**) eseguito come job a bassa priorità nel `backend-worker` (`NF-45`).
+  - Produce file audio Opus veri, ascoltabili a schermo spento (`<audio>` + Media Session), scaricabili offline tramite il meccanismo della Fase 14A e riusabili per l'idea **C6** (ripasso audio a mani libere).
+  - **Costo e accesso:** consumo CPU sulla VPS; eventualmente riservata al Piano Pro / Pass Sessione.
+  - **Complessità:** Media-Alta · **Impatto VPS:** Medio (gestito in coda worker a bassa priorità).
 
 ### Fase 15 — Piano Pro chiavi-in-mano (Pagamenti Merchant of Record + Crediti AI inclusi) ✅ Completata
 
@@ -97,6 +103,17 @@ Queste fasi completano il percorso delineato in [SPEC.md § Dopo l'MVP](SPEC.md)
   2. Webhook firmati per attivazione/rinnovo/downgrade automatico del piano (`free` ↔ `pro`, piani Mensile, Annuale, Studenti, Fondatori) senza mai bloccare l'esportazione dei dati in caso di ritorno a `Free`.
   3. **Portafoglio AI mensile incluso nel Pro** (chiave master lato server con budget mensile in euro/token calcolato su `ai_requests`, `F-47`), mantenendo sempre compatibile anche il BYOK personale per chi supera la soglia o preferisce modelli specifici.
 - **Complessità:** Media lato codice, richiede adempimenti fiscali/legali preliminari · **Impatto VPS:** Nullo.
+
+### Fase 16 — Modalità Esame (Pro) — In pianificazione
+
+- **Piano e requisiti:** [`docs/fase-16.md`](fase-16.md) · Requisiti `F-160`–`F-165` in [`docs/SPEC.md`](SPEC.md).
+- **Problema reale:** chi prepara un esame universitario o un concorso ha bisogno di rispondere ogni giorno a due domande concrete — *«quanto mi manca da studiare oggi per arrivare in tempo?»* e *«quali capitoli rischio di dimenticare prima dell'appello?»* — senza dover costruire fogli di calcolo manuali.
+- **Cosa include:**
+  1. **Data d'esame su un Progetto di Studio** (con titolo facoltativo e giorni finali di solo ripasso configurabili) e **piano giornaliero deterministico** per sorgente: pagine per i PDF, percentuale per gli ebook, minuti per audio/video e carico di carte del giorno.
+  2. **Padronanza prevista alla data dell'esame** calcolata con la formula FSRS continua a giorni frazionari (`Scheduler.getFACTOR()` / `getDECAY()` di `java-fsrs`, incorpora l'**Idea C4**): panoramica per progetto, sorgente e capitolo (PDF, ebook e `media_chapters`), più **termometro discreto sull'Indice** nel workspace del progetto per PDF ed ebook (desktop e mobile).
+  3. **Ripasso «verso l'esame»** con ripasso anticipato delle carte che FSRS prevede scenderanno sotto la ritenzione desiderata prima dell'appello (tetto di 20 carte extra al giorno, rimosso nei giorni di solo ripasso).
+  4. **Accesso:** riservata al Piano Pro e al **Pass Sessione d'Esame** (`F-152`), con anteprima bloccata per Free e garanzia zero lock-in al downgrade (`GET`/`DELETE` ed export GDPR sempre permessi).
+- **Complessità:** Media · **Impatto VPS:** Nullo (solo calcolo deterministico a costo AI zero).
 
 ---
 
@@ -137,6 +154,7 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 
 ### Idea C4 — 🗺️ Termometro di Padronanza sull'Indice del Libro (*Metacognizione calma*)
 
+- **Nota (29 novembre 2026):** confluisce nella **Fase 16 — Modalità Esame** ([`docs/fase-16.md`](fase-16.md), `F-162`–`F-163`), dove la probabilità di ricordo viene proiettata alla data dell'esame e mostrata accanto alle voci dell'Indice nel workspace del Progetto.
 - **Perché spacca:** unisce visivamente **lettura** e **memoria a lungo termine** senza punteggi infantili o "streak" che mettono ansia.
 - **Come funziona in Ancora:**
   - Ogni flashcard e ogni Mini-Quiz in Ancora conosce già la pagina/sezione di origine (`locator`) e i parametri matematici FSRS (`stability`, `difficulty`, probabilità attuale di ricordo `retrievability`).
@@ -157,7 +175,16 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 - **Come funziona in Ancora:**
   - Generi una sessione vocale breve (5–10 minuti) costruita **esclusivamente** sulle tue sottolineature importanti e sulle carte FSRS in scadenza o segnate *Difficile / Di nuovo*.
   - La traccia alterna: *Domanda letta ad alta voce* → **pausa silenziosa configurabile (es. 4–6 secondi)** per rispondere a mente o a bassa voce → *Risposta sintetica con citazione del capitolo*.
-- **Sforzo tecnico:** Medio (si combina naturalmente con la Fase 14 quando introduciamo il motore TTS).
+- **Sforzo tecnico:** Medio (si combina naturalmente con la Fase 14C se introdurremo la sintesi vocale neurale lato server).
+
+### Idea C7 — 📡 Radar delle tracce d'esame (*Analisi degli appelli passati*)
+
+- **Perché spacca:** chi prepara un esame universitario o un concorso ha spesso PDF di prove d'esame o elenchi di domande degli anni passati, ma incrociarli a mano con manuale e slide per capire quali argomenti tornano sempre richiede ore.
+- **Come funziona in Ancora:**
+  - Dentro un Progetto di Studio carichi le prove d'esame o incolli le liste di domande degli appelli passati.
+  - L'AI estrae gli argomenti ricorrenti, li conta per frequenza e li collega direttamente ai capitoli e alle pagine delle fonti del Progetto con citazioni cliccabili `[p. X ↗]`.
+  - Si integra naturalmente con la **Modalità Esame (Fase 16)**, aiutando a dare priorità ai capitoli più chiesti e con padronanza più bassa.
+- **Sforzo tecnico:** Medio (riusa `ProjectRetrievalService` e l'infrastruttura Studio AI della Fase 10).
 
 ---
 
@@ -165,14 +192,16 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 
 | Proposta | Tipo | Valore per chi studia | Costo / Sforzo tecnico | Dipendenze |
 | --- | --- | --- | --- | --- |
+| **Fase 16 — Modalità Esame (Pro, include C4)** | Strutturale / Business | Altissimo + monetizzazione del Pass Sessione | Medio (costo AI `0 €`) | FSRS (`getFACTOR`/`getDECAY`) + Progetti |
+| **Idea C7 — Radar delle tracce d'esame** | Creativa | Altissimo (si completa con la Fase 16) | Medio | `ProjectRetrievalService` + Studio AI |
 | **Idea C1 — Simulatore d'Esame Orale** | Creativa | Altissimo e unico in Italia | Basso-Medio | Già tutto pronto (Fase 9–10) |
 | **Idea C2 — Metodo Feynman Inverso** | Creativa | Alto (vero studio attivo) | Basso-Medio | Già tutto pronto (Fase 9) |
 | **Idea C3 — Professore vs Manuale** | Creativa | Altissimo sui Progetti d'esame | Basso-Medio | Già tutto pronto (Fase 10) |
-| **Idea C4 — Padronanza sull'Indice** | Creativa | Medio-Alto (costo API `0 €`) | Basso | FSRS + Indice già pronti |
+| **Idea C4 — Padronanza sull'Indice** | Creativa → in Fase 16 | Medio-Alto (costo API `0 €`) | Basso | Confluisce in Fase 16 (`F-162`–`F-163`) |
 | **Idea C5 — Correzione svolgimento su carta** | Creativa | Alto per materie STEM | Basso-Medio | Vision + `KaTeX` già pronti |
-| **Fase 12 — OCR PDF scansionati + Export Anki** | Strutturale | Altissimo su dispense vecchie | Medio | `Tesseract` / `ocrmypdf` nel worker |
+| **Fase 12 — OCR PDF scansionati + Export Anki** ✅ | Strutturale | Altissimo su dispense vecchie | Completata | `Tesseract` / `ocrmypdf` nel worker |
 | **Fase 13 — Ricerca Semantica `pgvector` + `#tag`** | Strutturale | Alto su librerie grandi | Medio | `pgvector` già installato in DB |
-| **Fase 14 — Offline completo libri + TTS** | Strutturale | Alto in mobilità + sblocca **C6** | Medio-Alto | Cache OPFS / Web Speech |
+| **Fase 14 — Offline completo & TTS** | Strutturale | 14A ✅ · 14B accantonata · 14C idea (sblocca **C6**) | 14A completata · 14C Medio-Alto | Cache OPFS / Kokoro o Piper nel worker |
 | **Fase 15 — Piano Pro (Pagamenti + AI inclusa)** ✅ | Business | Monetizzazione & utenti non-BYOK | Completata (resta la parte fiscale) | Paddle Billing v2 scelto (ADR 0005) |
 
 ---
@@ -181,7 +210,7 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 
 *(Spazio libero per segnare cosa provare o approvare dopo qualche giorno di utilizzo reale sulla VPS)*
 
-- [ ] **Priorità immediata selezionata:** `________________________________________`
+- [x] **Priorità immediata selezionata:** `Fase 16 — Modalità Esame` ([`docs/fase-16.md`](fase-16.md))
 - [ ] **Prima funzione creativa da prototipare:** `_________________________________`
 - [ ] **Note dai test sui miei PDF reali:**
   - `...`

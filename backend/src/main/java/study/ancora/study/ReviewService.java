@@ -21,8 +21,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import study.ancora.account.UserSettingsEntity;
-import study.ancora.account.UserSettingsRepository;
 import study.ancora.annotations.AnnotationDtos;
 import study.ancora.common.error.ApiProblemException;
 
@@ -40,20 +38,20 @@ public class ReviewService {
     private final JdbcTemplate jdbcTemplate;
     private final CardService cardService;
     private final FsrsEngine fsrsEngine;
-    private final UserSettingsRepository settingsRepository;
+    private final StudyUserPrefs studyUserPrefs;
     private final Clock clock;
 
     public ReviewService(
             JdbcTemplate jdbcTemplate,
             CardService cardService,
             FsrsEngine fsrsEngine,
-            UserSettingsRepository settingsRepository,
+            StudyUserPrefs studyUserPrefs,
             Clock clock
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.cardService = cardService;
         this.fsrsEngine = fsrsEngine;
-        this.settingsRepository = settingsRepository;
+        this.studyUserPrefs = studyUserPrefs;
         this.clock = clock;
     }
 
@@ -212,9 +210,9 @@ public class ReviewService {
                     INSERT INTO review_logs (
                         id, user_id, card_id, rating, reviewed_at, duration_ms,
                         prev_state, prev_stability, prev_difficulty, prev_elapsed_days, prev_scheduled_days,
-                        created_at
+                        prev_due, created_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """);
             ps.setObject(1, reviewLogId);
             ps.setObject(2, userId);
@@ -227,7 +225,12 @@ public class ReviewService {
             CardService.setNullableDouble(ps, 9, outcome.prevDifficulty());
             ps.setInt(10, outcome.prevElapsedDays());
             ps.setInt(11, outcome.prevScheduledDays());
-            ps.setTimestamp(12, Timestamp.from(now));
+            if (currentCard.due() != null) {
+                ps.setTimestamp(12, Timestamp.from(currentCard.due()));
+            } else {
+                ps.setNull(12, java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+            }
+            ps.setTimestamp(13, Timestamp.from(now));
             return ps;
         });
 
@@ -380,7 +383,15 @@ public class ReviewService {
         return submitReview(userId, op.entityId(), req).card();
     }
 
-    static List<StudyDtos.CardResponse> interleaveAcrossDocuments(
+    public StudyDtos.RatingIntervalsDto previewIntervalsForCard(
+            StudyDtos.CardResponse card,
+            Instant now,
+            BigDecimal desiredRetention
+    ) {
+        return fsrsEngine.previewIntervals(FsrsEngine.CardSnapshot.fromCardResponse(card), now, desiredRetention);
+    }
+
+    public static List<StudyDtos.CardResponse> interleaveAcrossDocuments(
             List<StudyDtos.CardResponse> cardsOrderedByDue,
             int limit
     ) {
@@ -414,7 +425,7 @@ public class ReviewService {
         return interleaved;
     }
 
-    static int estimateMinutes(int dueCount) {
+    public static int estimateMinutes(int dueCount) {
         if (dueCount <= 0) {
             return 0;
         }
@@ -422,20 +433,11 @@ public class ReviewService {
     }
 
     private BigDecimal resolveDesiredRetention(UUID userId) {
-        return settingsRepository.findById(userId)
-                .map(UserSettingsEntity::getDesiredRetention)
-                .orElseGet(() -> new BigDecimal("0.900"));
+        return studyUserPrefs.resolveDesiredRetention(userId);
     }
 
     private ZoneId resolveUserZone(UUID userId) {
-        String rawZone = settingsRepository.findById(userId)
-                .map(UserSettingsEntity::getTimezone)
-                .orElse("Europe/Rome");
-        try {
-            return ZoneId.of(rawZone);
-        } catch (Exception ex) {
-            return ZoneId.of("Europe/Rome");
-        }
+        return studyUserPrefs.resolveUserZone(userId);
     }
 
     private void ensureReviewLogNotOwnedByAnotherUser(UUID reviewLogId, UUID userId) {

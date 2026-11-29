@@ -130,3 +130,49 @@ export function isServerUnreachableError(err: unknown): boolean {
 export function isOfflineNow(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false;
 }
+
+export const TOC_HASH_STORAGE_PREFIX = 'ancora_toc_hash:';
+
+/**
+ * Rimuove tutte le chiavi cache degli hash indice di uno specifico utente (F-163, NF-03).
+ * Raccoglie prima le chiavi in un array per non saltarne durante la mutazione di localStorage.
+ */
+export function clearTocHashCacheForUser(userId: string): void {
+  if (!userId || typeof window === 'undefined') {
+    return;
+  }
+  try {
+    const prefix = `${TOC_HASH_STORAGE_PREFIX}${userId}:`;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(prefix)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignora errori storage in modalità privata o quota esaurita
+  }
+}
+
+/**
+ * Valida il percorso di ritorno salvato in location.state.from dopo login, bloccando open redirect.
+ */
+export function resolveSafeReturnTo(state: unknown, fallback = '/library'): string {
+  if (state && typeof state === 'object' && 'from' in state) {
+    const raw = (state as { from?: unknown }).from;
+    if (
+      typeof raw === 'string' &&
+      raw.startsWith('/') &&
+      !raw.startsWith('//') &&
+      !raw.startsWith('/login') &&
+      !raw.startsWith('/register')
+    ) {
+      return raw;
+    }
+  }
+  return fallback;
+}

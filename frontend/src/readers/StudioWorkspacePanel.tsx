@@ -304,6 +304,7 @@ export function StudioWorkspacePanel({
   const settingsModelSelectId = useId();
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
+  const aiKeysLoaded = aiKeys !== null;
   // Fase 15: con il Piano Pro Studio AI funziona anche senza chiavi BYOK (crediti inclusi lato server)
   const activeProvider: AiRequestProvider | null = resolveAiRequestProvider(aiKeys);
   const hasAnyKey = keyList.length > 0 || activeProvider === 'pro';
@@ -1626,7 +1627,7 @@ export function StudioWorkspacePanel({
         )}
 
         {/* Stato senza chiave BYOK visibile subito anche in Studio (F-48) */}
-        {!isOffline && !hasAnyKey && activeTab === 'ai' && (
+        {!isOffline && aiKeysLoaded && !hasAnyKey && activeTab === 'ai' && (
           <div
             data-testid="ai-no-key-banner"
             className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
@@ -3073,8 +3074,12 @@ export function StudioWorkspacePanel({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
                   <span className="text-[11px] text-text-muted">
-                    {activeProvider ? PROVIDER_DISPLAY[activeProvider] : t('ai.noKeyBadge')} ·{' '}
-                    {activeLangDisplay}
+                    {activeProvider
+                      ? PROVIDER_DISPLAY[activeProvider]
+                      : aiKeysLoaded
+                        ? t('ai.noKeyBadge')
+                        : '…'}{' '}
+                    · {activeLangDisplay}
                   </span>
 
                   <div className="flex items-center gap-2">
@@ -3181,7 +3186,9 @@ export function StudioWorkspacePanel({
               >
                 {activeProvider
                   ? t('ai.providerBadge', { provider: PROVIDER_DISPLAY[activeProvider] })
-                  : t('ai.noKeyBadge')}
+                  : aiKeysLoaded
+                    ? t('ai.noKeyBadge')
+                    : '…'}
               </span>
               <Link
                 to="/profile"

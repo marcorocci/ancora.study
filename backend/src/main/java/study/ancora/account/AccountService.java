@@ -31,6 +31,8 @@ import study.ancora.billing.BillingEntitlementService;
 import study.ancora.billing.BillingPlans;
 import study.ancora.billing.ProAiBudgetService;
 import study.ancora.common.error.ApiProblemException;
+import study.ancora.exam.DocumentTocService;
+import study.ancora.exam.ExamService;
 import study.ancora.projects.ProjectService;
 import study.ancora.storage.StorageProperties;
 import study.ancora.study.CardService;
@@ -56,6 +58,8 @@ public class AccountService {
     private final StudioAiService studioAiService;
     private final ProjectService projectService;
     private final CardService cardService;
+    private final ExamService examService;
+    private final DocumentTocService documentTocService;
     private final BillingEntitlementService entitlementService;
     private final ProAiBudgetService proAiBudgetService;
     private final ObjectMapper objectMapper;
@@ -73,6 +77,8 @@ public class AccountService {
             StudioAiService studioAiService,
             ProjectService projectService,
             CardService cardService,
+            ExamService examService,
+            DocumentTocService documentTocService,
             BillingEntitlementService entitlementService,
             ProAiBudgetService proAiBudgetService,
             ObjectMapper objectMapper,
@@ -89,6 +95,8 @@ public class AccountService {
         this.studioAiService = studioAiService;
         this.projectService = projectService;
         this.cardService = cardService;
+        this.examService = examService;
+        this.documentTocService = documentTocService;
         this.entitlementService = entitlementService;
         this.proAiBudgetService = proAiBudgetService;
         this.objectMapper = objectMapper;
@@ -293,6 +301,14 @@ public class AccountService {
             writeZipEntry(zos, "projects.json",
                     objectMapper.writerWithDefaultPrettyPrinter()
                             .writeValueAsBytes(projectService.exportUserProjects(userId)));
+
+            writeZipEntry(zos, "exams.json",
+                    objectMapper.writerWithDefaultPrettyPrinter()
+                            .writeValueAsBytes(examService.exportUserExams(userId)));
+
+            writeZipEntry(zos, "document_tocs.json",
+                    objectMapper.writerWithDefaultPrettyPrinter()
+                            .writeValueAsBytes(documentTocService.exportUserDocumentTocs(userId)));
 
             writeZipEntry(zos, "billing_summary.json",
                     objectMapper.writerWithDefaultPrettyPrinter()

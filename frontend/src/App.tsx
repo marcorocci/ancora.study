@@ -29,6 +29,8 @@ const LazyShareTargetPage = lazy(() => import('./pages/ShareTargetPage'));
 const LazyAdminPage = lazy(() => import('./pages/AdminPage'));
 // Fase 15: Piano Pro e checkout Paddle (Paddle.js caricato solo dentro questa rotta, NF-20)
 const LazyBillingCheckoutPage = lazy(() => import('./pages/BillingCheckoutPage'));
+// Fase 16: Modalità Esame (caricata in chunk lazy per preservare NF-20)
+const LazyExamPage = lazy(() => import('./pages/ExamPage'));
 
 /**
  * SPEC.md sez. 7 & F-62: se il primo avvio non è stato ancora visto si apre /welcome;
@@ -180,6 +182,14 @@ export function AppRoutes() {
           <Route index element={<HomeEntryRedirect />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/documents/:id" element={<DocumentDetailPage />} />
+          <Route
+            path="/projects/:projectId/exam"
+            element={
+              <Suspense fallback={<LoadingState />}>
+                <LazyExamPage />
+              </Suspense>
+            }
+          />
           <Route path="/study" element={<StudyPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/profile" element={<ProfilePage />} />

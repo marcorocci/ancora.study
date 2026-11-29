@@ -73,6 +73,7 @@ export interface MediaReaderViewProps {
   initialTimeMs: number;
   hasOpenAiKey: boolean;
   hasAnyAiKey: boolean;
+  aiKeysLoaded?: boolean;
   highlights: HighlightItem[];
   localBlob?: Blob | null;
   localMediaVariant?: 'audio' | 'low' | null;
@@ -106,6 +107,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     initialTimeMs,
     hasOpenAiKey,
     hasAnyAiKey,
+    aiKeysLoaded = true,
     highlights,
     localBlob = null,
     localMediaVariant = null,
@@ -1084,7 +1086,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   )}
                 </div>
 
-                {!isYouTube && !hasOpenAiKey && (
+                {!isYouTube && aiKeysLoaded && !hasOpenAiKey && (
                   <p
                     data-testid="media-missing-openai-hint"
                     className="m-0 p-3 rounded-lg bg-surface-muted text-xs text-text leading-relaxed"

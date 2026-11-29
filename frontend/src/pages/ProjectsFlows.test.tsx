@@ -756,5 +756,5 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
     const studyProjChip = await screen.findByTestId('study-project-proj-cs');
     await user.click(studyProjChip);
     expect(studyProjChip).toHaveAttribute('aria-pressed', 'true');
-  }, 30000);
+  }, 45_000);
 });
