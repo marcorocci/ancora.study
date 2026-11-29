@@ -29,14 +29,15 @@ Tutte le 9 fasi dell'MVP originario e le successive fasi di evoluzione completat
 | **Fase 12** | **OCR per PDF scansionati & Export Anki (`.apkg` / `.tsv`)**: rilevamento scansioni, `ocrmypdf` + Tesseract (`ita+eng`, `fra`, `deu`, `spa`) nel worker protetto `NF-45`, rigenerazione `document_chunks`, esportazione Anki per libro, `#tag`, Progetto e libreria ([ADR 0004](adr/0004-ocr-pdf-scansionati-e-export-anki.md)) | Completata |
 | **Fase 14A** | **Offline completo dei contenuti ("Scarica sul dispositivo")**: download esplicito di PDF, ebook e audio/video caricati in OPFS / IndexedDB a blocchi da 2 MB, avvio a freddo senza rete (sessione 30 gg), ripasso FSRS offline completo oltre 200 elementi ([docs/fase-14a.md](fase-14a.md), [ADR 0006](adr/0006-offline-completo-contenuti.md)) | Completata |
 | **Fase 15** | **Piano Pro chiavi-in-mano (Paddle Billing v2 + Portafoglio AI incluso)**: Pro Mensile/Annuale e Pass Sessione d'Esame 90 gg, quote `30 GB`/`50 GB`, crediti AI e trascrizioni inclusi in coesistenza con BYOK, grant Admin con audit ([docs/pro.md](pro.md), [ADR 0005](adr/0005-piano-pro-paddle-e-portafoglio-ai.md)) | Completata |
+| **Fase 16** | **Modalità Esame (Pro / Pass Sessione, include Idea C4)**: data d'esame su Progetto di Studio, conto alla rovescia e fasi (`READING`/`REVIEW_ONLY`/`EXAM_DAY`/`PAST`), piano giornaliero deterministico per sorgente, padronanza prevista FSRS a giorni frazionari con termometro sull'Indice PDF/ebook, ripasso anticipato «verso l'esame» con tetto 20/giorno in lettura e zero lock-in al downgrade ([docs/fase-16.md](fase-16.md), [ADR 0007](adr/0007-modalita-esame-pro.md)) | Completata |
 
 ### 1.2 Salute ingegneristica e architettura live
 
 - **Domini separati in produzione:**
-  - `https://ancora.study` → Landing SEO statica IT/EN (zero Service Worker, JS `~2,5 KB` gzip).
+  - `https://ancora.study` → Landing SEO statica IT/EN (zero Service Worker, JS `~2,4 KB` gzip).
   - `https://app.ancora.study` → Web App PWA + API REST + streaming SSE (`ANCORA_SESSION` isolato).
   - `https://files.ancora.study` → Storage S3 Garage con URL firmati brevi e `Range` request.
-- **Suite automatica verde:** `127` test backend (JUnit 5 + Testcontainers), `54` test unitari frontend (Vitest), `30` test E2E Playwright (`390 px` e `1280 px`, `Slow 3G`, `0` violazioni `axe-core` WCAG 2.1 AA), bundle iniziale app `188,6 KB` gzip (misurato il 29/11; limite `<= 200 KB`, `NF-20`).
+- **Suite automatica verde:** `173` test backend (JUnit 5 + Testcontainers, JaCoCo `85,08%`), `99` test unitari frontend (Vitest, copertura `72,56%`), `42` test E2E Playwright (`390 px` e `1280 px`, `Slow 3G`, `0` violazioni `axe-core` WCAG 2.1 AA), bundle iniziale app `192,1 KB` gzip (misurato il 29/11; limite `<= 200 KB`, `NF-20`).
 
 ### 1.3 Ultimi ritocchi operativi post-avvio sulla VPS
 
@@ -104,9 +105,9 @@ Queste fasi completano il percorso delineato in [SPEC.md § Dopo l'MVP](SPEC.md)
   3. **Portafoglio AI mensile incluso nel Pro** (chiave master lato server con budget mensile in euro/token calcolato su `ai_requests`, `F-47`), mantenendo sempre compatibile anche il BYOK personale per chi supera la soglia o preferisce modelli specifici.
 - **Complessità:** Media lato codice, richiede adempimenti fiscali/legali preliminari · **Impatto VPS:** Nullo.
 
-### Fase 16 — Modalità Esame (Pro) — In pianificazione
+### Fase 16 — Modalità Esame (Pro) ✅ Completata
 
-- **Piano e requisiti:** [`docs/fase-16.md`](fase-16.md) · Requisiti `F-160`–`F-165` in [`docs/SPEC.md`](SPEC.md).
+- **Stato (29 novembre 2026):** implementata e integrata in `master` secondo [`docs/fase-16.md`](fase-16.md) e [ADR 0007](adr/0007-modalita-esame-pro.md) (`F-160`–`F-165`): migrazione `V14__exam_mode.sql` (`study_exams`, `document_tocs`, `review_logs.prev_due`), calcolo deterministico del piano giornaliero e della padronanza prevista FSRS a giorni frazionari, pagina `/projects/:projectId/exam`, termometro sull'Indice PDF/ebook nel workspace di progetto (desktop e mobile), coda di ripasso «verso l'esame» (`/review?project=...&exam=1`) e controllo accesso Pro / Pass Sessione con zero lock-in al downgrade ed export GDPR.
 - **Problema reale:** chi prepara un esame universitario o un concorso ha bisogno di rispondere ogni giorno a due domande concrete — *«quanto mi manca da studiare oggi per arrivare in tempo?»* e *«quali capitoli rischio di dimenticare prima dell'appello?»* — senza dover costruire fogli di calcolo manuali.
 - **Cosa include:**
   1. **Data d'esame su un Progetto di Studio** (con titolo facoltativo e giorni finali di solo ripasso configurabili) e **piano giornaliero deterministico** per sorgente: pagine per i PDF, percentuale per gli ebook, minuti per audio/video e carico di carte del giorno.
@@ -152,9 +153,9 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
     3. **Esclusive della lezione / Esclusive del manuale** (ciò che compare solo in una fonte).
 - **Sforzo tecnico:** Basso-Medio (estende `StudioAiService` + `ProjectRetrievalService` già pronti in Fase 10).
 
-### Idea C4 — 🗺️ Termometro di Padronanza sull'Indice del Libro (*Metacognizione calma*)
+### Idea C4 — 🗺️ Termometro di Padronanza sull'Indice del Libro (*Metacognizione calma*) ✅ Integrata in Fase 16
 
-- **Nota (29 novembre 2026):** confluisce nella **Fase 16 — Modalità Esame** ([`docs/fase-16.md`](fase-16.md), `F-162`–`F-163`), dove la probabilità di ricordo viene proiettata alla data dell'esame e mostrata accanto alle voci dell'Indice nel workspace del Progetto.
+- **Stato (29 novembre 2026):** realizzata nella **Fase 16 — Modalità Esame** ([`docs/fase-16.md`](fase-16.md), [ADR 0007](adr/0007-modalita-esame-pro.md), `F-162`–`F-163`), dove la probabilità di ricordo viene proiettata alla data dell'esame e mostrata accanto alle voci dell'Indice nel workspace del Progetto.
 - **Perché spacca:** unisce visivamente **lettura** e **memoria a lungo termine** senza punteggi infantili o "streak" che mettono ansia.
 - **Come funziona in Ancora:**
   - Ogni flashcard e ogni Mini-Quiz in Ancora conosce già la pagina/sezione di origine (`locator`) e i parametri matematici FSRS (`stability`, `difficulty`, probabilità attuale di ricordo `retrievability`).
@@ -192,12 +193,12 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 
 | Proposta | Tipo | Valore per chi studia | Costo / Sforzo tecnico | Dipendenze |
 | --- | --- | --- | --- | --- |
-| **Fase 16 — Modalità Esame (Pro, include C4)** | Strutturale / Business | Altissimo + monetizzazione del Pass Sessione | Medio (costo AI `0 €`) | FSRS (`getFACTOR`/`getDECAY`) + Progetti |
+| **Fase 16 — Modalità Esame (Pro, include C4)** ✅ | Strutturale / Business | Altissimo + monetizzazione del Pass Sessione | Completata (costo AI `0 €`) | FSRS (`getFACTOR`/`getDECAY`) + Progetti |
 | **Idea C7 — Radar delle tracce d'esame** | Creativa | Altissimo (si completa con la Fase 16) | Medio | `ProjectRetrievalService` + Studio AI |
 | **Idea C1 — Simulatore d'Esame Orale** | Creativa | Altissimo e unico in Italia | Basso-Medio | Già tutto pronto (Fase 9–10) |
 | **Idea C2 — Metodo Feynman Inverso** | Creativa | Alto (vero studio attivo) | Basso-Medio | Già tutto pronto (Fase 9) |
 | **Idea C3 — Professore vs Manuale** | Creativa | Altissimo sui Progetti d'esame | Basso-Medio | Già tutto pronto (Fase 10) |
-| **Idea C4 — Padronanza sull'Indice** | Creativa → in Fase 16 | Medio-Alto (costo API `0 €`) | Basso | Confluisce in Fase 16 (`F-162`–`F-163`) |
+| **Idea C4 — Padronanza sull'Indice** ✅ | Creativa → Fase 16 | Medio-Alto (costo API `0 €`) | Completata in Fase 16 | Integrata in Fase 16 (`F-162`–`F-163`) |
 | **Idea C5 — Correzione svolgimento su carta** | Creativa | Alto per materie STEM | Basso-Medio | Vision + `KaTeX` già pronti |
 | **Fase 12 — OCR PDF scansionati + Export Anki** ✅ | Strutturale | Altissimo su dispense vecchie | Completata | `Tesseract` / `ocrmypdf` nel worker |
 | **Fase 13 — Ricerca Semantica `pgvector` + `#tag`** | Strutturale | Alto su librerie grandi | Medio | `pgvector` già installato in DB |
@@ -210,7 +211,7 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 
 *(Spazio libero per segnare cosa provare o approvare dopo qualche giorno di utilizzo reale sulla VPS)*
 
-- [x] **Priorità immediata selezionata:** `Fase 16 — Modalità Esame` ([`docs/fase-16.md`](fase-16.md))
-- [ ] **Prima funzione creativa da prototipare:** `_________________________________`
+- [x] **Fase 16 — Modalità Esame:** completata e integrata in `master` ([`docs/fase-16.md`](fase-16.md), [ADR 0007](adr/0007-modalita-esame-pro.md))
+- [ ] **Prossima fase o funzione creativa da selezionare:** `_________________________________`
 - [ ] **Note dai test sui miei PDF reali:**
   - `...`

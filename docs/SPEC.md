@@ -729,7 +729,7 @@ Nove fasi fino all'MVP in beta chiusa; ogni fase produce qualcosa di usabile sul
 3. Domande guida prima del capitolo e richiamo attivo dopo il capitolo
 4. Offline completo (libri e media caricati scaricati sul dispositivo, ripasso FSRS offline) — fatto nella Fase 14A (F-140–F-144); esportazione verso Anki — fatto nella Fase 12 (F-123–F-124)
 5. OCR per i PDF scansionati — fatto nella Fase 12 (F-120–F-122); sintesi vocale (Fase 14B), app negli store con Capacitor; trascrizione automatica dei video YouTube pubblici tramite servizio esterno, se gli utenti la chiedono
-6. Modalità Esame sui Progetti di Studio (data d'esame, piano giornaliero, padronanza prevista FSRS sull'Indice, ripasso anticipato «verso l'esame», riservata a Piano Pro e Pass Sessione) — in pianificazione nella Fase 16 (F-160–F-165, `docs/fase-16.md`)
+6. Modalità Esame sui Progetti di Studio (data d'esame, piano giornaliero, padronanza prevista FSRS sull'Indice, ripasso anticipato «verso l'esame», riservata a Piano Pro e Pass Sessione) — fatto nella Fase 16 (F-160–F-165, `docs/fase-16.md`, `ADR 0007`)
 
 ## Rischi e mitigazioni
 
