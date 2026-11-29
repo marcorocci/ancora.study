@@ -4,8 +4,10 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import {
+  assertValidStudioGenerateResponse,
   countStudioWords,
   estimateStudioCostUsd,
+  formatFeynmanAsMarkdown,
   formatMindMapAsMarkdown,
   formatSummaryAsMarkdown,
   type ParsedStudioCitation,
@@ -1197,5 +1199,321 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     );
     await user.click(screen.getByRole('button', { name: /Aggiungi nota/i }));
     expect(addedProjectNotes).toEqual(['Ripassare teorema fondamentale prima dello scritto']);
+  });
+
+  it('F_171_F_172_F_173_parsesRangeCitationsFormatsFeynmanMarkdownWithinLimitAndValidatesCaptivePortal', () => {
+    expect(parseStudioCitation('[p. 12–14]')).toEqual({
+      kind: 'page',
+      page: 12,
+      label: 'p. 12–14',
+    });
+    expect(parseStudioCitation('[pp. 12-14 ↗]')).toEqual({
+      kind: 'page',
+      page: 12,
+      label: 'p. 12–14',
+    });
+    expect(parseStudioCitation('[§ 2-3]')).toEqual({
+      kind: 'section',
+      sectionIndex: 1,
+      label: '§ 2–3',
+    });
+    expect(parseStudioCitation('[02:10-03:00]')).toEqual({
+      kind: 'media',
+      seconds: 130,
+      label: '02:10–03:00',
+    });
+    expect(
+      parseStudioCitation('[S1 · Manuale, p. 12–14 ↗]', [
+        { documentId: 'doc-1', title: 'Manuale' },
+      ])
+    ).toEqual({
+      kind: 'page',
+      page: 12,
+      label: 'Manuale · p. 12–14',
+      sourceIndex: 1,
+      sourceTitle: 'Manuale',
+      sourceDocumentId: 'doc-1',
+    });
+
+    const hugeMd = formatFeynmanAsMarkdown(
+      {
+        title: 'Verifica Feynman · Analisi',
+        studentExplanation: 'a'.repeat(6000),
+        overview: 'b'.repeat(5000),
+        accuratePoints: [{ concept: 'C1', detail: 'c'.repeat(5000), citation: '[p. 1]' }],
+        imprecisions: [{ studentClaim: 'd'.repeat(3000), correction: 'e'.repeat(3000), citation: '[p. 2]' }],
+        omissions: [{ concept: 'O1', detail: 'f'.repeat(4000), citation: '[p. 3]' }],
+        gapCards: [],
+      },
+      'Pag. 1–3'
+    );
+    expect(hugeMd.length).toBeLessThanOrEqual(19_500);
+    expect(hugeMd.endsWith('…')).toBe(true);
+
+    expect(() => assertValidStudioGenerateResponse(undefined, 'feynman')).toThrow();
+    expect(() =>
+      assertValidStudioGenerateResponse(
+        {
+          kind: 'feynman',
+          artifact: null,
+          proposedCards: [],
+          provider: 'openrouter',
+          model: 'm',
+          responseLanguage: 'it',
+          wordCount: 10,
+          inputTokens: 1,
+          outputTokens: 1,
+        },
+        'feynman'
+      )
+    ).toThrow();
+  });
+
+  it('F_170_to_F_173_feynmanComposerControlsVeilPreservesDraftOnErrorResolvesArtifactSourceOrderAndDeduplicatesGapCards', async () => {
+    const user = userEvent.setup({ delay: null });
+    const veilCalls: boolean[] = [];
+    const jumped: ParsedStudioCitation[] = [];
+    let attempt = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/v1/ai/models?provider=openrouter')) {
+        return new Response(
+          JSON.stringify({
+            provider: 'openrouter',
+            models: [{ id: 'openai/gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openrouter' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/studio/artifacts') && method === 'GET') {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/projects/proj-f17/studio/generate') && method === 'POST') {
+        attempt++;
+        if (attempt === 1) {
+          return new Response(JSON.stringify({ code: 'ai-provider-error', detail: 'Provider occupato' }), {
+            status: 502,
+            headers: { 'Content-Type': 'application/problem+json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            kind: 'feynman',
+            artifact: {
+              id: 'art-feynman-1',
+              documentId: null,
+              projectId: 'proj-f17',
+              // Ordine originale al momento della generazione: S1 = doc-b (anche se poi deselezionata!), S2 = doc-a
+              sourceDocumentIds: ['doc-b', 'doc-a'],
+              kind: 'feynman',
+              title: 'Verifica Feynman · Divide et Impera',
+              rangeMode: 'project_sources',
+              rangeLabel: '2 sorgenti del progetto',
+              rangeStart: null,
+              rangeEnd: null,
+              payload: {
+                title: 'Verifica Feynman · Divide et Impera',
+                studentExplanation: 'Merge sort divide a metà e ricombina in tempo lineare.',
+                overview: 'Buona sintesi generale.',
+                accuratePoints: [
+                  { concept: 'Suddivisione', detail: 'Corretta.', citation: '[S1 · Slide B, p. 4–5]' },
+                ],
+                imprecisions: [
+                  { studentClaim: 'fusione generica', correction: 'Fusione lineare Θ(n).', citation: '[S2 · Manuale A, p. 12]' },
+                ],
+                omissions: [
+                  { concept: 'Caso base', detail: 'Array di 1 elemento.', citation: '[S1 · Slide B, p. 6]' },
+                ],
+                gapCards: [
+                  {
+                    type: 'qa',
+                    front: 'Quanto costa la fase Merge?',
+                    back: 'Θ(n)',
+                    citation: '[S2 · Manuale A, p. 12]',
+                    sourceDocumentId: 'doc-a',
+                  },
+                ],
+              },
+              provider: 'openrouter',
+              model: 'openai/gpt-4o-mini',
+              wordCount: 500,
+              inputTokens: 200,
+              outputTokens: 120,
+              createdAt: '2026-11-29T20:00:00Z',
+            },
+            proposedCards: [],
+            provider: 'openrouter',
+            model: 'openai/gpt-4o-mini',
+            responseLanguage: 'it',
+            wordCount: 500,
+            inputTokens: 200,
+            outputTokens: 120,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    function FeynmanHarness() {
+      const [veil, setVeil] = React.useState(false);
+      return (
+        <MemoryRouter>
+          <I18nProvider initialLocale="it">
+            <StudioWorkspacePanel
+              documentId="doc-a"
+              projectContext={{
+                projectId: 'proj-f17',
+                projectTitle: 'Corso ASD',
+                sources: [
+                  // Nota: ora doc-a è spuntata (aiEnabled: true) e doc-b è deselezionata (aiEnabled: false)
+                  {
+                    documentId: 'doc-a',
+                    title: 'Manuale A',
+                    author: 'Cormen',
+                    language: 'it',
+                    originalFormat: 'pdf',
+                    renderKind: 'pdf',
+                    status: 'ready',
+                    pageCount: 100,
+                    durationMs: null,
+                    hasCover: false,
+                    position: 0,
+                    aiEnabled: true,
+                    readingProgress: 0.2,
+                    addedAt: '2026-11-29T10:00:00Z',
+                  },
+                  {
+                    documentId: 'doc-b',
+                    title: 'Slide B',
+                    author: 'Docente',
+                    language: 'it',
+                    originalFormat: 'pdf',
+                    renderKind: 'pdf',
+                    status: 'ready',
+                    pageCount: 30,
+                    durationMs: null,
+                    hasCover: false,
+                    position: 1,
+                    aiEnabled: false,
+                    readingProgress: 0.5,
+                    addedAt: '2026-11-29T10:01:00Z',
+                  },
+                ],
+                notebook: { projectId: 'proj-f17', highlights: [], cards: [], notes: [] },
+                onAddProjectNote: async () => {},
+                onJumpToProjectHighlight: () => {},
+              }}
+              documentLanguage="it"
+              renderKind="pdf"
+              currentUnit={2}
+              totalUnits={100}
+              readerReadyTick={1}
+              chapterTitle="Cap. 2"
+              activeTab="ai"
+              onChangeTab={() => {}}
+              externalRangePreset={null}
+              selectedQuote={null}
+              aiKeys={{
+                keys: [
+                  {
+                    provider: 'openrouter',
+                    last4: '1234',
+                    verifiedAt: '2026-11-29T08:00:00Z',
+                    updatedAt: '2026-11-29T08:00:00Z',
+                  },
+                ],
+                defaultProvider: 'openrouter',
+                defaultModel: 'openai/gpt-4o-mini',
+              }}
+              defaultResponseLanguage="ui"
+              highlights={[]}
+              notes={[]}
+              colorFilter="all"
+              onChangeColorFilter={() => {}}
+              extractUnitRangeText={async () => '[p. 2] Merge Sort divide e fonde.'}
+              getActiveSectionText={() => '[p. 2] Merge Sort divide e fonde.'}
+              onJumpCitation={(target) => jumped.push(target)}
+              onJumpToHighlight={() => {}}
+              onSaveAsNote={async () => {
+                throw new Error('offline');
+              }}
+              onConfirmCard={async () => {}}
+              onSaveStudioCard={async () => {}}
+              onAddFreeNote={async () => {}}
+              onUpdateFreeNote={async () => {}}
+              onDeleteFreeNote={() => {}}
+              onUpdateHighlightNote={async () => {}}
+              onDeleteHighlight={() => {}}
+              onClose={() => {}}
+              feynmanVeilActive={veil}
+              onRequestFeynmanVeil={(next) => {
+                veilCalls.push(next);
+                setVeil(next);
+              }}
+            />
+          </I18nProvider>
+        </MemoryRouter>
+      );
+    }
+
+    const React = await import('react');
+    render(<FeynmanHarness />);
+
+    // 1. Apre Verifica Feynman -> richiede velo anti-sbirciata
+    await user.click(screen.getByTestId('studio-gen-feynman'));
+    expect(screen.getByTestId('studio-feynman-composer')).toBeVisible();
+    expect(veilCalls[veilCalls.length - 1]).toBe(true);
+
+    // Toggle velo interno (Mostra / Copri testo)
+    await user.click(screen.getByTestId('studio-feynman-veil-toggle'));
+    expect(veilCalls[veilCalls.length - 1]).toBe(false);
+    await user.click(screen.getByTestId('studio-feynman-veil-toggle'));
+    expect(veilCalls[veilCalls.length - 1]).toBe(true);
+
+    // Sotto 10 caratteri il pulsante resta disabilitato
+    const input = screen.getByTestId('studio-feynman-input');
+    await user.type(input, 'corto');
+    expect(screen.getByTestId('studio-feynman-submit')).toBeDisabled();
+
+    // 2. Errore 502 preserva la bozza scritta (Invariante 6, I1)
+    await user.clear(input);
+    const fullText = 'Merge sort divide a metà e ricombina in tempo lineare.';
+    await user.type(input, fullText);
+    await user.click(screen.getByTestId('studio-feynman-submit'));
+    expect(await screen.findByText(/Provider occupato/i)).toBeVisible();
+    expect(screen.getByTestId('studio-feynman-input')).toHaveValue(fullText);
+
+    // 3. Reinvio riuscito apre direttamente studio-feynman-view con le 3 sezioni semaforo
+    await user.click(screen.getByTestId('studio-feynman-submit'));
+    expect(await screen.findByTestId('studio-feynman-view')).toBeVisible();
+    expect(screen.getByTestId('feynman-section-accurate')).toBeVisible();
+    expect(screen.getByTestId('feynman-section-imprecisions')).toBeVisible();
+    expect(screen.getByTestId('feynman-section-omissions')).toBeVisible();
+
+    // Salva come nota gestisce l'errore in try/catch senza rejection non catturata (I4.2)
+    await user.click(screen.getByTestId('studio-feynman-save-note'));
+
+    // 4. Clic su [S1 · Slide B, p. 4–5] risolve doc-b usando artifact.sourceDocumentIds (I2.2)
+    const jumpBtns = screen.getAllByTestId('studio-citation-jump');
+    await user.click(jumpBtns[0]!);
+    expect(jumped[0]).toMatchObject({ kind: 'page', page: 4, sourceDocumentId: 'doc-b' });
+
+    // 5. Riapre artefatto Feynman e clicca due volte "Genera flashcard sulle lacune": zero duplicati (I4.3)
+    await user.click(screen.getByTestId('studio-open-artifact-modal'));
+    await user.click(await screen.findByTestId('studio-feynman-gaps-to-cards'));
+    expect(await screen.findByTestId('studio-proposed-deck')).toBeVisible();
+    expect(screen.getAllByTestId('studio-save-single-card')).toHaveLength(1);
+
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('studio-open-artifact-modal'));
+    await user.click(await screen.findByTestId('studio-feynman-gaps-to-cards'));
+    expect(screen.getAllByTestId('studio-save-single-card')).toHaveLength(1);
   });
 });

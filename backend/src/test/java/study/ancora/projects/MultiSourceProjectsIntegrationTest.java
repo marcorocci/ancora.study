@@ -513,6 +513,121 @@ class MultiSourceProjectsIntegrationTest {
         }
     }
 
+    @Test
+    void F_170_to_F_173_NF_03_projectFeynmanEnrichesRetrievalResolvesGapCardSourceAndEnforcesOwnershipFirst()
+            throws Exception {
+        AuthSession marco = createAndLogin("marco-proj-f17@esempio.it", "it");
+        AuthSession sara = createAndLogin("sara-proj-f17@esempio.it", "it");
+
+        DocumentEntity manuale = createDoc(
+                marco.userId(),
+                "Manuale Algoritmi",
+                "it",
+                "pdf",
+                "La proprietà di Max-Heap garantisce che ogni nodo padre sia maggiore o uguale ai figli."
+        );
+        DocumentEntity slide = createDoc(
+                marco.userId(),
+                "Slide Dijkstra",
+                "it",
+                "pdf",
+                "L'algoritmo di Dijkstra usa una coda di priorità per il rilassamento degli archi con pesi non negativi."
+        );
+
+        WIREMOCK.stubFor(get(urlEqualTo("/openrouter/auth/key"))
+                .withHeader("Authorization", equalTo("Bearer " + OR_SECRET_KEY))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"data\":{\"label\":\"test\"}}")));
+        mockMvc.perform(withSession(put("/api/v1/ai/keys/openrouter"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("apiKey", OR_SECRET_KEY))))
+                .andExpect(status().isOk());
+
+        MvcResult createProj = mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/projects"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Esame ASD Feynman",
+                                "documentIds", List.of(manuale.getId(), slide.getId())
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String projectId = objectMapper.readTree(createProj.getResponse().getContentAsString()).path("id").asText();
+
+        // 1. Utente estraneo riceve 404 project-not-found ANCHE con spiegazione invalida (B4.2, NF-03)
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/projects/" + projectId + "/studio/generate"), sara)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kind", "feynman",
+                                "scopeMode", "project_sources",
+                                "options", Map.of("studentExplanation", "x")
+                        ))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("project-not-found"));
+
+        // 2. Spiegazione troppo breve su proprio progetto -> 400 PRIMA di indicizzare document_chunks (B4.2)
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/projects/" + projectId + "/studio/generate"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kind", " Feynman ",
+                                "scopeMode", "project_sources",
+                                "options", Map.of("studentExplanation", "breve")
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("feynman-explanation-too-short"));
+
+        Integer chunksBefore = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM document_chunks WHERE user_id = ?",
+                Integer.class, marco.userId()
+        );
+        assertThat(chunksBefore).isZero();
+
+        // 3. Query helper rimuove trattini '-' e stopword colloquiali campionando termini distribuiti (B5.1)
+        String bulletExplanation = "- Allora questo capitolo parla della proprieta Max-Heap dei padri.\n"
+                + "- Inoltre nella parte finale Dijkstra applica rilassamento archi con coda priorita.";
+        String retrievalQuery = ProjectRetrievalService.buildFeynmanRetrievalQuery(null, bulletExplanation);
+        assertThat(retrievalQuery)
+                .doesNotContain("-")
+                .contains("heap")
+                .contains("dijkstra")
+                .contains("rilassamento");
+
+        // 4. Generazione Feynman multi-sorgente con risoluzione sourceDocumentId su gapCards (F-171, F-173)
+        String feynmanProjectJson = """
+                {
+                  "title": "Verifica Feynman · Heap e Dijkstra",
+                  "overview": "Collegamento chiaro tra heap e coda di priorità.",
+                  "accuratePoints": [
+                    { "concept": "Proprietà Max-Heap", "detail": "Padre >= figli.", "citation": "[S1 · Manuale Algoritmi, p. 1]" }
+                  ],
+                  "imprecisions": [
+                    { "studentClaim": "Dijkstra funziona su tutti gli archi", "correction": "Richiede pesi non negativi.", "citation": "[S2 · Slide Dijkstra, p. 1]" }
+                  ],
+                  "omissions": [],
+                  "gapCards": [
+                    { "type": "qa", "front": "Quale ipotesi sui pesi richiede Dijkstra?", "back": "Pesi non negativi.", "citation": "[S2 · Slide Dijkstra, p. 1]" }
+                  ]
+                }
+                """;
+        stubOpenRouterCompletion(feynmanProjectJson, 800, 260);
+
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/projects/" + projectId + "/studio/generate"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kind", "feynman",
+                                "scopeMode", "project_sources",
+                                "options", Map.of("studentExplanation", bulletExplanation)
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("feynman"))
+                .andExpect(jsonPath("$.artifact.projectId").value(projectId))
+                .andExpect(jsonPath("$.artifact.sourceDocumentIds[0]").value(manuale.getId().toString()))
+                .andExpect(jsonPath("$.artifact.sourceDocumentIds[1]").value(slide.getId().toString()))
+                .andExpect(jsonPath("$.artifact.payload.studentExplanation").value(bulletExplanation))
+                .andExpect(jsonPath("$.artifact.payload.gapCards[0].sourceDocumentId").value(slide.getId().toString()));
+    }
+
     private void stubOpenRouterCompletion(String assistantContent, int inTok, int outTok) throws Exception {
         String escapedDelta = objectMapper.writeValueAsString(Map.of(
                 "choices", List.of(Map.of("delta", Map.of("content", assistantContent))),

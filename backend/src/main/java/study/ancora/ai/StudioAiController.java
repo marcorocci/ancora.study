@@ -19,7 +19,7 @@ import study.ancora.common.security.CurrentUser;
 @RestController
 @Profile("!worker")
 @RequestMapping("/api/v1/documents/{documentId}/studio")
-@Tag(name = "Studio AI", description = "Strumenti di studio AI delimitati per range: Riassunto, Mappa, Flashcard e Quiz (F-101..F-106, NF-46)")
+@Tag(name = "Studio AI", description = "Strumenti di studio AI delimitati per range: Riassunto, Mappa, Flashcard, Quiz e Verifica Feynman (F-101..F-106, F-170..F-174, NF-46)")
 public class StudioAiController {
 
     private final StudioAiService studioAiService;

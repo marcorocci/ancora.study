@@ -7,6 +7,8 @@ import {
   ChevronRight,
   Crop,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   FolderKanban,
   GraduationCap,
@@ -14,6 +16,7 @@ import {
   Highlighter,
   List as ListIcon,
   Loader2,
+  MapPin,
   Maximize2,
   Minimize2,
   Minus,
@@ -329,6 +332,9 @@ export function ReaderPage() {
   const [aiActionTriggerId, setAiActionTriggerId] = useState(0);
   const [snipMode, setSnipMode] = useState(false);
   const [activeSnip, setActiveSnip] = useState<VisualSnipCapture | null>(null);
+  const [feynmanVeilRequested, setFeynmanVeilRequested] = useState(false);
+  const [citationSpotlightLabel, setCitationSpotlightLabel] = useState<string | null>(null);
+  const citationSpotlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [aiKeys, setAiKeys] = useState<AiKeysListDto | null>(null);
   const [userTranslateTo, setUserTranslateTo] = useState<string>(locale);
   const [userAiResponseLang, setUserAiResponseLang] = useState<string>('ui');
@@ -1491,6 +1497,33 @@ export function ReaderPage() {
     }
   }, [project, projectDescDraft, queryClient, savingProjectMeta]);
 
+  const triggerCitationSpotlight = useCallback((label: string) => {
+    const clean = label.trim();
+    if (!clean) {
+      return;
+    }
+    setCitationSpotlightLabel(clean);
+    if (citationSpotlightTimerRef.current) {
+      clearTimeout(citationSpotlightTimerRef.current);
+    }
+    citationSpotlightTimerRef.current = setTimeout(() => {
+      citationSpotlightTimerRef.current = null;
+      setCitationSpotlightLabel(null);
+    }, 3600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (citationSpotlightTimerRef.current) {
+        clearTimeout(citationSpotlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setFeynmanVeilRequested(false);
+  }, [id, projectId]);
+
   // Salto cross-sorgente: completa il posizionamento appena la nuova sorgente è pronta nel lettore
   useEffect(() => {
     const pending = pendingCrossSourceJumpRef.current;
@@ -1511,6 +1544,7 @@ export function ReaderPage() {
           mediaRef.current?.seekToMs(target.seconds * 1000);
           setCurrentMediaSeconds(target.seconds);
         }
+        triggerCitationSpotlight(target.label);
       } else {
         const loc = pending.action.locator;
         if (loc.kind === 'pdf') {
@@ -1527,7 +1561,7 @@ export function ReaderPage() {
       }
     }, 60);
     return () => clearTimeout(timer);
-  }, [id, readerReadyTick, sourceLoading]);
+  }, [id, readerReadyTick, sourceLoading, triggerCitationSpotlight]);
 
   const jumpToHighlightLocator = useCallback(
     (hl: HighlightItem) => {
@@ -1582,6 +1616,7 @@ export function ReaderPage() {
 
   const handleJumpStudioCitation = useCallback(
     (target: ParsedStudioCitation) => {
+      setFeynmanVeilRequested(false);
       if (isProjectMode && target.sourceDocumentId && target.sourceDocumentId !== id) {
         pendingCrossSourceJumpRef.current = {
           docId: target.sourceDocumentId,
@@ -1603,11 +1638,12 @@ export function ReaderPage() {
         mediaRef.current?.seekToMs(target.seconds * 1000);
         setCurrentMediaSeconds(target.seconds);
       }
+      triggerCitationSpotlight(target.label);
       if (!isThreeColumnDesktop) {
         setMobileAiSheetOpen(false);
       }
     },
-    [handleSelectProjectSource, id, isProjectMode, isThreeColumnDesktop]
+    [handleSelectProjectSource, id, isProjectMode, isThreeColumnDesktop, triggerCitationSpotlight]
   );
 
   useEffect(() => {
@@ -2226,6 +2262,7 @@ export function ReaderPage() {
   }, [isThreeColumnDesktop]);
 
   const handleStartSnipMode = useCallback(() => {
+    setFeynmanVeilRequested(false);
     setSettingsOpen(false);
     setHandMode(false);
     setPendingSelection(null);
@@ -2881,6 +2918,73 @@ export function ReaderPage() {
     }
   };
 
+  // Velo anti-sbirciata Verifica Feynman (F-170, Invariante 5, B1, B2, B3): derivato puro mai bloccante
+  const showFeynmanVeil =
+    feynmanVeilRequested &&
+    Boolean(doc) &&
+    doc?.status === 'ready' &&
+    !focusMode &&
+    !snipMode &&
+    (isThreeColumnDesktop
+      ? rightPanelOpen && rightPanelTab === 'ai'
+      : mobileAiSheetOpen && rightPanelTab === 'ai');
+
+  useEffect(() => {
+    if (!showFeynmanVeil) {
+      return;
+    }
+    mediaRef.current?.pause?.();
+    setPendingSelection(null);
+    setEditingHighlight(null);
+    setEditingHighlightRect(null);
+    clearNativeReaderSelection();
+  }, [clearNativeReaderSelection, showFeynmanVeil]);
+
+  const renderFeynmanVeil = (positionClassName: string) =>
+    showFeynmanVeil ? (
+      <div
+        data-testid="reader-feynman-veil"
+        role="region"
+        aria-label={t('studio.feynmanVeilTitle')}
+        className={`absolute ${positionClassName} z-30 bg-paper text-text flex flex-col items-center justify-center p-6 text-center select-none`}
+      >
+        <div className="max-w-sm rounded-2xl bg-surface border border-border p-5 shadow-floating flex flex-col items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-surface-muted border border-border flex items-center justify-center text-ink">
+            <EyeOff size={20} strokeWidth={2} aria-hidden="true" />
+          </div>
+          <h2 className="m-0 text-base font-bold text-text">{t('studio.feynmanVeilTitle')}</h2>
+          <p className="m-0 text-xs leading-relaxed text-text-muted">
+            {t('studio.feynmanVeilBody')}
+          </p>
+          <button
+            type="button"
+            data-testid="reader-feynman-reveal-btn"
+            onClick={() => setFeynmanVeilRequested(false)}
+            className="min-h-touch min-w-touch px-4 rounded-xl border border-border-strong bg-surface-muted text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Eye size={15} strokeWidth={2} aria-hidden="true" />
+            <span>{t('studio.feynmanShowText')}</span>
+          </button>
+        </div>
+      </div>
+    ) : null;
+
+  const renderCitationSpotlight = (topClassName: string) =>
+    citationSpotlightLabel ? (
+      <div
+        className={`pointer-events-none absolute ${topClassName} inset-x-0 z-20 flex justify-center px-3`}
+      >
+        <div
+          role="status"
+          data-testid="reader-citation-spotlight"
+          className="bg-ink-solid text-on-ink shadow-floating rounded-pill px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 motion-reduce:animate-none"
+        >
+          <MapPin size={14} strokeWidth={2.2} aria-hidden="true" />
+          <span>{t('studio.citationSpotlightLabel', { location: citationSpotlightLabel })}</span>
+        </div>
+      </div>
+    ) : null;
+
   if (loading) {
     return (
       <main className="min-h-screen bg-paper text-text flex items-center justify-center p-6">
@@ -3015,7 +3119,9 @@ export function ReaderPage() {
     return (
       <div className="min-h-screen flex flex-col bg-paper text-text">
         <div className="flex-grow min-h-0 flex items-stretch">
-          <div className="flex-grow min-w-0">
+          <div className="flex-grow min-w-0 relative">
+            {renderCitationSpotlight('top-[64px]')}
+            {renderFeynmanVeil('top-[56px] inset-x-0 bottom-0')}
             <Suspense fallback={<LoadingState />}>
               <LazyMediaReader
                 ref={mediaRef}
@@ -3155,6 +3261,8 @@ export function ReaderPage() {
                   onDeleteHighlight={handleDeleteHighlightById}
                   onClose={closeStudioPanel}
                   isOffline={isOffline}
+                  feynmanVeilActive={showFeynmanVeil}
+                  onRequestFeynmanVeil={setFeynmanVeilRequested}
                 />
               </Suspense>
             </aside>
@@ -3213,6 +3321,8 @@ export function ReaderPage() {
                     onClose={closeStudioPanel}
                     hideCloseButton
                     isOffline={isOffline}
+                    feynmanVeilActive={showFeynmanVeil}
+                    onRequestFeynmanVeil={setFeynmanVeilRequested}
                   />
                 </Suspense>
               </div>
@@ -4405,6 +4515,8 @@ export function ReaderPage() {
                 isMedia ? 'overflow-y-auto' : 'overflow-hidden'
               }`}
             >
+              {renderCitationSpotlight('top-3')}
+              {renderFeynmanVeil('inset-0')}
               {isPdf && doc.status === 'ready' && ocrRefreshReady && (
                 <div
                   role="status"
@@ -4874,6 +4986,8 @@ export function ReaderPage() {
                 onClose={closeStudioPanel}
                 hideCloseButton={settingsOpen && isThreeColumnDesktop}
                 isOffline={isOffline}
+                feynmanVeilActive={showFeynmanVeil}
+                onRequestFeynmanVeil={setFeynmanVeilRequested}
               />
             </Suspense>
           </aside>
@@ -5137,6 +5251,8 @@ export function ReaderPage() {
                     onClose={closeStudioPanel}
                     hideCloseButton
                     isOffline={isOffline}
+                    feynmanVeilActive={showFeynmanVeil}
+                    onRequestFeynmanVeil={setFeynmanVeilRequested}
                   />
                 </Suspense>
               </div>

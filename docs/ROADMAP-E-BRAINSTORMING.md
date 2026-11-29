@@ -30,6 +30,7 @@ Tutte le 9 fasi dell'MVP originario e le successive fasi di evoluzione completat
 | **Fase 14A** | **Offline completo dei contenuti ("Scarica sul dispositivo")**: download esplicito di PDF, ebook e audio/video caricati in OPFS / IndexedDB a blocchi da 2 MB, avvio a freddo senza rete (sessione 30 gg), ripasso FSRS offline completo oltre 200 elementi ([docs/fase-14a.md](fase-14a.md), [ADR 0006](adr/0006-offline-completo-contenuti.md)) | Completata |
 | **Fase 15** | **Piano Pro chiavi-in-mano (Paddle Billing v2 + Portafoglio AI incluso)**: Pro Mensile/Annuale e Pass Sessione d'Esame 90 gg, quote `30 GB`/`50 GB`, crediti AI e trascrizioni inclusi in coesistenza con BYOK, grant Admin con audit ([docs/pro.md](pro.md), [ADR 0005](adr/0005-piano-pro-paddle-e-portafoglio-ai.md)) | Completata |
 | **Fase 16** | **Modalità Esame (Pro / Pass Sessione, include Idea C4)**: data d'esame su Progetto di Studio, conto alla rovescia e fasi (`READING`/`REVIEW_ONLY`/`EXAM_DAY`/`PAST`), piano giornaliero deterministico per sorgente, padronanza prevista FSRS a giorni frazionari con termometro sull'Indice PDF/ebook, ripasso anticipato «verso l'esame» con tetto 20/giorno in lettura e zero lock-in al downgrade ([docs/fase-16.md](fase-16.md), [ADR 0007](adr/0007-modalita-esame-pro.md)) | Completata |
+| **Fase 17** | **Metodo Feynman Inverso («Spiegalo tu al libro», Idea C2)**: velo anti-sbirciata opaco sul lettore (con pausa audio/video e toggle gemello su mobile/desktop), valutazione AI a semaforo ancorata al testo (`<= 15.000` parole, singola fonte e Progetti multi-sorgente), citazioni cliccabili con spotlight, persistenza in `study_artifacts` con export GDPR e pulsante «Genera flashcard sulle lacune» ([docs/fase-17.md](fase-17.md), [ADR 0008](adr/0008-metodo-feynman-inverso.md)) | Completata |
 
 ### 1.2 Salute ingegneristica e architettura live
 
@@ -37,7 +38,7 @@ Tutte le 9 fasi dell'MVP originario e le successive fasi di evoluzione completat
   - `https://ancora.study` → Landing SEO statica IT/EN (zero Service Worker, JS `~2,4 KB` gzip).
   - `https://app.ancora.study` → Web App PWA + API REST + streaming SSE (`ANCORA_SESSION` isolato).
   - `https://files.ancora.study` → Storage S3 Garage con URL firmati brevi e `Range` request.
-- **Suite automatica verde:** `173` test backend (JUnit 5 + Testcontainers, JaCoCo `85,08%`), `99` test unitari frontend (Vitest, copertura `72,56%`), `42` test E2E Playwright (`390 px` e `1280 px`, `Slow 3G`, `0` violazioni `axe-core` WCAG 2.1 AA), bundle iniziale app `192,1 KB` gzip (misurato il 29/11; limite `<= 200 KB`, `NF-20`).
+- **Suite automatica verde:** `176` test backend (JUnit 5 + Testcontainers, JaCoCo `84,96%`), `101` test unitari frontend (Vitest, copertura `72,86%`), `46` test E2E Playwright (`390 px` e `1280 px`, `Slow 3G`, `0` violazioni `axe-core` WCAG 2.1 AA), bundle iniziale app `193,2 KB` gzip (misurato il 29/11; limite `<= 200 KB`, `NF-20`).
 
 ### 1.3 Ultimi ritocchi operativi post-avvio sulla VPS
 
@@ -131,8 +132,9 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
   - Al termine ricevi una scheda di valutazione chiara (**Completezza**, **Lessico tecnico**, **Collegamenti**), l'elenco dei punti chiave che hai dimenticato con **apertura automatica al centro della pagina esatta `[Manuale, p. 142 ↗]`** e un pulsante *«Genera flashcard sulle mie lacune»*.
 - **Sforzo tecnico:** Basso-Medio (sfrutta l'infrastruttura `ProjectRetrievalService` + Tutor + citazioni incrociate già esistenti!).
 
-### Idea C2 — 🧠 Metodo Feynman Inverso (*«Spiegalo tu al libro»*)
+### Idea C2 — 🧠 Metodo Feynman Inverso (*«Spiegalo tu al libro»*) ✅ Completata (Fase 17)
 
+- **Stato (29 novembre 2026):** realizzata nella **Fase 17 — Metodo Feynman Inverso** ([`docs/fase-17.md`](fase-17.md), [ADR 0008](adr/0008-metodo-feynman-inverso.md), `F-170`–`F-174`): migrazione `V15__feynman_studio_artifact.sql` (`study_artifacts.kind = 'feynman'`, `ai_requests.action = 'studio_feynman'`), velo opaco anti-sbirciata `bg-paper` sul lettore con pausa audio/video e toggle gemello nel compositore inline, valutazione AI a semaforo su singola fonte e Progetti multi-sorgente (con retrieval arricchito e piena coesistenza BYOK + crediti Pro AI), salto alle citazioni con spotlight temporaneo, salvataggio opzionale in nota Markdown, export GDPR e pulsante «Genera flashcard sulle lacune» (inserimento solo testo, dettatura nativa OS su smartphone).
 - **Perché spacca:** ribalta il vizio più pericoloso dell'AI nello studio (leggere riassunti fatti dalla macchina illudendosi di aver capito).
 - **Come funziona in Ancora:**
   - Finito un paragrafo o capitolo, premi **«Verifica Feynman»**: la colonna centrale oscura/sfuma temporaneamente il testo del libro per non farti sbirciare.
@@ -196,7 +198,7 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 | **Fase 16 — Modalità Esame (Pro, include C4)** ✅ | Strutturale / Business | Altissimo + monetizzazione del Pass Sessione | Completata (costo AI `0 €`) | FSRS (`getFACTOR`/`getDECAY`) + Progetti |
 | **Idea C7 — Radar delle tracce d'esame** | Creativa | Altissimo (si completa con la Fase 16) | Medio | `ProjectRetrievalService` + Studio AI |
 | **Idea C1 — Simulatore d'Esame Orale** | Creativa | Altissimo e unico in Italia | Basso-Medio | Già tutto pronto (Fase 9–10) |
-| **Idea C2 — Metodo Feynman Inverso** | Creativa | Alto (vero studio attivo) | Basso-Medio | Già tutto pronto (Fase 9) |
+| **Idea C2 — Metodo Feynman Inverso** ✅ | Creativa → Fase 17 | Alto (vero studio attivo) | Completata in Fase 17 | Integrata in Fase 17 (`F-170`–`F-174`, BYOK + Pro AI) |
 | **Idea C3 — Professore vs Manuale** | Creativa | Altissimo sui Progetti d'esame | Basso-Medio | Già tutto pronto (Fase 10) |
 | **Idea C4 — Padronanza sull'Indice** ✅ | Creativa → Fase 16 | Medio-Alto (costo API `0 €`) | Completata in Fase 16 | Integrata in Fase 16 (`F-162`–`F-163`) |
 | **Idea C5 — Correzione svolgimento su carta** | Creativa | Alto per materie STEM | Basso-Medio | Vision + `KaTeX` già pronti |
@@ -212,6 +214,7 @@ Idee progettate per rendere Ancora memorabile e radicalmente diversa dai soliti 
 *(Spazio libero per segnare cosa provare o approvare dopo qualche giorno di utilizzo reale sulla VPS)*
 
 - [x] **Fase 16 — Modalità Esame:** completata e integrata in `master` ([`docs/fase-16.md`](fase-16.md), [ADR 0007](adr/0007-modalita-esame-pro.md))
+- [x] **Fase 17 — Metodo Feynman Inverso (Idea C2):** implementata su `feat/fase17-metodo-feynman` ([`docs/fase-17.md`](fase-17.md), [ADR 0008](adr/0008-metodo-feynman-inverso.md))
 - [ ] **Prossima fase o funzione creativa da selezionare:** `_________________________________`
 - [ ] **Note dai test sui miei PDF reali:**
   - `...`

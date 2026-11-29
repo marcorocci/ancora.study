@@ -23,8 +23,21 @@ public final class StudioDtos {
             @Size(max = 16) String cardFormat,
             Integer questionCount,
             @Size(max = 16) String quizDifficulty,
-            @Size(max = 300) String focusPrompt
+            @Size(max = 300) String focusPrompt,
+            @Size(max = 10_000) String studentExplanation
     ) {
+        public StudioToolOptionsDto(
+                String summaryStyle,
+                String mindmapDepth,
+                Integer cardCount,
+                String cardFormat,
+                Integer questionCount,
+                String quizDifficulty,
+                String focusPrompt
+        ) {
+            this(summaryStyle, mindmapDepth, cardCount, cardFormat, questionCount, quizDifficulty, focusPrompt, null);
+        }
+
         @Override
         public String toString() {
             return "StudioToolOptionsDto[summaryStyle=" + summaryStyle
@@ -33,7 +46,8 @@ public final class StudioDtos {
                     + ", cardFormat=" + cardFormat
                     + ", questionCount=" + questionCount
                     + ", quizDifficulty=" + quizDifficulty
-                    + ", focusPrompt=" + (focusPrompt != null && !focusPrompt.isBlank() ? "[REDACTED]" : "none") + "]";
+                    + ", focusPrompt=" + (focusPrompt != null && !focusPrompt.isBlank() ? "[REDACTED]" : "none")
+                    + ", studentExplanation=" + (studentExplanation != null && !studentExplanation.isBlank() ? "[REDACTED]" : "none") + "]";
         }
     }
 
@@ -226,6 +240,40 @@ public final class StudioDtos {
             String title,
             List<QuizQuestionDto> questions
     ) {
+    }
+
+    public record FeynmanPointDto(
+            String concept,
+            String detail,
+            String citation
+    ) {
+    }
+
+    public record FeynmanImprecisionDto(
+            String studentClaim,
+            String correction,
+            String citation
+    ) {
+    }
+
+    public record FeynmanPayloadDto(
+            String title,
+            String studentExplanation,
+            String overview,
+            List<FeynmanPointDto> accuratePoints,
+            List<FeynmanImprecisionDto> imprecisions,
+            List<FeynmanPointDto> omissions,
+            List<StudioProposedCardDto> gapCards
+    ) {
+        @Override
+        public String toString() {
+            return "FeynmanPayloadDto[title=" + title
+                    + ", studentExplanation=" + (studentExplanation != null && !studentExplanation.isBlank() ? "[REDACTED]" : "none")
+                    + ", accuratePoints=" + (accuratePoints != null ? accuratePoints.size() : 0)
+                    + ", imprecisions=" + (imprecisions != null ? imprecisions.size() : 0)
+                    + ", omissions=" + (omissions != null ? omissions.size() : 0)
+                    + ", gapCards=" + (gapCards != null ? gapCards.size() : 0) + "]";
+        }
     }
 
     public record StudioArtifactExportDto(

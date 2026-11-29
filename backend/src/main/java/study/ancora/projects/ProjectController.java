@@ -139,7 +139,7 @@ public class ProjectController {
     }
 
     @PostMapping("/{projectId}/studio/generate")
-    @Operation(summary = "Genera riassunto, mappa concettuale, mazzo flashcard o mini-quiz sulle sorgenti [✓] del progetto entro NF-46 (F-115)")
+    @Operation(summary = "Genera riassunto, mappa concettuale, mazzo flashcard, mini-quiz o Verifica Feynman sulle sorgenti [✓] del progetto entro NF-46 (F-115, F-170..F-174)")
     public StudioDtos.StudioGenerateResponse generateStudio(
             @PathVariable UUID projectId,
             @Valid @RequestBody StudioDtos.ProjectStudioGenerateRequest body

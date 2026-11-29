@@ -55,6 +55,7 @@ const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 export interface MediaReaderHandle {
   seekToMs: (ms: number) => void;
+  pause?: () => void;
   getCurrentSeconds: () => number;
   getDurationSeconds: () => number;
   extractRangeText: (fromSeconds: number, toSeconds: number) => Promise<string>;
@@ -291,16 +292,30 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     [doc.id, segments]
   );
 
+  const pausePlayback = useCallback(() => {
+    if (isYouTube) {
+      ytRef.current?.pause?.();
+    } else if (mediaElRef.current) {
+      try {
+        mediaElRef.current.pause();
+      } catch {
+        // Ignora in jsdom
+      }
+    }
+    setPlaying(false);
+  }, [isYouTube]);
+
   useImperativeHandle(
     ref,
     () => ({
       seekToMs,
+      pause: pausePlayback,
       getCurrentSeconds: () => Math.max(0, Math.floor(currentTimeMs / 1000)),
       getDurationSeconds: () =>
         Math.max(0, Math.floor((durationMs > 0 ? durationMs : (doc.durationMs ?? 0)) / 1000)),
       extractRangeText,
     }),
-    [currentTimeMs, doc.durationMs, durationMs, extractRangeText, seekToMs]
+    [currentTimeMs, doc.durationMs, durationMs, extractRangeText, pausePlayback, seekToMs]
   );
 
   // Caricamento iniziale da trascrizione locale (F-141) o a blocchi di minutaggio dal server (NF-24, F-79)

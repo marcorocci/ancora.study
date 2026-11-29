@@ -45,7 +45,12 @@ public final class LogSanitizer {
             "body",
             "query",
             "prompt",
-            "transcript"
+            "transcript",
+            "studentexplanation",
+            "student_explanation",
+            "focusprompt",
+            "focus_prompt",
+            "explanation"
     );
 
     private LogSanitizer() {
