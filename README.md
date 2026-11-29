@@ -1,269 +1,190 @@
-# Ancora (`ancora.study`)
+<div align="center">
+  <p><strong>English</strong> · <a href="README.it.md">Italiano</a></p>
 
-App web e mobile per studiare sui propri libri, documenti e video: leggi, sottolinei, chiedi all'AI e ripassi con ripetizione dilazionata (FSRS).
+  <h1>Ancora</h1>
 
-- **Specifica e piano d'azione:** [docs/SPEC.md](docs/SPEC.md)
-- **Riferimento visivo e token:** [docs/design/README.md](docs/design/README.md) · [docs/design/tokens.md](docs/design/tokens.md)
-- **Manuale di installazione VPS:** [docs/MANUALE-VPS.md](docs/MANUALE-VPS.md)
-- **Checklist test manuali:** [docs/TEST-MANUALI.md](docs/TEST-MANUALI.md)
-- **Roadmap post-MVP e brainstorming:** [docs/ROADMAP-E-BRAINSTORMING.md](docs/ROADMAP-E-BRAINSTORMING.md)
-- **Licenza:** [GNU AGPL-3.0](LICENSE)
+  <p>
+    <strong>Open-source, self-hosted study workspace for large PDFs, EPUBs, DOCX &amp; video lectures.</strong><br />
+    Read, highlight, ask a page-cited AI Tutor, and review with FSRS spaced repetition — offline-first and with zero lock-in.
+  </p>
 
----
+  <p>
+    <a href="https://ancora.study/en/"><strong>Website</strong></a> ·
+    <a href="https://app.ancora.study"><strong>Hosted App</strong></a> ·
+    <a href="#quick-start-docker-compose"><strong>Self-Host with Docker</strong></a> ·
+    <a href="CONTRIBUTING.md"><strong>Contributing</strong></a>
+  </p>
 
-## Struttura del repository
+  <p>
+    <a href="https://github.com/marcorocci/ancora.study/actions/workflows/ci.yml"><img src="https://github.com/marcorocci/ancora.study/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-blue.svg" alt="License: AGPL-3.0-only" /></a>
+    <img src="https://img.shields.io/badge/Java-21-orange.svg" alt="Java 21" />
+    <img src="https://img.shields.io/badge/React-19-61dafb.svg" alt="React 19" />
+    <img src="https://img.shields.io/badge/Self--Hosted-Docker%20Compose-2496ed.svg" alt="Docker Compose" />
+  </p>
 
-```text
-ancora.study/
-├── backend/    # Java 21 + Spring Boot 3.4 (profili api e worker), Flyway, OpenAPI
-├── frontend/   # Web App PWA (app.ancora.study): React 19 + Vite + TypeScript strict + Tailwind
-├── landing/    # Landing Page SEO statica (ancora.study / www.ancora.study): IT/EN + GDPR/Cookie
-├── infra/      # docker-compose (prod, local, dev), virtual host Apache, Garage, script
-└── docs/       # Specifica, manuale VPS, checklist manuali, ADR, design approvato
-```
+  <br />
 
----
-
-## Prerequisiti sul computer locale (Windows / Linux / macOS)
-
-- **JDK 21 LTS** (es. `C:\Program Files\Java\jdk-21` su Windows)
-- **Apache Maven 3.9+**
-- **Node.js 22+** e **pnpm 10+**
-- **Docker Desktop** (con motore Linux WSL 2 attivo)
-
----
-
-## Avvio sul computer locale (due modalità indipendenti)
-
-Puoi avviare Ancora sul tuo PC in **due modi separati** (con porte e volumi isolati, così non vanno mai in conflitto):
-1. **Modalità Docker Compose isolata (`start-docker.cmd`):** tutta l'app gira dentro container Linux isolati (Frontend PWA + Nginx gateway, Backend API, Worker con `ffmpeg`/`pandoc`/`qpdf` già inclusi, PostgreSQL 17, Garage S3 auto-inizializzato e Mailpit). Serve **solo Docker Desktop**.
-2. **Modalità Sviluppatore con hot-reload (`start-dev.cmd`):** solo i servizi di supporto girano in Docker, mentre Backend (`mvn spring-boot:run`) e Frontend (`pnpm dev`) girano direttamente sul PC per modificare il codice con ricaricamento istantaneo.
+  <a href="https://ancora.study/en/">
+    <img src="landing/public/og-cover-en.png" alt="Ancora 3-column study workspace preview with sources, PDF highlights, page-cited AI Tutor, and FSRS flashcards" width="840" />
+  </a>
+</div>
 
 ---
 
-### Modalità 1 — Stack completo isolato in Docker Compose (`http://127.0.0.1:3000`)
+## Why Ancora?
 
-Avvia tutti i componenti applicativi isolati con volumi dedicati (`ancora_local_*`):
+Most study workflows are split across four disconnected tools: a PDF reader, an AI chat that loses track of pages, a note-taking app, and a flashcard deck.
 
-```powershell
-# Avvia (e compila se necessario) l'intero stack isolato:
-.\infra\scripts\start-docker.cmd
+**Ancora** brings them into one calm, fast, privacy-first workspace designed around real textbooks and lectures:
 
-# Opzionale — include anche LibreTranslate self-hosted (~1,5 GB RAM):
-.\infra\scripts\start-docker.cmd -WithTranslate
+- **The source always stays at the center** — every AI summary, answer, and flashcard links directly back to the exact page (`[Textbook · p. 658 ↗]`) or timestamp (`[Lecture 04 · 31:20 ↗]`).
+- **Built for heavy study material** — streams 200 MB PDFs via HTTP Range requests without downloading the whole file upfront.
+- **Zero lock-in, zero ad tracking** — self-hostable on a single VPS, bilingual (English & Italian), and exportable anytime to Markdown, Anki (`.apkg` / `.tsv`), or a full GDPR ZIP archive.
 
-# Avvio rapido successivo senza ricompilare le immagini:
-.\infra\scripts\start-docker.cmd -NoBuild
-```
+---
 
-Per **applicare modifiche al codice quando lo stack Docker è già acceso** (senza perdere database né libri già caricati):
+## Key Features
 
-```powershell
-# Aggiorna solo il Frontend Web App (più veloce, ~30 s; poi Ctrl+Shift+R nel browser):
-docker compose -f infra/docker-compose.local.yml up -d --build --no-deps frontend
+- **Multi-Format Library & Fast Readers**
+  - **PDFs up to 200 MB** (`PDF.js` with virtualized scrolling, HTTP `Range` requests, and background `qpdf` linearization).
+  - **Ebooks & Documents:** EPUB, DOCX, MOBI, AZW3, FB2, CBZ, HTML, and plain text (sandboxed `Pandoc` conversion + `foliate-js` reader).
+  - **Video & Audio Lectures:** Upload your own recordings (`ffmpeg` extracts lightweight Opus audio + 480p video) or embed YouTube videos via the official player with synchronized, clickable transcripts (`.srt`, `.vtt`, pasted, or AI-transcribed).
+- **OCR for Scanned PDFs**
+  - Detects image-only scans and runs `ocrmypdf` + Tesseract (`eng`, `ita`, `fra`, `deu`, `spa`) in a resource-throttled background worker, automatically rebuilding full-text search chunks.
+- **3-Column Workspace & Multi-Source Study Projects**
+  - NotebookLM-style **Study Projects** combining textbooks, slides, and video lectures in one shared workspace.
+  - 4-color highlights (W3C `TextQuoteSelector` / EPUB CFI), Markdown notes, `#tags`, and full-text search across your library.
+- **AI Tutor, Studio & Visual Math Snipping (`BYOK` + Optional Pro)**
+  - **Bring Your Own Key (BYOK):** connect OpenRouter, OpenAI, or Anthropic (keys encrypted at rest with `AES-256-GCM`) for streaming SSE Tutor Q&A, structured summaries, concept maps, quizzes, and card generation.
+  - **Visual Math Snipping (`✂️`):** crop equations, diagrams, or proofs straight from a PDF and send them to Vision models with native `KaTeX` rendering.
+  - **Private Translation:** optional self-hosted `LibreTranslate` profile.
+- **FSRS Spaced Repetition & Anki Export**
+  - Powered by the official `java-fsrs` scheduler, supporting Q&A and Cloze cards anchored to the source location, plus `.apkg` and `.tsv` export for Anki Desktop / AnkiDroid.
+- **Full Offline-First PWA**
+  - Explicitly save PDFs, ebooks, and uploaded audio/video to your device (OPFS with automatic 2 MB chunked IndexedDB fallback for Safari/iOS and private browsing).
+  - Reopen the app cold without internet, read/listen locally, highlight, take notes, review FSRS cards, and automatically resync when back online.
+- **Accessibility & Performance Guardrails**
+  - Responsive mobile-first UI (`390 px` to desktop), `>= 44 px` touch targets, light & dark themes, verified `0` `axe-core` WCAG 2.1 AA violations, and an initial JS bundle budget `<= 200 KB` gzip.
 
-# Aggiorna solo il Backend (API + Worker):
-docker compose -f infra/docker-compose.local.yml up -d --build --no-deps backend-api backend-worker
+---
 
-# Aggiorna solo la Landing Page:
-docker compose -f infra/docker-compose.local.yml up -d --build --no-deps landing
+## Quick Start (Docker Compose)
 
-# Ricompila e aggiorna tutto lo stack insieme (frontend + backend + landing):
+Run the full isolated stack locally (Web App PWA, Nginx gateway, Spring Boot API, Background Worker with `qpdf`/`ocrmypdf`/`pandoc`/`ffmpeg`, PostgreSQL 17 + `pgvector`, auto-initialized Garage S3, and Mailpit for local emails).
+
+**Prerequisite:** Docker Desktop or Docker Engine with Compose v2.
+
+```bash
+git clone https://github.com/marcorocci/ancora.study.git
+cd ancora.study
+
+# Build and start the isolated local stack
 docker compose -f infra/docker-compose.local.yml up -d --build
 ```
 
-Servizi esposti solo su `127.0.0.1`:
-- **Landing Page pubblica (`ancora.study`):** `http://127.0.0.1:3002` (IT `/` · EN `/en/`)
-- **App Web + PWA + Gateway API (`app.ancora.study`):** `http://127.0.0.1:3000`
-- **Mailpit (casella email locale):** `http://127.0.0.1:8026`
-- **Swagger UI / OpenAPI:** `http://127.0.0.1:3000/swagger-ui.html`
-- **Garage S3 (URL firmati):** `http://127.0.0.1:3910` · **PostgreSQL 17:** `127.0.0.1:5433`
+*(Optional: add `--profile translate` to also start self-hosted LibreTranslate, ~1.5 GB RAM. On Windows you can also use `.\infra\scripts\start-docker.cmd`.)*
 
-Per promuovere il tuo utente locale ad amministratore (così da provare anche `/admin`):
+### Local URLs
 
-```powershell
-docker compose -f infra/docker-compose.local.yml exec postgres psql -U ancora -d ancora -c "UPDATE users SET role='admin', email_verified_at=NOW() WHERE email='tua@email.local';"
-```
+All services bind strictly to `127.0.0.1`:
 
-Quando hai finito:
-
-```powershell
-# Ferma i container preservando libri e database dello stack Docker:
-.\infra\scripts\stop-docker.cmd
-
-# Oppure azzera completamente volumi e database dello stack Docker locale:
-.\infra\scripts\stop-docker.cmd -RemoveVolumes
-```
-
-*(Su Linux / macOS puoi usare direttamente `docker compose -f infra/docker-compose.local.yml up -d --build` e `docker compose -f infra/docker-compose.local.yml stop`.)*
-
----
-
-### Modalità 2 — Sviluppatore con ricaricamento automatico (`http://127.0.0.1:5173`)
-
-Per risparmiare RAM durante lo sviluppo attivo, i container in `infra/docker-compose.dev.yml` avviano solo i servizi di supporto (**PostgreSQL 17 + pgvector**, **Garage S3**, **Mailpit** e **WireMock**), mentre **backend** e **frontend** girano direttamente sulla macchina con ricaricamento automatico.
-
-#### Opzione A — Avvio rapido con un solo comando (Windows)
-
-Dalla radice del repository (funziona sia da PowerShell che da Prompt dei comandi, senza problemi di `ExecutionPolicy`):
-
-```powershell
-# Prima volta o dopo aggiornamenti delle dipendenze frontend / landing:
-pnpm --dir frontend install
-pnpm --dir landing install
-
-# Avvia Docker + inizializza Garage S3/CORS + apre Backend (8080), App (5173) e Landing (5174):
-.\infra\scripts\start-dev.cmd
-```
-
-Quando hai finito:
-
-```powershell
-# Ferma Frontend, Backend e container Docker mantenendo libri e database locali:
-.\infra\scripts\stop-dev.cmd
-
-# Oppure, se vuoi azzerare completamente database e bucket locali:
-.\infra\scripts\stop-dev.cmd -RemoveVolumes
-```
-
-#### Opzione B — Avvio manuale passo-passo (Windows / Linux / macOS)
-
-#### 1. Avvia i servizi di supporto e inizializza Garage S3 (idempotente)
-
-Lo script [infra/scripts/init-dev.mjs](infra/scripts/init-dev.mjs) avvia `docker-compose.dev.yml` e, se necessario, configura automaticamente su Garage S3 il layout del nodo, il bucket `ancora-files`, le chiavi di sviluppo usate da `application-dev.yml` e le regole CORS per `http://127.0.0.1:5173`:
-
-```powershell
-node infra/scripts/init-dev.mjs
-```
-
-Servizi disponibili in locale:
-- **PostgreSQL 17 + pgvector:** `127.0.0.1:5432` (db `ancora`, utente `ancora`, password `ancora_dev_password`)
-- **Garage S3 API:** `http://127.0.0.1:3900` (bucket `ancora-files`)
-- **Mailpit (interfaccia web email simulate):** `http://127.0.0.1:8025` (SMTP su `127.0.0.1:1025`)
-- **WireMock (API esterne simulate):** `http://127.0.0.1:8089/__mock/status`
-
-#### 2. Avvia il backend con ricaricamento automatico
-
-In un terminale PowerShell:
-
-```powershell
-$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12.1'
-$env:SPRING_PROFILES_ACTIVE = 'api,dev'
-mvn -f backend/pom.xml spring-boot:run
-```
-
-- API attiva su `http://127.0.0.1:8080/api/v1/system/status`
-- Health check su `http://127.0.0.1:8080/actuator/health`
-- Documentazione OpenAPI / Swagger UI su `http://127.0.0.1:8080/swagger-ui.html`
-
-#### 3. Avvia il frontend con Hot Module Replacement
-
-In un secondo terminale PowerShell:
-
-```powershell
-pnpm --dir frontend install
-pnpm --dir frontend run dev -- --host 127.0.0.1
-```
-
-Apri `http://127.0.0.1:5173` (le chiamate `/api` e `/actuator` vengono inoltrate automaticamente a `localhost:8080`, e i link di conferma email in Mailpit puntano a `http://127.0.0.1:5173`).
-
-### Come funzionano Registrazione, Email e Google OAuth in locale
-
-1. **Registrazione con email e password (attiva subito in locale):**
-   - Vai su `http://127.0.0.1:5173/register`, inserisci **qualsiasi indirizzo email** (anche inventato, es. `marco@studio.local`), una **password di almeno 10 caratteri** e spunta **entrambe** le caselle obbligatorie (*almeno 14 anni* e *Termini/Privacy*).
-   - In locale le email **non** vengono spedite su Internet: finiscono istantaneamente in **Mailpit** su `http://127.0.0.1:8025`.
-   - Apri `http://127.0.0.1:8025`, apri il messaggio *"Conferma il tuo indirizzo email"* e clicca il link di verifica per sbloccare il caricamento dei libri (`NF-10`).
-2. **Continua con Google (disattivato di default in locale):**
-   - Senza `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` il pulsante *Continua con Google* risponde *"L'accesso con Google non è configurato su questa istanza"*. Per la maggior parte dei test basta la registrazione con email + Mailpit.
-   - Per provarlo davvero segui «Continua con Google in locale» qui sotto.
-
-### Continua con Google in locale
-
-Il consenso (*Branding*, *Audience*, *Data Access*) è quello del progetto di produzione, configurato come in [`docs/MANUALE-VPS.md`](docs/MANUALE-VPS.md) §3.4. In locale serve solo un **client separato**, così il secret di produzione non finisce sul PC.
-
-1. [Google Cloud Console](https://console.cloud.google.com/) → **Google Auth Platform** → **Clients** → **Create client** → *Web application*, nome `Ancora Local`.
-2. **Authorized redirect URIs** (Google accetta `http` solo per gli indirizzi di loopback; gli URI devono coincidere **esattamente**, porta compresa):
-
-   | Modalità | URI da registrare |
-   | --- | --- |
-   | 1 — Docker Compose (`:3000`) | `http://127.0.0.1:3000/api/v1/auth/google/callback`<br>`http://127.0.0.1:3000/api/v1/integrations/youtube/callback` |
-   | 2 — Sviluppo con Vite (`:5173`) | `http://127.0.0.1:5173/api/v1/auth/google/callback`<br>`http://127.0.0.1:5173/api/v1/integrations/youtube/callback` |
-
-   Se cambi `LOCAL_APP_PORT`, registra gli URI con la nuova porta. Le *Authorized JavaScript origins* non servono.
-3. Premi **Create** e **copia subito il Client secret**: Google lo mostra solo adesso (dopo, solo le ultime 4 cifre).
-4. Passa le credenziali all'app:
-   - **Modalità 1 (Docker):** crea `infra/.env` con solo queste due righe (Docker Compose lo legge in automatico perché sta nella cartella di `docker-compose.local.yml`; il file è già escluso da Git), poi riavvia con `.\infra\scripts\start-docker.cmd -NoBuild`:
-     ```env
-     GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
-     GOOGLE_CLIENT_SECRET=<secret>
-     ```
-   - **Modalità 2 (Vite):** Spring Boot non legge file `.env`. Imposta le variabili nello **stesso** terminale da cui lanci l'avvio (le finestre aperte da `start-dev.cmd` le ereditano):
-     ```powershell
-     $env:GOOGLE_CLIENT_ID = '<id>.apps.googleusercontent.com'
-     $env:GOOGLE_CLIENT_SECRET = '<secret>'
-     .\infra\scripts\start-dev.cmd
-     ```
-5. Apri l'app **sempre da `http://127.0.0.1:…`, mai da `http://localhost:…`**. Il cookie di sessione che conserva lo stato OAuth è legato al nome host: se parti da `localhost`, Google ti rimanda a `127.0.0.1`, il cookie non c'è e il backend risponde *"Sessione OAuth non valida"*.
-6. Controllo rapido: `http://127.0.0.1:3000/api/v1/system/status` (o `:5173`) deve riportare `"googleOAuthEnabled":true`.
-
-**Errori frequenti**
-
-| Messaggio | Causa |
+| Service | URL |
 | --- | --- |
-| `Error 400: redirect_uri_mismatch` | L'URI mostrato nei dettagli dell'errore non è tra quelli del client (porta, `127.0.0.1` vs `localhost`, `/` finale). Le modifiche in console possono richiedere qualche minuto. |
-| `Error 401: invalid_client` | `GOOGLE_CLIENT_ID` o `GOOGLE_CLIENT_SECRET` sbagliati, con spazi o di un altro client. |
-| *Sessione OAuth non valida* | App aperta da `localhost`, oppure sono passati più di 15 minuti tra il clic e il ritorno da Google. |
-| *Accesso con Google non disponibile* | Il backend non vede le variabili: in modalità 2 non erano impostate nel terminale; in modalità 1 manca `infra/.env` o il container non è stato ricreato. |
-| `Error 403: access_denied` su *Collega canale YouTube* | App in stato *Testing* e il tuo indirizzo non è in **Audience → Test users**. |
+| **Web App (PWA + API Gateway)** | `http://127.0.0.1:3000` |
+| **Landing Page (IT / EN)** | `http://127.0.0.1:3002` (`/en/` for English) |
+| **Mailpit (local email inbox)** | `http://127.0.0.1:8026` |
+| **OpenAPI / Swagger UI** | `http://127.0.0.1:3000/swagger-ui.html` |
+| **Garage S3 (presigned files)** | `http://127.0.0.1:3910` |
+| **PostgreSQL 17 (`pgvector`)** | `127.0.0.1:5433` |
+
+### First Sign-Up & Admin Access
+
+1. Open `http://127.0.0.1:3000/register` and create an account with any email address (e.g. `dev@ancora.local`) and a password of at least 10 characters.
+2. Open **Mailpit** at `http://127.0.0.1:8026` and click the verification link (emails never leave your machine in local mode).
+3. *(Optional)* Promote your local user to admin to access `/admin`:
+   ```bash
+   docker compose -f infra/docker-compose.local.yml exec postgres \
+     psql -U ancora -d ancora -c "UPDATE users SET role='admin', email_verified_at=NOW() WHERE email='dev@ancora.local';"
+   ```
+4. Stop the stack while preserving your database and uploaded books:
+   ```bash
+   docker compose -f infra/docker-compose.local.yml stop
+   ```
+
+> **Production self-hosting:** see `infra/docker-compose.yml` and `infra/.env.example` (including PostgreSQL 17, Garage S3, Apache reverse-proxy templates, GlitchTip, Umami, and encrypted `restic` backups).
 
 ---
 
-## Esecuzione dei test e controlli di qualità
+## Architecture & Tech Stack
 
-### Backend (JUnit 5 + Testcontainers Postgres 17/pgvector + JaCoCo >= 80%)
-
-```powershell
-$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12.1'
-mvn -f backend/pom.xml -B verify
+```text
+ancora.study/
+├── backend/    # Java 21 + Spring Boot 3.4 (api & worker profiles), Flyway, OpenAPI
+├── frontend/   # Web App PWA: React 19 + Vite + TypeScript strict + Tailwind CSS
+├── landing/    # Static bilingual SEO landing page (IT/EN + GDPR cookie consent)
+├── infra/      # Docker Compose (prod, local, dev), Apache vhosts, Garage S3, scripts
+├── testdata/   # CC0 / public-domain fixtures and adversarial security test files
+└── docs/       # Product specification, ADRs, VPS manual, manual QA checklist (IT)
 ```
 
-### Frontend (TypeScript strict, Vitest >= 70%, parità traduzioni IT/EN, bundle <= 200 KB, Playwright + axe WCAG 2.1 AA)
+| Layer | Technology |
+| --- | --- |
+| **Backend API & Worker** | Java 21, Spring Boot 3.4, Spring Security (JDBC sessions), Flyway, `java-fsrs`, Apache Tika, PDFBox, AWS SDK v2 (S3) |
+| **Document & Media Pipeline** | `qpdf`, `ocrmypdf` + Tesseract, `pandoc --sandbox`, `ffmpeg` / `ffprobe` |
+| **Database & Storage** | PostgreSQL 17 + `pgvector`, Garage S3 (`v1.0.1`) |
+| **Frontend PWA** | React 19, TypeScript (strict), Vite, Tailwind CSS, `PDF.js`, `foliate-js`, `KaTeX`, Dexie (lazy-loaded), OPFS, Service Worker |
+| **Observability & Ops** | GlitchTip (Sentry-compatible), Umami, Mailgun / SMTP, `restic` encrypted backups |
 
-```powershell
+---
+
+## Development & Quality Checks
+
+**Local developer prerequisites:** JDK 21 LTS, Maven 3.9+, Node.js 22+, pnpm 10+, Docker.
+
+For hot-reload development (`infra/docker-compose.dev.yml` + `mvn spring-boot:run` + `pnpm dev`), see [CONTRIBUTING.md](CONTRIBUTING.md) or the detailed step-by-step guide in [README.it.md](README.it.md).
+
+```bash
+# Backend: JUnit 5 + Testcontainers (Postgres 17 + Garage S3) + JaCoCo >= 80% line coverage
+mvn -B -f backend/pom.xml clean verify
+
+# Frontend: TypeScript strict, Vitest (>= 70% lines + IT/EN i18n parity), build, bundle <= 200 KB gzip, Playwright + axe WCAG 2.1 AA
 pnpm --dir frontend run typecheck
 pnpm --dir frontend run test:coverage
 pnpm --dir frontend run build
 pnpm --dir frontend run check:bundle
 pnpm --dir frontend run test:e2e
+
+# Landing page: TypeScript, static build, bundle <= 20 KB gzip, Playwright + axe
+pnpm --dir landing run typecheck
+pnpm --dir landing run build
+pnpm --dir landing run check:bundle
+pnpm --dir landing run test:e2e
 ```
 
 ---
 
-## Spegnimento e pulizia dello spazio su disco
+## Documentation
 
-Quando hai finito di lavorare in locale, puoi fermare i servizi e liberare spazio temporaneo:
-
-```powershell
-# Ferma processi locali (5173/8080) e container di sviluppo mantenendo i dati
-.\infra\scripts\stop-dev.ps1
-
-# Rimuove container fermi, reti inutilizzate e immagini penzolanti (sicuro)
-docker system prune -f
-
-# Pulisce artefatti di compilazione pesanti rigenerabili in qualsiasi momento
-mvn -f backend/pom.xml clean
-pnpm store prune
-```
+- **Italian README & Local Dev Guide:** [README.it.md](README.it.md)
+- **Contributing Guide:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Security Policy:** [SECURITY.md](SECURITY.md)
+- **Deep-Dive Docs *(currently in Italian)*:**
+  - Product specification & requirements: [docs/SPEC.md](docs/SPEC.md)
+  - VPS production & backup manual: [docs/MANUALE-VPS.md](docs/MANUALE-VPS.md)
+  - Architecture Decision Records: [docs/adr/](docs/adr/)
+  - Roadmap & ideas: [docs/ROADMAP-E-BRAINSTORMING.md](docs/ROADMAP-E-BRAINSTORMING.md)
+  - Design system tokens: [docs/design/tokens.md](docs/design/tokens.md)
 
 ---
 
-## Licenza
+## License & Trademark
 
 Copyright (C) 2026 Marco Rocci.
 
-Il codice sorgente di **Ancora** è distribuito sotto licenza **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)**. Consulta il testo completo in [LICENSE](LICENSE).
+Ancora's source code is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)**. See [LICENSE](LICENSE) for the full text.
 
-- **Uso personale e self-hosting:** puoi scaricare, eseguire, studiare e modificare liberamente il codice per uso personale o interno.
-- **Servizi di rete modificati (Sezione 13 AGPL-3.0):** se modifichi Ancora e rendi la versione modificata accessibile ad altri utenti in rete (es. come SaaS o istanza ospitata), devi mettere a disposizione di tali utenti il codice sorgente completo corrispondente sotto la stessa licenza `AGPL-3.0`.
-- **Marchi e branding:** il nome **Ancora**, il logo e il dominio `ancora.study` non sono coperti dalla licenza `AGPL-3.0`; chi distribuisce o ospita un fork modificato deve utilizzare un proprio nome e branding.
-- **Licenze commerciali:** per accordi o licenze commerciali dedicate, contatta il titolare tramite [ancora.study](https://ancora.study).
+- **Personal use & self-hosting:** you are free to download, run, study, and modify Ancora for personal or internal use.
+- **Modified network services (AGPL-3.0 Section 13):** if you modify Ancora and make the modified version accessible to other users over a network (e.g., as a hosted service or SaaS), you must make the complete corresponding source code available to those users under `AGPL-3.0`.
+- **Trademarks & branding:** the **Ancora** name, logo, and `ancora.study` domain are not covered by the `AGPL-3.0` license. Anyone distributing or hosting a modified fork must remove official Ancora branding and use their own name and logo.
+- **Commercial licensing:** for dedicated commercial agreements, please get in touch via [ancora.study](https://ancora.study/en/).
