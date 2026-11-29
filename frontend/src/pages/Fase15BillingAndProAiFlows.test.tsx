@@ -472,6 +472,106 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     await waitFor(() => expect(screen.getByTestId('studio-gen-summary')).toBeEnabled());
   });
 
+  it('hidesNoKeyBannerWhileAiKeysAreStillLoadingInAiPanelAndStudio', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = urlOf(input);
+      if (url.includes('/studio/artifacts')) {
+        return jsonResponse([]);
+      }
+      return fallbackResponse(url);
+    });
+
+    const { rerender, unmount } = render(
+      <MemoryRouter>
+        <I18nProvider>
+          <AiPanelContent
+            documentId="doc-loading-keys"
+            documentLanguage="it"
+            chapterTitle="Capitolo 1"
+            selectedQuote="limite di una funzione"
+            aiKeys={null}
+            defaultResponseLanguage="ui"
+            getActiveSectionText={() => 'Contesto'}
+            onSaveAsNote={async () => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByTestId('ai-no-key-banner')).toBeNull();
+    expect(screen.getByTestId('ai-provider-badge')).toHaveTextContent('…');
+    expect(screen.getByTestId('ai-action-explain')).toBeDisabled();
+
+    rerender(
+      <MemoryRouter>
+        <I18nProvider>
+          <AiPanelContent
+            documentId="doc-loading-keys"
+            documentLanguage="it"
+            chapterTitle="Capitolo 1"
+            selectedQuote="limite di una funzione"
+            aiKeys={{ keys: [], defaultProvider: null, defaultModel: null }}
+            defaultResponseLanguage="ui"
+            getActiveSectionText={() => 'Contesto'}
+            onSaveAsNote={async () => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByTestId('ai-no-key-banner')).toBeInTheDocument();
+    unmount();
+
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <StudioWorkspacePanel
+            documentId="doc-loading-studio"
+            documentLanguage="it"
+            renderKind="pdf"
+            currentUnit={1}
+            totalUnits={10}
+            readerReadyTick={1}
+            chapterTitle="Cap. 1"
+            activeTab="ai"
+            onChangeTab={() => {}}
+            externalRangePreset={null}
+            activeChapterRange={null}
+            selectedQuote={null}
+            activeSnip={null}
+            onClearSnip={() => {}}
+            onStartSnip={() => {}}
+            initialAction={null}
+            aiKeys={null}
+            defaultResponseLanguage="ui"
+            highlights={[]}
+            notes={[]}
+            colorFilter="all"
+            onChangeColorFilter={() => {}}
+            extractUnitRangeText={async () => '[p. 1] Testo'}
+            getActiveSectionText={() => '[p. 1] Testo'}
+            onJumpCitation={() => {}}
+            onJumpToHighlight={() => {}}
+            onSaveAsNote={async () => {}}
+            onConfirmCard={async () => {}}
+            onSaveStudioCard={async () => {}}
+            onAddFreeNote={async () => {}}
+            onUpdateFreeNote={async () => {}}
+            onDeleteFreeNote={() => {}}
+            onUpdateHighlightNote={async () => {}}
+            onDeleteHighlight={() => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByTestId('ai-no-key-banner')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('studio-gen-summary')).toBeDisabled());
+  });
+
   it('F15_adminGrantsAndRevokesProWithOptionalExpiry', async () => {
     const user = userEvent.setup();
     const planCalls: Array<{ url: string; body: Record<string, unknown> }> = [];

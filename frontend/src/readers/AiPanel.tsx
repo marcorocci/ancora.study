@@ -175,6 +175,7 @@ export function AiPanelContent({
   const modalInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
+  const aiKeysLoaded = aiKeys !== null;
   // Fase 15: con il Piano Pro l'AI funziona anche senza chiavi BYOK (crediti inclusi lato server)
   const activeProvider: AiRequestProvider | null = resolveAiRequestProvider(aiKeys);
   const hasAnyKey = keyList.length > 0 || activeProvider === 'pro';
@@ -1034,7 +1035,7 @@ export function AiPanelContent({
           )}
 
           {/* Stato senza chiave BYOK (F-48) */}
-          {!isOffline && !hasAnyKey && (
+          {!isOffline && aiKeysLoaded && !hasAnyKey && (
             <div
               data-testid={!isModalView && isTabActive ? 'ai-no-key-banner' : undefined}
               className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
@@ -1586,7 +1587,9 @@ export function AiPanelContent({
           >
             {activeProvider
               ? t('ai.providerBadge', { provider: PROVIDER_NAMES[activeProvider] })
-              : t('ai.noKeyBadge')}
+              : aiKeysLoaded
+                ? t('ai.noKeyBadge')
+                : '…'}
           </span>
           <button
             type="button"

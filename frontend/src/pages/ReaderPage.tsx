@@ -827,14 +827,26 @@ export function ReaderPage() {
   }, [isThreeColumnDesktop, projectMetaOpen]);
 
   useEffect(() => {
-    if (!userId || loading) {
+    if (!userId || isOffline) {
       return;
     }
+    let cancelled = false;
     void fetchAiKeys()
-      .then((res) => setAiKeys(res))
-      .catch(() => {});
+      .then((res) => {
+        if (!cancelled) {
+          setAiKeys(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAiKeys((prev) => prev ?? { keys: [], defaultProvider: null, defaultModel: null });
+        }
+      });
     void apiFetch<{ translateTo?: string; aiResponseLanguage?: string }>('/api/v1/settings')
       .then((s) => {
+        if (cancelled) {
+          return;
+        }
         if (s.translateTo) {
           setUserTranslateTo(s.translateTo);
         }
@@ -843,7 +855,10 @@ export function ReaderPage() {
         }
       })
       .catch(() => {});
-  }, [loading, userId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOffline, userId]);
 
   const flushPendingPosition = useCallback(
     (docId: string) => {
@@ -3008,6 +3023,7 @@ export function ReaderPage() {
                 initialTimeMs={initialMediaTimeMs}
                 hasOpenAiKey={hasOpenAiKey}
                 hasAnyAiKey={hasAnyAiKey}
+                aiKeysLoaded={aiKeys !== null}
                 highlights={highlights}
                 localBlob={localBlob}
                 localMediaVariant={localMediaVariant}
@@ -4477,6 +4493,7 @@ export function ReaderPage() {
                     initialTimeMs={initialMediaTimeMs}
                     hasOpenAiKey={hasOpenAiKey}
                     hasAnyAiKey={hasAnyAiKey}
+                    aiKeysLoaded={aiKeys !== null}
                     highlights={highlights}
                     localBlob={localBlob}
                     localMediaVariant={localMediaVariant}
