@@ -42,3 +42,7 @@ landing/.vite/
 # Local Docker volumes / scratch data
 infra/data/
 infra/.garage-dev/
+
+# Private business & marketing assets (kept local, excluded from public repo)
+docs/RICERCA-DI-MERCATO.md
+marketing/

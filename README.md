@@ -7,6 +7,7 @@ App web e mobile per studiare sui propri libri, documenti e video: leggi, sottol
 - **Manuale di installazione VPS:** [docs/MANUALE-VPS.md](docs/MANUALE-VPS.md)
 - **Checklist test manuali:** [docs/TEST-MANUALI.md](docs/TEST-MANUALI.md)
 - **Roadmap post-MVP e brainstorming:** [docs/ROADMAP-E-BRAINSTORMING.md](docs/ROADMAP-E-BRAINSTORMING.md)
+- **Licenza:** [GNU AGPL-3.0](LICENSE)
 
 ---
 
@@ -25,7 +26,7 @@ ancora.study/
 
 ## Prerequisiti sul computer locale (Windows / Linux / macOS)
 
-- **JDK 21 LTS** (su questo PC: `C:\Program Files\Java\jdk-21.0.12.1`)
+- **JDK 21 LTS** (es. `C:\Program Files\Java\jdk-21` su Windows)
 - **Apache Maven 3.9+**
 - **Node.js 22+** e **pnpm 10+**
 - **Docker Desktop** (con motore Linux WSL 2 attivo)
@@ -253,3 +254,16 @@ docker system prune -f
 mvn -f backend/pom.xml clean
 pnpm store prune
 ```
+
+---
+
+## Licenza
+
+Copyright (C) 2026 Marco Rocci.
+
+Il codice sorgente di **Ancora** è distribuito sotto licenza **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)**. Consulta il testo completo in [LICENSE](LICENSE).
+
+- **Uso personale e self-hosting:** puoi scaricare, eseguire, studiare e modificare liberamente il codice per uso personale o interno.
+- **Servizi di rete modificati (Sezione 13 AGPL-3.0):** se modifichi Ancora e rendi la versione modificata accessibile ad altri utenti in rete (es. come SaaS o istanza ospitata), devi mettere a disposizione di tali utenti il codice sorgente completo corrispondente sotto la stessa licenza `AGPL-3.0`.
+- **Marchi e branding:** il nome **Ancora**, il logo e il dominio `ancora.study` non sono coperti dalla licenza `AGPL-3.0`; chi distribuisce o ospita un fork modificato deve utilizzare un proprio nome e branding.
+- **Licenze commerciali:** per accordi o licenze commerciali dedicate, contatta il titolare tramite [ancora.study](https://ancora.study).
