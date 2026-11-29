@@ -1,14 +1,16 @@
 import { useId, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { AuthLayout } from '../components/layout/AuthLayout';
 import { Button } from '../components/ui/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { ApiError } from '../lib/api';
+import { resolveSafeReturnTo } from '../lib/offlineSession';
 
 export function LoginPage() {
   const { t, locale } = useI18n();
   const { login } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -28,7 +30,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       await login({ email, password });
-      navigate('/library', { replace: true });
+      navigate(resolveSafeReturnTo(location.state), { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMessage(err.message);

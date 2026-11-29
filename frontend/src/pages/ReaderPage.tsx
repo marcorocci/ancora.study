@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   Check,
@@ -9,6 +9,7 @@ import {
   Download,
   FileText,
   FolderKanban,
+  GraduationCap,
   Hand,
   Highlighter,
   List as ListIcon,
@@ -61,6 +62,15 @@ import {
   type HighlightLocator,
   type NoteItem,
 } from '../lib/annotationsApi';
+import {
+  type ChapterMasteryDto,
+  EXAMS_QUERY_KEY,
+  examOverviewQueryKey,
+  fetchExamOverviewApi,
+  fetchExamsApi,
+  masteryBadgeClasses,
+  syncDocumentToc,
+} from '../lib/examApi';
 import {
   type DocumentItem,
   fetchDocument,
@@ -193,6 +203,8 @@ export function ReaderPage() {
   const { id: routeDocId = '', projectId = '' } = useParams();
   const isProjectMode = Boolean(projectId);
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
   const { t, locale } = useI18n();
   const { user, isOfflineSession } = useAuth();
   const queryClient = useQueryClient();
@@ -241,6 +253,8 @@ export function ReaderPage() {
   const [savingProjectMeta, setSavingProjectMeta] = useState<boolean>(false);
 
   const id = isProjectMode ? activeProjectDocId : routeDocId;
+  const activeDocIdRef = useRef<string>('');
+  activeDocIdRef.current = id;
 
   const [doc, setDoc] = useState<DocumentItem | null>(null);
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -348,6 +362,109 @@ export function ReaderPage() {
 
   const isOffline = networkOffline || isOfflineSession;
   const userId = user?.id ?? '';
+
+  // F-160..F-163: stato Modalità Esame del progetto (via GET /exams per zero 404/402 in console)
+  const projectExamsQuery = useQuery({
+    queryKey: EXAMS_QUERY_KEY,
+    queryFn: async () => {
+      try {
+        return await fetchExamsApi();
+      } catch {
+        return [];
+      }
+    },
+    enabled: isProjectMode && Boolean(projectId) && !isOffline,
+    retry: false,
+  });
+
+  const activeProjectExam = useMemo(
+    () => (projectExamsQuery.data ?? []).find((e) => e.projectId === projectId) ?? null,
+    [projectExamsQuery.data, projectId]
+  );
+
+  const projectExamOverviewQuery = useQuery({
+    queryKey: examOverviewQueryKey(projectId),
+    queryFn: async () => {
+      try {
+        return await fetchExamOverviewApi(projectId);
+      } catch {
+        return null;
+      }
+    },
+    enabled:
+      isProjectMode &&
+      Boolean(projectId) &&
+      user?.plan === 'pro' &&
+      Boolean(activeProjectExam) &&
+      !isOffline,
+    retry: false,
+  });
+
+  const handleTocReadyForDoc = useCallback(
+    (targetDocId: string, targetRenderKind: string, items: TocItem[]) => {
+      if (targetDocId === activeDocIdRef.current) {
+        setToc(items);
+      }
+      if (userId && (targetRenderKind === 'pdf' || targetRenderKind === 'ebook')) {
+        void syncDocumentToc(userId, targetDocId, targetRenderKind, items).then((updated) => {
+          if (updated && isProjectMode && projectId) {
+            void queryClient.invalidateQueries({ queryKey: examOverviewQueryKey(projectId) });
+          }
+        });
+      }
+    },
+    [isProjectMode, projectId, queryClient, userId]
+  );
+
+  // F-163 / B5 / I8: abbina il termometro solo alla prima voce dell'Indice per chiave (PDF/ebook)
+  const tocMasteryByIndex = useMemo(() => {
+    const map = new Map<number, ChapterMasteryDto>();
+    if (!isProjectMode || user?.plan !== 'pro' || !doc || doc.renderKind === 'media') {
+      return map;
+    }
+    const srcOverview = projectExamOverviewQuery.data?.sources.find(
+      (s) => s.documentId === doc.id
+    );
+    if (!srcOverview || srcOverview.chapters.length === 0) {
+      return map;
+    }
+    if (doc.renderKind === 'pdf') {
+      const byPage = new Map<number, ChapterMasteryDto>();
+      for (const ch of srcOverview.chapters) {
+        if (typeof ch.pageNumber === 'number' && !byPage.has(ch.pageNumber)) {
+          byPage.set(ch.pageNumber, ch);
+        }
+      }
+      const seenPages = new Set<number>();
+      toc.forEach((item, idx) => {
+        if (typeof item.pageNumber === 'number' && !seenPages.has(item.pageNumber)) {
+          seenPages.add(item.pageNumber);
+          const matched = byPage.get(item.pageNumber);
+          if (matched && matched.totalCards > 0 && matched.level !== 'EMPTY') {
+            map.set(idx, matched);
+          }
+        }
+      });
+    } else if (doc.renderKind === 'ebook') {
+      const bySection = new Map<number, ChapterMasteryDto>();
+      for (const ch of srcOverview.chapters) {
+        if (typeof ch.sectionIndex === 'number' && !bySection.has(ch.sectionIndex)) {
+          bySection.set(ch.sectionIndex, ch);
+        }
+      }
+      const seenSections = new Set<number>();
+      toc.forEach((item, idx) => {
+        if (typeof item.sectionIndex === 'number' && !seenSections.has(item.sectionIndex)) {
+          seenSections.add(item.sectionIndex);
+          const matched = bySection.get(item.sectionIndex);
+          if (matched && matched.totalCards > 0 && matched.level !== 'EMPTY') {
+            map.set(idx, matched);
+          }
+        }
+      });
+    }
+    return map;
+  }, [doc, isProjectMode, projectExamOverviewQuery.data, toc, user?.plan]);
 
   useEffect(() => {
     const onOnline = () => setNetworkOffline(false);
@@ -805,6 +922,32 @@ export function ReaderPage() {
           effectiveLocator = { kind: 'ebook', cfi: loc.cfi, section: loc.section };
         } else if (loc.kind === 'media') {
           effectiveLocator = { kind: 'media', start_ms: loc.start_ms };
+        }
+      } else {
+        // I5: applica deep link (?page=, ?section=, ?t=) prima del mount del lettore senza race
+        const sp = searchParamsRef.current;
+        const requestedDoc = sp.get('doc');
+        const matchesDoc = !requestedDoc || requestedDoc === targetDocId;
+        if (matchesDoc) {
+          const urlPage = sp.get('page');
+          const urlSection = sp.get('section');
+          const urlTimeMs = sp.get('t');
+          if (docData.renderKind === 'pdf' && urlPage) {
+            const parsedPage = Number.parseInt(urlPage, 10);
+            if (Number.isFinite(parsedPage) && parsedPage >= 1) {
+              effectiveLocator = { kind: 'pdf', page: parsedPage };
+            }
+          } else if (docData.renderKind === 'ebook' && urlSection) {
+            const parsedSection = Number.parseInt(urlSection, 10);
+            if (Number.isFinite(parsedSection) && parsedSection >= 0) {
+              effectiveLocator = { kind: 'ebook', cfi: '', section: parsedSection };
+            }
+          } else if (docData.renderKind === 'media' && urlTimeMs) {
+            const parsedMs = Number.parseInt(urlTimeMs, 10);
+            if (Number.isFinite(parsedMs) && parsedMs >= 0) {
+              effectiveLocator = { kind: 'media', start_ms: parsedMs };
+            }
+          }
         }
       }
 
@@ -1455,6 +1598,7 @@ export function ReaderPage() {
   useEffect(() => {
     const deepHighlightId = searchParams.get('highlight');
     const deepPage = searchParams.get('page');
+    const deepSection = searchParams.get('section');
     const deepCfi = searchParams.get('cfi');
     const deepTimeMs = searchParams.get('t');
     const deepKey =
@@ -1463,9 +1607,11 @@ export function ReaderPage() {
         ? `t:${deepTimeMs}`
         : deepPage
           ? `p:${deepPage}`
-          : deepCfi
-            ? `c:${deepCfi}`
-            : null);
+          : deepSection
+            ? `s:${deepSection}`
+            : deepCfi
+              ? `c:${deepCfi}`
+              : null);
     if (!deepKey || loading || handledDeepLinkHighlightRef.current === deepKey) {
       return;
     }
@@ -1502,12 +1648,19 @@ export function ReaderPage() {
           pdfRef.current?.goToPage(parsedPage);
           setInitialLocator({ kind: 'pdf', page: parsedPage });
         }
+      } else if (deepSection) {
+        const parsedSection = Number.parseInt(deepSection, 10);
+        if (Number.isFinite(parsedSection) && parsedSection >= 0) {
+          ebookRef.current?.goToSection(parsedSection);
+          setInitialLocator({ kind: 'ebook', cfi: '', section: parsedSection });
+        }
       } else if (deepCfi) {
         ebookRef.current?.jumpToCfi(deepCfi);
         setInitialLocator({ kind: 'ebook', cfi: deepCfi });
       }
       const next = new URLSearchParams(searchParams);
       next.delete('page');
+      next.delete('section');
       next.delete('cfi');
       next.delete('t');
       next.delete('highlight');
@@ -3339,8 +3492,37 @@ export function ReaderPage() {
     if (!project) {
       return null;
     }
+    const examSubtitle = activeProjectExam
+      ? activeProjectExam.phase === 'PAST' || activeProjectExam.daysLeft < 0
+        ? t('projects.examSourcesCardPast')
+        : activeProjectExam.phase === 'EXAM_DAY' || activeProjectExam.daysLeft === 0
+          ? t('projects.examSourcesCardToday')
+          : t('projects.examSourcesCardDays', { days: String(activeProjectExam.daysLeft) })
+      : t('projects.examSourcesCardSetup');
     return (
       <div className="flex flex-col gap-2">
+        <Link
+          to={`/projects/${encodeURIComponent(project.id)}/exam`}
+          data-testid="project-sources-exam-link"
+          onClick={() => {
+            if (closeMobileSheetOnSelect) {
+              setTocOpen(false);
+            }
+          }}
+          className="min-h-touch px-3 py-2 rounded-xl border border-border bg-surface hover:bg-surface-muted flex items-center justify-between gap-2 no-underline text-text transition-colors"
+        >
+          <span className="min-w-0 flex items-center gap-2">
+            <GraduationCap size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex flex-col">
+              <span className="text-xs font-semibold text-text truncate">
+                {t('projects.examSourcesCardLabel')}
+              </span>
+              <span className="text-[11px] text-text-muted truncate">{examSubtitle}</span>
+            </span>
+          </span>
+          <ChevronRight size={15} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
+        </Link>
+
         <Button
           variant="secondary"
           data-testid="project-manage-sources-btn"
@@ -3645,6 +3827,42 @@ export function ReaderPage() {
               )
             )}
           </div>
+
+          {/* Ingresso rapido Modalità Esame su Desktop e Mobile (F-160..F-165, B4, NF-30 >= 44px) */}
+          {isProjectMode && project && (
+            <Link
+              to={`/projects/${encodeURIComponent(project.id)}/exam`}
+              data-testid="project-header-exam-link"
+              onClick={() => {
+                if (id) {
+                  flushPendingPosition(id);
+                }
+              }}
+              aria-label={
+                activeProjectExam && activeProjectExam.daysLeft > 0
+                  ? t('projects.examHeaderCountdownAria', {
+                      days: String(activeProjectExam.daysLeft),
+                    })
+                  : t('projects.examHeaderAria')
+              }
+              title={t('projects.examPopoverLink')}
+              className="min-w-touch min-h-touch px-2 sidebar:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border text-xs font-semibold no-underline shrink-0"
+              style={{ color: palette.text, borderColor: palette.border }}
+            >
+              <GraduationCap size={18} strokeWidth={2} aria-hidden="true" />
+              <span className="hidden sidebar:inline whitespace-nowrap">
+                {activeProjectExam
+                  ? activeProjectExam.phase === 'EXAM_DAY' || activeProjectExam.daysLeft === 0
+                    ? t('projects.examHeaderToday')
+                    : activeProjectExam.daysLeft > 0
+                      ? t('projects.examHeaderCountdown', {
+                          days: String(activeProjectExam.daysLeft),
+                        })
+                      : t('projects.examHeaderButton')
+                  : t('projects.examHeaderButton')}
+              </span>
+            </Link>
+          )}
 
           {/* Controlli rapidi PDF su Desktop: Adatta pagina/larghezza + Zoom + Strumento Mano */}
           {isPdf && isThreeColumnDesktop && !settingsOpen && (
@@ -4045,42 +4263,58 @@ export function ReaderPage() {
                   {toc.length === 0 ? (
                     <p className="m-0 text-xs text-text-muted py-2">{t('reader.tocEmpty')}</p>
                   ) : (
-                    toc.map((item, tocIdx) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isPdf && typeof item.pageNumber === 'number') {
-                              pdfRef.current?.goToPage(item.pageNumber);
-                            } else if (typeof item.sectionIndex === 'number') {
-                              ebookRef.current?.goToSection(item.sectionIndex);
-                            }
-                          }}
-                          className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+                    toc.map((item, tocIdx) => {
+                      const chMastery = tocMasteryByIndex.get(tocIdx);
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
                         >
-                          <span className="truncate font-medium">{item.label}</span>
-                          {typeof item.pageNumber === 'number' && (
-                            <span className="text-[11px] text-text-muted shrink-0 tabular-nums">
-                              {item.pageNumber}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isPdf && typeof item.pageNumber === 'number') {
+                                pdfRef.current?.goToPage(item.pageNumber);
+                              } else if (typeof item.sectionIndex === 'number') {
+                                ebookRef.current?.goToSection(item.sectionIndex);
+                              }
+                            }}
+                            className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+                          >
+                            <span className="truncate font-medium">{item.label}</span>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {chMastery && (
+                                <span
+                                  data-testid={`toc-mastery-badge-${tocIdx}`}
+                                  className={`px-1.5 py-0.5 rounded-pill text-[10px] font-semibold whitespace-nowrap ${masteryBadgeClasses(chMastery.level)}`}
+                                >
+                                  {t(`exam.levels.${chMastery.level}`)}
+                                  {chMastery.avgRetrievability !== null
+                                    ? ` ${Math.round(chMastery.avgRetrievability * 100)}%`
+                                    : ''}
+                                </span>
+                              )}
+                              {typeof item.pageNumber === 'number' && (
+                                <span className="text-[11px] text-text-muted shrink-0 tabular-nums">
+                                  {item.pageNumber}
+                                </span>
+                              )}
                             </span>
-                          )}
-                        </button>
+                          </button>
 
-                        <button
-                          type="button"
-                          data-testid={`toc-use-range-${tocIdx}`}
-                          aria-label={`${t('studio.useChapterRange')}: ${item.label}`}
-                          title={t('studio.useChapterRange')}
-                          onClick={() => handleApplyTocRangeToStudio(tocIdx)}
-                          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
-                        >
-                          <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-                        </button>
-                      </div>
-                    ))
+                          <button
+                            type="button"
+                            data-testid={`toc-use-range-${tocIdx}`}
+                            aria-label={`${t('studio.useChapterRange')}: ${item.label}`}
+                            title={t('studio.useChapterRange')}
+                            onClick={() => handleApplyTocRangeToStudio(tocIdx)}
+                            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
+                          >
+                            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </>
@@ -4290,7 +4524,7 @@ export function ReaderPage() {
                     initialPage={initialLocator?.kind === 'pdf' ? initialLocator.page : 1}
                     highlights={highlights}
                     onLocationChange={handlePdfLocation}
-                    onTocReady={setToc}
+                    onTocReady={(items) => handleTocReadyForDoc(doc.id, 'pdf', items)}
                     onContentReady={bumpReaderReady}
                     onToggleChrome={() => setChromeVisible((v) => !v)}
                     onZoomScaleChange={(next, src) =>
@@ -4324,7 +4558,7 @@ export function ReaderPage() {
                     initialLocator={initialLocator?.kind === 'ebook' ? initialLocator : null}
                     highlights={highlights}
                     onLocationChange={handleEbookLocation}
-                    onTocReady={setToc}
+                    onTocReady={(items) => handleTocReadyForDoc(doc.id, 'ebook', items)}
                     onContentReady={bumpReaderReady}
                     onToggleChrome={() => setChromeVisible((v) => !v)}
                     hasActiveOverlay={Boolean(pendingSelection || editingHighlight || settingsOpen)}
@@ -4414,28 +4648,46 @@ export function ReaderPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex flex-col gap-2 pt-1">
                 <Button
-                  type="button"
                   variant="secondary"
-                  data-testid="project-popover-manage-sources"
-                  onClick={() => {
-                    setProjectMetaOpen(false);
-                    setSourcesModalOpen(true);
-                  }}
+                  asChild
+                  data-testid="project-popover-exam-link"
+                  className="w-full justify-center"
                 >
-                  {t('projects.manageSourcesButton')}
+                  <Link
+                    to={`/projects/${encodeURIComponent(project.id)}/exam`}
+                    onClick={() => setProjectMetaOpen(false)}
+                    className="no-underline"
+                  >
+                    <GraduationCap size={16} strokeWidth={2} aria-hidden="true" />
+                    <span>{t('projects.examPopoverLink')}</span>
+                  </Link>
                 </Button>
 
-                <Button
-                  type="button"
-                  variant="primary"
-                  data-testid="project-popover-save-desc"
-                  disabled={savingProjectMeta}
-                  onClick={() => void handleSaveProjectPopoverDescription()}
-                >
-                  {t('studio.saveInlineEdit')}
-                </Button>
+                <div className="flex items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    data-testid="project-popover-manage-sources"
+                    onClick={() => {
+                      setProjectMetaOpen(false);
+                      setSourcesModalOpen(true);
+                    }}
+                  >
+                    {t('projects.manageSourcesButton')}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="primary"
+                    data-testid="project-popover-save-desc"
+                    disabled={savingProjectMeta}
+                    onClick={() => void handleSaveProjectPopoverDescription()}
+                  >
+                    {t('studio.saveInlineEdit')}
+                  </Button>
+                </div>
               </div>
             </section>
           )}
@@ -4977,28 +5229,44 @@ export function ReaderPage() {
                     <p className="m-0 text-base-sm text-text-muted py-3">{t('reader.tocEmpty')}</p>
                   ) : (
                     <div className="flex flex-col gap-1">
-                      {toc.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            if (isPdf && typeof item.pageNumber === 'number') {
-                              pdfRef.current?.goToPage(item.pageNumber);
-                            } else if (typeof item.sectionIndex === 'number') {
-                              ebookRef.current?.goToSection(item.sectionIndex);
-                            }
-                            setTocOpen(false);
-                          }}
-                          className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span className="truncate">{item.label}</span>
-                          {typeof item.pageNumber === 'number' && (
-                            <span className="text-sm text-text-muted shrink-0">
-                              {item.pageNumber}
+                      {toc.map((item, tocIdx) => {
+                        const chMastery = tocMasteryByIndex.get(tocIdx);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              if (isPdf && typeof item.pageNumber === 'number') {
+                                pdfRef.current?.goToPage(item.pageNumber);
+                              } else if (typeof item.sectionIndex === 'number') {
+                                ebookRef.current?.goToSection(item.sectionIndex);
+                              }
+                              setTocOpen(false);
+                            }}
+                            className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="truncate">{item.label}</span>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {chMastery && (
+                                <span
+                                  data-testid={`mobile-toc-mastery-badge-${tocIdx}`}
+                                  className={`px-2 py-0.5 rounded-pill text-xs font-semibold whitespace-nowrap ${masteryBadgeClasses(chMastery.level)}`}
+                                >
+                                  {t(`exam.levels.${chMastery.level}`)}
+                                  {chMastery.avgRetrievability !== null
+                                    ? ` ${Math.round(chMastery.avgRetrievability * 100)}%`
+                                    : ''}
+                                </span>
+                              )}
+                              {typeof item.pageNumber === 'number' && (
+                                <span className="text-sm text-text-muted shrink-0">
+                                  {item.pageNumber}
+                                </span>
+                              )}
                             </span>
-                          )}
-                        </button>
-                      ))}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </>

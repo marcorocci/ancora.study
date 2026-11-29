@@ -38,6 +38,21 @@ public class FsrsEngine {
             String state,
             Instant lastReview
     ) {
+        public static CardSnapshot fromCardResponse(StudyDtos.CardResponse c) {
+            return new CardSnapshot(
+                    c.id(),
+                    c.due(),
+                    c.stability(),
+                    c.difficulty(),
+                    c.step(),
+                    c.elapsedDays(),
+                    c.scheduledDays(),
+                    c.reps(),
+                    c.lapses(),
+                    c.state(),
+                    c.lastReview()
+            );
+        }
     }
 
     public record FsrsOutcome(
