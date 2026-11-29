@@ -1,6 +1,6 @@
 import type { AiRequestProvider } from './aiApi';
 import type { HighlightColor, HighlightLocator } from './annotationsApi';
-import { apiFetch } from './api';
+import { ApiError, apiFetch } from './api';
 import type {
   StudioArtifactItem,
   StudioGenerateResponseDto,
@@ -8,6 +8,8 @@ import type {
   StudioToolOptions,
 } from './studioApi';
 import type { CardItem } from './studyApi';
+
+const PROJECT_STUDIO_TIMEOUT_MS = 90_000;
 
 export type ProjectColor = 'ink' | 'amber' | 'green' | 'blue' | 'pink';
 export type ProjectAiScopeMode = 'project_sources' | 'project_highlights';
@@ -185,7 +187,7 @@ export async function fetchProjectStudioArtifactsApi(
   return Array.isArray(res) ? res : [];
 }
 
-export function generateProjectStudioArtifactApi(
+export async function generateProjectStudioArtifactApi(
   projectId: string,
   payload: {
     kind: StudioToolKind;
@@ -198,14 +200,28 @@ export function generateProjectStudioArtifactApi(
   },
   signal?: AbortSignal
 ): Promise<StudioGenerateResponseDto> {
-  return apiFetch<StudioGenerateResponseDto>(
+  const res = await apiFetch<StudioGenerateResponseDto | undefined>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/studio/generate`,
     {
       method: 'POST',
       json: payload,
       signal,
+      timeoutMs: PROJECT_STUDIO_TIMEOUT_MS,
     }
   );
+  if (
+    !res ||
+    typeof res !== 'object' ||
+    typeof res.kind !== 'string' ||
+    (payload.kind !== 'flashcards' && !res.artifact)
+  ) {
+    throw new ApiError(502, {
+      code: 'invalid-studio-response',
+      title: 'Risposta non valida',
+      detail: 'Il server ha restituito una risposta non valida. Riprova tra qualche istante.',
+    });
+  }
+  return res;
 }
 
 export function deleteProjectStudioArtifactApi(

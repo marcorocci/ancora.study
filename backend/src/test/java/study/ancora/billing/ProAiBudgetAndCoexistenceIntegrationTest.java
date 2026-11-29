@@ -470,6 +470,90 @@ class ProAiBudgetAndCoexistenceIntegrationTest {
         assertThat(periodEnd.toInstant()).isAfter(TEST_CLOCK.instant());
     }
 
+    @Test
+    void F_174_proAiFeynmanValidatesBeforeReservationAndKeepsLedgerAlignedOnSuccessAndFailure() throws Exception {
+        AuthSession pro = createAndLogin("pro-feynman@esempio.it");
+        entitlementService.grantAdminPlan(pro.userId(), null, "feynman-test");
+        DocumentEntity doc = createDoc(
+                pro.userId(),
+                "Fisica Generale",
+                "ebook",
+                "In un sistema isolato l'energia meccanica totale si conserva."
+        );
+
+        // 1. Validazione fallita (< 10 char) -> 400 senza alcuna prenotazione Pro né consumo (B4, CLAUDE.md:36)
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/documents/" + doc.getId() + "/studio/generate"), pro)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kind", "feynman",
+                                "rangeMode", "page",
+                                "rangeLabel", "§ 1",
+                                "rangeText", "[§ 1] L'energia si conserva.",
+                                "options", Map.of("studentExplanation", "troppo")
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("feynman-explanation-too-short"));
+
+        assertThat(count("SELECT COUNT(*) FROM pro_ai_reservations WHERE user_id = ?", pro.userId())).isZero();
+        assertThat(budgetService.getSnapshot(pro.userId()).reservedMicros()).isZero();
+        assertThat(budgetService.getSnapshot(pro.userId()).spentMicros()).isZero();
+
+        // 2. Errore 502 dal provider -> prenotazione rilasciata a costo 0 e ledger pulito
+        WIREMOCK.stubFor(post(urlEqualTo("/openrouter/chat/completions"))
+                .withHeader("Authorization", equalTo("Bearer " + MASTER_OR_KEY))
+                .willReturn(aResponse().withStatus(502).withBody("bad gateway")));
+
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/documents/" + doc.getId() + "/studio/generate"), pro)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kind", "feynman",
+                                "rangeMode", "page",
+                                "rangeLabel", "§ 1",
+                                "rangeText", "[§ 1] L'energia si conserva in un sistema isolato.",
+                                "options", Map.of("studentExplanation", "In un sistema isolato la somma di energia cinetica e potenziale resta costante.")
+                        ))))
+                .andExpect(status().isBadGateway());
+
+        assertThat(budgetService.getSnapshot(pro.userId()).reservedMicros()).isZero();
+        assertThat(budgetService.getSnapshot(pro.userId()).spentMicros()).isZero();
+
+        // 3. Successo Pro studio_feynman -> artefatto salvato e spent_micros == SUM(ai_requests.estimated_cost_micros)
+        String feynmanOk = """
+                {
+                  "title": "Verifica Feynman · Conservazione energia",
+                  "overview": "Spiegazione corretta e sintetica.",
+                  "accuratePoints": [
+                    { "concept": "Sistema isolato", "detail": "Energia meccanica costante.", "citation": "[§ 1]" }
+                  ],
+                  "imprecisions": [],
+                  "omissions": [],
+                  "gapCards": []
+                }
+                """;
+        stubMasterCompletion(feynmanOk, 300, 150);
+
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/documents/" + doc.getId() + "/studio/generate"), pro)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kind", "feynman",
+                                "rangeMode", "page",
+                                "rangeLabel", "§ 1",
+                                "rangeText", "[§ 1] L'energia si conserva in un sistema isolato.",
+                                "options", Map.of("studentExplanation", "In un sistema isolato la somma di energia cinetica e potenziale resta costante.")
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("feynman"))
+                .andExpect(jsonPath("$.artifact.kind").value("feynman"));
+
+        long spent = budgetService.getSnapshot(pro.userId()).spentMicros();
+        long sumLogged = count(
+                "SELECT COALESCE(SUM(estimated_cost_micros), 0) FROM ai_requests WHERE user_id = ? AND billing_source = 'pro_included'",
+                pro.userId()
+        );
+        assertThat(budgetService.getSnapshot(pro.userId()).reservedMicros()).isZero();
+        assertThat(spent).isPositive().isEqualTo(sumLogged);
+    }
+
     // =========================================================================
     // Helper
     // =========================================================================

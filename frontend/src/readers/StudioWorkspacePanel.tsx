@@ -1,7 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  AlertTriangle,
   ArrowUp,
+  Brain,
   Check,
+  CheckCircle2,
   Eye,
   EyeOff,
   FileDown,
@@ -17,6 +20,7 @@ import {
   Sparkles,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -59,8 +63,12 @@ import {
   doesLocatorMatchCurrentUnit,
   estimateStudioCostUsd,
   extractNoteContextCitation,
+  FEYNMAN_MAX_CHARS,
+  FEYNMAN_MIN_CHARS,
   fetchStudioArtifactsApi,
+  type FeynmanPayload,
   formatCurrentUnitCitation,
+  formatFeynmanAsMarkdown,
   formatSummaryAsMarkdown,
   generateStudioArtifactApi,
   MAX_STUDIO_RANGE_MEDIA_SECONDS,
@@ -239,6 +247,8 @@ interface StudioWorkspacePanelProps {
   onClose: () => void;
   hideCloseButton?: boolean;
   isOffline?: boolean;
+  feynmanVeilActive?: boolean;
+  onRequestFeynmanVeil?: (covered: boolean) => void;
 }
 
 /**
@@ -295,11 +305,13 @@ export function StudioWorkspacePanel({
   onClose,
   hideCloseButton = false,
   isOffline = false,
+  feynmanVeilActive = false,
+  onRequestFeynmanVeil,
 }: StudioWorkspacePanelProps) {
   const { t, locale } = useI18n();
-  const modalRangeFromId = useId();
-  const modalRangeToId = useId();
   const focusInputId = useId();
+  const feynmanInputId = useId();
+  const feynmanFocusInputId = useId();
   const freeNoteInputId = useId();
   const settingsModelSelectId = useId();
 
@@ -326,7 +338,9 @@ export function StudioWorkspacePanel({
   const [rangeTo, setRangeTo] = useState<number>(() => Math.max(1, currentUnit));
   const [chapterPresetTitle, setChapterPresetTitle] = useState<string | null>(null);
   const [extractedRangeText, setExtractedRangeText] = useState<string>('');
-  const [extractingRange, setExtractingRange] = useState(false);
+  const [extractingRange, setExtractingRange] = useState(
+    () => !projectContext && Boolean(documentId)
+  );
   const lastExtractedKeyRef = useRef<string>('');
   const hasExtractedTextRef = useRef<boolean>(false);
   const sharedRangeCacheRef = useRef<Map<string, string>>(new Map());
@@ -359,7 +373,18 @@ export function StudioWorkspacePanel({
   const [proposedDeckUnread, setProposedDeckUnread] = useState(false);
   const [savedAllCount, setSavedAllCount] = useState<number | null>(null);
   const [summarySavedIds, setSummarySavedIds] = useState<Record<string, boolean>>({});
+  const [feynmanSavedIds, setFeynmanSavedIds] = useState<Record<string, boolean>>({});
+  const [feynmanSavingNoteId, setFeynmanSavingNoteId] = useState<string | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, Record<string, number>>>({});
+  const [feynmanOpen, setFeynmanOpen] = useState(false);
+  const [feynmanDraft, setFeynmanDraft] = useState('');
+  const [feynmanFocusDraft, setFeynmanFocusDraft] = useState('');
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const openViewerRef = useRef(openViewer);
+  openViewerRef.current = openViewer;
+  const onRequestFeynmanVeilRef = useRef(onRequestFeynmanVeil);
+  onRequestFeynmanVeilRef.current = onRequestFeynmanVeil;
 
   // --- Stato Quaderno Inline: Filtri, Carte e Note contestuali (F-107, F-113) ---
   const [notebookSectionFilter, setNotebookSectionFilter] = useState<NotebookSectionFilter>('all');
@@ -415,8 +440,19 @@ export function StudioWorkspacePanel({
       for (const job of pendingJobsRef.current) {
         job.controller.abort();
       }
+      onRequestFeynmanVeilRef.current?.(false);
     };
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'ai') {
+      onRequestFeynmanVeilRef.current?.(false);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    onRequestFeynmanVeilRef.current?.(false);
+  }, [documentId]);
 
   useEffect(() => {
     if (providerDefaultModel && !overrideModel) {
@@ -1073,7 +1109,9 @@ export function StudioWorkspacePanel({
           ? t('studio.toolMindmap')
           : kind === 'flashcards'
             ? t('studio.toolFlashcards')
-            : t('studio.toolQuiz'),
+            : kind === 'feynman'
+              ? t('studio.toolFeynman')
+              : t('studio.toolQuiz'),
     [t]
   );
 
@@ -1220,6 +1258,135 @@ export function StudioWorkspacePanel({
     ]
   );
 
+  const isFeynmanRunning = useMemo(
+    () => pendingJobs.some((j) => j.kind === 'feynman'),
+    [pendingJobs]
+  );
+
+  const handleSubmitFeynman = useCallback(async () => {
+    const trimmedExplanation = feynmanDraft.trim();
+    if (
+      !hasAnyKey ||
+      !activeProvider ||
+      activeGuardrailError ||
+      (!isProjectStudioScope && rangeWordCount === 0) ||
+      isFeynmanRunning ||
+      trimmedExplanation.length < FEYNMAN_MIN_CHARS ||
+      trimmedExplanation.length > FEYNMAN_MAX_CHARS
+    ) {
+      return;
+    }
+
+    const rangeModeSnapshot = rangeMode;
+    const rangeLabelSnapshot = computedRangeMeta.label;
+    const apiStartSnapshot = computedRangeMeta.apiStart;
+    const apiEndSnapshot = computedRangeMeta.apiEnd;
+    const rangeTextSnapshot = extractedRangeText;
+    const replyLangSnapshot = overrideReplyLang || 'ui';
+    const providerSnapshot = activeProvider;
+    const modelSnapshot = effectiveModel || undefined;
+    const focusSnapshot = feynmanFocusDraft.trim() || undefined;
+
+    const controller = new AbortController();
+    const jobId = `job-feynman-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    setStudioError(null);
+    setSavedAllCount(null);
+    onRequestFeynmanVeilRef.current?.(false);
+    setPendingJobs((prev) => [
+      { jobId, kind: 'feynman', rangeLabel: rangeLabelSnapshot, controller },
+      ...prev,
+    ]);
+
+    try {
+      const res =
+        projectContext &&
+        (rangeModeSnapshot === 'project_sources' ||
+          rangeModeSnapshot === 'project_highlights')
+          ? await generateProjectStudioArtifactApi(
+              projectContext.projectId,
+              {
+                kind: 'feynman',
+                scopeMode: rangeModeSnapshot,
+                rangeLabel: rangeLabelSnapshot,
+                responseLanguage: replyLangSnapshot,
+                provider: providerSnapshot,
+                model: modelSnapshot,
+                options: {
+                  studentExplanation: trimmedExplanation,
+                  focusPrompt: focusSnapshot,
+                },
+              },
+              controller.signal
+            )
+          : await generateStudioArtifactApi(
+              documentId,
+              {
+                kind: 'feynman',
+                rangeMode: rangeModeSnapshot,
+                rangeLabel: rangeLabelSnapshot,
+                rangeStart: apiStartSnapshot,
+                rangeEnd: apiEndSnapshot,
+                rangeText: rangeTextSnapshot,
+                responseLanguage: replyLangSnapshot,
+                provider: providerSnapshot,
+                model: modelSnapshot,
+                options: {
+                  studentExplanation: trimmedExplanation,
+                  focusPrompt: focusSnapshot,
+                },
+              },
+              controller.signal
+            );
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      if (res.artifact) {
+        const created = res.artifact;
+        setFeynmanDraft('');
+        setFeynmanFocusDraft('');
+        setFeynmanOpen(false);
+        setArtifacts((prev) => [created, ...prev.filter((a) => a.id !== created.id)]);
+        if (activeTabRef.current === 'ai' && openViewerRef.current === null) {
+          setOpenViewer({ type: 'artifact', artifactId: created.id });
+        } else {
+          setUnreadArtifactIds((prev) => ({ ...prev, [created.id]: true }));
+        }
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        // Conserva intatta la bozza scritta dallo studente su errore rete/timeout/budget (Invariante 6, I1)
+        setStudioError(
+          err instanceof ApiError ? describeAiError(err, t, locale) : t('states.errorDefault')
+        );
+      }
+    } finally {
+      setPendingJobs((prev) => prev.filter((j) => j.jobId !== jobId));
+    }
+  }, [
+    activeGuardrailError,
+    activeProvider,
+    computedRangeMeta.apiEnd,
+    computedRangeMeta.apiStart,
+    computedRangeMeta.label,
+    documentId,
+    effectiveModel,
+    extractedRangeText,
+    feynmanDraft,
+    feynmanFocusDraft,
+    hasAnyKey,
+    isFeynmanRunning,
+    isProjectStudioScope,
+    locale,
+    overrideReplyLang,
+    projectContext,
+    rangeMode,
+    rangeWordCount,
+    t,
+  ]);
+
   const handleDeleteArtifact = async (artifactId: string) => {
     const target = artifacts.find((a) => a.id === artifactId);
     setArtifacts((prev) => prev.filter((a) => a.id !== artifactId));
@@ -1290,6 +1457,52 @@ export function StudioWorkspacePanel({
       setSavedAllCount(null);
       setOpenViewer({ type: 'deck' });
     }
+  };
+
+  const handleTurnFeynmanGapsIntoCards = (
+    payload: FeynmanPayload,
+    rangeLabel: string,
+    sourcesForArtifact?: ReadonlyArray<{ documentId: string; title: string }>
+  ) => {
+    const rawGapCards = Array.isArray(payload.gapCards) ? payload.gapCards : [];
+    const normalized: StudioProposedCard[] = [];
+    for (const card of rawGapCards) {
+      const front = card.front?.trim() ?? '';
+      const back = card.back?.trim() ?? '';
+      if (!front || !back) {
+        continue;
+      }
+      const cit = card.citation ?? '';
+      const parsedCit = parseStudioCitation(cit, sourcesForArtifact);
+      normalized.push({
+        type: card.type === 'cloze' && front.includes('{{c1::') ? 'cloze' : 'qa',
+        front,
+        back,
+        citation: cit,
+        sourceDocumentId: card.sourceDocumentId ?? parsedCit?.sourceDocumentId ?? null,
+      });
+    }
+    if (normalized.length === 0) {
+      return;
+    }
+    setProposedDeck((prev) => {
+      const seen = new Set(
+        prev.map((c) => `${c.front.trim()}|${c.back.trim()}|${(c.citation ?? '').trim()}`)
+      );
+      const additions: StudioProposedCard[] = [];
+      for (const card of normalized) {
+        const key = `${card.front.trim()}|${card.back.trim()}|${(card.citation ?? '').trim()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          additions.push(card);
+        }
+      }
+      return [...additions, ...prev];
+    });
+    setProposedDeckRangeLabel(rangeLabel);
+    setProposedDeckUnread(false);
+    setSavedAllCount(null);
+    setOpenViewer({ type: 'deck' });
   };
 
   const handleModalJumpCitation = (target: ParsedStudioCitation) => {
@@ -1488,6 +1701,33 @@ export function StudioWorkspacePanel({
       ? artifacts.find((a) => a.id === openViewer.artifactId) ?? null
       : null;
 
+  // Ricostruisce le sorgenti S1..Sn nell'ordine esatto salvato sull'artefatto (I2.2)
+  const artifactCitationSources = useMemo(() => {
+    if (!projectContext) {
+      return citationSources;
+    }
+    const savedIds = activeModalArtifact?.sourceDocumentIds;
+    if (!Array.isArray(savedIds) || savedIds.length === 0) {
+      return citationSources;
+    }
+    const byId = new Map(projectContext.sources.map((s) => [s.documentId, s]));
+    const ordered: Array<{ documentId: string; title: string }> = [];
+    const seen = new Set<string>();
+    for (const docId of savedIds) {
+      const matched = byId.get(docId);
+      if (matched) {
+        ordered.push({ documentId: matched.documentId, title: matched.title });
+        seen.add(matched.documentId);
+      }
+    }
+    for (const s of projectContext.sources) {
+      if (!seen.has(s.documentId)) {
+        ordered.push({ documentId: s.documentId, title: s.title });
+      }
+    }
+    return ordered.length > 0 ? ordered : citationSources;
+  }, [activeModalArtifact?.sourceDocumentIds, citationSources, projectContext]);
+
   const viewerModalTitle =
     openViewer?.type === 'deck'
       ? t('studio.proposedDeckTitle', { count: proposedDeck.length })
@@ -1660,7 +1900,7 @@ export function StudioWorkspacePanel({
               title={t('studio.resetScopeAria')}
               onClick={() => {
                 setChapterPresetTitle(null);
-                setRangeMode('page');
+                setRangeMode(!documentId && projectContext ? 'project_sources' : 'page');
               }}
               className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
             >
@@ -1748,6 +1988,247 @@ export function StudioWorkspacePanel({
               );
             })}
           </div>
+
+          {/* Pulsante Verifica Feynman («Spiegalo tu al libro», F-170..F-174) */}
+          <button
+            type="button"
+            data-testid="studio-gen-feynman"
+            aria-expanded={feynmanOpen}
+            disabled={gridButtonsDisabled}
+            onClick={() => {
+              setStudioError(null);
+              if (feynmanOpen) {
+                setFeynmanOpen(false);
+                onRequestFeynmanVeilRef.current?.(false);
+              } else {
+                setFeynmanOpen(true);
+                if (documentId) {
+                  onRequestFeynmanVeilRef.current?.(true);
+                }
+              }
+            }}
+            className={`min-h-touch min-w-touch w-full p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+              feynmanOpen
+                ? 'border-ink bg-surface-muted'
+                : 'border-border bg-surface hover:bg-surface-muted'
+            }`}
+          >
+            <span className="min-w-0 flex flex-col gap-0.5">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-text">
+                {isFeynmanRunning ? (
+                  <Loader2 size={15} className="animate-spin text-ink shrink-0" aria-hidden="true" />
+                ) : (
+                  <Brain size={15} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">{t('studio.toolFeynman')}</span>
+              </span>
+              <span className="text-[11px] text-text-muted leading-snug line-clamp-1">
+                {t('studio.toolFeynmanSub')}
+              </span>
+            </span>
+            <EyeOff size={15} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+          </button>
+
+          {/* Compositore inline Verifica Feynman con velo anti-sbirciata e preservazione bozza (F-170, B3, B6, I1) */}
+          {feynmanOpen && (
+            <section
+              data-testid="studio-feynman-composer"
+              aria-label={t('studio.toolFeynman')}
+              className="p-3 rounded-xl border border-ink bg-surface flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-text min-w-0 truncate">
+                  <Brain size={15} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t('studio.feynmanComposerTitle')}</span>
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {documentId && (
+                    <button
+                      type="button"
+                      data-testid="studio-feynman-veil-toggle"
+                      aria-pressed={feynmanVeilActive}
+                      onClick={() => onRequestFeynmanVeilRef.current?.(!feynmanVeilActive)}
+                      className="min-h-touch min-w-touch px-2.5 rounded-lg border border-border bg-surface-muted text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {feynmanVeilActive ? (
+                        <>
+                          <Eye size={14} strokeWidth={2} aria-hidden="true" />
+                          <span>{t('studio.feynmanShowText')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff size={14} strokeWidth={2} aria-hidden="true" />
+                          <span>{t('studio.feynmanHideText')}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="studio-feynman-close"
+                    aria-label={t('reader.close')}
+                    onClick={() => {
+                      setFeynmanOpen(false);
+                      onRequestFeynmanVeilRef.current?.(false);
+                    }}
+                    className="min-h-touch min-w-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer"
+                  >
+                    <X size={16} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <StudioScopeSelector
+                projectContext={projectContext}
+                aiEnabledCount={aiEnabledProjectSources.length}
+                documentId={documentId}
+                renderKind={renderKind}
+                currentUnit={currentUnit}
+                totalUnits={totalUnits}
+                highlightsCount={highlights.length}
+                rangeMode={rangeMode}
+                rangeFrom={rangeFrom}
+                rangeTo={rangeTo}
+                isProjectStudioScope={isProjectStudioScope}
+                rangeLabel={computedRangeMeta.label}
+                extractingRange={extractingRange}
+                rangeWordCount={rangeWordCount}
+                estimatedCost={estimatedCost}
+                activeGuardrailError={activeGuardrailError}
+                currentModeLabel={currentModeLabel}
+                fromFieldLabel={fromFieldLabel}
+                toFieldLabel={toFieldLabel}
+                onSelectMode={(nextMode) => {
+                  setChapterPresetTitle(null);
+                  setRangeMode(nextMode);
+                }}
+                onStartRangeMode={() => {
+                  if (rangeMode !== 'range' && rangeMode !== 'chapter') {
+                    const start =
+                      renderKind === 'media'
+                        ? Math.floor(currentUnit / 60)
+                        : Math.max(1, currentUnit);
+                    const maxCap =
+                      renderKind === 'media'
+                        ? start + 10
+                        : totalUnits > 0
+                          ? Math.min(totalUnits, start + 4)
+                          : start + 4;
+                    setRangeFrom(start);
+                    setRangeTo(maxCap);
+                    setRangeMode('range');
+                  }
+                }}
+                onChangeFrom={(val) => {
+                  setChapterPresetTitle(null);
+                  setRangeMode('range');
+                  setRangeFrom(val);
+                  if (val > rangeTo) {
+                    setRangeTo(val);
+                  }
+                }}
+                onChangeTo={(val) => {
+                  setChapterPresetTitle(null);
+                  setRangeMode('range');
+                  setRangeTo(val);
+                }}
+                onQuickSpan={(delta) => {
+                  const start = Math.max(1, rangeFrom);
+                  const cap = totalUnits > 0 ? Math.min(totalUnits, start + delta) : start + delta;
+                  setRangeTo(cap);
+                }}
+              />
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={feynmanInputId} className="text-xs font-semibold text-text">
+                  {t('studio.feynmanInputLabel')}
+                </label>
+                <textarea
+                  id={feynmanInputId}
+                  data-testid="studio-feynman-input"
+                  rows={5}
+                  maxLength={FEYNMAN_MAX_CHARS}
+                  value={feynmanDraft}
+                  onChange={(e) => setFeynmanDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSubmitFeynman();
+                    }
+                  }}
+                  placeholder={t('studio.feynmanInputPlaceholder')}
+                  className="w-full p-2.5 rounded-lg bg-paper border border-border-strong text-base sidebar:text-xs leading-relaxed text-text placeholder:text-text-muted resize-y"
+                />
+                <div className="flex items-center justify-between gap-2 text-[11px] text-text-muted">
+                  <span>
+                    {feynmanDraft.trim().length < FEYNMAN_MIN_CHARS
+                      ? t('studio.feynmanMinCharsHint', { min: FEYNMAN_MIN_CHARS })
+                      : t('studio.feynmanShortcutHint')}
+                  </span>
+                  <span className="tabular-nums shrink-0">
+                    {feynmanDraft.trim().length}/{FEYNMAN_MAX_CHARS}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={feynmanFocusInputId} className="text-[11px] font-medium text-text-muted">
+                  {t('studio.feynmanFocusLabel')}
+                </label>
+                <input
+                  id={feynmanFocusInputId}
+                  data-testid="studio-feynman-focus-input"
+                  type="text"
+                  maxLength={300}
+                  value={feynmanFocusDraft}
+                  onChange={(e) => setFeynmanFocusDraft(e.target.value)}
+                  placeholder={t('studio.feynmanFocusPlaceholder')}
+                  className="min-h-touch min-w-touch px-2.5 rounded-lg bg-paper border border-border text-base sidebar:text-xs text-text placeholder:text-text-muted"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border">
+                <span className="text-[11px] text-text-muted">
+                  {activeProvider
+                    ? PROVIDER_DISPLAY[activeProvider]
+                    : aiKeysLoaded
+                      ? t('ai.noKeyBadge')
+                      : '…'}{' '}
+                  · {activeLangDisplay}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    className="min-w-touch"
+                    onClick={() => {
+                      setFeynmanOpen(false);
+                      onRequestFeynmanVeilRef.current?.(false);
+                    }}
+                  >
+                    {t('studio.cancelInlineEdit')}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    data-testid="studio-feynman-submit"
+                    className="min-w-touch"
+                    disabled={
+                      confirmGenerateDisabled ||
+                      isFeynmanRunning ||
+                      feynmanDraft.trim().length < FEYNMAN_MIN_CHARS ||
+                      feynmanDraft.trim().length > FEYNMAN_MAX_CHARS
+                    }
+                    onClick={() => void handleSubmitFeynman()}
+                  >
+                    <span>
+                      {isFeynmanRunning
+                        ? t('studio.feynmanEvaluatingButton')
+                        : t('studio.feynmanSubmitButton')}
+                    </span>
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )}
 
           {studioError && (
             <div
@@ -1885,7 +2366,9 @@ export function StudioWorkspacePanel({
                   ? GitBranch
                   : art.kind === 'quiz'
                     ? HelpCircle
-                    : FileText;
+                    : art.kind === 'feynman'
+                      ? Brain
+                      : FileText;
               const isUnread = Boolean(unreadArtifactIds[art.id]);
               return (
                 <div
@@ -2700,208 +3183,66 @@ export function StudioWorkspacePanel({
                 </div>
 
                 {/* 1. Controllo e ritocco rapido dell'Ambito pagine o Progetto direttamente nel modale */}
-                <div className="p-3 rounded-xl bg-surface border border-border flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-xs font-semibold text-text">
-                      {t('studio.rangeTitle')}
-                    </span>
-                    <span
-                      data-testid="studio-modal-range-preview"
-                      className="text-xs font-semibold text-ink tabular-nums"
-                    >
-                      {isProjectStudioScope ? (
-                        computedRangeMeta.label
-                      ) : (
-                        <>
-                          {computedRangeMeta.label} ·{' '}
-                          {extractingRange
-                            ? t('studio.extractingRange')
-                            : t('studio.wordsAndCost', {
-                                words: rangeWordCount,
-                                cost: estimatedCost,
-                              })}
-                        </>
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {projectContext && (
-                      <>
-                        <Chip
-                          data-testid="studio-mode-project-sources"
-                          active={rangeMode === 'project_sources'}
-                          onClick={() => {
-                            setChapterPresetTitle(null);
-                            setRangeMode('project_sources');
-                          }}
-                        >
-                          {t('projects.modeProjectSources', {
-                            count: String(aiEnabledProjectSources.length),
-                          })}
-                        </Chip>
-                        <Chip
-                          data-testid="studio-mode-project-highlights"
-                          active={rangeMode === 'project_highlights'}
-                          onClick={() => {
-                            setChapterPresetTitle(null);
-                            setRangeMode('project_highlights');
-                          }}
-                        >
-                          {t('projects.modeProjectHighlights')}
-                        </Chip>
-                      </>
-                    )}
-
-                    {documentId && (
-                      <>
-                        <Chip
-                          active={rangeMode === 'page'}
-                          onClick={() => {
-                            setChapterPresetTitle(null);
-                            setRangeMode('page');
-                          }}
-                        >
-                          {currentModeLabel}
-                        </Chip>
-                        <Chip
-                          active={rangeMode === 'range' || rangeMode === 'chapter'}
-                          onClick={() => {
-                            if (rangeMode !== 'range' && rangeMode !== 'chapter') {
-                              const start =
-                                renderKind === 'media'
-                                  ? Math.floor(currentUnit / 60)
-                                  : Math.max(1, currentUnit);
-                              const maxCap =
-                                renderKind === 'media'
-                                  ? start + 10
-                                  : totalUnits > 0
-                                    ? Math.min(totalUnits, start + 4)
-                                    : start + 4;
-                              setRangeFrom(start);
-                              setRangeTo(maxCap);
-                              setRangeMode('range');
-                            }
-                          }}
-                        >
-                          {t('studio.modeRange')}
-                        </Chip>
-                        <Chip
-                          active={rangeMode === 'highlights'}
-                          onClick={() => {
-                            setChapterPresetTitle(null);
-                            setRangeMode('highlights');
-                          }}
-                        >
-                          {t('studio.modeHighlights', { count: highlights.length })}
-                        </Chip>
-                      </>
-                    )}
-                  </div>
-
-                  {documentId && (rangeMode === 'range' || rangeMode === 'chapter') && (
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      <label htmlFor={modalRangeFromId} className="text-xs text-text-muted">
-                        {fromFieldLabel}
-                      </label>
-                      <input
-                        id={modalRangeFromId}
-                        data-testid="studio-modal-range-from"
-                        type="number"
-                        min={renderKind === 'media' ? 0 : 1}
-                        max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
-                        value={rangeFrom}
-                        onChange={(e) => {
-                          const val = Number.parseInt(e.target.value || '1', 10);
-                          setChapterPresetTitle(null);
-                          setRangeMode('range');
-                          if (Number.isFinite(val)) {
-                            setRangeFrom(val);
-                            if (val > rangeTo) {
-                              setRangeTo(val);
-                            }
-                          }
-                        }}
-                        className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
-                      />
-
-                      <label htmlFor={modalRangeToId} className="text-xs text-text-muted">
-                        {toFieldLabel}
-                      </label>
-                      <input
-                        id={modalRangeToId}
-                        data-testid="studio-modal-range-to"
-                        type="number"
-                        min={renderKind === 'media' ? 0 : 1}
-                        max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
-                        value={rangeTo}
-                        onChange={(e) => {
-                          const val = Number.parseInt(e.target.value || '1', 10);
-                          setChapterPresetTitle(null);
-                          setRangeMode('range');
-                          if (Number.isFinite(val)) {
-                            setRangeTo(val);
-                          }
-                        }}
-                        className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
-                      />
-
-                      {renderKind !== 'media' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const start = Math.max(1, rangeFrom);
-                              const cap =
-                                totalUnits > 0 ? Math.min(totalUnits, start + 4) : start + 4;
-                              setRangeTo(cap);
-                            }}
-                            className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-paper text-xs font-medium text-text cursor-pointer"
-                          >
-                            {t('studio.presetPlus5')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const start = Math.max(1, rangeFrom);
-                              const cap =
-                                totalUnits > 0 ? Math.min(totalUnits, start + 9) : start + 9;
-                              setRangeTo(cap);
-                            }}
-                            className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-paper text-xs font-medium text-text cursor-pointer"
-                          >
-                            {t('studio.presetPlus10')}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  {activeGuardrailError && (
-                    <div
-                      role="alert"
-                      data-testid="studio-range-guardrail"
-                      className="p-2.5 rounded-lg border border-danger-border bg-paper text-danger text-xs leading-relaxed"
-                    >
-                      {activeGuardrailError}
-                    </div>
-                  )}
-
-                  {isProjectStudioScope && !activeGuardrailError && (
-                    <p className="m-0 text-xs text-text-muted leading-relaxed">
-                      {t('projects.projectScopeHint')}
-                    </p>
-                  )}
-
-                  {!isProjectStudioScope &&
-                    !activeGuardrailError &&
-                    !extractingRange &&
-                    rangeWordCount === 0 && (
-                      <p className="m-0 text-xs text-text-muted leading-relaxed">
-                        {t('studio.emptyRangeHint')}
-                      </p>
-                    )}
-                </div>
+                <StudioScopeSelector
+                  projectContext={projectContext}
+                  aiEnabledCount={aiEnabledProjectSources.length}
+                  documentId={documentId}
+                  renderKind={renderKind}
+                  currentUnit={currentUnit}
+                  totalUnits={totalUnits}
+                  highlightsCount={highlights.length}
+                  rangeMode={rangeMode}
+                  rangeFrom={rangeFrom}
+                  rangeTo={rangeTo}
+                  isProjectStudioScope={isProjectStudioScope}
+                  rangeLabel={computedRangeMeta.label}
+                  extractingRange={extractingRange}
+                  rangeWordCount={rangeWordCount}
+                  estimatedCost={estimatedCost}
+                  activeGuardrailError={activeGuardrailError}
+                  currentModeLabel={currentModeLabel}
+                  fromFieldLabel={fromFieldLabel}
+                  toFieldLabel={toFieldLabel}
+                  onSelectMode={(nextMode) => {
+                    setChapterPresetTitle(null);
+                    setRangeMode(nextMode);
+                  }}
+                  onStartRangeMode={() => {
+                    if (rangeMode !== 'range' && rangeMode !== 'chapter') {
+                      const start =
+                        renderKind === 'media'
+                          ? Math.floor(currentUnit / 60)
+                          : Math.max(1, currentUnit);
+                      const maxCap =
+                        renderKind === 'media'
+                          ? start + 10
+                          : totalUnits > 0
+                            ? Math.min(totalUnits, start + 4)
+                            : start + 4;
+                      setRangeFrom(start);
+                      setRangeTo(maxCap);
+                      setRangeMode('range');
+                    }
+                  }}
+                  onChangeFrom={(val) => {
+                    setChapterPresetTitle(null);
+                    setRangeMode('range');
+                    setRangeFrom(val);
+                    if (val > rangeTo) {
+                      setRangeTo(val);
+                    }
+                  }}
+                  onChangeTo={(val) => {
+                    setChapterPresetTitle(null);
+                    setRangeMode('range');
+                    setRangeTo(val);
+                  }}
+                  onQuickSpan={(delta) => {
+                    const start = Math.max(1, rangeFrom);
+                    const cap = totalUnits > 0 ? Math.min(totalUnits, start + delta) : start + delta;
+                    setRangeTo(cap);
+                  }}
+                />
 
                 {/* 2. Opzioni didattiche specifiche per lo strumento selezionato */}
                 {configModalKind === 'summary' && (
@@ -3436,7 +3777,7 @@ export function StudioWorkspacePanel({
                   payload={activeModalArtifact.payload as SummaryPayload}
                   rangeLabel={activeModalArtifact.rangeLabel}
                   saved={Boolean(summarySavedIds[activeModalArtifact.id])}
-                  citationSources={citationSources}
+                  citationSources={artifactCitationSources}
                   onJumpCitation={handleModalJumpCitation}
                   onSaveAsNote={async () => {
                     const md = formatSummaryAsMarkdown(
@@ -3453,7 +3794,7 @@ export function StudioWorkspacePanel({
                 <StudioMindMap
                   payload={activeModalArtifact.payload as MindMapPayload}
                   rangeLabel={activeModalArtifact.rangeLabel}
-                  citationSources={citationSources}
+                  citationSources={artifactCitationSources}
                   onJumpCitation={handleModalJumpCitation}
                   onSaveAsMarkdownNote={(md) => onSaveAsNote(md, false)}
                 />
@@ -3463,7 +3804,7 @@ export function StudioWorkspacePanel({
                 <QuizArtifactBody
                   payload={activeModalArtifact.payload as QuizPayload}
                   answers={quizAnswers[activeModalArtifact.id] ?? {}}
-                  citationSources={citationSources}
+                  citationSources={artifactCitationSources}
                   onSelectOption={(questionId, optionIdx) =>
                     setQuizAnswers((prev) => ({
                       ...prev,
@@ -3478,6 +3819,46 @@ export function StudioWorkspacePanel({
                     handleTurnQuizMistakesIntoCards(
                       activeModalArtifact.payload as QuizPayload,
                       quizAnswers[activeModalArtifact.id] ?? {}
+                    )
+                  }
+                />
+              )}
+
+              {activeModalArtifact?.kind === 'feynman' && (
+                <FeynmanArtifactBody
+                  payload={activeModalArtifact.payload as FeynmanPayload}
+                  saved={Boolean(feynmanSavedIds[activeModalArtifact.id])}
+                  savingNote={feynmanSavingNoteId === activeModalArtifact.id}
+                  saveNoteDisabled={isOffline && Boolean(projectContext) && !documentId}
+                  citationSources={artifactCitationSources}
+                  onJumpCitation={handleModalJumpCitation}
+                  onSaveAsNote={async () => {
+                    if (feynmanSavingNoteId === activeModalArtifact.id) {
+                      return;
+                    }
+                    setFeynmanSavingNoteId(activeModalArtifact.id);
+                    try {
+                      const md = formatFeynmanAsMarkdown(
+                        activeModalArtifact.payload as FeynmanPayload,
+                        activeModalArtifact.rangeLabel
+                      );
+                      await onSaveAsNote(md, false);
+                      setFeynmanSavedIds((prev) => ({ ...prev, [activeModalArtifact.id]: true }));
+                    } catch (err) {
+                      setStudioError(
+                        err instanceof ApiError
+                          ? describeAiError(err, t, locale)
+                          : t('states.errorDefault')
+                      );
+                    } finally {
+                      setFeynmanSavingNoteId(null);
+                    }
+                  }}
+                  onTurnGapsIntoCards={() =>
+                    handleTurnFeynmanGapsIntoCards(
+                      activeModalArtifact.payload as FeynmanPayload,
+                      activeModalArtifact.rangeLabel,
+                      artifactCitationSources
                     )
                   }
                 />
@@ -3948,13 +4329,458 @@ function QuizArtifactBody({
             type="button"
             data-testid="studio-quiz-mistakes-to-cards"
             onClick={onTurnMistakesIntoCards}
-            className="min-h-touch px-4 rounded-md border-0 text-xs font-semibold cursor-pointer"
+            className="min-h-touch min-w-touch px-4 rounded-md border-0 text-xs font-semibold cursor-pointer"
             style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
           >
             {t('studio.quizTurnMistakesIntoCards', { count: wrongCount })}
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+interface StudioScopeSelectorProps {
+  projectContext: ProjectWorkspacePropsContext | null;
+  aiEnabledCount: number;
+  documentId: string;
+  renderKind: 'pdf' | 'ebook' | 'media';
+  currentUnit: number;
+  totalUnits: number;
+  highlightsCount: number;
+  rangeMode: StudioRangeMode;
+  rangeFrom: number;
+  rangeTo: number;
+  isProjectStudioScope: boolean;
+  rangeLabel: string;
+  extractingRange: boolean;
+  rangeWordCount: number;
+  estimatedCost: string;
+  activeGuardrailError: string | null;
+  currentModeLabel: string;
+  fromFieldLabel: string;
+  toFieldLabel: string;
+  onSelectMode: (nextMode: StudioRangeMode) => void;
+  onStartRangeMode: () => void;
+  onChangeFrom: (val: number) => void;
+  onChangeTo: (val: number) => void;
+  onQuickSpan: (delta: number) => void;
+}
+
+function StudioScopeSelector({
+  projectContext,
+  aiEnabledCount,
+  documentId,
+  renderKind,
+  totalUnits,
+  highlightsCount,
+  rangeMode,
+  rangeFrom,
+  rangeTo,
+  isProjectStudioScope,
+  rangeLabel,
+  extractingRange,
+  rangeWordCount,
+  estimatedCost,
+  activeGuardrailError,
+  currentModeLabel,
+  fromFieldLabel,
+  toFieldLabel,
+  onSelectMode,
+  onStartRangeMode,
+  onChangeFrom,
+  onChangeTo,
+  onQuickSpan,
+}: StudioScopeSelectorProps) {
+  const { t } = useI18n();
+  // Ogni istanza genera ID univoci (previene duplicate-id WCAG tra compositore inline e modale, B6)
+  const rangeFromId = useId();
+  const rangeToId = useId();
+
+  return (
+    <div className="p-3 rounded-xl bg-surface border border-border flex flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-xs font-semibold text-text">{t('studio.rangeTitle')}</span>
+        <span
+          data-testid="studio-modal-range-preview"
+          className="text-xs font-semibold text-ink tabular-nums"
+        >
+          {isProjectStudioScope ? (
+            rangeLabel
+          ) : (
+            <>
+              {rangeLabel} ·{' '}
+              {extractingRange
+                ? t('studio.extractingRange')
+                : t('studio.wordsAndCost', {
+                    words: rangeWordCount,
+                    cost: estimatedCost,
+                  })}
+            </>
+          )}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {projectContext && (
+          <>
+            <Chip
+              data-testid="studio-mode-project-sources"
+              active={rangeMode === 'project_sources'}
+              onClick={() => onSelectMode('project_sources')}
+            >
+              {t('projects.modeProjectSources', {
+                count: String(aiEnabledCount),
+              })}
+            </Chip>
+            <Chip
+              data-testid="studio-mode-project-highlights"
+              active={rangeMode === 'project_highlights'}
+              onClick={() => onSelectMode('project_highlights')}
+            >
+              {t('projects.modeProjectHighlights')}
+            </Chip>
+          </>
+        )}
+
+        {documentId && (
+          <>
+            <Chip active={rangeMode === 'page'} onClick={() => onSelectMode('page')}>
+              {currentModeLabel}
+            </Chip>
+            <Chip
+              active={rangeMode === 'range' || rangeMode === 'chapter'}
+              onClick={onStartRangeMode}
+            >
+              {t('studio.modeRange')}
+            </Chip>
+            <Chip active={rangeMode === 'highlights'} onClick={() => onSelectMode('highlights')}>
+              {t('studio.modeHighlights', { count: highlightsCount })}
+            </Chip>
+          </>
+        )}
+      </div>
+
+      {documentId && (rangeMode === 'range' || rangeMode === 'chapter') && (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <label htmlFor={rangeFromId} className="text-xs text-text-muted">
+            {fromFieldLabel}
+          </label>
+          <input
+            id={rangeFromId}
+            data-testid="studio-modal-range-from"
+            type="number"
+            min={renderKind === 'media' ? 0 : 1}
+            max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
+            value={rangeFrom}
+            onChange={(e) => {
+              const val = Number.parseInt(e.target.value || '1', 10);
+              if (Number.isFinite(val)) {
+                onChangeFrom(val);
+              }
+            }}
+            className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+          />
+
+          <label htmlFor={rangeToId} className="text-xs text-text-muted">
+            {toFieldLabel}
+          </label>
+          <input
+            id={rangeToId}
+            data-testid="studio-modal-range-to"
+            type="number"
+            min={renderKind === 'media' ? 0 : 1}
+            max={totalUnits > 0 && renderKind !== 'media' ? totalUnits : undefined}
+            value={rangeTo}
+            onChange={(e) => {
+              const val = Number.parseInt(e.target.value || '1', 10);
+              if (Number.isFinite(val)) {
+                onChangeTo(val);
+              }
+            }}
+            className="min-h-touch min-w-touch w-16 px-2 text-center rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+          />
+
+          {renderKind !== 'media' && (
+            <>
+              <button
+                type="button"
+                onClick={() => onQuickSpan(4)}
+                className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-paper text-xs font-medium text-text cursor-pointer"
+              >
+                {t('studio.presetPlus5')}
+              </button>
+              <button
+                type="button"
+                onClick={() => onQuickSpan(9)}
+                className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-paper text-xs font-medium text-text cursor-pointer"
+              >
+                {t('studio.presetPlus10')}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeGuardrailError && (
+        <div
+          role="alert"
+          data-testid="studio-range-guardrail"
+          className="p-2.5 rounded-lg border border-danger-border bg-paper text-danger text-xs leading-relaxed"
+        >
+          {activeGuardrailError}
+        </div>
+      )}
+
+      {isProjectStudioScope && !activeGuardrailError && (
+        <p className="m-0 text-xs text-text-muted leading-relaxed">
+          {t('projects.projectScopeHint')}
+        </p>
+      )}
+
+      {!isProjectStudioScope &&
+        !activeGuardrailError &&
+        !extractingRange &&
+        rangeWordCount === 0 && (
+          <p className="m-0 text-xs text-text-muted leading-relaxed">
+            {t('studio.emptyRangeHint')}
+          </p>
+        )}
+    </div>
+  );
+}
+
+function FeynmanArtifactBody({
+  payload,
+  saved,
+  savingNote,
+  saveNoteDisabled,
+  citationSources,
+  onJumpCitation,
+  onSaveAsNote,
+  onTurnGapsIntoCards,
+}: {
+  payload: FeynmanPayload;
+  saved: boolean;
+  savingNote: boolean;
+  saveNoteDisabled: boolean;
+  citationSources?: Array<{ documentId: string; title: string }>;
+  onJumpCitation: (target: ParsedStudioCitation) => void;
+  onSaveAsNote: () => Promise<void>;
+  onTurnGapsIntoCards: () => void;
+}) {
+  const { t } = useI18n();
+  const accurate = Array.isArray(payload.accuratePoints) ? payload.accuratePoints : [];
+  const imprecisions = Array.isArray(payload.imprecisions) ? payload.imprecisions : [];
+  const omissions = Array.isArray(payload.omissions) ? payload.omissions : [];
+  const gapCards = Array.isArray(payload.gapCards) ? payload.gapCards : [];
+  const hasGaps = imprecisions.length > 0 || omissions.length > 0;
+
+  return (
+    <div data-testid="studio-feynman-view" className="flex flex-col gap-4">
+      {payload.studentExplanation && (
+        <details className="rounded-xl bg-surface-muted border border-border px-3.5 py-2.5">
+          <summary className="text-xs font-semibold text-text cursor-pointer select-none min-h-touch inline-flex items-center">
+            {t('studio.feynmanYourExplanationHeading')}
+          </summary>
+          <p className="m-0 pt-2 text-xs leading-relaxed text-text whitespace-pre-wrap border-t border-border mt-2">
+            {payload.studentExplanation}
+          </p>
+        </details>
+      )}
+
+      {payload.overview && (
+        <div className="text-sm sidebar:text-base leading-relaxed text-text font-reading p-3.5 rounded-xl bg-surface border border-border">
+          <MathMarkdownText
+            text={payload.overview}
+            citationSources={citationSources}
+            onJumpCitation={onJumpCitation}
+          />
+        </div>
+      )}
+
+      {/* 1. Concetti centrati (bg-success text-on-ink: 5,82:1 WCAG AA in chiaro e scuro) */}
+      <section data-testid="feynman-section-accurate" className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-success text-on-ink text-xs font-semibold">
+            <CheckCircle2 size={14} strokeWidth={2.2} aria-hidden="true" />
+            <span>{t('studio.feynmanAccurateHeading', { count: accurate.length })}</span>
+          </span>
+        </div>
+        {accurate.length === 0 ? (
+          <p className="m-0 text-xs text-text-muted">{t('studio.feynmanEmptyAccurate')}</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {accurate.map((pt, idx) => {
+              const target = parseStudioCitation(pt.citation, citationSources);
+              return (
+                <div
+                  key={`feynman-acc-${idx}`}
+                  className="p-3 rounded-xl bg-surface border border-border flex items-start justify-between gap-2.5"
+                >
+                  <div className="min-w-0 flex flex-col gap-1">
+                    <strong className="text-sm font-semibold text-text">{pt.concept}</strong>
+                    <MathMarkdownText
+                      text={pt.detail}
+                      className="text-xs text-text-muted"
+                      citationSources={citationSources}
+                      onJumpCitation={onJumpCitation}
+                    />
+                  </div>
+                  {target && (
+                    <button
+                      type="button"
+                      data-testid="studio-citation-jump"
+                      onClick={() => onJumpCitation(target)}
+                      className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer shrink-0"
+                    >
+                      {target.label} ↗
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 2. Imprecisioni o ambiguità terminologiche (bg-amber-tint text-amber-text: 7,00:1 WCAG AA) */}
+      {imprecisions.length > 0 && (
+        <section data-testid="feynman-section-imprecisions" className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-amber-tint text-amber-text text-xs font-semibold">
+              <AlertTriangle size={14} strokeWidth={2.2} aria-hidden="true" />
+              <span>{t('studio.feynmanImprecisionsHeading', { count: imprecisions.length })}</span>
+            </span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {imprecisions.map((imp, idx) => {
+              const target = parseStudioCitation(imp.citation, citationSources);
+              return (
+                <div
+                  key={`feynman-imp-${idx}`}
+                  className="p-3 rounded-xl bg-surface border border-amber flex items-start justify-between gap-2.5"
+                >
+                  <div className="min-w-0 flex flex-col gap-1.5">
+                    <p className="m-0 text-xs text-text-muted">
+                      <strong className="text-text">{t('studio.feynmanClaimLabel')}:</strong>{' '}
+                      {imp.studentClaim}
+                    </p>
+                    <div className="text-xs text-text">
+                      <strong className="text-text">{t('studio.feynmanCorrectionLabel')}:</strong>{' '}
+                      <MathMarkdownText
+                        text={imp.correction}
+                        className="text-xs text-text inline"
+                        citationSources={citationSources}
+                        onJumpCitation={onJumpCitation}
+                      />
+                    </div>
+                  </div>
+                  {target && (
+                    <button
+                      type="button"
+                      data-testid="studio-citation-jump"
+                      onClick={() => onJumpCitation(target)}
+                      className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer shrink-0"
+                    >
+                      {target.label} ↗
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 3. Passaggi chiave omessi (bg-surface border-danger-border text-danger: >= 7,8:1 chiaro/scuro) */}
+      {omissions.length > 0 && (
+        <section data-testid="feynman-section-omissions" className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-surface border border-danger-border text-danger text-xs font-semibold">
+              <XCircle size={14} strokeWidth={2.2} aria-hidden="true" />
+              <span>{t('studio.feynmanOmissionsHeading', { count: omissions.length })}</span>
+            </span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {omissions.map((om, idx) => {
+              const target = parseStudioCitation(om.citation, citationSources);
+              return (
+                <div
+                  key={`feynman-om-${idx}`}
+                  className="p-3 rounded-xl bg-surface border border-danger-border flex items-start justify-between gap-2.5"
+                >
+                  <div className="min-w-0 flex flex-col gap-1">
+                    <strong className="text-sm font-semibold text-text">{om.concept}</strong>
+                    <MathMarkdownText
+                      text={om.detail}
+                      className="text-xs text-text-muted"
+                      citationSources={citationSources}
+                      onJumpCitation={onJumpCitation}
+                    />
+                  </div>
+                  {target && (
+                    <button
+                      type="button"
+                      data-testid="studio-citation-jump"
+                      onClick={() => onJumpCitation(target)}
+                      className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-md border border-border bg-surface-muted text-xs font-semibold text-ink cursor-pointer shrink-0"
+                    >
+                      {target.label} ↗
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {!hasGaps && (
+        <div
+          data-testid="feynman-no-gaps-banner"
+          className="p-3 rounded-xl bg-surface border border-border flex items-center gap-2.5 text-xs text-text"
+        >
+          <span className="w-6 h-6 rounded-full bg-success text-on-ink inline-flex items-center justify-center shrink-0">
+            <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+          </span>
+          <span>{t('studio.feynmanNoGapsFeedback')}</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+        <button
+          type="button"
+          data-testid="studio-feynman-save-note"
+          disabled={saveNoteDisabled || savingNote}
+          onClick={() => void onSaveAsNote()}
+          className="min-h-touch min-w-touch px-4 inline-flex items-center gap-1.5 rounded-md border border-ink bg-surface text-ink text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {saved ? (
+            <>
+              <Check size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('ai.savedAsNoteFeedback')}</span>
+            </>
+          ) : (
+            <>
+              <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('studio.feynmanSaveAsNote')}</span>
+            </>
+          )}
+        </button>
+
+        {gapCards.length > 0 && (
+          <button
+            type="button"
+            data-testid="studio-feynman-gaps-to-cards"
+            onClick={onTurnGapsIntoCards}
+            className="min-h-touch min-w-touch px-4 rounded-md border-0 text-xs font-semibold cursor-pointer"
+            style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+          >
+            {t('studio.feynmanCreateGapCards', { count: gapCards.length })}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

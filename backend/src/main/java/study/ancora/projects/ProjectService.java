@@ -490,11 +490,23 @@ public class ProjectService {
             UUID projectId,
             StudioDtos.ProjectStudioGenerateRequest request
     ) {
-        String focusQuery = request.options() != null ? request.options().focusPrompt() : null;
+        // 1. Proprietà progetto (404) prima di qualsiasi validazione o indicizzazione chunk (NF-03, B4.2)
+        requireOwnedProjectRow(userId, projectId);
+
+        // 2. Validazione payload prima di assembleContext e prima di prenotare crediti Pro (CLAUDE.md:36)
+        String normalizedKind = StudioAiService.normalizeStudioKind(request.kind());
+        String normalizedScope = ProjectRetrievalService.validateScopeMode(request.scopeMode());
+        String rawFocusPrompt = request.options() != null ? request.options().focusPrompt() : null;
+        String focusQuery = rawFocusPrompt;
+        if ("feynman".equals(normalizedKind)) {
+            String cleanExplanation = StudioAiService.validateAndNormalizeFeynmanExplanation(request.options());
+            focusQuery = ProjectRetrievalService.buildFeynmanRetrievalQuery(rawFocusPrompt, cleanExplanation);
+        }
+
         ProjectRetrievalService.AssembledProjectContext ctx = retrievalService.assembleContext(
                 userId,
                 projectId,
-                request.scopeMode(),
+                normalizedScope,
                 focusQuery
         );
 

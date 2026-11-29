@@ -35,6 +35,23 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
 
     private static final int TARGET_TOTAL_WORDS = 12_500;
     private static final int HIGHLIGHTS_BUDGET_WORDS = 2_500;
+    private static final int MAX_OR_KEYWORDS = 16;
+    private static final Set<String> CONVERSATIONAL_STOPWORDS = Set.of(
+            "allora", "anche", "abbiamo", "avere", "capitolo", "cioe", "cioè", "come", "cosa", "cose",
+            "dalla", "dalle", "dallo", "degli", "della", "delle", "dello", "deve", "dice", "diciamo",
+            "dopo", "dove", "essere", "fatto", "fino", "funziona", "hanno", "infatti", "inoltre",
+            "libro", "mentre", "molto", "nella", "nelle", "nello", "nostro", "pagina", "pagine",
+            "paragrafo", "parla", "parte", "perche", "perché", "pero", "però", "prima", "proprio",
+            "quale", "quali", "quando", "quello", "quella", "quelle", "quelli", "questa", "queste",
+            "questi", "questo", "quindi", "secondo", "sempre", "senza", "sezione", "siamo", "sono",
+            "sopra", "sotto", "spiega", "spiegazione", "studio", "sulla", "sulle", "sullo", "testo",
+            "tutto", "tutti", "tutte", "verso", "viene", "visto", "about", "after", "again", "also",
+            "because", "before", "being", "between", "chapter", "could", "does", "from", "have",
+            "into", "just", "more", "most", "other", "over", "page", "pages", "paragraph", "section",
+            "should", "some", "such", "text", "than", "that", "their", "them", "then", "there",
+            "these", "they", "this", "through", "very", "what", "when", "where", "which", "while",
+            "with", "would"
+    );
     private static final Pattern SOURCE_INDEX_PATTERN =
             Pattern.compile("\\[?\\bS(\\d+)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern TOKEN_SPLIT =
@@ -394,45 +411,49 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
         int accumulatedWords = 0;
 
         if (query != null && !query.isBlank()) {
-            // 1. Ricerca full-text diretta con websearch_to_tsquery (IT + EN + simple)
-            List<ChunkRow> ftsHits = jdbcTemplate.query(
-                    """
-                    SELECT ordinal, unit_label, text, word_count
-                    FROM document_chunks
-                    WHERE user_id = ? AND document_id = ?
-                      AND (
-                          tsv @@ websearch_to_tsquery('italian', ?)
-                          OR tsv @@ websearch_to_tsquery('english', ?)
-                          OR tsv @@ websearch_to_tsquery('simple', ?)
-                      )
-                    ORDER BY GREATEST(
-                        ts_rank_cd(tsv, websearch_to_tsquery('italian', ?)),
-                        ts_rank_cd(tsv, websearch_to_tsquery('english', ?)),
-                        ts_rank_cd(tsv, websearch_to_tsquery('simple', ?))
-                    ) DESC, ordinal ASC
-                    LIMIT 12
-                    """,
-                    (rs, rowNum) -> new ChunkRow(
-                            rs.getInt("ordinal"),
-                            rs.getString("unit_label"),
-                            rs.getString("text"),
-                            rs.getInt("word_count")
-                    ),
-                    userId,
-                    documentId,
-                    query,
-                    query,
-                    query,
-                    query,
-                    query,
-                    query
-            );
-            for (ChunkRow hit : ftsHits) {
-                if (accumulatedWords + hit.wordCount() > wordBudget && !selectedByOrdinal.isEmpty()) {
-                    break;
+            // 1. Ricerca full-text diretta con websearch_to_tsquery solo per query brevi (<= 6 parole):
+            // query lunghe (es. termini estratti dalla spiegazione Feynman) vanno in OR ordinato per ts_rank_cd (B5)
+            int queryWordCount = AiContextTextSplitter.wordCount(query);
+            if (queryWordCount <= 6) {
+                List<ChunkRow> ftsHits = jdbcTemplate.query(
+                        """
+                        SELECT ordinal, unit_label, text, word_count
+                        FROM document_chunks
+                        WHERE user_id = ? AND document_id = ?
+                          AND (
+                              tsv @@ websearch_to_tsquery('italian', ?)
+                              OR tsv @@ websearch_to_tsquery('english', ?)
+                              OR tsv @@ websearch_to_tsquery('simple', ?)
+                          )
+                        ORDER BY GREATEST(
+                            ts_rank_cd(tsv, websearch_to_tsquery('italian', ?)),
+                            ts_rank_cd(tsv, websearch_to_tsquery('english', ?)),
+                            ts_rank_cd(tsv, websearch_to_tsquery('simple', ?))
+                        ) DESC, ordinal ASC
+                        LIMIT 12
+                        """,
+                        (rs, rowNum) -> new ChunkRow(
+                                rs.getInt("ordinal"),
+                                rs.getString("unit_label"),
+                                rs.getString("text"),
+                                rs.getInt("word_count")
+                        ),
+                        userId,
+                        documentId,
+                        query,
+                        query,
+                        query,
+                        query,
+                        query,
+                        query
+                );
+                for (ChunkRow hit : ftsHits) {
+                    if (accumulatedWords + hit.wordCount() > wordBudget && !selectedByOrdinal.isEmpty()) {
+                        break;
+                    }
+                    selectedByOrdinal.put(hit.ordinal(), hit);
+                    accumulatedWords += hit.wordCount();
                 }
-                selectedByOrdinal.put(hit.ordinal(), hit);
-                accumulatedWords += hit.wordCount();
             }
 
             // 2. Se la domanda discorsiva contiene molte parole e l'AND di websearch trova poco,
@@ -526,15 +547,80 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
                 .toList();
     }
 
+    public static String validateScopeMode(String raw) {
+        return normalizeScopeMode(raw);
+    }
+
+    /**
+     * Estrae fino a 16 termini significativi distribuiti lungo tutta la spiegazione Feynman
+     * (e nell'eventuale focusPrompt), rimuovendo trattini/punteggiatura e stopword colloquiali IT+EN (B5).
+     */
+    public static String buildFeynmanRetrievalQuery(String focusPrompt, String studentExplanation) {
+        Set<String> selected = new LinkedHashSet<>();
+        if (focusPrompt != null && !focusPrompt.isBlank()) {
+            for (String token : extractInformativeTokens(focusPrompt)) {
+                if (selected.size() >= 4) {
+                    break;
+                }
+                selected.add(token);
+            }
+        }
+        List<String> explanationTokens = extractInformativeTokens(studentExplanation);
+        int remainingSlots = MAX_OR_KEYWORDS - selected.size();
+        if (explanationTokens.size() <= remainingSlots) {
+            for (String token : explanationTokens) {
+                if (selected.size() >= MAX_OR_KEYWORDS) {
+                    break;
+                }
+                selected.add(token);
+            }
+        } else if (remainingSlots > 0) {
+            // Campiona uniformemente lungo tutta la spiegazione così da coprire anche gli ultimi paragrafi
+            double step = (double) (explanationTokens.size() - 1) / Math.max(1, remainingSlots - 1);
+            for (int i = 0; i < remainingSlots && selected.size() < MAX_OR_KEYWORDS; i++) {
+                int idx = Math.min(explanationTokens.size() - 1, (int) Math.round(i * step));
+                selected.add(explanationTokens.get(idx));
+            }
+            for (String token : explanationTokens) {
+                if (selected.size() >= MAX_OR_KEYWORDS) {
+                    break;
+                }
+                selected.add(token);
+            }
+        }
+        String joined = String.join(" ", selected);
+        return joined.length() <= 320 ? joined : joined.substring(0, 320).trim();
+    }
+
+    private static List<String> extractInformativeTokens(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        Set<String> primary = new LinkedHashSet<>();
+        Set<String> fallback = new LinkedHashSet<>();
+        for (String token : TOKEN_SPLIT.split(raw.toLowerCase(Locale.ROOT))) {
+            if (token.length() < 4) {
+                continue;
+            }
+            fallback.add(token);
+            if (!CONVERSATIONAL_STOPWORDS.contains(token)) {
+                primary.add(token);
+            }
+        }
+        return new ArrayList<>(primary.isEmpty() ? fallback : primary);
+    }
+
     static String buildOrKeywordTsQuery(String rawQuery) {
         if (rawQuery == null || rawQuery.isBlank()) {
             return "";
         }
+        List<String> tokens = extractInformativeTokens(rawQuery);
         Set<String> terms = new LinkedHashSet<>();
-        for (String token : TOKEN_SPLIT.split(rawQuery.toLowerCase(Locale.ROOT))) {
-            if (token.length() >= 4 && terms.size() < 8) {
-                terms.add(token);
+        for (String token : tokens) {
+            if (terms.size() >= MAX_OR_KEYWORDS) {
+                break;
             }
+            terms.add(token);
         }
         return String.join(" | ", terms);
     }

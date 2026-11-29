@@ -34,6 +34,7 @@ declare global {
 
 export interface MediaPlaybackHandle {
   seekToMs: (ms: number) => void;
+  pause?: () => void;
 }
 
 interface YouTubeEmbeddedPlayerProps {
@@ -121,6 +122,14 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
           setLocalTimeMs(clamped);
           onTimeUpdateMs(clamped);
           playerRef.current?.seekTo(clamped / 1000, true);
+        },
+        pause: () => {
+          try {
+            playerRef.current?.pauseVideo();
+          } catch {
+            // Ignora in ambienti senza IFrame API
+          }
+          setPlaying(false);
         },
       }),
       [onTimeUpdateMs]
