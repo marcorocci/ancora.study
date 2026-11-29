@@ -3,7 +3,7 @@
 **Data:** 26 novembre 2026 · **Ramo target:** `master` (da commit `7428a75`)  
 **Requisiti di riferimento:** `F-150`–`F-157`, `F-04`, `F-05`, `F-08`, `F-47`, `F-72`, `F-74`, `F-75`, `F-90`, `F-94`, `NF-03`, `NF-04`, `NF-06`, `NF-07`, `NF-10`, `NF-12`, `NF-20`, `NF-30`–`NF-33`, `NF-42`  
 **Decisioni confermate con Marco:**
-1. **Merchant of Record:** **Paddle Billing API v2** (previsto in [SPEC.md](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/docs/SPEC.md#L329), sandbox + webhook HMAC-SHA256 + Customer Portal) dietro interfaccia `BillingProvider`, con **modalità `mock` locale** (fail-closed in produzione) e modalità `disabled` sicura quando le credenziali Paddle non sono ancora configurate.
+1. **Merchant of Record:** **Paddle Billing API v2** (previsto in [SPEC.md](SPEC.md#L329), sandbox + webhook HMAC-SHA256 + Customer Portal) dietro interfaccia `BillingProvider`, con **modalità `mock` locale** (fail-closed in produzione) e modalità `disabled` sicura quando le credenziali Paddle non sono ancora configurate.
 2. **Offerta & Quote unificate:** **Pro Mensile**, **Pro Annuale** (sconti studenti gestiti via Coupon/Discount nativi Paddle) e **Pass Sessione d'Esame 90 giorni** (una tantum, **senza rinnovo automatico**), con quote configurabili unificate a **30 GB documenti / 50 GB video e audio** (Free: **2 GB / 5 GB**).
 3. **Portafoglio AI incluso lato server:** **OpenRouter** (chiave master server con whitelist curata di modelli veloci/economici per Tutor, Studio AI, Snipping Vision, Capitoli e Traduzioni) + **OpenAI** server-side opzionale per trascrizioni audio (`gpt-4o-transcribe`), in **piena coesistenza con BYOK**.
 
@@ -55,7 +55,7 @@ flowchart TD
 
 ## 3. Modello Dati — Migrazione Flyway `V13__billing_pro_and_ai_credits.sql`
 
-File: [V13__billing_pro_and_ai_credits.sql](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/backend/src/main/resources/db/migration/V13__billing_pro_and_ai_credits.sql)
+File: [V13__billing_pro_and_ai_credits.sql](../backend/src/main/resources/db/migration/V13__billing_pro_and_ai_credits.sql)
 
 ### 3.1 Estensioni alle tabelle esistenti
 - **`users`** (retrocompatibile con `plan IN ('free', 'pro')`):
@@ -271,17 +271,17 @@ Nuovo record `@ConfigurationProperties(prefix = "ancora.billing")` con valori di
 ## 5. Design Dettagliato del Frontend (`frontend/`) e della Landing (`landing/`)
 
 ### 5.1 Frontend Web App (`frontend/src/`)
-1. **Nuovo client API [billingApi.ts](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/frontend/src/lib/billingApi.ts):**
+1. **Nuovo client API [billingApi.ts](../frontend/src/lib/billingApi.ts):**
    - Tipi `BillingStatusDto`, `PlanOfferDto`, `ProAiBudgetDto`, `CheckoutSessionDto`
    - Funzioni `fetchBillingStatusApi()`, `createCheckoutApi(planTier)`, `openBillingPortalApi()`, `completeMockCheckoutApi(...)`.
    - Loader lazy `loadPaddleJs(environment, clientToken)` che inietta `<script src="https://[sandbox-]cdn.paddle.com/paddle/v2/paddle.js">` **una sola volta e solo quando serve**, mantenendo a zero l'impatto sul bundle iniziale (`NF-20`).
-2. **Nuova rotta lazy-loaded `/billing` e `/billing/checkout` ([BillingCheckoutPage.tsx](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/frontend/src/pages/BillingCheckoutPage.tsx)):**
+2. **Nuova rotta lazy-loaded `/billing` e `/billing/checkout` ([BillingCheckoutPage.tsx](../frontend/src/pages/BillingCheckoutPage.tsx)):**
    - Montata con `React.lazy(...)` in `App.tsx`.
    - Gestisce 3 casi in modo limpido e mobile-first (`390 px`+, touch target `>= 44 px`, WCAG 2.1 AA):
      - **Selezione piano (`/billing`):** confronto pulito Free vs **Pro Mensile (`7,90 €/mese`)**, **Pro Annuale (`59 €/anno`, badge Risparmio)** e **Pass Sessione d'Esame 90gg (`19 € una tantum · nessun rinnovo`)**, con garanzia anti-lock-in ben visibile.
      - **Apertura transazione Paddle (`/billing/checkout?_ptxn=txn_...`):** serve anche come **Default Payment Link** di Paddle! Carica `Paddle.js` on-demand, apre il checkout per la transazione e al completamento esegue polling breve (`GET /api/v1/billing/status`) fino all'arrivo del webhook, poi aggiorna `refreshUser()` e reindirizza a `/profile?billing=activated` con conferma chiara.
      - **Checkout simulato locale (`/billing/checkout?mockTxn=...&plan=...`):** attivo solo con `BILLING_PROVIDER=mock` per test locali ed E2E senza carte reali.
-3. **Aggiornamento [ProfilePage.tsx](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/frontend/src/pages/ProfilePage.tsx):**
+3. **Aggiornamento [ProfilePage.tsx](../frontend/src/pages/ProfilePage.tsx):**
    - **Sezione "Piano e Abbonamento"** subito dopo la barra di spazio:
      - Badge piano (`Piano Free`, `Pro Mensile`, `Pro Annuale`, `Pass Sessione · scade il ...`, `Pro Admin`) + eventuale banner `past_due` con pulsante diretto al Portale Cliente.
      - Per utenti Free: CTA **"Passa a Pro o attiva Pass Sessione (90 gg)"** → apre `/billing` (o mostra nota se `checkoutEnabled=false`).
@@ -290,14 +290,14 @@ Nuovo record `@ConfigurationProperties(prefix = "ancora.billing")` con valori di
        - Selettore **Modalità AI** (`Auto: Crediti Pro → BYOK`, `Solo Crediti Pro`, `Solo chiave BYOK`) + selettore **Modello Pro predefinito** (tra i modelli curati).
        - Pulsante **"Gestisci abbonamento e fatture"** (apre Paddle Customer Portal) oppure **"Estendi Pass Sessione (+90 gg)"** se l'utente ha un Pass una tantum.
    - **Sezione "AI e collegamenti"**: resta completamente accessibile per gestire le chiavi BYOK anche per utenti Pro (chiarendo in una riga che con Pro le chiavi BYOK sono facoltative).
-4. **Aggiornamento Lettore, Studio AI, Tutor e Media ([ReaderPage.tsx](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/frontend/src/pages/ReaderPage.tsx), [StudioWorkspacePanel.tsx](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/frontend/src/readers/StudioWorkspacePanel.tsx), [AiPanel.tsx](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/frontend/src/readers/AiPanel.tsx), [MediaReaderView.tsx](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/frontend/src/readers/media/MediaReaderView.tsx)):**
+4. **Aggiornamento Lettore, Studio AI, Tutor e Media ([ReaderPage.tsx](../frontend/src/pages/ReaderPage.tsx), [StudioWorkspacePanel.tsx](../frontend/src/readers/StudioWorkspacePanel.tsx), [AiPanel.tsx](../frontend/src/readers/AiPanel.tsx), [MediaReaderView.tsx](../frontend/src/readers/media/MediaReaderView.tsx)):**
    - Calcoliamo `canUseAi = hasAnyByokKey || Boolean(aiKeys?.proIncludedAvailable)` e `canTranscribe = hasOpenAiKey || Boolean(aiKeys?.proTranscriptionAvailable)`.
    - Quando un utente Pro non ha chiavi BYOK:
      - Scompaiono i banner *"Collega una chiave API"* e si attivano subito Tutor, Studio AI, Snipping Tool `✂️`, Capitoli AI e Trascrizione automatica!
      - Il badge provider mostra **`AI Pro`** (e nel modale `⚙️` sono selezionabili i modelli curati Pro + indicazione discreta della % di crediti residui).
      - Nel modale di conferma trascrizione audio, se usa crediti Pro mostra *"Incluso nel tuo Piano Pro (restano X min questo mese)"* mantenendo il checkbox di consenso `NF-13` alla prima trascrizione.
      - Se riceve errore `pro-ai-budget-exceeded`, mostra un avviso gentile con data del prossimo reset e link rapido a `/profile` per collegare una chiave BYOK opzionale.
-5. **Aggiornamento [AdminPage.tsx](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/frontend/src/pages/AdminPage.tsx):**
+5. **Aggiornamento [AdminPage.tsx](../frontend/src/pages/AdminPage.tsx):**
    - Nella tab `Overview`: card compatte con utenti Pro attivi, Pass Sessione attivi e spesa AI Pro stimata del mese (zero dati privati).
    - Nella tab `Utenti`: badge piano dettagliato (`pro_monthly`, `session_pass_90d`, `admin_comp`) + pulsante **"Concedi Pro" / "Revoca Pro"** (`admin_comp`, con scadenza opzionale) per gestire beta tester e l'account di Marco direttamente dall'interfaccia senza SQL a mano.
 6. **Traduzioni IT/EN (`it.json` & `en.json`, `NF-32`):**
@@ -305,8 +305,8 @@ Nuovo record `@ConfigurationProperties(prefix = "ancora.billing")` con valori di
    - Correzione stringa storica `errorMediaQuotaExceeded` da `30 GB` a **`50 GB`** sia in `it.json` sia in `en.json`, più aggiornamento di `LegalPages.tsx` (Paddle Merchant of Record + AI server-side Pro).
 
 ### 5.2 Landing Page (`landing/`)
-- Aggiornamento [landingCopy.mjs](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/landing/src/i18n/landingCopy.mjs) (IT/EN): sezione Prezzi allineata con **Piano Free (`0 €`)**, **Piano Pro (`7,90 €/mese` o `59 €/anno`, 30 GB docs + 50 GB media + AI e trascrizioni incluse)** e menzione chiara del **Pass Sessione d'Esame (`19 €` per 90 giorni senza rinnovo automatico)** + CTA verso `app.ancora.study/billing`.
-- Aggiornamento [legalCopy.mjs](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/landing/src/i18n/legalCopy.mjs) (IT/EN): aggiunta di **Paddle.com Market Ltd** (Merchant of Record per pagamenti/fatturazione IVA UE) e chiarimento sui provider AI usati nel Piano Pro (OpenRouter / OpenAI con zero training sui dati utente e zero log dei testi), più sezione Termini d'uso su abbonamenti, Pass 90gg senza rinnovo automatico e garanzia di esportabilità al downgrade.
+- Aggiornamento [landingCopy.mjs](../landing/src/i18n/landingCopy.mjs) (IT/EN): sezione Prezzi allineata con **Piano Free (`0 €`)**, **Piano Pro (`7,90 €/mese` o `59 €/anno`, 30 GB docs + 50 GB media + AI e trascrizioni incluse)** e menzione chiara del **Pass Sessione d'Esame (`19 €` per 90 giorni senza rinnovo automatico)** + CTA verso `app.ancora.study/billing`.
+- Aggiornamento [legalCopy.mjs](../landing/src/i18n/legalCopy.mjs) (IT/EN): aggiunta di **Paddle.com Market Ltd** (Merchant of Record per pagamenti/fatturazione IVA UE) e chiarimento sui provider AI usati nel Piano Pro (OpenRouter / OpenAI con zero training sui dati utente e zero log dei testi), più sezione Termini d'uso su abbonamenti, Pass 90gg senza rinnovo automatico e garanzia di esportabilità al downgrade.
 - Rigenerazione pagine statiche landing (`pnpm --dir landing run build && pnpm --dir landing run check:bundle`).
 
 ---
@@ -323,9 +323,9 @@ Nuovo record `@ConfigurationProperties(prefix = "ancora.billing")` con valori di
    - Aggiunta variabili `BILLING_PROVIDER`, `PADDLE_ENVIRONMENT`, `PADDLE_API_BASE_URL`, `PADDLE_API_KEY`, `PADDLE_CLIENT_TOKEN`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_PRO_MONTHLY`, `PADDLE_PRICE_PRO_ANNUAL`, `PADDLE_PRICE_SESSION_PASS_90D`, `PRO_AI_OPENROUTER_API_KEY`, `PRO_AI_OPENAI_API_KEY`, `PRO_AI_DEFAULT_MODEL`, `PRO_AI_MONTHLY_BUDGET_MICROS`, `PRO_AI_MONTHLY_TRANSCRIBE_MINUTES`.
    - **Cruciale:** `PRO_AI_OPENAI_API_KEY` e `PRO_AI_MONTHLY_BUDGET_MICROS` / `PRO_AI_MONTHLY_TRANSCRIBE_MINUTES` passate anche a **`backend-worker`** (per eseguire le trascrizioni audio incluse nel Pro!) e `BILLING_PROVIDER=mock` di default in `docker-compose.local.yml` così Marco può provare subito tutto il flusso di pagamento in locale con `start-docker.cmd`!
 3. **Documentazione (`docs/`):**
-   - Nuovo **ADR 0005** ([0005-piano-pro-paddle-e-portafoglio-ai.md](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/docs/adr/0005-piano-pro-paddle-e-portafoglio-ai.md)).
-   - Nuovo capitolo in [MANUALE-VPS.md](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/docs/MANUALE-VPS.md): guida passo-passo per configurare Paddle Sandbox e Live (prodotti, 3 prezzi, Default Payment Link `https://app.ancora.study/billing/checkout`, webhook `https://app.ancora.study/api/v1/billing/webhooks/paddle`, secret `pdl_ntfset_...`, approvazione dominio), creazione chiavi master OpenRouter/OpenAI con **hard spending limit mensile** lato provider, verifica con evento di prova e procedura di emergenza kill-switch (`PRO_AI_OPENROUTER_API_KEY=` vuoto).
-   - Aggiornamento [ROADMAP-E-BRAINSTORMING.md](file:///C:/Users/marco/Documents/Progetti/Studio/ancora.study/docs/ROADMAP-E-BRAINSTORMING.md) a Fase 15 completata.
+   - Nuovo **ADR 0005** ([0005-piano-pro-paddle-e-portafoglio-ai.md](adr/0005-piano-pro-paddle-e-portafoglio-ai.md)).
+   - Nuovo capitolo in [MANUALE-VPS.md](MANUALE-VPS.md): guida passo-passo per configurare Paddle Sandbox e Live (prodotti, 3 prezzi, Default Payment Link `https://app.ancora.study/billing/checkout`, webhook `https://app.ancora.study/api/v1/billing/webhooks/paddle`, secret `pdl_ntfset_...`, approvazione dominio), creazione chiavi master OpenRouter/OpenAI con **hard spending limit mensile** lato provider, verifica con evento di prova e procedura di emergenza kill-switch (`PRO_AI_OPENROUTER_API_KEY=` vuoto).
+   - Aggiornamento [ROADMAP-E-BRAINSTORMING.md](ROADMAP-E-BRAINSTORMING.md) a Fase 15 completata.
 
 ---
 
