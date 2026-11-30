@@ -71,6 +71,7 @@ export interface TocItem {
   sectionIndex?: number;
   pageNumber?: number;
   href?: string;
+  level?: number;
 }
 
 interface SettingsApiResponse {

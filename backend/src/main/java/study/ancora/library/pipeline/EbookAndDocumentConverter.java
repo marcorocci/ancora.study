@@ -150,8 +150,11 @@ public class EbookAndDocumentConverter {
                             try (InputStream is = zip.getInputStream(entry)) {
                                 rawBytes = is.readAllBytes();
                             }
-                            org.jsoup.nodes.Document xhtml = Jsoup.parse(
-                                    new String(rawBytes, StandardCharsets.UTF_8), "", Parser.xmlParser());
+                            String rawXml = new String(rawBytes, StandardCharsets.UTF_8);
+                            if (!rawXml.isEmpty() && rawXml.charAt(0) == '\uFEFF') {
+                                rawXml = rawXml.substring(1);
+                            }
+                            org.jsoup.nodes.Document xhtml = Jsoup.parse(rawXml, "", Parser.xmlParser());
                             stripExecutableMarkup(xhtml);
                             if (extractedText.length() < MAX_EXTRACTED_TEXT && !lower.endsWith(".svg")) {
                                 appendCap(extractedText, xhtml.text());

@@ -590,4 +590,476 @@ describe('Fase 3 — Motore CFI, Sicurezza Ebook, HttpRangeReader, Preferenze e 
     expect(mobiSec.bodyHtml).toContain('Capitolo Palm');
     await mobiBook.dispose();
   });
+
+  it('F_21_openRangeEbookExtractsEpub2NcxNestedChaptersAndPreservesLazyRange', async () => {
+    const writer = new ZipWriter(new Uint8ArrayWriter());
+    await writer.add('mimetype', new TextReader('application/epub+zip'), {
+      level: 0,
+      useWebWorkers: false,
+    });
+    await writer.add(
+      'META-INF/container.xml',
+      new TextReader(`<?xml version="1.0" encoding="UTF-8"?>
+      <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+        <rootfiles>
+          <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+        </rootfiles>
+      </container>`),
+      { useWebWorkers: false }
+    );
+    await writer.add(
+      'OEBPS/content.opf',
+      new TextReader(`<?xml version="1.0" encoding="UTF-8"?>
+      <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:identifier id="uid">urn:uuid:epub2-ncx-test</dc:identifier>
+          <dc:title>Storia Moderna</dc:title>
+          <dc:creator>Autore Storico</dc:creator>
+        </metadata>
+        <manifest>
+          <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+          <item id="c1" href="Text/cap%201.xhtml" media-type="application/xhtml+xml"/>
+          <item id="c2" href="Text/cap2.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine toc="ncx">
+          <itemref idref="c1"/>
+          <itemref idref="c2"/>
+        </spine>
+      </package>`),
+      { useWebWorkers: false }
+    );
+    await writer.add(
+      'OEBPS/toc.ncx',
+      new TextReader(`\uFEFF<?xml version="1.0" encoding="UTF-8"?>
+      <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+        <head><meta name="dtb:uid" content="urn:uuid:epub2-ncx-test"/></head>
+        <docTitle><text>Storia Moderna</text></docTitle>
+        <navMap>
+          <navPoint id="np-1" playOrder="1">
+            <navLabel><text>Introduzione\n  al metodo</text></navLabel>
+            <content src="Text/cap%201.xhtml"/>
+            <navPoint id="np-1-1" playOrder="2">
+              <navLabel><text>1.1 Le fonti primarie</text></navLabel>
+              <content src="Text/cap%201.xhtml#fonti"/>
+            </navPoint>
+          </navPoint>
+          <navPoint id="np-2" playOrder="3">
+            <navLabel><text>La rivoluzione industriale</text></navLabel>
+            <content src="Text/cap2.xhtml"/>
+          </navPoint>
+        </navMap>
+      </ncx>`),
+      { useWebWorkers: false }
+    );
+    await writer.add(
+      'OEBPS/Text/cap 1.xhtml',
+      new TextReader(
+        `<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Introduzione</h1><p>Primo testo.</p><h2 id="fonti">Le fonti</h2></body></html>`
+      ),
+      { useWebWorkers: false }
+    );
+    const bigCh2 = `<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Rivoluzione</h1><p>${'Testo esteso capitolo due. '.repeat(2500)}</p></body></html>`;
+    await writer.add('OEBPS/Text/cap2.xhtml', new TextReader(bigCh2), {
+      level: 0,
+      useWebWorkers: false,
+    });
+    const epub2Bytes = await writer.close();
+
+    let transferred = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'HEAD') {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(epub2Bytes.byteLength),
+          },
+        });
+      }
+      return buildRangeResponse(epub2Bytes, extractHeader(init?.headers, 'Range'), (n) => {
+        transferred += n;
+      });
+    });
+
+    const book = await openRangeEbook('https://garage.local/storia.epub', 'epub');
+    expect(book.title).toBe('Storia Moderna');
+    expect(book.toc).toEqual([
+      {
+        id: 'toc-0',
+        label: 'Introduzione al metodo',
+        sectionIndex: 0,
+        href: 'Text/cap%201.xhtml',
+        level: 0,
+      },
+      {
+        id: 'toc-1',
+        label: '1.1 Le fonti primarie',
+        sectionIndex: 0,
+        href: 'Text/cap%201.xhtml#fonti',
+        level: 1,
+      },
+      {
+        id: 'toc-2',
+        label: 'La rivoluzione industriale',
+        sectionIndex: 1,
+        href: 'Text/cap2.xhtml',
+        level: 0,
+      },
+    ]);
+
+    const sec0 = await book.loadSection(0);
+    expect(sec0.title).toBe('Introduzione al metodo');
+    // NF-22: capitolo 2 non scaricato all'apertura
+    expect(transferred).toBeLessThan(epub2Bytes.byteLength * 0.3);
+    await book.dispose();
+  });
+
+  it('F_21_openRangeEbookHandlesPrefixedOpfEntityNavLandmarksGuideAndHeadingFallback', async () => {
+    // 1) EPUB 3 con OPF prefissato (<opf:manifest>), BOM + entità &nbsp; in nav.xhtml e landmarks prima di toc
+    const w1 = new ZipWriter(new Uint8ArrayWriter());
+    await w1.add('mimetype', new TextReader('application/epub+zip'), {
+      level: 0,
+      useWebWorkers: false,
+    });
+    await w1.add(
+      'META-INF/container.xml',
+      new TextReader(
+        `<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+      ),
+      { useWebWorkers: false }
+    );
+    await w1.add(
+      'OPS/package.opf',
+      new TextReader(`<?xml version="1.0" encoding="UTF-8"?>
+      <opf:package xmlns:opf="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+        <opf:metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title>Fisica Quantistica</dc:title>
+        </opf:metadata>
+        <opf:manifest>
+          <opf:item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+          <opf:item id="s1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+          <opf:item id="s2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+        </opf:manifest>
+        <opf:spine>
+          <opf:itemref idref="s1"/>
+          <opf:itemref idref="s2"/>
+        </opf:spine>
+      </opf:package>`),
+      { useWebWorkers: false }
+    );
+    await w1.add(
+      'OPS/nav.xhtml',
+      new TextReader(`\uFEFF<?xml version="1.0" encoding="UTF-8"?>
+      <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+        <body>
+          <nav epub:type="landmarks">
+            <ol><li><a href="ch1.xhtml">Inizio lettura</a></li></ol>
+          </nav>
+          <nav epub:type="toc frontmatter">
+            <ol>
+              <li>
+                <span>Parte I</span>
+                <ol>
+                  <li><a href="ch1.xhtml">Dualismo&nbsp;onda-particella</a></li>
+                </ol>
+              </li>
+              <li><a href="ch2.xhtml">Equazione di Schrödinger</a></li>
+            </ol>
+          </nav>
+        </body>
+      </html>`),
+      { useWebWorkers: false }
+    );
+    await w1.add('OPS/ch1.xhtml', new TextReader('<html><body><p>Dualismo</p></body></html>'), {
+      useWebWorkers: false,
+    });
+    await w1.add('OPS/ch2.xhtml', new TextReader('<html><body><p>Equazione</p></body></html>'), {
+      useWebWorkers: false,
+    });
+    const epub3EntityBytes = await w1.close();
+
+    // 2) EPUB con solo <guide><reference type="toc" href="indice.xhtml"/>
+    const w2 = new ZipWriter(new Uint8ArrayWriter());
+    await w2.add('mimetype', new TextReader('application/epub+zip'), {
+      level: 0,
+      useWebWorkers: false,
+    });
+    await w2.add(
+      'META-INF/container.xml',
+      new TextReader(
+        `<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+      ),
+      { useWebWorkers: false }
+    );
+    await w2.add(
+      'content.opf',
+      new TextReader(`<?xml version="1.0" encoding="UTF-8"?>
+      <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Guida TOC</dc:title></metadata>
+        <manifest>
+          <item id="tocpage" href="indice.xhtml" media-type="application/xhtml+xml"/>
+          <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+          <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine><itemref idref="a"/><itemref idref="b"/></spine>
+        <guide><reference type="toc" title="Indice" href="indice.xhtml"/></guide>
+      </package>`),
+      { useWebWorkers: false }
+    );
+    await w2.add(
+      'indice.xhtml',
+      new TextReader(
+        `<html><body><ul><li><a href="a.xhtml">Prologo storico</a></li><li><a href="b.xhtml">Epilogo critico</a></li></ul></body></html>`
+      ),
+      { useWebWorkers: false }
+    );
+    await w2.add('a.xhtml', new TextReader('<html><body><p>A</p></body></html>'), {
+      useWebWorkers: false,
+    });
+    await w2.add('b.xhtml', new TextReader('<html><body><p>B</p></body></html>'), {
+      useWebWorkers: false,
+    });
+    const epubGuideBytes = await w2.close();
+
+    // 3) EPUB privo di qualsiasi indice ma con <title></title> vuoto e <h1> reale
+    const w3 = new ZipWriter(new Uint8ArrayWriter());
+    await w3.add('mimetype', new TextReader('application/epub+zip'), {
+      level: 0,
+      useWebWorkers: false,
+    });
+    await w3.add(
+      'META-INF/container.xml',
+      new TextReader(
+        `<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+      ),
+      { useWebWorkers: false }
+    );
+    await w3.add(
+      'content.opf',
+      new TextReader(`<?xml version="1.0" encoding="UTF-8"?>
+      <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Senza Indice</dc:title></metadata>
+        <manifest><item id="x1" href="x1.xhtml" media-type="application/xhtml+xml"/></manifest>
+        <spine><itemref idref="x1"/></spine>
+      </package>`),
+      { useWebWorkers: false }
+    );
+    await w3.add(
+      'x1.xhtml',
+      new TextReader(
+        `<html><head><title>   </title></head><body><h1>Prologo del testo</h1><p>Corpo.</p></body></html>`
+      ),
+      { useWebWorkers: false }
+    );
+    const epubNoTocBytes = await w3.close();
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const target = url.includes('entity')
+        ? epub3EntityBytes
+        : url.includes('guide')
+          ? epubGuideBytes
+          : epubNoTocBytes;
+      if ((init?.method ?? 'GET').toUpperCase() === 'HEAD') {
+        return new Response(null, {
+          status: 200,
+          headers: { 'Accept-Ranges': 'bytes', 'Content-Length': String(target.byteLength) },
+        });
+      }
+      return buildRangeResponse(target, extractHeader(init?.headers, 'Range'));
+    });
+
+    const book1 = await openRangeEbook('https://garage.local/entity.epub', 'epub');
+    expect(book1.toc.map((t) => ({ label: t.label, sectionIndex: t.sectionIndex, level: t.level }))).toEqual([
+      { label: 'Dualismo onda-particella', sectionIndex: 0, level: 0 },
+      { label: 'Equazione di Schrödinger', sectionIndex: 1, level: 0 },
+    ]);
+    await book1.dispose();
+
+    const book2 = await openRangeEbook('https://garage.local/guide.epub', 'epub');
+    expect(book2.toc.map((t) => ({ label: t.label, sectionIndex: t.sectionIndex }))).toEqual([
+      { label: 'Prologo storico', sectionIndex: 0 },
+      { label: 'Epilogo critico', sectionIndex: 1 },
+    ]);
+    await book2.dispose();
+
+    const book3 = await openRangeEbook('https://garage.local/notoc.epub', 'epub');
+    expect(book3.toc.map((t) => t.label)).toEqual(['Capitolo 1']);
+    const loadedSec = await book3.loadSection(0);
+    expect(loadedSec.title).toBe('Prologo del testo');
+    await book3.dispose();
+  });
+
+  it('F_21_readerPageDisplaysEpub2NcxChapterNamesAndJumpsToFragmentAnchor', async () => {
+    const writer = new ZipWriter(new Uint8ArrayWriter());
+    await writer.add('mimetype', new TextReader('application/epub+zip'), {
+      level: 0,
+      useWebWorkers: false,
+    });
+    await writer.add(
+      'META-INF/container.xml',
+      new TextReader(
+        `<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+      ),
+      { useWebWorkers: false }
+    );
+    await writer.add(
+      'OEBPS/content.opf',
+      new TextReader(`<?xml version="1.0" encoding="UTF-8"?>
+      <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title>Manuale EPUB2</dc:title>
+        </metadata>
+        <manifest>
+          <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+          <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine toc="ncx"><itemref idref="ch1"/></spine>
+      </package>`),
+      { useWebWorkers: false }
+    );
+    await writer.add(
+      'OEBPS/toc.ncx',
+      new TextReader(`<?xml version="1.0" encoding="UTF-8"?>
+      <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+        <navMap>
+          <navPoint id="n1" playOrder="1">
+            <navLabel><text>I. Fondamenti teorici</text></navLabel>
+            <content src="ch1.xhtml"/>
+            <navPoint id="n1-1" playOrder="2">
+              <navLabel><text>1.2 Assiomi principali</text></navLabel>
+              <content src="ch1.xhtml#assiomi"/>
+            </navPoint>
+          </navPoint>
+        </navMap>
+      </ncx>`),
+      { useWebWorkers: false }
+    );
+    await writer.add(
+      'OEBPS/ch1.xhtml',
+      new TextReader(
+        `<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Fondamenti</h1><p>Intro.</p><h2 id="assiomi">Assiomi</h2></body></html>`
+      ),
+      { useWebWorkers: false }
+    );
+    const epub2Bytes = await writer.close();
+
+    const epub2Doc: DocumentItem = {
+      id: 'doc-epub2-ncx',
+      title: 'Manuale EPUB2',
+      author: 'Autore',
+      language: 'it',
+      originalFormat: 'epub',
+      renderKind: 'ebook',
+      category: 'book',
+      hasCover: false,
+      sizeBytes: epub2Bytes.byteLength,
+      pageCount: null,
+      progress: 0,
+      readingLocator: null,
+      status: 'ready',
+      error: null,
+      tags: [],
+      lastOpenedAt: null,
+      createdAt: '2026-11-30T00:00:00Z',
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('garage.local/epub2.epub')) {
+        if ((init?.method ?? 'GET').toUpperCase() === 'HEAD') {
+          return new Response(null, {
+            status: 200,
+            headers: {
+              'Accept-Ranges': 'bytes',
+              'Content-Length': String(epub2Bytes.byteLength),
+            },
+          });
+        }
+        return buildRangeResponse(epub2Bytes, extractHeader(init?.headers, 'Range'));
+      }
+      if (url.endsWith('/api/v1/documents/doc-epub2-ncx')) {
+        return new Response(JSON.stringify(epub2Doc), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/documents/doc-epub2-ncx/content-url')) {
+        return new Response(
+          JSON.stringify({
+            url: 'https://garage.local/epub2.epub',
+            renderKind: 'ebook',
+            originalFormat: 'epub',
+            sizeBytes: epub2Bytes.byteLength,
+            expiresAt: '2026-11-30T02:00:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/api/v1/documents/doc-epub2-ncx/position')) {
+        return new Response(
+          JSON.stringify({
+            documentId: 'doc-epub2-ncx',
+            locator: null,
+            progress: 0,
+            updatedAt: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/api/v1/settings')) {
+        return new Response(JSON.stringify({ readerPrefs: { layout: 'scrolled' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/highlights') || url.includes('/bookmarks') || url.includes('/notes')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/toc')) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify(USER_READER), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider initialPreference="light">
+          <I18nProvider initialLocale="it">
+            <AuthProvider initialUser={USER_READER}>
+              <MemoryRouter initialEntries={['/read/doc-epub2-ncx']}>
+                <AppRoutes />
+              </MemoryRouter>
+            </AuthProvider>
+          </I18nProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Manuale EPUB2' })).toBeInTheDocument();
+    const iframe = (await screen.findByTestId('ebook-sandbox-iframe')) as HTMLIFrameElement;
+
+    await user.click(screen.getByRole('button', { name: 'Indice' }));
+    expect(await screen.findByRole('button', { name: 'I. Fondamenti teorici' })).toBeInTheDocument();
+    const subBtn = await screen.findByRole('button', { name: '1.2 Assiomi principali' });
+    expect(subBtn).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Capitolo 1' })).not.toBeInTheDocument();
+
+    const targetHeading = iframe.contentDocument?.getElementById('assiomi');
+    const scrollIntoViewMock = vi.fn();
+    if (targetHeading) {
+      targetHeading.scrollIntoView = scrollIntoViewMock;
+    }
+    await user.click(subBtn);
+    expect(scrollIntoViewMock).toHaveBeenCalled();
+  });
 });
