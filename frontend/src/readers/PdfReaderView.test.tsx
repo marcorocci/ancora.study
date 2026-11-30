@@ -1,8 +1,15 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HighlightItem } from '../lib/annotationsApi';
+import { HIGHLIGHT_SWATCHES, type HighlightItem } from '../lib/annotationsApi';
 import { PdfReaderView, type PdfReaderHandle } from './pdf/PdfReaderView';
+import { pickReaderOpeningRecall } from './ReaderLoadingFeedback';
+
+const mockPdfDelays = vi.hoisted(() => ({
+  getDocPromise: null as Promise<void> | null,
+  slowPageNumber: null as number | null,
+  slowPagePromise: null as Promise<void> | null,
+}));
 
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({
   default: '/mock-pdf-worker.mjs',
@@ -35,7 +42,10 @@ vi.mock('pdfjs-dist', () => {
     }),
     render: () => ({
       cancel: () => {},
-      promise: Promise.resolve(),
+      promise:
+        mockPdfDelays.slowPageNumber === pageNum && mockPdfDelays.slowPagePromise
+          ? mockPdfDelays.slowPagePromise
+          : Promise.resolve(),
     }),
     getTextContent: async () => ({
       items: [
@@ -71,8 +81,9 @@ vi.mock('pdfjs-dist', () => {
         getPage: async (n: number) => fakePage(n),
         destroy: async () => {},
       };
+      const gate = mockPdfDelays.getDocPromise;
       return {
-        promise: Promise.resolve(docProxy),
+        promise: gate ? gate.then(() => docProxy) : Promise.resolve(docProxy),
         destroy: async () => {},
       };
     },
@@ -88,6 +99,9 @@ describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerc
   });
 
   afterEach(() => {
+    mockPdfDelays.getDocPromise = null;
+    mockPdfDelays.slowPageNumber = null;
+    mockPdfDelays.slowPagePromise = null;
     vi.restoreAllMocks();
   });
 
@@ -390,5 +404,235 @@ describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerc
     expect(onZoomScaleChange).toHaveBeenCalledTimes(1);
     expect(onZoomScaleChange.mock.calls[0]?.[1]).toBe('wheel');
     expect(onZoomScaleChange.mock.calls[0]?.[0]).toBeGreaterThan(1);
+  });
+
+  it('F_31_rendersMultiRectHighlightsWithUniformGroupOpacityAndNoteDotOutsideGroup', async () => {
+    const multiLineHighlight: HighlightItem = {
+      id: 'hl-multi-1',
+      documentId: 'doc-pdf-1',
+      color: 'yellow',
+      locator: {
+        kind: 'pdf',
+        page: 1,
+        quote: {
+          prefix: '',
+          exact: 'Principio di indeterminazione quantistica',
+          suffix: '',
+        },
+        rects: [
+          [0.1, 0.2, 0.7, 0.04],
+          [0.1, 0.24, 0.7, 0.04],
+          [0.1, 0.28, 0.4, 0.04],
+        ],
+      },
+      quote: 'Principio di indeterminazione quantistica',
+      note: 'Nota importante',
+      createdAt: '2026-11-30T10:00:00Z',
+      updatedAt: '2026-11-30T10:00:00Z',
+    };
+
+    const { rerender } = render(
+      <PdfReaderView
+        signedUrl="https://garage.local/multi-hl.pdf"
+        sizeBytes={64 * 1024}
+        layout="paginated"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        highlights={[multiLineHighlight]}
+        onLocationChange={() => {}}
+        onTocReady={() => {}}
+        onToggleChrome={() => {}}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    await screen.findByTestId('pdf-text-layer-1');
+    const layer = screen.getByTestId('pdf-highlight-layer-1');
+    const group = layer.querySelector<HTMLDivElement>('[data-highlight-group="hl-multi-1"]')!;
+    expect(group).toBeTruthy();
+    expect(group.style.opacity).toBe(String(HIGHLIGHT_SWATCHES.yellow.lightAlpha));
+    expect(group.style.mixBlendMode).toBe('multiply');
+
+    // Ogni rettangolo usa il colore pieno dello swatch dentro il gruppo (niente accumulo di alpha!)
+    const boxes = group.querySelectorAll<HTMLDivElement>('[data-highlight-id="hl-multi-1"]');
+    expect(boxes).toHaveLength(3);
+    expect(boxes[0]!.style.backgroundColor).toBe('rgb(242, 181, 68)');
+
+    // Il pallino nota resta fuori dal gruppo opaco (opacità piena)
+    const noteDot = layer.querySelector('[data-highlight-note-dot="hl-multi-1"]');
+    expect(noteDot).toBeTruthy();
+    expect(group.contains(noteDot)).toBe(false);
+
+    // In tema scuro cambia sia l'alpha sia mixBlendMode
+    rerender(
+      <PdfReaderView
+        signedUrl="https://garage.local/multi-hl.pdf"
+        sizeBytes={64 * 1024}
+        layout="paginated"
+        theme="dark"
+        zoomScale={1}
+        initialPage={1}
+        highlights={[multiLineHighlight]}
+        onLocationChange={() => {}}
+        onTocReady={() => {}}
+        onToggleChrome={() => {}}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+    const darkGroup = screen
+      .getByTestId('pdf-highlight-layer-1')
+      .querySelector<HTMLDivElement>('[data-highlight-group="hl-multi-1"]')!;
+    expect(darkGroup.style.opacity).toBe(String(HIGHLIGHT_SWATCHES.yellow.darkAlpha));
+    expect(darkGroup.style.mixBlendMode).toBe('normal');
+  });
+
+  it('showsOpeningSheetWithMemoryAnchorAndDebouncedMinimalPillOnSlowDistantJump', async () => {
+    // 1. Verifica priorità di pickReaderOpeningRecall: carta cloze pulita > nota > sottolineatura > tip
+    const fromCard = pickReaderOpeningRecall({
+      locale: 'it',
+      seedKey: 'doc-1',
+      cards: [
+        {
+          type: 'cloze',
+          front: 'La costante di Planck vale {{c1::6,626e-34 J·s::valore}} nel SI.',
+          back: '6,626e-34 J·s',
+        },
+      ],
+      notes: [{ body: 'Nota secondaria' }],
+    });
+    expect(fromCard.kind).toBe('card');
+    expect(fromCard.text).toBe('La costante di Planck vale 6,626e-34 J·s nel SI.');
+
+    const fromNote = pickReaderOpeningRecall({
+      locale: 'it',
+      seedKey: 'doc-1',
+      notes: [{ body: 'Ripassare le ipotesi del teorema' }],
+    });
+    expect(fromNote.kind).toBe('note');
+    expect(fromNote.text).toContain('Ripassare le ipotesi');
+
+    const fromHighlight = pickReaderOpeningRecall({
+      locale: 'it',
+      seedKey: 'doc-1',
+      highlights: [
+        {
+          quote: 'Entropia cresce nei sistemi isolati',
+          note: null,
+        },
+      ],
+    });
+    expect(fromHighlight.kind).toBe('highlight');
+    expect(fromHighlight.text).toContain('Entropia');
+
+    const fromTipEn = pickReaderOpeningRecall({ locale: 'en', seedKey: 'brand-new-doc' });
+    expect(fromTipEn.kind).toBe('tip');
+    expect(fromTipEn.badgeLabel).toBe('Quick tip');
+
+    // 2. Apertura iniziale lenta: foglio scheletro a 0 ms, Ancora di memoria oltre 200 ms, scomparsa a render pronto
+    let resolveDoc!: () => void;
+    mockPdfDelays.getDocPromise = new Promise<void>((r) => {
+      resolveDoc = r;
+    });
+    let resolveSlowPage!: () => void;
+    mockPdfDelays.slowPageNumber = 40;
+    mockPdfDelays.slowPagePromise = new Promise<void>((r) => {
+      resolveSlowPage = r;
+    });
+
+    const ref = createRef<PdfReaderHandle>();
+    const { rerender } = render(
+      <PdfReaderView
+        ref={ref}
+        signedUrl="https://garage.local/manuale-80-slow.pdf"
+        sizeBytes={64 * 1024}
+        layout="paginated"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        documentTitle="Meccanica Quantistica"
+        openingLabel="Apertura del documento…"
+        loadingPageLabelTemplate={(p) => `Caricamento pagina ${p}…`}
+        openingRecall={fromCard}
+        onLocationChange={() => {}}
+        onTocReady={() => {}}
+        onToggleChrome={() => {}}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    // Subito a 0 ms il foglio scheletro è visibile (niente schermata grigia vuota!)
+    expect(screen.getByTestId('reader-opening-sheet')).toBeInTheDocument();
+    expect(screen.queryByTestId('reader-opening-recall')).toBeNull();
+
+    // Dopo 200 ms si rivela l'Ancora di memoria passiva
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('reader-opening-recall')).toHaveTextContent('6,626e-34');
+      },
+      { timeout: 1000 }
+    );
+
+    // Completa l'apertura del documento: lo scheletro sparisce appena la pagina 1 è dipinta
+    act(() => {
+      resolveDoc();
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('reader-opening-sheet')).toBeNull();
+    });
+
+    // 3. Salto pagina rapido (pag. 2): nessuna pillola (< 180 ms)
+    act(() => {
+      ref.current!.goToPage(2);
+    });
+    await screen.findByTestId('pdf-text-layer-2');
+    expect(screen.queryByTestId('reader-page-loading-pill')).toBeNull();
+
+    // 4. Salto pagina lento e distante (pag. 40): compare la pillola minimale dopo 180 ms e sparisce a render pronto
+    act(() => {
+      ref.current!.goToPage(40);
+    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('reader-page-loading-pill')).toHaveTextContent(
+          'Caricamento pagina 40…'
+        );
+      },
+      { timeout: 1000 }
+    );
+    act(() => {
+      resolveSlowPage();
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('reader-page-loading-pill')).toBeNull();
+    });
+
+    // 5. In scorrimento continuo un salto distante (> 2 pagine) usa scrollIntoView({ behavior: 'auto' })
+    const scrollIntoViewSpy = vi.fn();
+    rerender(
+      <PdfReaderView
+        ref={ref}
+        signedUrl="https://garage.local/manuale-80-slow.pdf"
+        sizeBytes={64 * 1024}
+        layout="scrolled"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        onLocationChange={() => {}}
+        onTocReady={() => {}}
+        onToggleChrome={() => {}}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+    const page70El = document.querySelector<HTMLElement>('[data-pdf-page="70"]')!;
+    page70El.scrollIntoView = scrollIntoViewSpy;
+    act(() => {
+      ref.current!.goToPage(70);
+    });
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
   });
 });

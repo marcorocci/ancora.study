@@ -131,27 +131,35 @@ export interface GlobalSearchResponse {
 
 export const HIGHLIGHT_SWATCHES: Record<
   HighlightColor,
-  { solid: string; lightBg: string; darkBg: string }
+  { solid: string; lightBg: string; darkBg: string; lightAlpha: number; darkAlpha: number }
 > = {
   yellow: {
     solid: '#F2B544',
     lightBg: 'rgba(242,181,68,0.40)',
     darkBg: 'rgba(242,181,68,0.32)',
+    lightAlpha: 0.4,
+    darkAlpha: 0.32,
   },
   green: {
     solid: '#7CC47F',
     lightBg: 'rgba(124,196,127,0.35)',
     darkBg: 'rgba(124,196,127,0.28)',
+    lightAlpha: 0.35,
+    darkAlpha: 0.28,
   },
   blue: {
     solid: '#7FB2E5',
     lightBg: 'rgba(127,178,229,0.35)',
     darkBg: 'rgba(127,178,229,0.30)',
+    lightAlpha: 0.35,
+    darkAlpha: 0.3,
   },
   pink: {
     solid: '#EE9BBB',
     lightBg: 'rgba(238,155,187,0.35)',
     darkBg: 'rgba(238,155,187,0.28)',
+    lightAlpha: 0.35,
+    darkAlpha: 0.28,
   },
 };
 

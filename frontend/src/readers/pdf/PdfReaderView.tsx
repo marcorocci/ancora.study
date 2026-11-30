@@ -9,6 +9,7 @@ import {
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   forwardRef,
+  Fragment,
   memo,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -34,9 +35,15 @@ import type {
 } from '../../lib/readerApi';
 import {
   buildTextQuoteSelector,
+  extractMergedRangeClientRects,
   type NormalizedRect,
   resolveTextQuoteSelector,
 } from '../anchors/textQuoteAnchor';
+import {
+  ReaderOpeningSheet,
+  ReaderPageLoadingPill,
+  type ReaderRecallSnippet,
+} from '../ReaderLoadingFeedback';
 import type { SelectionAnchorRect } from '../SelectionToolbar';
 import { useReaderGestures } from '../useReaderGestures';
 
@@ -491,6 +498,11 @@ interface PdfReaderViewProps {
   onSnipCapture?: (snip: VisualSnipCapture) => void;
   prevPageAria?: string;
   nextPageAria?: string;
+  documentTitle?: string;
+  openingLabel?: string;
+  loadingPageLabelTemplate?: (page: number) => string;
+  openingRecall?: ReaderRecallSnippet | null;
+  revealOpeningRecall?: boolean;
   pageLabelTemplate: (page: number, total: number) => string;
   errorLabel: string;
 }
@@ -553,6 +565,11 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       onSnipCapture,
       prevPageAria = 'Pagina precedente',
       nextPageAria = 'Pagina successiva',
+      documentTitle,
+      openingLabel = 'Apertura del documento…',
+      loadingPageLabelTemplate = (page: number) => `Caricamento pagina ${page}…`,
+      openingRecall = null,
+      revealOpeningRecall,
       pageLabelTemplate,
       errorLabel,
     },
@@ -568,7 +585,12 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
 
     const [numPages, setNumPages] = useState(0);
     const [currentPage, setCurrentPage] = useState(() => Math.max(1, initialPage));
+    const currentPageRef = useRef(currentPage);
+    currentPageRef.current = currentPage;
     const [firstPageRendered, setFirstPageRendered] = useState(false);
+    const [renderedPages, setRenderedPages] = useState<ReadonlySet<number>>(() => new Set());
+    const [showPageLoadingPill, setShowPageLoadingPill] = useState(false);
+    const [internalRevealRecall, setInternalRevealRecall] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [spacePanActive, setSpacePanActive] = useState(false);
     const [isHandDragging, setIsHandDragging] = useState(false);
@@ -671,6 +693,8 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       let cancelled = false;
       setLoadError(null);
       setFirstPageRendered(false);
+      setRenderedPages(new Set());
+      setShowPageLoadingPill(false);
       initialScrolledSyncedRef.current = false;
 
       let activeRangeTransport: PDFDataRangeTransport | undefined;
@@ -906,9 +930,10 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
           return;
         }
         const clamped = Math.min(Math.max(1, Math.round(target)), numPages);
+        const jumpDistance = Math.abs(clamped - currentPageRef.current);
         setCurrentPage(clamped);
         if (layout === 'scrolled') {
-          scrollPageIntoView(clamped, 'smooth');
+          scrollPageIntoView(clamped, jumpDistance > 2 ? 'auto' : 'smooth');
         } else if (scrollContainerRef.current) {
           scrollContainerRef.current.scrollTop = 0;
           scrollContainerRef.current.scrollLeft = 0;
@@ -1245,6 +1270,64 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       setZoomCommitTick((n) => n + 1);
       onContentReadyRef.current?.();
     }, []);
+
+    const handlePageRenderChange = useCallback(
+      (pageNum: number, ready: boolean) => {
+        setRenderedPages((prev) => {
+          if (layout === 'paginated') {
+            if (ready) {
+              return prev.size === 1 && prev.has(pageNum) ? prev : new Set([pageNum]);
+            }
+            return prev.size === 0 ? prev : new Set();
+          }
+          if (ready) {
+            if (prev.has(pageNum)) {
+              return prev;
+            }
+            const next = new Set(prev);
+            next.add(pageNum);
+            return next;
+          }
+          if (!prev.has(pageNum)) {
+            return prev;
+          }
+          const next = new Set(prev);
+          next.delete(pageNum);
+          return next;
+        });
+      },
+      [layout]
+    );
+
+    useEffect(() => {
+      setRenderedPages(new Set());
+      setShowPageLoadingPill(false);
+    }, [layout]);
+
+    // Mostra la pillola minimale solo se il salto pagina supera 180 ms (zero sfarfallio sui cambi rapidi)
+    const isCurrentPageRendered = renderedPages.has(currentPage);
+    useEffect(() => {
+      if (!firstPageRendered || loadError || isCurrentPageRendered) {
+        setShowPageLoadingPill(false);
+        return;
+      }
+      const timer = setTimeout(() => {
+        setShowPageLoadingPill(true);
+      }, 180);
+      return () => clearTimeout(timer);
+    }, [currentPage, firstPageRendered, isCurrentPageRendered, loadError]);
+
+    // Fallback timer 200 ms quando revealOpeningRecall non è pilotato dal componente padre
+    useEffect(() => {
+      if (revealOpeningRecall !== undefined || firstPageRendered || loadError || !openingRecall) {
+        setInternalRevealRecall(false);
+        return;
+      }
+      const timer = setTimeout(() => {
+        setInternalRevealRecall(true);
+      }, 200);
+      return () => clearTimeout(timer);
+    }, [docSourceKey, firstPageRendered, loadError, openingRecall, revealOpeningRecall]);
 
     const handlePrimarySheetLayout = useCallback((width: number) => {
       setPrimarySheetWidth((prev) => (prev === width ? prev : width));
@@ -1618,9 +1701,11 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                 handMode={effectiveHandMode}
                 isPrimaryCanvas
                 eagerLoad
+                isPageLoadingSlow={showPageLoadingPill}
                 containerRef={scrollContainerRef}
                 pageHighlights={highlightsByPage.get(currentPage) ?? EMPTY_HIGHLIGHTS}
                 onFirstRendered={handleFirstPageRendered}
+                onPageRenderChange={handlePageRenderChange}
                 onLayoutMetrics={handlePrimarySheetLayout}
                 onSelectionCapture={onSelectionCapture}
                 onSelectionClear={onSelectionClear}
@@ -1643,6 +1728,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                   onFirstRendered={
                     pageNumber === currentPage ? handleFirstPageRendered : undefined
                   }
+                  onPageRenderChange={handlePageRenderChange}
                   onLayoutMetrics={
                     pageNumber === currentPage ? handlePrimarySheetLayout : undefined
                   }
@@ -1654,6 +1740,27 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
             )}
           </div>
         </div>
+
+        {/* Scheletro foglio di apertura (0 ms) + Ancora di memoria passiva (oltre 200 ms) sopra il viewport montato */}
+        {!firstPageRendered && (
+          <div
+            className="absolute inset-0 z-10 flex items-center justify-center p-4 pointer-events-none"
+            style={{ backgroundColor: PDF_THEME_BG[theme] }}
+          >
+            <ReaderOpeningSheet
+              theme={theme}
+              title={documentTitle}
+              openingLabel={openingLabel}
+              recall={openingRecall}
+              revealRecall={revealOpeningRecall ?? internalRevealRecall}
+            />
+          </div>
+        )}
+
+        {/* Pillola minimale solo su salti pagina lenti (> 180 ms) a libro già aperto */}
+        {firstPageRendered && showPageLoadingPill && !snipMode && (
+          <ReaderPageLoadingPill theme={theme} label={loadingPageLabelTemplate(currentPage)} />
+        )}
 
         {/* Frecce laterali discrete su desktop in modalità Impaginato: ancorate al foglio e sempre ben distanziate dai pannelli laterali */}
         {layout === 'paginated' && numPages > 1 && !snipMode && (
@@ -1709,9 +1816,11 @@ const PdfPageSurface = memo(function PdfPageSurface({
   handMode,
   isPrimaryCanvas,
   eagerLoad,
+  isPageLoadingSlow = false,
   containerRef,
   pageHighlights,
   onFirstRendered,
+  onPageRenderChange,
   onLayoutMetrics,
   onSelectionCapture,
   onSelectionClear,
@@ -1725,9 +1834,11 @@ const PdfPageSurface = memo(function PdfPageSurface({
   handMode: boolean;
   isPrimaryCanvas: boolean;
   eagerLoad: boolean;
+  isPageLoadingSlow?: boolean;
   containerRef: React.RefObject<HTMLDivElement | null>;
   pageHighlights: HighlightItem[];
   onFirstRendered?: () => void;
+  onPageRenderChange?: (pageNumber: number, ready: boolean) => void;
   onLayoutMetrics?: (width: number, height: number) => void;
   onSelectionCapture?: (selection: {
     quote: string;
@@ -1843,7 +1954,11 @@ const PdfPageSurface = memo(function PdfPageSurface({
 
   // Rendering canvas double-buffered (zero-flash) + estrazione testo calibrato (scaleX vs item.width)
   useEffect(() => {
-    if (!shouldRenderSurface || !pdfDoc || !canvasRef.current) {
+    if (!shouldRenderSurface) {
+      onPageRenderChange?.(pageNumber, false);
+      return;
+    }
+    if (!pdfDoc || !canvasRef.current) {
       return;
     }
     let cancelled = false;
@@ -1908,6 +2023,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
               prev.width === cssW && prev.height === cssH ? prev : { width: cssW, height: cssH }
             );
             onLayoutMetrics?.(cssW, cssH);
+            onPageRenderChange?.(pageNumber, true);
             onFirstRendered?.();
           }
         } else {
@@ -1923,6 +2039,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
             renderTask = page.render({ canvasContext: visibleCtx, viewport: renderViewport });
             await renderTask.promise;
             if (!cancelled) {
+              onPageRenderChange?.(pageNumber, true);
               onFirstRendered?.();
             }
           }
@@ -2004,6 +2121,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
     containerBox.height,
     containerRef,
     onFirstRendered,
+    onPageRenderChange,
     onLayoutMetrics,
   ]);
 
@@ -2064,16 +2182,14 @@ const PdfPageSurface = memo(function PdfPageSurface({
           const domRange = document.createRange();
           domRange.setStart(startNode, startOffset);
           domRange.setEnd(endNode, endOffset);
-          const rects = Array.from(domRange.getClientRects())
-            .filter((r) => r.width > 0.5 && r.height > 0.5)
-            .map(
-              (r): NormalizedRect => [
-                Number(((r.left - layerRect.left) / layerRect.width).toFixed(5)),
-                Number(((r.top - layerRect.top) / layerRect.height).toFixed(5)),
-                Number((r.width / layerRect.width).toFixed(5)),
-                Number((r.height / layerRect.height).toFixed(5)),
-              ]
-            );
+          const rects = extractMergedRangeClientRects(domRange, { mode: 'pdf' }).map(
+            (r): NormalizedRect => [
+              Number(((r.left - layerRect.left) / layerRect.width).toFixed(5)),
+              Number(((r.top - layerRect.top) / layerRect.height).toFixed(5)),
+              Number((r.width / layerRect.width).toFixed(5)),
+              Number((r.height / layerRect.height).toFixed(5)),
+            ]
+          );
           if (rects.length > 0) {
             nextMap[hl.id] = rects;
           }
@@ -2126,14 +2242,12 @@ const PdfPageSurface = memo(function PdfPageSurface({
     const layerRect = layer.getBoundingClientRect();
     const normRects: NormalizedRect[] =
       layerRect.width > 0 && layerRect.height > 0
-        ? Array.from(range.getClientRects())
-            .filter((r) => r.width > 0.5 && r.height > 0.5)
-            .map((r) => [
-              Number(((r.left - layerRect.left) / layerRect.width).toFixed(5)),
-              Number(((r.top - layerRect.top) / layerRect.height).toFixed(5)),
-              Number((r.width / layerRect.width).toFixed(5)),
-              Number((r.height / layerRect.height).toFixed(5)),
-            ])
+        ? extractMergedRangeClientRects(range, { mode: 'pdf' }).map((r) => [
+            Number(((r.left - layerRect.left) / layerRect.width).toFixed(5)),
+            Number(((r.top - layerRect.top) / layerRect.height).toFixed(5)),
+            Number((r.width / layerRect.width).toFixed(5)),
+            Number((r.height / layerRect.height).toFixed(5)),
+          ])
         : [];
 
     const rawRangeRect =
@@ -2220,79 +2334,122 @@ const PdfPageSurface = memo(function PdfPageSurface({
     <div
       ref={wrapperRef}
       data-pdf-page={pageNumber}
-      className="relative inline-block shadow-card rounded-xs bg-white"
+      className={`relative inline-block shadow-card rounded-xs ${isDark ? 'bg-[#181B1F]' : 'bg-white'}`}
       style={
         cssSize.width > 0
           ? { width: `${cssSize.width}px`, height: `${cssSize.height}px` }
-          : shouldRenderSurface
-            ? { minHeight: '420px' }
-            : { width: `${fallbackWidth}px`, height: `${fallbackHeight}px` }
+          : { width: `${fallbackWidth}px`, height: `${fallbackHeight}px` }
       }
     >
+      {cssSize.width <= 0 && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 p-8 flex flex-col gap-3 pointer-events-none"
+        >
+          <div
+            className="h-4 w-2/5 rounded-sm animate-pulse"
+            style={{ backgroundColor: isDark ? '#252A31' : '#EBE6DC' }}
+          />
+          <div
+            className="h-3 w-full rounded-sm animate-pulse mt-3"
+            style={{ backgroundColor: isDark ? '#252A31' : '#EBE6DC' }}
+          />
+          <div
+            className="h-3 w-11/12 rounded-sm animate-pulse"
+            style={{ backgroundColor: isDark ? '#252A31' : '#EBE6DC' }}
+          />
+          <div
+            className="h-3 w-4/5 rounded-sm animate-pulse"
+            style={{ backgroundColor: isDark ? '#252A31' : '#EBE6DC' }}
+          />
+        </div>
+      )}
+
       {shouldRenderSurface && (
         <>
           <canvas
             ref={canvasRef}
             data-testid={isPrimaryCanvas ? 'pdf-page-canvas' : undefined}
-            className={`block rounded-xs ${isDark ? 'invert hue-rotate-180' : ''}`}
+            className={`block rounded-xs transition-opacity duration-150 ${
+              isDark ? 'invert hue-rotate-180' : ''
+            } ${isPageLoadingSlow ? 'opacity-65' : 'opacity-100'}`}
           />
 
-          {/* Layer sottolineature PDF ancorate al testo e scalate con lo zoom (F-31) */}
+          {/* Layer sottolineature PDF ancorate al testo con opacità di gruppo uniforme (F-31) */}
           {cssSize.width > 0 && (
             <div
               data-testid={`pdf-highlight-layer-${pageNumber}`}
-              className="absolute inset-0 pointer-events-none ancora-pdf-highlight-blend"
+              className="absolute inset-0 pointer-events-none"
             >
               {pageHighlights.map((hl) => {
                 if (hl.locator.kind !== 'pdf') {
                   return null;
                 }
                 const activeRects = reconstructedRects[hl.id] ?? hl.locator.rects ?? [];
+                if (activeRects.length === 0) {
+                  return null;
+                }
                 const swatch = HIGHLIGHT_SWATCHES[hl.color] ?? HIGHLIGHT_SWATCHES.yellow;
-                const bgColor = isDark ? swatch.darkBg : swatch.lightBg;
+                const groupAlpha = isDark ? swatch.darkAlpha : swatch.lightAlpha;
+                const lastRect = activeRects[activeRects.length - 1]!;
 
-                return activeRects.map((nr, idx) => (
-                  <div
-                    key={`${hl.id}-${idx}`}
-                    data-highlight-id={hl.id}
-                    data-highlight-color={hl.color}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const r = e.currentTarget.getBoundingClientRect();
-                      if (r.width > 0) {
-                        onHighlightClick?.(hl, toAnchorRect(r));
-                      } else {
-                        onHighlightClick?.(hl);
-                      }
-                    }}
-                    style={{
-                      position: 'absolute',
-                      left: `${nr[0] * 100}%`,
-                      top: `${nr[1] * 100}%`,
-                      width: `${nr[2] * 100}%`,
-                      height: `${nr[3] * 100}%`,
-                      backgroundColor: bgColor,
-                      borderRadius: '2px',
-                      pointerEvents: 'auto',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {hl.note && idx === activeRects.length - 1 && (
+                return (
+                  <Fragment key={hl.id}>
+                    <div
+                      data-highlight-group={hl.id}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        pointerEvents: 'none',
+                        opacity: groupAlpha,
+                        mixBlendMode: isDark ? 'normal' : 'multiply',
+                      }}
+                    >
+                      {activeRects.map((nr, idx) => (
+                        <div
+                          key={`${hl.id}-${idx}`}
+                          data-highlight-id={hl.id}
+                          data-highlight-color={hl.color}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const r = e.currentTarget.getBoundingClientRect();
+                            if (r.width > 0) {
+                              onHighlightClick?.(hl, toAnchorRect(r));
+                            } else {
+                              onHighlightClick?.(hl);
+                            }
+                          }}
+                          style={{
+                            position: 'absolute',
+                            left: `${nr[0] * 100}%`,
+                            top: `${nr[1] * 100}%`,
+                            width: `${nr[2] * 100}%`,
+                            height: `${nr[3] * 100}%`,
+                            backgroundColor: swatch.solid,
+                            borderRadius: '2px',
+                            pointerEvents: 'auto',
+                            cursor: 'pointer',
+                          }}
+                        />
+                      ))}
+                    </div>
+                    {hl.note && (
                       <span
                         data-highlight-note-dot={hl.id}
                         style={{
                           position: 'absolute',
-                          right: '-6px',
-                          top: '-2px',
+                          left: `calc(${(lastRect[0] + lastRect[2]) * 100}% - 1px)`,
+                          top: `calc(${lastRect[1] * 100}% - 2px)`,
                           width: '7px',
                           height: '7px',
                           borderRadius: '50%',
                           backgroundColor: '#B07A12',
+                          pointerEvents: 'none',
                         }}
                       />
                     )}
-                  </div>
-                ));
+                  </Fragment>
+                );
               })}
             </div>
           )}

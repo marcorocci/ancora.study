@@ -946,6 +946,51 @@ export async function loadLocalCardsForUser(
 }
 
 /**
+ * Legge solo dalla cache locale (IndexedDB o fallback RAM) carte, note e sottolineature attive
+ * di un documento, senza effettuare alcuna richiesta HTTP (usato durante l'apertura del lettore).
+ */
+export async function peekLocalBookStudyItems(
+  userId: string,
+  documentId: string
+): Promise<{
+  cards: CardItem[];
+  notes: NoteItem[];
+  highlights: HighlightItem[];
+}> {
+  if (!userId || !documentId) {
+    return { cards: [], notes: [], highlights: [] };
+  }
+  try {
+    const db = getOfflineDb();
+    if (db) {
+      const [rawCards, rawNotes, rawHighlights] = await Promise.all([
+        db.cards.where('[userId+documentId]').equals([userId, documentId]).toArray(),
+        db.notes.where('[userId+documentId]').equals([userId, documentId]).toArray(),
+        db.highlights.where('[userId+documentId]').equals([userId, documentId]).toArray(),
+      ]);
+      return {
+        cards: rawCards.filter((c) => !c.deletedAt),
+        notes: rawNotes.filter((n) => !n.deletedAt),
+        highlights: rawHighlights.filter((h) => !h.deletedAt),
+      };
+    }
+    return {
+      cards: Array.from(memoryFallbackCards.values()).filter(
+        (c) => c.userId === userId && c.documentId === documentId && !c.deletedAt
+      ),
+      notes: Array.from(memoryFallbackNotes.values()).filter(
+        (n) => n.userId === userId && n.documentId === documentId && !n.deletedAt
+      ),
+      highlights: Array.from(memoryFallbackHighlights.values()).filter(
+        (h) => h.userId === userId && h.documentId === documentId && !h.deletedAt
+      ),
+    };
+  } catch {
+    return { cards: [], notes: [], highlights: [] };
+  }
+}
+
+/**
  * Calcola le statistiche di ripasso offline dalle carte in IndexedDB (F-142).
  */
 export async function buildOfflineReviewStats(

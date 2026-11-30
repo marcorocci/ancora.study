@@ -90,6 +90,7 @@ import {
   loadNotesOfflineFirst,
   loadReaderPrefsOfflineFirst,
   loadReadingPositionOfflineFirst,
+  peekLocalBookStudyItems,
   saveCardOfflineFirst,
   saveHighlightOfflineFirst,
   saveNoteOfflineFirst,
@@ -135,6 +136,11 @@ import type {
   MediaReaderHandle,
 } from '../readers/media/MediaReaderView';
 import type { PdfFitMode, PdfReaderHandle, PdfSearchMatch } from '../readers/pdf/PdfReaderView';
+import {
+  pickReaderOpeningRecall,
+  ReaderOpeningSheet,
+  type ReaderRecallSnippet,
+} from '../readers/ReaderLoadingFeedback';
 import { type SelectionAnchorRect, SelectionToolbar } from '../readers/SelectionToolbar';
 import type {
   ExternalRangePreset,
@@ -410,6 +416,83 @@ export function ReaderPage() {
 
   const isOffline = networkOffline || isOfflineSession;
   const userId = user?.id ?? '';
+
+  const openSessionCounterRef = useRef(0);
+  const projectNotebookRef = useRef(projectNotebook);
+  projectNotebookRef.current = projectNotebook;
+  const [openingRecallState, setOpeningRecallState] = useState<{
+    recall: ReaderRecallSnippet | null;
+    reveal: boolean;
+  }>({ recall: null, reveal: false });
+
+  // Prepara e blocca una sola «Ancora di memoria» passiva per ogni apertura del documento (rivelata oltre 200 ms, zero rete)
+  useEffect(() => {
+    let cancelled = false;
+    openSessionCounterRef.current += 1;
+    const seedOffset = openSessionCounterRef.current;
+    const effectiveLocale: 'it' | 'en' = locale === 'en' ? 'en' : 'it';
+    const badgeLabels = {
+      card: t('reader.recallBadgeCard'),
+      note: t('reader.recallBadgeNote'),
+      highlight: t('reader.recallBadgeHighlight'),
+      tip: t('reader.recallBadgeTip'),
+    };
+    setOpeningRecallState({ recall: null, reveal: false });
+
+    let localStudy: {
+      cards: CardItem[];
+      notes: NoteItem[];
+      highlights: HighlightItem[];
+    } | null = null;
+
+    if (userId && id) {
+      void peekLocalBookStudyItems(userId, id).then((res) => {
+        if (!cancelled) {
+          localStudy = res;
+        }
+      });
+    }
+
+    const timer = setTimeout(() => {
+      if (cancelled) {
+        return;
+      }
+      const nb = projectNotebookRef.current;
+      const cardsPool =
+        localStudy && localStudy.cards.length > 0
+          ? localStudy.cards
+          : id
+            ? nb.cards.filter((c) => c.documentId === id)
+            : [];
+      const notesPool = localStudy ? localStudy.notes : [];
+      const highlightsPool =
+        localStudy && localStudy.highlights.length > 0
+          ? localStudy.highlights
+          : id
+            ? nb.highlights.filter((h) => h.documentId === id)
+            : [];
+      const recall = pickReaderOpeningRecall({
+        cards: cardsPool,
+        notes: notesPool,
+        highlights: highlightsPool,
+        locale: effectiveLocale,
+        badgeLabels,
+        seedKey: id || projectId || 'reader',
+        seedOffset,
+      });
+      setOpeningRecallState({ recall, reveal: true });
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [id, locale, projectId, t, userId]);
+
+  const loadingPageLabelTemplate = useCallback(
+    (page: number) => t('reader.loadingPagePill', { page: String(page) }),
+    [t]
+  );
 
   // F-160..F-163: stato Modalità Esame del progetto (via GET /exams per zero 404/402 in console)
   const projectExamsQuery = useQuery({
@@ -3020,8 +3103,14 @@ export function ReaderPage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-paper text-text flex items-center justify-center p-6">
-        <LoadingState />
+      <main className="min-h-screen bg-paper text-text flex items-center justify-center p-4">
+        <ReaderOpeningSheet
+          theme={prefs.theme}
+          title={doc?.title ?? project?.title}
+          openingLabel={t('reader.openingBook')}
+          recall={openingRecallState.recall}
+          revealRecall={openingRecallState.reveal}
+        />
       </main>
     );
   }
@@ -4551,8 +4640,14 @@ export function ReaderPage() {
               )}
             </div>
           ) : sourceLoading || !doc || (!isMedia && !signedUrl && !localBlob) ? (
-            <div className="flex-grow min-h-0 flex items-center justify-center p-6">
-              <LoadingState />
+            <div className="flex-grow min-h-0 flex items-center justify-center p-4">
+              <ReaderOpeningSheet
+                theme={prefs.theme}
+                title={doc?.title ?? project?.title}
+                openingLabel={t('reader.openingBook')}
+                recall={openingRecallState.recall}
+                revealRecall={openingRecallState.reveal}
+              />
             </div>
           ) : (
             <div
@@ -4641,7 +4736,23 @@ export function ReaderPage() {
                   </div>
                 )}
 
-              <Suspense fallback={<LoadingState />}>
+              <Suspense
+                fallback={
+                  isMedia ? (
+                    <LoadingState />
+                  ) : (
+                    <div className="flex-grow min-h-0 flex items-center justify-center p-4">
+                      <ReaderOpeningSheet
+                        theme={prefs.theme}
+                        title={doc?.title}
+                        openingLabel={t('reader.openingBook')}
+                        recall={openingRecallState.recall}
+                        revealRecall={openingRecallState.reveal}
+                      />
+                    </div>
+                  )
+                }
+              >
                 {isMedia ? (
                   <LazyMediaReader
                     key={id}
@@ -4716,6 +4827,11 @@ export function ReaderPage() {
                     onSnipCapture={handleSnipCapture}
                     prevPageAria={t('reader.prevPageAria')}
                     nextPageAria={t('reader.nextPageAria')}
+                    documentTitle={doc.title}
+                    openingLabel={t('reader.openingBook')}
+                    loadingPageLabelTemplate={loadingPageLabelTemplate}
+                    openingRecall={openingRecallState.recall}
+                    revealOpeningRecall={openingRecallState.reveal}
                     pageLabelTemplate={pageLabelTemplate}
                     errorLabel={t('reader.loadError')}
                   />
@@ -4743,6 +4859,10 @@ export function ReaderPage() {
                     onForwardKeyDown={handleReaderKeyAction}
                     prevPageAria={t('reader.prevPageAria')}
                     nextPageAria={t('reader.nextPageAria')}
+                    openingLabel={t('reader.openingBook')}
+                    loadingChapterLabel={t('reader.loadingChapterPill')}
+                    openingRecall={openingRecallState.recall}
+                    revealOpeningRecall={openingRecallState.reveal}
                     errorLabel={t('reader.loadError')}
                   />
                 )}
