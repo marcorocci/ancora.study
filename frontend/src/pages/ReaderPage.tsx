@@ -171,6 +171,48 @@ const PROJECT_COLOR_LABELS: Record<ProjectColor, { it: string; en: string }> = {
   pink: { it: 'Rosa', en: 'Rose' },
 };
 
+function extractHrefFragment(href?: string): string | null {
+  if (!href) {
+    return null;
+  }
+  const hashIdx = href.indexOf('#');
+  if (hashIdx < 0) {
+    return null;
+  }
+  const frag = href.slice(hashIdx + 1).trim();
+  return frag || null;
+}
+
+function computeEbookTocEndSection(
+  toc: TocItem[],
+  tocIndex: number,
+  startSectionIndex: number
+): number {
+  const startSecOneBased = startSectionIndex + 1;
+  const currentLevel = toc[tocIndex]?.level ?? 0;
+  let maxChildSection = startSectionIndex;
+  for (let i = tocIndex + 1; i < toc.length; i++) {
+    const candidate = toc[i];
+    if (!candidate || typeof candidate.sectionIndex !== 'number') {
+      continue;
+    }
+    const candidateLevel = candidate.level ?? 0;
+    if (candidateLevel <= currentLevel) {
+      if (candidate.sectionIndex > startSectionIndex) {
+        return Math.min(candidate.sectionIndex, startSecOneBased + 24);
+      }
+      break;
+    }
+    if (candidate.sectionIndex > maxChildSection) {
+      maxChildSection = candidate.sectionIndex;
+    }
+  }
+  if (maxChildSection > startSectionIndex) {
+    return Math.min(maxChildSection + 1, startSecOneBased + 24);
+  }
+  return startSecOneBased;
+}
+
 type PendingCrossSourceJump = {
   docId: string;
   action:
@@ -2853,14 +2895,9 @@ export function ReaderPage() {
       return null;
     }
     const item = toc[matchedIdx]!;
-    const startSecOneBased = (item.sectionIndex ?? 0) + 1;
-    const nextItem = toc[matchedIdx + 1];
-    const endSecOneBased =
-      nextItem &&
-      typeof nextItem.sectionIndex === 'number' &&
-      nextItem.sectionIndex > (item.sectionIndex ?? 0)
-        ? Math.min(nextItem.sectionIndex, startSecOneBased + 24)
-        : startSecOneBased;
+    const startSecIndex = item.sectionIndex ?? 0;
+    const startSecOneBased = startSecIndex + 1;
+    const endSecOneBased = computeEbookTocEndSection(toc, matchedIdx, startSecIndex);
     return {
       title: item.label,
       start: startSecOneBased,
@@ -2900,12 +2937,8 @@ export function ReaderPage() {
     }
     if (!isPdfDoc && typeof item.sectionIndex === 'number') {
       const startSecOneBased = item.sectionIndex + 1;
-      const nextItem = toc[tocIndex + 1];
-      const endSecOneBased =
-        nextItem && typeof nextItem.sectionIndex === 'number' && nextItem.sectionIndex > item.sectionIndex
-          ? Math.min(nextItem.sectionIndex, startSecOneBased + 24)
-          : startSecOneBased;
-      ebookRef.current?.goToSection(item.sectionIndex);
+      const endSecOneBased = computeEbookTocEndSection(toc, tocIndex, item.sectionIndex);
+      ebookRef.current?.goToSection(item.sectionIndex, extractHrefFragment(item.href));
       setExternalRangePreset({
         token: `${item.id}-${Date.now()}`,
         mode: 'chapter',
@@ -4402,12 +4435,24 @@ export function ReaderPage() {
                               if (isPdf && typeof item.pageNumber === 'number') {
                                 pdfRef.current?.goToPage(item.pageNumber);
                               } else if (typeof item.sectionIndex === 'number') {
-                                ebookRef.current?.goToSection(item.sectionIndex);
+                                ebookRef.current?.goToSection(
+                                  item.sectionIndex,
+                                  extractHrefFragment(item.href)
+                                );
                               }
                             }}
+                            style={
+                              item.level && item.level > 0
+                                ? { paddingLeft: `${10 + Math.min(item.level, 3) * 12}px` }
+                                : undefined
+                            }
                             className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
                           >
-                            <span className="truncate font-medium">{item.label}</span>
+                            <span
+                              className={`truncate ${item.level && item.level > 0 ? 'font-normal text-text-muted' : 'font-medium'}`}
+                            >
+                              {item.label}
+                            </span>
                             <span className="flex items-center gap-1.5 shrink-0">
                               {chMastery && (
                                 <span
@@ -5372,13 +5417,25 @@ export function ReaderPage() {
                               if (isPdf && typeof item.pageNumber === 'number') {
                                 pdfRef.current?.goToPage(item.pageNumber);
                               } else if (typeof item.sectionIndex === 'number') {
-                                ebookRef.current?.goToSection(item.sectionIndex);
+                                ebookRef.current?.goToSection(
+                                  item.sectionIndex,
+                                  extractHrefFragment(item.href)
+                                );
                               }
                               setTocOpen(false);
                             }}
+                            style={
+                              item.level && item.level > 0
+                                ? { paddingLeft: `${12 + Math.min(item.level, 3) * 14}px` }
+                                : undefined
+                            }
                             className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
                           >
-                            <span className="truncate">{item.label}</span>
+                            <span
+                              className={`truncate ${item.level && item.level > 0 ? 'text-text-muted' : ''}`}
+                            >
+                              {item.label}
+                            </span>
                             <span className="flex items-center gap-1.5 shrink-0">
                               {chMastery && (
                                 <span

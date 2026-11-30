@@ -25,11 +25,26 @@ export interface RangeEbookBook {
   dispose: () => Promise<void>;
 }
 
-function resolveRelativePath(baseDir: string, relativeHref: string): string {
-  const cleanHref = (relativeHref.split('#')[0] ?? '').split('?')[0] ?? '';
-  const combined = `${baseDir}${cleanHref}`;
+function stripBom(text: string): string {
+  return text.replace(/^\uFEFF/, '');
+}
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function normalizeLabel(raw: string | null | undefined): string {
+  return (raw ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function normalizeZipPath(rawPath: string): string {
+  const normalized = rawPath.replace(/\\/g, '/');
   const parts: string[] = [];
-  for (const seg of combined.split('/')) {
+  for (const seg of normalized.split('/')) {
     if (!seg || seg === '.') {
       continue;
     }
@@ -40,6 +55,130 @@ function resolveRelativePath(baseDir: string, relativeHref: string): string {
     }
   }
   return parts.join('/');
+}
+
+function resolveRelativePath(baseDir: string, relativeHref: string): string {
+  const cleanHref = ((relativeHref.split('#')[0] ?? '').split('?')[0] ?? '').trim();
+  const decoded = safeDecodeURIComponent(cleanHref);
+  const combined = decoded.startsWith('/') ? decoded.slice(1) : `${baseDir}${decoded}`;
+  return normalizeZipPath(combined);
+}
+
+function isExternalHref(rawHref: string): boolean {
+  return /^(?:https?:|mailto:|tel:|javascript:|data:)/i.test(rawHref.trim());
+}
+
+function parseXmlOrHtml(
+  parser: DOMParser,
+  rawText: string,
+  xmlMime: 'application/xml' | 'application/xhtml+xml'
+): Document {
+  const cleaned = stripBom(rawText);
+  const xmlDoc = parser.parseFromString(cleaned, xmlMime);
+  if (!xmlDoc.querySelector('parsererror')) {
+    return xmlDoc;
+  }
+  return parser.parseFromString(cleaned, 'text/html');
+}
+
+function elementLocalName(el: Element): string {
+  return (el.localName || el.tagName.split(':').pop() || '').toLowerCase();
+}
+
+function getElementsByLocalName(root: Document | Element, localName: string): Element[] {
+  const target = localName.toLowerCase();
+  const all =
+    typeof root.getElementsByTagNameNS === 'function'
+      ? Array.from(root.getElementsByTagNameNS('*', '*'))
+      : Array.from(root.querySelectorAll('*'));
+  return all.filter((el) => elementLocalName(el) === target);
+}
+
+function getDirectChildElementsByLocalName(parent: Element, localName: string): Element[] {
+  const target = localName.toLowerCase();
+  return Array.from(parent.children).filter((child) => elementLocalName(child) === target);
+}
+
+function getEpubTypeTokens(el: Element): string[] {
+  const rawValues: string[] = [];
+  const nsVal = el.getAttributeNS('http://www.idpf.org/2007/ops', 'type');
+  if (nsVal) {
+    rawValues.push(nsVal);
+  }
+  const prefixed = el.getAttribute('epub:type');
+  if (prefixed) {
+    rawValues.push(prefixed);
+  }
+  for (const attr of Array.from(el.attributes)) {
+    const ln = (attr.localName || attr.name.split(':').pop() || '').toLowerCase();
+    if (ln === 'type' && attr.name.includes(':')) {
+      rawValues.push(attr.value);
+    }
+  }
+  return rawValues
+    .join(' ')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function findTocNavElement(navDoc: Document): Element | null {
+  const navs = getElementsByLocalName(navDoc, 'nav');
+  if (navs.length === 0) {
+    return navDoc.body ?? navDoc.documentElement;
+  }
+  const explicitToc = navs.find((nav) => {
+    const epubTypes = getEpubTypeTokens(nav);
+    if (epubTypes.includes('toc')) {
+      return true;
+    }
+    const roleTokens = (nav.getAttribute('role') ?? '').toLowerCase().split(/\s+/);
+    return roleTokens.includes('doc-toc');
+  });
+  if (explicitToc) {
+    return explicitToc;
+  }
+  const idToc = navs.find((nav) => (nav.getAttribute('id') ?? '').toLowerCase() === 'toc');
+  if (idToc) {
+    return idToc;
+  }
+  const nonAuxiliary = navs.find((nav) => {
+    const types = getEpubTypeTokens(nav);
+    return (
+      types.length === 0 ||
+      !types.every(
+        (tok) => tok === 'landmarks' || tok === 'page-list' || tok === 'lot' || tok === 'loi'
+      )
+    );
+  });
+  return nonAuxiliary ?? navs[0] ?? navDoc.body;
+}
+
+function findDirectLinkInLi(li: Element): Element | null {
+  for (const child of Array.from(li.children)) {
+    const ln = elementLocalName(child);
+    if (ln === 'ol' || ln === 'ul') {
+      continue;
+    }
+    if (ln === 'a' && child.hasAttribute('href')) {
+      return child;
+    }
+    const nested = Array.from(child.querySelectorAll('a[href]')).find((a) => {
+      let p: Element | null = a.parentElement;
+      while (p && p !== li) {
+        const pln = elementLocalName(p);
+        if (pln === 'ol' || pln === 'ul') {
+          return false;
+        }
+        p = p.parentElement;
+      }
+      return true;
+    });
+    if (nested) {
+      return nested;
+    }
+  }
+  return null;
 }
 
 function escapeHtml(text: string): string {
@@ -126,14 +265,28 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
   });
   const entries = await zipReader.getEntries();
   const entryMap = new Map<string, Entry>();
+  const entryMapLower = new Map<string, Entry>();
   for (const entry of entries) {
     if (!entry.directory) {
-      entryMap.set(entry.filename, entry);
+      const normName = normalizeZipPath(entry.filename);
+      entryMap.set(normName, entry);
+      entryMapLower.set(normName.toLowerCase(), entry);
     }
   }
 
+  const findEntry = (rawPath: string): Entry | undefined => {
+    const norm = normalizeZipPath(rawPath);
+    const decoded = normalizeZipPath(safeDecodeURIComponent(rawPath));
+    return (
+      entryMap.get(norm) ??
+      entryMap.get(decoded) ??
+      entryMapLower.get(norm.toLowerCase()) ??
+      entryMapLower.get(decoded.toLowerCase())
+    );
+  };
+
   const readEntryText = async (path: string): Promise<string | null> => {
-    const entry = entryMap.get(path);
+    const entry = findEntry(path);
     if (!entry || !entry.getData) {
       return null;
     }
@@ -147,9 +300,11 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
   }
 
   const parser = new DOMParser();
-  const containerDoc = parser.parseFromString(containerXml, 'application/xml');
-  const rootfilePath =
-    containerDoc.querySelector('rootfile')?.getAttribute('full-path')?.trim() ?? '';
+  const containerDoc = parseXmlOrHtml(parser, containerXml, 'application/xml');
+  const rootfileEl = getElementsByLocalName(containerDoc, 'rootfile')[0] ?? null;
+  const rootfilePath = normalizeZipPath(
+    safeDecodeURIComponent(rootfileEl?.getAttribute('full-path')?.trim() ?? '')
+  );
   const opfXml = rootfilePath ? await readEntryText(rootfilePath) : null;
   if (!opfXml) {
     await zipReader.close();
@@ -158,12 +313,12 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
 
   const lastSlash = rootfilePath.lastIndexOf('/');
   const opfDir = lastSlash >= 0 ? rootfilePath.slice(0, lastSlash + 1) : '';
-  const opfDoc = parser.parseFromString(opfXml, 'application/xml');
+  const opfDoc = parseXmlOrHtml(parser, opfXml, 'application/xml');
 
   const bookTitle =
-    opfDoc.getElementsByTagNameNS('*', 'title').item(0)?.textContent?.trim() || null;
+    normalizeLabel(getElementsByLocalName(opfDoc, 'title')[0]?.textContent) || null;
   const bookAuthor =
-    opfDoc.getElementsByTagNameNS('*', 'creator').item(0)?.textContent?.trim() || null;
+    normalizeLabel(getElementsByLocalName(opfDoc, 'creator')[0]?.textContent) || null;
 
   interface ManifestItem {
     id: string;
@@ -175,14 +330,15 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
 
   const manifestById = new Map<string, ManifestItem>();
   const pathToSpineIndex = new Map<string, number>();
+  const lowerPathToSpineIndex = new Map<string, number>();
 
-  for (const itemEl of Array.from(opfDoc.querySelectorAll('manifest > item, item'))) {
-    const id = itemEl.getAttribute('id') ?? '';
-    const href = itemEl.getAttribute('href') ?? '';
+  for (const itemEl of getElementsByLocalName(opfDoc, 'item')) {
+    const id = itemEl.getAttribute('id')?.trim() ?? '';
+    const href = itemEl.getAttribute('href')?.trim() ?? '';
     if (!id || !href) {
       continue;
     }
-    const fullPath = resolveRelativePath(opfDir, decodeURIComponent(href));
+    const fullPath = resolveRelativePath(opfDir, href);
     manifestById.set(id, {
       id,
       href,
@@ -193,30 +349,90 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
   }
 
   const spineItems: ManifestItem[] = [];
-  for (const refEl of Array.from(opfDoc.querySelectorAll('spine > itemref, itemref'))) {
-    const idref = refEl.getAttribute('idref') ?? '';
+  const registerSpineItem = (item: ManifestItem) => {
+    const idx = spineItems.length;
+    pathToSpineIndex.set(item.fullPath, idx);
+    lowerPathToSpineIndex.set(item.fullPath.toLowerCase(), idx);
+    spineItems.push(item);
+  };
+
+  for (const refEl of getElementsByLocalName(opfDoc, 'itemref')) {
+    const idref = refEl.getAttribute('idref')?.trim() ?? '';
     const item = manifestById.get(idref);
-    if (item && entryMap.has(item.fullPath)) {
-      pathToSpineIndex.set(item.fullPath, spineItems.length);
-      spineItems.push(item);
+    if (item && findEntry(item.fullPath)) {
+      registerSpineItem(item);
     }
   }
 
   if (spineItems.length === 0) {
     for (const item of manifestById.values()) {
       if (
-        (item.mediaType.includes('html') || item.fullPath.endsWith('.xhtml')) &&
-        !item.properties.includes('nav') &&
-        entryMap.has(item.fullPath)
+        (item.mediaType.includes('html') || item.fullPath.toLowerCase().endsWith('.xhtml')) &&
+        !item.properties.split(/\s+/).includes('nav') &&
+        findEntry(item.fullPath)
       ) {
-        pathToSpineIndex.set(item.fullPath, spineItems.length);
-        spineItems.push(item);
+        registerSpineItem(item);
       }
     }
   }
 
-  // Estrazione leggera dell'indice (nav.xhtml EPUB 3 oppure toc.ncx EPUB 2)
+  const lookupSpinePath = (candidate: string): number | null => {
+    const norm = normalizeZipPath(candidate);
+    const decoded = normalizeZipPath(safeDecodeURIComponent(candidate));
+    const exact =
+      pathToSpineIndex.get(norm) ??
+      pathToSpineIndex.get(decoded) ??
+      lowerPathToSpineIndex.get(norm.toLowerCase()) ??
+      lowerPathToSpineIndex.get(decoded.toLowerCase());
+    return exact !== undefined ? exact : null;
+  };
+
+  const resolveSpineIndex = (
+    baseDir: string,
+    rawHref: string,
+    currentFilePath?: string
+  ): number | null => {
+    const trimmed = rawHref.trim();
+    if (!trimmed || isExternalHref(trimmed)) {
+      return null;
+    }
+    if (trimmed.startsWith('#')) {
+      return currentFilePath ? lookupSpinePath(currentFilePath) : null;
+    }
+    const fromBase = lookupSpinePath(resolveRelativePath(baseDir, trimmed));
+    if (fromBase !== null) {
+      return fromBase;
+    }
+    if (baseDir !== opfDir) {
+      const fromOpf = lookupSpinePath(resolveRelativePath(opfDir, trimmed));
+      if (fromOpf !== null) {
+        return fromOpf;
+      }
+    }
+    const cleanTarget = normalizeZipPath(
+      safeDecodeURIComponent((trimmed.split('#')[0] ?? '').split('?')[0] ?? '')
+    ).toLowerCase();
+    if (cleanTarget) {
+      const suffix = `/${cleanTarget}`;
+      const matchedIndices: number[] = [];
+      for (const [spinePath, idx] of lowerPathToSpineIndex.entries()) {
+        if (spinePath === cleanTarget || spinePath.endsWith(suffix)) {
+          matchedIndices.push(idx);
+        }
+      }
+      if (matchedIndices.length === 1) {
+        return matchedIndices[0]!;
+      }
+    }
+    return null;
+  };
+
+  // Estrazione leggera dell'indice (NF-22: scarica solo il file indice, mai i capitoli):
+  // 1) nav.xhtml (EPUB 3), 2) toc.ncx (EPUB 2), 3) <guide><reference type="toc">
   const toc: TocItem[] = [];
+  let tocCounter = 0;
+
+  // 1) EPUB 3 Navigation Document (manifest item con properties="nav")
   const navItem = Array.from(manifestById.values()).find((it) =>
     it.properties.split(/\s+/).includes('nav')
   );
@@ -225,37 +441,217 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
     if (navHtml) {
       const navSlash = navItem.fullPath.lastIndexOf('/');
       const navDir = navSlash >= 0 ? navItem.fullPath.slice(0, navSlash + 1) : '';
-      const navDoc = parser.parseFromString(navHtml, 'application/xhtml+xml');
-      const tocNav =
-        navDoc.querySelector('nav[*|type="toc"], nav[id="toc"], nav') ?? navDoc.body;
+      const navDoc = parseXmlOrHtml(parser, navHtml, 'application/xhtml+xml');
+      const tocNav = findTocNavElement(navDoc);
       if (tocNav) {
-        let idx = 0;
-        for (const a of Array.from(tocNav.querySelectorAll('a[href]'))) {
-          const rawHref = a.getAttribute('href') ?? '';
-          const label = a.textContent?.trim() ?? '';
-          if (!label) {
-            continue;
+        const topLists = Array.from(tocNav.querySelectorAll('ol, ul')).filter((listEl) => {
+          let parent = listEl.parentElement;
+          while (parent && parent !== tocNav) {
+            const pln = elementLocalName(parent);
+            if (pln === 'ol' || pln === 'ul' || pln === 'li') {
+              return false;
+            }
+            parent = parent.parentElement;
           }
-          const resolved = resolveRelativePath(navDir, decodeURIComponent(rawHref));
-          const secIdx = pathToSpineIndex.get(resolved) ?? 0;
-          toc.push({
-            id: `toc-${idx++}`,
-            label,
-            sectionIndex: secIdx,
-            href: rawHref,
-          });
+          return true;
+        });
+
+        const walkList = (listEl: Element, level: number) => {
+          for (const child of Array.from(listEl.children)) {
+            if (elementLocalName(child) !== 'li') {
+              continue;
+            }
+            const anchor = findDirectLinkInLi(child);
+            let added = false;
+            if (anchor) {
+              const rawHref = (anchor.getAttribute('href') ?? '').trim();
+              const label = normalizeLabel(anchor.textContent);
+              if (label && rawHref) {
+                const secIdx = resolveSpineIndex(navDir, rawHref, navItem.fullPath);
+                if (secIdx !== null) {
+                  toc.push({
+                    id: `toc-${tocCounter++}`,
+                    label,
+                    sectionIndex: secIdx,
+                    href: rawHref,
+                    level,
+                  });
+                  added = true;
+                }
+              }
+            }
+            const nextLevel = added ? level + 1 : level;
+            for (const sub of Array.from(child.children)) {
+              const sln = elementLocalName(sub);
+              if (sln === 'ol' || sln === 'ul') {
+                walkList(sub, nextLevel);
+              }
+            }
+          }
+        };
+
+        for (const listEl of topLists) {
+          walkList(listEl, 0);
+        }
+
+        if (toc.length === 0) {
+          for (const a of Array.from(tocNav.querySelectorAll('a[href]'))) {
+            const rawHref = (a.getAttribute('href') ?? '').trim();
+            const label = normalizeLabel(a.textContent);
+            if (!label || !rawHref) {
+              continue;
+            }
+            const secIdx = resolveSpineIndex(navDir, rawHref, navItem.fullPath);
+            if (secIdx !== null) {
+              toc.push({
+                id: `toc-${tocCounter++}`,
+                label,
+                sectionIndex: secIdx,
+                href: rawHref,
+                level: 0,
+              });
+            }
+          }
         }
       }
     }
   }
 
+  // 2) EPUB 2 NCX (toc.ncx via <spine toc="...">, media-type application/x-dtbncx+xml o file .ncx)
   if (toc.length === 0) {
+    const spineEl = getElementsByLocalName(opfDoc, 'spine')[0] ?? null;
+    const spineTocId = spineEl?.getAttribute('toc')?.trim() ?? '';
+    let ncxPath: string | null = spineTocId ? (manifestById.get(spineTocId)?.fullPath ?? null) : null;
+    if (!ncxPath) {
+      const ncxManifestItem = Array.from(manifestById.values()).find(
+        (it) =>
+          it.mediaType.toLowerCase().includes('dtbncx') ||
+          it.fullPath.toLowerCase().endsWith('.ncx')
+      );
+      ncxPath = ncxManifestItem?.fullPath ?? null;
+    }
+    if (!ncxPath) {
+      for (const key of entryMap.keys()) {
+        if (key.toLowerCase().endsWith('.ncx')) {
+          ncxPath = key;
+          break;
+        }
+      }
+    }
+
+    if (ncxPath) {
+      const ncxXml = await readEntryText(ncxPath);
+      if (ncxXml) {
+        const ncxSlash = ncxPath.lastIndexOf('/');
+        const ncxDir = ncxSlash >= 0 ? ncxPath.slice(0, ncxSlash + 1) : '';
+        const ncxDoc = parseXmlOrHtml(parser, ncxXml, 'application/xml');
+        const navMap = getElementsByLocalName(ncxDoc, 'navmap')[0] ?? null;
+
+        const walkNavPoints = (container: Element, level: number) => {
+          for (const np of getDirectChildElementsByLocalName(container, 'navpoint')) {
+            const navLabelEl = getDirectChildElementsByLocalName(np, 'navlabel')[0] ?? null;
+            const textEl = navLabelEl
+              ? (getDirectChildElementsByLocalName(navLabelEl, 'text')[0] ?? null)
+              : null;
+            const label = normalizeLabel(textEl?.textContent ?? navLabelEl?.textContent);
+            const contentEl = getDirectChildElementsByLocalName(np, 'content')[0] ?? null;
+            const rawSrc = (contentEl?.getAttribute('src') ?? '').trim();
+
+            let added = false;
+            if (label && rawSrc) {
+              const secIdx = resolveSpineIndex(ncxDir, rawSrc);
+              if (secIdx !== null) {
+                toc.push({
+                  id: `toc-${tocCounter++}`,
+                  label,
+                  sectionIndex: secIdx,
+                  href: rawSrc,
+                  level,
+                });
+                added = true;
+              }
+            }
+            walkNavPoints(np, added ? level + 1 : level);
+          }
+        };
+
+        if (navMap) {
+          walkNavPoints(navMap, 0);
+        }
+        if (toc.length === 0) {
+          for (const np of getElementsByLocalName(ncxDoc, 'navpoint')) {
+            const navLabelEl = getDirectChildElementsByLocalName(np, 'navlabel')[0] ?? null;
+            const textEl = navLabelEl
+              ? (getDirectChildElementsByLocalName(navLabelEl, 'text')[0] ?? null)
+              : null;
+            const label = normalizeLabel(textEl?.textContent ?? navLabelEl?.textContent);
+            const contentEl = getDirectChildElementsByLocalName(np, 'content')[0] ?? null;
+            const rawSrc = (contentEl?.getAttribute('src') ?? '').trim();
+            if (!label || !rawSrc) {
+              continue;
+            }
+            const secIdx = resolveSpineIndex(ncxDir, rawSrc);
+            if (secIdx !== null) {
+              toc.push({
+                id: `toc-${tocCounter++}`,
+                label,
+                sectionIndex: secIdx,
+                href: rawSrc,
+                level: 0,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 3) Fallback OPF <guide><reference type="toc" href="..."/> (pagina indice HTML)
+  if (toc.length === 0) {
+    const guideTocRef = getElementsByLocalName(opfDoc, 'reference').find(
+      (refEl) => (refEl.getAttribute('type') ?? '').trim().toLowerCase() === 'toc'
+    );
+    const guideHref = guideTocRef?.getAttribute('href')?.trim() ?? '';
+    if (guideHref && !isExternalHref(guideHref)) {
+      const guidePath = resolveRelativePath(opfDir, guideHref);
+      const guideHtml = await readEntryText(guidePath);
+      if (guideHtml) {
+        const guideSlash = guidePath.lastIndexOf('/');
+        const guideDir = guideSlash >= 0 ? guidePath.slice(0, guideSlash + 1) : '';
+        const guideDoc = parseXmlOrHtml(parser, guideHtml, 'application/xhtml+xml');
+        const guideRoot = guideDoc.body ?? guideDoc.documentElement;
+        if (guideRoot) {
+          for (const a of Array.from(guideRoot.querySelectorAll('a[href]'))) {
+            const rawHref = (a.getAttribute('href') ?? '').trim();
+            const label = normalizeLabel(a.textContent);
+            if (!label || !rawHref || rawHref.startsWith('#')) {
+              continue;
+            }
+            const secIdx = resolveSpineIndex(guideDir, rawHref, guidePath);
+            if (secIdx !== null) {
+              toc.push({
+                id: `toc-${tocCounter++}`,
+                label,
+                sectionIndex: secIdx,
+                href: rawHref,
+                level: 0,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const tocIsSynthetic = toc.length === 0;
+  if (tocIsSynthetic) {
     spineItems.forEach((sp, idx) => {
       toc.push({
         id: `sp-${idx}`,
         label: `Capitolo ${idx + 1}`,
         sectionIndex: idx,
         href: sp.href,
+        level: 0,
       });
     });
   }
@@ -269,7 +665,7 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
     if (cached) {
       return cached;
     }
-    const imgEntry = entryMap.get(entryPath);
+    const imgEntry = findEntry(entryPath);
     if (!imgEntry || !imgEntry.getData) {
       return null;
     }
@@ -313,7 +709,7 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
     for (const img of Array.from(tempDoc.querySelectorAll('img[src]'))) {
       const src = img.getAttribute('src') ?? '';
       if (src && !src.startsWith('data:') && !src.startsWith('blob:') && !src.startsWith('http')) {
-        const resolvedImg = resolveRelativePath(chapDir, decodeURIComponent(src));
+        const resolvedImg = resolveRelativePath(chapDir, src);
         const blobUrl = await loadImageObjectUrl(resolvedImg);
         if (blobUrl) {
           img.setAttribute('src', blobUrl);
@@ -323,7 +719,7 @@ async function openEpubFromReader(reader: Reader<unknown>): Promise<RangeEbookBo
       }
     }
 
-    const tocMatch = toc.find((t) => t.sectionIndex === clamped);
+    const tocMatch = tocIsSynthetic ? undefined : toc.find((t) => t.sectionIndex === clamped);
     const loaded: LoadedBookSection = {
       index: clamped,
       title: tocMatch?.label ?? sanitized.title ?? `Capitolo ${clamped + 1}`,

@@ -30,7 +30,7 @@ import {
 import { openLocalEbook, openRangeEbook, type RangeEbookBook } from './rangeEbookLoader';
 
 export interface EbookReaderHandle {
-  goToSection: (sectionIndex: number) => void;
+  goToSection: (sectionIndex: number, fragment?: string | null) => void;
   jumpToCfi: (cfi: string) => void;
   nextPage: () => void;
   prevPage: () => void;
@@ -196,6 +196,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     const viewportRef = useRef<HTMLDivElement | null>(null);
     const bookRef = useRef<RangeEbookBook | null>(null);
     const pendingCfiRef = useRef<string | null>(initialLocator?.cfi ?? null);
+    const pendingFragmentRef = useRef<string | null>(null);
     const hasActiveOverlayRef = useRef(hasActiveOverlay);
     hasActiveOverlayRef.current = hasActiveOverlay;
     const onDismissActiveOverlayRef = useRef(onDismissActiveOverlay);
@@ -378,6 +379,58 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         }
       },
       [prefs.layout, prefs.margin, sectionIndex]
+    );
+
+    const positionToFragmentInLoadedDoc = useCallback(
+      (doc: Document, rawFragment: string) => {
+        const stripped = rawFragment.replace(/^#/, '').trim();
+        if (!stripped) {
+          return;
+        }
+        let decoded = stripped;
+        try {
+          decoded = decodeURIComponent(stripped);
+        } catch {
+          decoded = stripped;
+        }
+        let targetEl: Element | null =
+          doc.getElementById(decoded) ?? doc.getElementById(stripped);
+        if (!targetEl) {
+          for (const el of Array.from(doc.querySelectorAll('main [name], main [id]'))) {
+            const nameAttr = el.getAttribute('name');
+            const idAttr = el.getAttribute('id');
+            if (nameAttr === decoded || nameAttr === stripped || idAttr === decoded) {
+              targetEl = el;
+              break;
+            }
+          }
+        }
+        if (!targetEl) {
+          return;
+        }
+        if (prefs.layout === 'scrolled') {
+          targetEl.scrollIntoView({ block: 'start' });
+        } else {
+          const container = viewportRef.current;
+          const mainEl = doc.querySelector('main');
+          if (container && mainEl) {
+            const pad = computeEffectiveHorizontalPad(
+              prefs.margin,
+              prefs.layout,
+              container.clientWidth
+            );
+            const colWidth = Math.max(220, container.clientWidth - pad * 2);
+            const step = colWidth + pad * 2;
+            const elRect = targetEl.getBoundingClientRect();
+            const mainRect = mainEl.getBoundingClientRect();
+            const offsetLeft = Math.max(0, elRect.left - mainRect.left);
+            const targetCol = Math.floor(offsetLeft / Math.max(1, step));
+            setPageInSection(targetCol);
+            (mainEl as HTMLElement).style.transform = `translateX(-${targetCol * step}px)`;
+          }
+        }
+      },
+      [prefs.layout, prefs.margin]
     );
 
     const applyStylesAndMeasure = useCallback(
@@ -603,7 +656,12 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         if (pendingCfiRef.current) {
           const cfiToJump = pendingCfiRef.current;
           pendingCfiRef.current = null;
+          pendingFragmentRef.current = null;
           positionToCfiInLoadedDoc(doc, cfiToJump);
+        } else if (pendingFragmentRef.current) {
+          const fragmentToJump = pendingFragmentRef.current;
+          pendingFragmentRef.current = null;
+          positionToFragmentInLoadedDoc(doc, fragmentToJump);
         }
         paintChapterHighlights();
       },
@@ -613,6 +671,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         documentTitle,
         paintChapterHighlights,
         positionToCfiInLoadedDoc,
+        positionToFragmentInLoadedDoc,
         prefs.layout,
       ]
     );
@@ -752,11 +811,21 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     }, [prefs.layout, pageInSection, sectionIndex, renderChapterIntoIframe]);
 
     const goToSection = useCallback(
-      (idx: number) => {
+      (idx: number, fragment?: string | null) => {
+        const cleanFragment = fragment?.replace(/^#/, '').trim() || null;
+        if (cleanFragment && idx === sectionIndex) {
+          const doc = iframeRef.current?.contentDocument;
+          if (doc) {
+            positionToFragmentInLoadedDoc(doc, cleanFragment);
+            paintChapterHighlights();
+            return;
+          }
+        }
+        pendingFragmentRef.current = cleanFragment;
         setPageInSection(0);
         void renderChapterIntoIframe(idx, false);
       },
-      [renderChapterIntoIframe]
+      [paintChapterHighlights, positionToFragmentInLoadedDoc, renderChapterIntoIframe, sectionIndex]
     );
 
     const jumpToCfi = useCallback(

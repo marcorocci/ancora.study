@@ -6,13 +6,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import study.ancora.library.pipeline.CoverWebpGenerator;
+import study.ancora.library.pipeline.EbookAndDocumentConverter;
 import study.ancora.library.pipeline.ExternalCommandRunner;
 import study.ancora.library.pipeline.LanguageAndSearchConfigResolver;
 
@@ -106,5 +112,73 @@ class LibraryDomainUnitTest {
                 tempDir,
                 Duration.ofSeconds(2)
         )).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void NF_06_epubSanitizerStripsUtf8BomScriptsAndPreservesTocFiles(@TempDir Path tempDir) throws Exception {
+        Path sourceEpub = tempDir.resolve("source.epub");
+        Path targetEpub = tempDir.resolve("sanitized.epub");
+
+        try (OutputStream fos = Files.newOutputStream(sourceEpub);
+             ZipOutputStream zos = new ZipOutputStream(fos, StandardCharsets.UTF_8)) {
+            zos.putNextEntry(new ZipEntry("META-INF/container.xml"));
+            zos.write("""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                      <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+                    </container>
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("OEBPS/content.opf"));
+            zos.write("""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+                      <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Libro Test</dc:title></metadata>
+                      <manifest>
+                        <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+                        <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                      </manifest>
+                      <spine toc="ncx"><itemref idref="nav"/></spine>
+                    </package>
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("OEBPS/toc.ncx"));
+            zos.write("""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+                      <navMap><navPoint id="n1"><navLabel><text>Capitolo Reale</text></navLabel><content src="nav.xhtml"/></navPoint></navMap>
+                    </ncx>
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("OEBPS/nav.xhtml"));
+            String bomNav = "\uFEFF<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">"
+                    + "<body><script>alert(1)</script><nav epub:type=\"toc\"><ol><li><a href=\"nav.xhtml\">Capitolo Reale</a></li></ol></nav></body></html>";
+            zos.write(bomNav.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        EbookAndDocumentConverter converter = new EbookAndDocumentConverter(new ExternalCommandRunner());
+        EbookAndDocumentConverter.EbookProcessingResult res = converter.processNonPdf(
+                SupportedFormat.EPUB,
+                sourceEpub,
+                targetEpub,
+                "Fallback",
+                Duration.ofSeconds(10)
+        );
+        assertThat(res.title()).isEqualTo("Libro Test");
+
+        try (ZipFile outZip = new ZipFile(targetEpub.toFile())) {
+            String navOut = new String(outZip.getInputStream(outZip.getEntry("OEBPS/nav.xhtml")).readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(navOut).doesNotStartWith("\uFEFF");
+            assertThat(navOut).doesNotContain("<script");
+            assertThat(navOut).contains("Capitolo Reale");
+
+            String ncxOut = new String(outZip.getInputStream(outZip.getEntry("OEBPS/toc.ncx")).readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(ncxOut).contains("Capitolo Reale");
+        }
     }
 }

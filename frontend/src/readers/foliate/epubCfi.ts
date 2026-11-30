@@ -414,14 +414,18 @@ export function sanitizeBookBodyHtml(rawMarkup: string): {
   title: string | null;
   bodyHtml: string;
 } {
+  const cleanMarkup = rawMarkup.replace(/^\uFEFF/, '');
   const parser = new DOMParser();
-  let doc = parser.parseFromString(rawMarkup, 'application/xhtml+xml');
+  let doc = parser.parseFromString(cleanMarkup, 'application/xhtml+xml');
   if (doc.querySelector('parsererror')) {
-    doc = parser.parseFromString(rawMarkup, 'text/html');
+    doc = parser.parseFromString(cleanMarkup, 'text/html');
   }
 
-  const titleEl = doc.querySelector('title') ?? doc.querySelector('h1, h2');
-  const title = titleEl?.textContent?.trim() || null;
+  const headTitle =
+    doc.querySelector('title')?.textContent?.replace(/\s+/g, ' ').trim() || null;
+  const headingTitle =
+    doc.querySelector('h1, h2')?.textContent?.replace(/\s+/g, ' ').trim() || null;
+  const title = headTitle || headingTitle;
 
   for (const tag of FORBIDDEN_TAGS) {
     for (const node of Array.from(doc.querySelectorAll(tag))) {
