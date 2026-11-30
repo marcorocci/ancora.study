@@ -510,10 +510,12 @@ test.describe('Fase 16 — Modalità Esame (F-160..F-165, NF-30..NF-33)', () => 
       await expect(page.getByTestId('exam-overall-studied-ratio')).toContainText('2/2');
       await assertTouchTargetsAndAxe(page);
 
-      // 4b. Verifica anche in tema scuro (NF-33, contrasto bg-success text-on-ink)
-      await page.evaluate(() => document.documentElement.classList.add('dark'));
+      // 4b. Verifica anche in tema scuro tramite ThemeProvider reale (NF-33, contrasto bg-success text-on-ink)
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/);
       await assertTouchTargetsAndAxe(page);
-      await page.evaluate(() => document.documentElement.classList.remove('dark'));
+      await page.emulateMedia({ colorScheme: 'light' });
+      await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
 
       // 5. Clic su Capitolo Due -> torna al progetto su ?doc=...&page=2 e verifica termometro sull'Indice
       await page.getByTestId(`exam-chapter-${docId}-p:2`).click();
@@ -528,10 +530,14 @@ test.describe('Fase 16 — Modalità Esame (F-160..F-165, NF-30..NF-33)', () => 
         await page.getByRole('button', { name: /Indice/i }).last().click();
         await expect(page.getByTestId('mobile-toc-mastery-badge-0')).toContainText('Solida 94%');
         await expect(page.getByTestId('mobile-toc-mastery-badge-1')).toContainText('Debole 62%');
+        await page.getByRole('button', { name: 'Chiudi' }).click();
       }
 
-      // 6. Avvia ripasso d'esame -> valuta carta -> torna alla panoramica
-      await page.goto(`/review?project=${projectId}&exam=1`);
+      // 6. Torna alla panoramica esame e avvia il ripasso d'esame dal CTA reale (navigazione SPA pulita)
+      await page.getByTestId('project-header-exam-link').click();
+      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/exam$`));
+      await page.getByTestId('exam-start-review-btn').click();
+      await expect(page).toHaveURL(new RegExp(`/review\\?project=${projectId}&exam=1$`));
       await expect(page.getByTestId('review-exam-extra-badge')).toContainText('62%');
       await assertTouchTargetsAndAxe(page);
 
@@ -627,8 +633,10 @@ test.describe('Fase 16 — Modalità Esame (F-160..F-165, NF-30..NF-33)', () => 
     await expect(page.getByTestId('exam-upgrade-cta')).toHaveAttribute('href', '/billing');
     await assertTouchTargetsAndAxe(page);
 
-    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
     await assertTouchTargetsAndAxe(page);
+    await page.emulateMedia({ colorScheme: 'light' });
 
     expect(consoleErrors).toEqual([]);
   });

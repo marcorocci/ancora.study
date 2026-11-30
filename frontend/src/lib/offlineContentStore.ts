@@ -293,8 +293,7 @@ interface BinaryChunkWriter {
 async function createBinaryChunkWriter(
   userId: string,
   documentId: string,
-  fileKey: string,
-  mimeType: string
+  fileKey: string
 ): Promise<BinaryChunkWriter> {
   const canUseOpfs = await detectOpfsWritableSupport();
   if (canUseOpfs) {
@@ -351,7 +350,8 @@ async function createBinaryChunkWriter(
     }
   }
 
-  // Ripiego IndexedDB a blocchi da 2 MB (nessun singolo Blob gigante in RAM su Safari < 26)
+  // Ripiego IndexedDB a blocchi da 2 MB (nessun singolo Blob gigante in RAM su Safari < 26;
+  // usa ArrayBuffer per compatibilità con WebKit/Safari IDB che rifiuta Blob in contesti effimeri/privati)
   let chunkIndex = 0;
   return {
     backend: 'idb',
@@ -359,13 +359,12 @@ async function createBinaryChunkWriter(
       const db = getOfflineDb();
       const copy = new Uint8Array(bytes.byteLength);
       copy.set(bytes);
-      const chunkBlob = new Blob([copy], { type: mimeType });
       const row: StoredOfflineBlobChunk = {
         fileKey,
         index: chunkIndex++,
         userId,
         documentId,
-        blob: chunkBlob,
+        blob: copy.buffer,
       };
       try {
         if (db) {
@@ -537,12 +536,21 @@ async function assertEnoughFreeSpace(requiredBytes: number): Promise<void> {
 // Pre-caching dei chunk JS e worker dei lettori (anche dopo nuovi rilasci, F-141)
 // =============================================================================
 
-async function warmPdfWorkerAsset(): Promise<void> {
+async function warmPdfWorkerAsset(
+  pdfReaderModPromise: Promise<typeof import('../readers/pdf/PdfReaderView')>
+): Promise<void> {
   try {
     const workerMod = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
     const url = workerMod.default;
     if (typeof url === 'string' && url.length > 0 && typeof fetch === 'function') {
-      await fetch(url, { credentials: 'same-origin' });
+      const res = await fetch(url, { credentials: 'same-origin' });
+      const contentType = res.headers?.get?.('content-type') ?? '';
+      if (res.ok && contentType.includes('javascript') && typeof res.blob === 'function') {
+        const [pdfMod, blob] = await Promise.all([pdfReaderModPromise, res.blob()]);
+        if (typeof pdfMod.setOfflinePdfWorkerBlob === 'function') {
+          pdfMod.setOfflinePdfWorkerBlob(blob);
+        }
+      }
     }
   } catch {
     // Best-effort in ambienti test senza asset statici
@@ -561,7 +569,8 @@ export async function warmReaderChunksForKind(renderKind: string): Promise<boole
       import('../pages/ReviewSessionPage'),
     ];
     if (key === 'pdf') {
-      tasks.push(import('../readers/pdf/PdfReaderView'), warmPdfWorkerAsset());
+      const pdfReaderPromise = import('../readers/pdf/PdfReaderView');
+      tasks.push(pdfReaderPromise, warmPdfWorkerAsset(pdfReaderPromise));
     } else if (key === 'ebook') {
       tasks.push(import('../readers/foliate/EbookReaderView'));
     } else if (key === 'media') {
@@ -797,8 +806,8 @@ async function downloadCoverBestEffort(
     if (!res.ok) {
       return null;
     }
-    const blob = await res.blob();
-    if (blob.size <= 0) {
+    const bytes = await res.arrayBuffer();
+    if (bytes.byteLength <= 0) {
       return null;
     }
     const coverKey = `cover:${userId}:${doc.id}`;
@@ -808,7 +817,7 @@ async function downloadCoverBestEffort(
       index: 0,
       userId,
       documentId: doc.id,
-      blob,
+      blob: bytes,
     };
     if (db) {
       await db.offlineBlobChunks.put(chunkRow);
@@ -923,8 +932,10 @@ export function downloadDocumentOffline(
       }
     }
 
-    // Chiamato su clic esplicito dell'utente (rispetta il prompt di Firefox)
-    await requestPersistenceBestEffort();
+    // Chiamato su clic esplicito dell'utente (fire-and-forget: su Firefox `navigator.storage.persist()`
+    // apre un prompt nella barra degli indirizzi la cui Promise non si risolve finché l'utente non risponde,
+    // quindi `await` bloccherebbe l'avvio del download allo 0%).
+    void requestPersistenceBestEffort();
 
     const executeBinaryPass = async (
       allowRestartOnFileChange: boolean
@@ -952,7 +963,7 @@ export function downloadDocumentOffline(
       await assertEnoughFreeSpace(expectedTotal);
 
       const fileKey = makeUniqueFileKey(doc.id);
-      const writer = await createBinaryChunkWriter(userId, doc.id, fileKey, source.mimeType);
+      const writer = await createBinaryChunkWriter(userId, doc.id, fileKey);
 
       let offset = 0;
       let refreshedAfter403 = false;

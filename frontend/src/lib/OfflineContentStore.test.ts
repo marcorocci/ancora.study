@@ -22,6 +22,7 @@ import {
   resetOfflineStoreMemoryForTest,
   resolveOfflineBinary,
 } from './offlineContentStore';
+import * as offlineSyncModule from './offlineSync';
 import {
   buildOfflineReviewQueue,
   buildOfflineReviewStats,
@@ -1073,6 +1074,145 @@ describe('Fase 14A — Motore Offline Content Store, Sync Paginato, Lettori Loca
     } finally {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('F_140_downloadDoesNotDeadlockWhenStoragePersistPromptNeverResolves', async () => {
+    const opfs = createMockOpfs({ supportWritable: true });
+    const bytes = makePatternBytes(4096, 13);
+    const persistSpy = vi.fn(() => new Promise<boolean>(() => {}));
+
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: {
+        getDirectory: async () => opfs.root,
+        estimate: async () => ({ usage: 0, quota: 2 * 1024 * 1024 * 1024 }),
+        persisted: async () => false,
+        persist: persistSpy,
+      },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/content-url')) {
+          return new Response(
+            JSON.stringify({
+              url: 'https://storage.ancora.test/persist-hang.pdf',
+              renderKind: 'pdf',
+              originalFormat: 'pdf',
+              sizeBytes: bytes.byteLength,
+              etag: '"etag-persist-1"',
+              expiresAt: '2099-01-01T00:00:00Z',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === 'https://storage.ancora.test/persist-hang.pdf') {
+          return makeByteResponse(bytes, 0, bytes.byteLength - 1, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'Content-Length': String(bytes.byteLength),
+              ETag: '"etag-persist-1"',
+            },
+          });
+        }
+        if (url.endsWith('/highlights') || url.endsWith('/notes') || url.includes('/cards')) {
+          return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
+
+    const record = await downloadDocumentOffline(USER_A, makeDoc({ id: 'doc-ff-persist', sizeBytes: bytes.byteLength }));
+    expect(record.status).toBe('ready');
+    expect(record.sizeBytes).toBe(bytes.byteLength);
+    expect(persistSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('F_140_idbFallbackStoresArrayBufferChunksInsteadOfBlobForWebKitCompatibility', async () => {
+    const mockOpfsNoWritable = createMockOpfs({ supportWritable: false });
+    const bytes = makePatternBytes(2048, 29);
+    const storedChunks: offlineSyncModule.StoredOfflineBlobChunk[] = [];
+    const storedDocs = new Map<string, offlineSyncModule.StoredOfflineDocument>();
+
+    const fakeDb = {
+      offlineBlobChunks: {
+        put: vi.fn(async (row: offlineSyncModule.StoredOfflineBlobChunk) => {
+          storedChunks.push(row);
+        }),
+        where: vi.fn(() => ({
+          equals: vi.fn((fileKey: string) => ({
+            sortBy: vi.fn(async () =>
+              storedChunks.filter((c) => c.fileKey === fileKey).sort((a, b) => a.index - b.index)
+            ),
+            delete: vi.fn(async () => 0),
+          })),
+        })),
+      },
+      offlineDocuments: {
+        get: vi.fn(async ([uid, docId]: [string, string]) => storedDocs.get(`${uid}:${docId}`)),
+        put: vi.fn(async (docRow: offlineSyncModule.StoredOfflineDocument) => {
+          storedDocs.set(`${docRow.userId}:${docRow.documentId}`, docRow);
+        }),
+      },
+    } as unknown as offlineSyncModule.AncoraOfflineDb;
+
+    vi.spyOn(offlineSyncModule, 'getOfflineDb').mockReturnValue(fakeDb);
+
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: {
+        getDirectory: async () => mockOpfsNoWritable.root,
+        estimate: async () => ({ usage: 0, quota: 2 * 1024 * 1024 * 1024 }),
+        persisted: async () => true,
+      },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/content-url')) {
+          return new Response(
+            JSON.stringify({
+              url: 'https://storage.ancora.test/webkit-idb.pdf',
+              renderKind: 'pdf',
+              originalFormat: 'pdf',
+              sizeBytes: bytes.byteLength,
+              etag: '"etag-wk-1"',
+              expiresAt: '2099-01-01T00:00:00Z',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === 'https://storage.ancora.test/webkit-idb.pdf') {
+          return makeByteResponse(bytes, 0, bytes.byteLength - 1, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'Content-Length': String(bytes.byteLength),
+              ETag: '"etag-wk-1"',
+            },
+          });
+        }
+        if (url.endsWith('/highlights') || url.endsWith('/notes') || url.includes('/cards')) {
+          return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
+
+    const record = await downloadDocumentOffline(
+      USER_A,
+      makeDoc({ id: 'doc-wk-idb', sizeBytes: bytes.byteLength })
+    );
+    expect(record.storageBackend).toBe('idb');
+    expect(storedChunks.length).toBe(1);
+    expect(storedChunks[0]?.blob).toBeInstanceOf(ArrayBuffer);
+    expect(storedChunks[0]?.blob).not.toBeInstanceOf(Blob);
+
+    const resolved = await resolveOfflineBinary(USER_A, 'doc-wk-idb');
+    expect(resolved.status).toBe('ready');
+    if (resolved.status === 'ready') {
+      const readBack = await readBlobBytes(resolved.blob);
+      expect(readBack).toEqual(bytes);
     }
   });
 

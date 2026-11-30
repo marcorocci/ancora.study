@@ -105,7 +105,9 @@ export interface StoredOfflineBlobChunk {
   index: number;
   userId: string;
   documentId: string;
-  blob: Blob;
+  // ArrayBuffer evita l'errore WebKit/Safari IDB ("Error preparing Blob/File data to be stored in object store");
+  // resta compatibile in lettura con eventuali record Blob salvati in precedenza.
+  blob: ArrayBuffer | Blob;
 }
 
 export interface StoredOfflineTranscript {

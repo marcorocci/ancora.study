@@ -42,6 +42,32 @@ import { useReaderGestures } from '../useReaderGestures';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+let cachedPdfWorkerBlobUrl: string | null = null;
+
+/**
+ * Registra in memoria il `blob:` URL del worker PDF già scaricato online (CSP `worker-src 'self' blob:`),
+ * così l'apertura offline di un PDF funziona anche senza Service Worker attivo (es. navigazione privata).
+ */
+export function setOfflinePdfWorkerBlob(blob: Blob): void {
+  if (
+    cachedPdfWorkerBlobUrl ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function' ||
+    blob.size <= 0
+  ) {
+    return;
+  }
+  try {
+    const typed = blob.type.includes('javascript')
+      ? blob
+      : new Blob([blob], { type: 'text/javascript' });
+    cachedPdfWorkerBlobUrl = URL.createObjectURL(typed);
+    GlobalWorkerOptions.workerSrc = cachedPdfWorkerBlobUrl;
+  } catch {
+    // Mantiene l'URL statico del worker
+  }
+}
+
 export type PdfFitMode = 'fit-width' | 'fit-page';
 
 export interface PdfSearchMatch {
