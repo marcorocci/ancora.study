@@ -2,7 +2,13 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HIGHLIGHT_SWATCHES, type HighlightItem } from '../lib/annotationsApi';
-import { PdfReaderView, type PdfReaderHandle } from './pdf/PdfReaderView';
+import {
+  computePdfSpanMetrics,
+  PdfReaderView,
+  type PdfReaderHandle,
+  resolveLineEdgeAnchorInLayer,
+  resolvePdfCssFontFamily,
+} from './pdf/PdfReaderView';
 import { pickReaderOpeningRecall } from './ReaderLoadingFeedback';
 
 const mockPdfDelays = vi.hoisted(() => ({
@@ -634,5 +640,81 @@ describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerc
       ref.current!.goToPage(70);
     });
     expect(scrollIntoViewSpy).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
+  });
+
+  it('F_30_F_31_pdfTextLayerNeverUsesScaleXBelowOneAndMarginAnchorSnapsToExactLineEnd', () => {
+    // 1. Font-family matching per serif/mono/sans
+    expect(resolvePdfCssFontFamily('serif')).toContain('serif');
+    expect(resolvePdfCssFontFamily('sans-serif')).toBe('sans-serif');
+    expect(resolvePdfCssFontFamily('monospace')).toBe('monospace');
+
+    // 2. Quando targetW < measured (font PDF stretto rispetto al font di sistema), computePdfSpanMetrics
+    // riduce fontSize e compensa con scaleY mantenendo scaleX >= 1 (zero overhang della layout box in Blink!)
+    const narrowMetrics = computePdfSpanMetrics(16, 200, (fs) => fs * 16);
+    expect(narrowMetrics.scaleX).toBeGreaterThanOrEqual(1);
+    expect(narrowMetrics.scaleY).toBeGreaterThan(1);
+    expect(narrowMetrics.fontSize * narrowMetrics.scaleY).toBeCloseTo(16, 1);
+    // Larghezza visiva finale coincide con targetW (~200 px)
+    expect(narrowMetrics.fontSize * 16 * narrowMetrics.scaleX).toBeCloseTo(200, 0);
+
+    // Quando targetW >= measured mantiene scaleY = 1 e scaleX >= 1
+    const wideMetrics = computePdfSpanMetrics(16, 300, (fs) => fs * 16);
+    expect(wideMetrics.fontSize).toBe(16);
+    expect(wideMetrics.scaleY).toBe(1);
+    expect(wideMetrics.scaleX).toBeCloseTo(300 / 256, 3);
+
+    // 3. Ancoraggio geometrico dal margine destro di una riga finale corta sotto una riga più lunga
+    const layer = document.createElement('div');
+    const span1 = document.createElement('span');
+    span1.dataset.charStart = '0';
+    span1.dataset.charEnd = '40';
+    span1.textContent = 'Prima riga lunga di un paragrafo completo';
+    const span2 = document.createElement('span');
+    span2.dataset.charStart = '41';
+    span2.dataset.charEnd = '60';
+    span2.textContent = 'Fine del paragrafo.';
+    layer.appendChild(span1);
+    layer.appendChild(span2);
+    document.body.appendChild(layer);
+
+    try {
+      vi.spyOn(span1, 'getBoundingClientRect').mockReturnValue({
+        left: 40,
+        top: 40,
+        right: 340,
+        bottom: 58,
+        width: 300,
+        height: 18,
+        x: 40,
+        y: 40,
+        toJSON: () => ({}),
+      });
+      vi.spyOn(span2, 'getBoundingClientRect').mockReturnValue({
+        left: 40,
+        top: 66,
+        right: 190,
+        bottom: 84,
+        width: 150,
+        height: 18,
+        x: 40,
+        y: 66,
+        toJSON: () => ({}),
+      });
+
+      // Clic 25 px a destra della fine della riga corta (x = 215, y = 75):
+      // deve agganciare l'esatta fine di span2 (offset 19, dopo il punto) e MAI saltare a span1!
+      const rightAnchor = resolveLineEdgeAnchorInLayer(layer, 215, 75);
+      expect(rightAnchor).not.toBeNull();
+      expect(rightAnchor?.node).toBe(span2.firstChild);
+      expect(rightAnchor?.offset).toBe('Fine del paragrafo.'.length);
+
+      // Clic nel margine sinistro della riga corta (x = 15, y = 75) -> inizio esatto di span2 (offset 0)
+      const leftAnchor = resolveLineEdgeAnchorInLayer(layer, 15, 75);
+      expect(leftAnchor).not.toBeNull();
+      expect(leftAnchor?.node).toBe(span2.firstChild);
+      expect(leftAnchor?.offset).toBe(0);
+    } finally {
+      layer.remove();
+    }
   });
 });

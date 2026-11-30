@@ -518,10 +518,287 @@ interface PositionedTextSpan {
   left: number;
   top: number;
   fontSize: number;
+  fontFamily: string;
   scaleX: number;
+  scaleY: number;
   angleDeg: number;
   charStart: number;
   charEnd: number;
+}
+
+export function resolvePdfCssFontFamily(styleFontFamily?: string): string {
+  const raw = (styleFontFamily ?? '').toLowerCase();
+  if (raw.includes('mono') || raw.includes('courier')) {
+    return 'monospace';
+  }
+  if (raw.includes('serif') && !raw.includes('sans')) {
+    return 'Georgia, "Times New Roman", serif';
+  }
+  return 'sans-serif';
+}
+
+/**
+ * Calibra `fontSize`, `scaleX` e `scaleY` dello `<span>` trasparente PDF garantendo sempre `scaleX >= 1`.
+ * In Chromium/Blink un `transform: scaleX(< 1)` lascia la box di layout (`offsetWidth`) sporgere oltre il
+ * bordo destro visivo: iniziando una selezione o un doppio-clic dal margine destro si perdono gli ultimi
+ * 2-7 caratteri. Scalando leggermente `fontSize` e compensando con `scaleY`, la geometria visiva resta
+ * identica ma `offsetWidth <= targetW` elimina il troncamento.
+ */
+export function computePdfSpanMetrics(
+  fontHeight: number,
+  targetW: number,
+  measureWidth: (fontSize: number) => number
+): { fontSize: number; scaleX: number; scaleY: number } {
+  const safeH = Math.max(8, fontHeight);
+  if (!Number.isFinite(targetW) || targetW <= 0.5) {
+    return { fontSize: safeH, scaleX: 1, scaleY: 1 };
+  }
+  const measured = measureWidth(safeH);
+  if (!Number.isFinite(measured) || measured <= 0.5) {
+    return { fontSize: safeH, scaleX: 1, scaleY: 1 };
+  }
+  const rawRatio = Math.min(4, Math.max(0.3, targetW / measured));
+  if (rawRatio >= 1) {
+    return {
+      fontSize: safeH,
+      scaleX: Number(rawRatio.toFixed(4)),
+      scaleY: 1,
+    };
+  }
+  const renderFontSize = Math.max(4, Number((safeH * rawRatio * 0.98).toFixed(3)));
+  const measuredSmall = measureWidth(renderFontSize);
+  const scaleX =
+    Number.isFinite(measuredSmall) && measuredSmall > 0.5
+      ? Number(Math.min(4, Math.max(1, targetW / measuredSmall)).toFixed(4))
+      : 1;
+  const scaleY = Number(Math.min(4, Math.max(1, safeH / renderFontSize)).toFixed(4));
+  return {
+    fontSize: renderFontSize,
+    scaleX,
+    scaleY,
+  };
+}
+
+interface SpanTextEntry {
+  span: HTMLSpanElement;
+  textNode: Text;
+  rect: DOMRect;
+}
+
+function collectLayerSpanEntries(layer: HTMLElement): SpanTextEntry[] {
+  const entries: SpanTextEntry[] = [];
+  const spans = layer.querySelectorAll<HTMLSpanElement>('[data-char-start]');
+  for (const span of spans) {
+    const first = span.firstChild;
+    if (!first || first.nodeType !== Node.TEXT_NODE) {
+      continue;
+    }
+    const tn = first as Text;
+    if (tn.data.length === 0) {
+      continue;
+    }
+    const rect = span.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      entries.push({ span, textNode: tn, rect });
+    }
+  }
+  return entries;
+}
+
+function findCharOffsetInTextNode(
+  textNode: Text,
+  spanRect: DOMRect,
+  clientX: number
+): number {
+  const len = textNode.data.length;
+  if (len <= 0 || clientX <= spanRect.left) {
+    return 0;
+  }
+  if (clientX >= spanRect.right) {
+    return len;
+  }
+  const doc = textNode.ownerDocument;
+  if (!doc || typeof doc.createRange !== 'function') {
+    const ratio = (clientX - spanRect.left) / Math.max(1, spanRect.width);
+    return Math.max(0, Math.min(len, Math.round(ratio * len)));
+  }
+  const probe = doc.createRange();
+  let low = 0;
+  let high = len;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    try {
+      probe.setStart(textNode, mid);
+      probe.setEnd(textNode, Math.min(len, mid + 1));
+      const r = probe.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) {
+        const ratio = (clientX - spanRect.left) / Math.max(1, spanRect.width);
+        return Math.max(0, Math.min(len, Math.round(ratio * len)));
+      }
+      const midX = r.left + r.width / 2;
+      if (clientX < midX) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    } catch {
+      break;
+    }
+  }
+  return Math.max(0, Math.min(len, low));
+}
+
+/**
+ * Quando l'utente inizia a selezionare (o fa doppio-clic + trascina) nello spazio vuoto del margine
+ * destro/sinistro o tra due span sulla stessa riga, ancora il cursore esattamente alla fine/inizio
+ * di quella riga invece di lasciare che Blink agganci una riga soprastante più lunga.
+ */
+export function resolveLineEdgeAnchorInLayer(
+  layer: HTMLElement,
+  clientX: number,
+  clientY: number
+): { node: Text; offset: number } | null {
+  const entries = collectLayerSpanEntries(layer);
+  if (entries.length === 0) {
+    return null;
+  }
+
+  let lineEntries = entries.filter(
+    (e) => clientY >= e.rect.top - 6 && clientY <= e.rect.bottom + 6
+  );
+  if (lineEntries.length === 0) {
+    lineEntries = entries.filter(
+      (e) => clientY >= e.rect.top - 10 && clientY <= e.rect.bottom + 10
+    );
+  }
+  if (lineEntries.length === 0) {
+    return null;
+  }
+
+  lineEntries.sort((a, b) => a.rect.left - b.rect.left);
+  const first = lineEntries[0]!;
+  const last = lineEntries[lineEntries.length - 1]!;
+
+  if (clientX >= last.rect.right - 2) {
+    return { node: last.textNode, offset: last.textNode.data.length };
+  }
+  if (clientX <= first.rect.left + 2) {
+    return { node: first.textNode, offset: 0 };
+  }
+
+  for (let i = 0; i < lineEntries.length - 1; i++) {
+    const leftEntry = lineEntries[i]!;
+    const rightEntry = lineEntries[i + 1]!;
+    if (clientX >= leftEntry.rect.right - 2 && clientX <= rightEntry.rect.left + 2) {
+      const distLeft = Math.abs(clientX - leftEntry.rect.right);
+      const distRight = Math.abs(rightEntry.rect.left - clientX);
+      return distLeft <= distRight
+        ? { node: leftEntry.textNode, offset: leftEntry.textNode.data.length }
+        : { node: rightEntry.textNode, offset: 0 };
+    }
+  }
+
+  return null;
+}
+
+function resolveCaretInLayerAtPoint(
+  layer: HTMLElement,
+  clientX: number,
+  clientY: number
+): { node: Text; offset: number } | null {
+  const doc = layer.ownerDocument;
+  const docAny = doc as Document & {
+    caretPositionFromPoint?: (
+      x: number,
+      y: number
+    ) => { offsetNode: Node | null; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  let nativeNode: Node | null = null;
+  let nativeOffset = 0;
+  if (typeof docAny.caretPositionFromPoint === 'function') {
+    const pos = docAny.caretPositionFromPoint(clientX, clientY);
+    if (pos?.offsetNode) {
+      nativeNode = pos.offsetNode;
+      nativeOffset = pos.offset;
+    }
+  } else if (typeof docAny.caretRangeFromPoint === 'function') {
+    const cr = docAny.caretRangeFromPoint(clientX, clientY);
+    if (cr) {
+      nativeNode = cr.startContainer;
+      nativeOffset = cr.startOffset;
+    }
+  }
+  if (nativeNode && nativeNode.nodeType === Node.TEXT_NODE && layer.contains(nativeNode)) {
+    const parentSpan = nativeNode.parentElement?.closest<HTMLSpanElement>('[data-char-start]');
+    if (parentSpan) {
+      const r = parentSpan.getBoundingClientRect();
+      if (
+        clientX >= r.left - 2 &&
+        clientX <= r.right + 2 &&
+        clientY >= r.top - 4 &&
+        clientY <= r.bottom + 4
+      ) {
+        const tn = nativeNode as Text;
+        return {
+          node: tn,
+          offset: Math.max(0, Math.min(tn.data.length, nativeOffset)),
+        };
+      }
+    }
+  }
+
+  const entries = collectLayerSpanEntries(layer);
+  if (entries.length === 0) {
+    return null;
+  }
+
+  let targetEntries = entries.filter(
+    (e) => clientY >= e.rect.top - 4 && clientY <= e.rect.bottom + 4
+  );
+  if (targetEntries.length === 0) {
+    let bestDist = Number.POSITIVE_INFINITY;
+    let bestCenterY = 0;
+    for (const e of entries) {
+      const centerY = (e.rect.top + e.rect.bottom) / 2;
+      const d = Math.abs(clientY - centerY);
+      if (d < bestDist) {
+        bestDist = d;
+        bestCenterY = centerY;
+      }
+    }
+    targetEntries = entries.filter((e) => {
+      const cy = (e.rect.top + e.rect.bottom) / 2;
+      return Math.abs(cy - bestCenterY) <= Math.max(8, e.rect.height * 0.6);
+    });
+  }
+
+  targetEntries.sort((a, b) => a.rect.left - b.rect.left);
+  const first = targetEntries[0]!;
+  const last = targetEntries[targetEntries.length - 1]!;
+  if (clientX <= first.rect.left) {
+    return { node: first.textNode, offset: 0 };
+  }
+  if (clientX >= last.rect.right) {
+    return { node: last.textNode, offset: last.textNode.data.length };
+  }
+
+  for (let i = 0; i < targetEntries.length; i++) {
+    const cur = targetEntries[i]!;
+    if (clientX >= cur.rect.left && clientX <= cur.rect.right) {
+      return {
+        node: cur.textNode,
+        offset: findCharOffsetInTextNode(cur.textNode, cur.rect, clientX),
+      };
+    }
+    const next = targetEntries[i + 1];
+    if (next && clientX > cur.rect.right && clientX < next.rect.left) {
+      return clientX - cur.rect.right <= next.rect.left - clientX
+        ? { node: cur.textNode, offset: cur.textNode.data.length }
+        : { node: next.textNode, offset: 0 };
+    }
+  }
+  return { node: last.textNode, offset: last.textNode.data.length };
 }
 
 function toAnchorRect(r: DOMRect): SelectionAnchorRect {
@@ -1853,6 +2130,21 @@ const PdfPageSurface = memo(function PdfPageSurface({
   const textLayerRef = useRef<HTMLDivElement | null>(null);
   const hadOwnSelectionRef = useRef(false);
   const dragStartedInLayerRef = useRef(false);
+  const marginDragRef = useRef<{
+    active: boolean;
+    anchorNode: Text | null;
+    anchorOffset: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  }>({
+    active: false,
+    anchorNode: null,
+    anchorOffset: 0,
+    startX: 0,
+    startY: 0,
+    moved: false,
+  });
 
   const [inView, setInView] = useState(false);
   const [containerBox, setContainerBox] = useState<{ width: number; height: number }>(() => {
@@ -2051,6 +2343,9 @@ const PdfPageSurface = memo(function PdfPageSurface({
         }
 
         const measureCtx = getTextMeasureContext();
+        const textStyles = (
+          textContent as { styles?: Record<string, { fontFamily?: string }> }
+        ).styles;
         const spans: PositionedTextSpan[] = [];
         let cursor = 0;
         const textChunks: string[] = [];
@@ -2065,21 +2360,23 @@ const PdfPageSurface = memo(function PdfPageSurface({
           const top = (tx[5] ?? 0) - fontHeight * 0.85;
           const angleRad = Math.atan2(tx[1] ?? 0, tx[0] ?? 1);
           const angleDeg = Math.abs(angleRad) > 0.01 ? (angleRad * 180) / Math.PI : 0;
+          const styleFont =
+            'fontName' in item && typeof item.fontName === 'string'
+              ? textStyles?.[item.fontName]?.fontFamily
+              : undefined;
+          const fontFamily = resolvePdfCssFontFamily(styleFont);
 
-          let scaleX = 1;
-          if (
-            measureCtx &&
-            'width' in item &&
-            typeof item.width === 'number' &&
-            item.width > 0
-          ) {
-            measureCtx.font = `${fontHeight}px sans-serif`;
-            const measured = measureCtx.measureText(item.str).width;
-            const targetW = item.width * effectiveScale;
-            if (measured > 0.5 && targetW > 0.5) {
-              scaleX = Number(Math.min(4, Math.max(0.3, targetW / measured)).toFixed(4));
-            }
-          }
+          const targetW =
+            'width' in item && typeof item.width === 'number' && item.width > 0
+              ? item.width * effectiveScale
+              : 0;
+          const metrics =
+            measureCtx && targetW > 0.5
+              ? computePdfSpanMetrics(fontHeight, targetW, (fs) => {
+                  measureCtx.font = `${fs}px ${fontFamily}`;
+                  return measureCtx.measureText(item.str).width;
+                })
+              : { fontSize: fontHeight, scaleX: 1, scaleY: 1 };
 
           if (textChunks.length > 0) {
             textChunks.push(' ');
@@ -2094,8 +2391,10 @@ const PdfPageSurface = memo(function PdfPageSurface({
             text: item.str,
             left,
             top,
-            fontSize: fontHeight,
-            scaleX,
+            fontSize: metrics.fontSize,
+            fontFamily,
+            scaleX: metrics.scaleX,
+            scaleY: metrics.scaleY,
             angleDeg,
             charStart: start,
             charEnd: end,
@@ -2221,6 +2520,18 @@ const PdfPageSurface = memo(function PdfPageSurface({
     }
 
     const findSpanOffset = (node: Node, offsetInNode: number, isEnd: boolean): number | null => {
+      if (node === layer) {
+        const idx = isEnd
+          ? Math.max(0, Math.min(layer.children.length - 1, offsetInNode - 1))
+          : Math.max(0, Math.min(layer.children.length - 1, offsetInNode));
+        const childSpan = layer.children.item(idx) as HTMLSpanElement | null;
+        if (!childSpan || !childSpan.dataset.charStart) {
+          return null;
+        }
+        const base = Number.parseInt(childSpan.dataset.charStart, 10);
+        const maxLen = childSpan.textContent?.length ?? 0;
+        return base + (isEnd ? maxLen : 0);
+      }
       const el = node instanceof HTMLElement ? node : node.parentElement;
       const span = el?.closest<HTMLSpanElement>('[data-char-start]');
       if (!span) {
@@ -2289,19 +2600,66 @@ const PdfPageSurface = memo(function PdfPageSurface({
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const onSelectionChange = () => {
+      if (marginDragRef.current.active) {
+        return;
+      }
       if (debounceTimer) {
         clearTimeout(debounceTimer);
       }
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
-        capturePdfSelection();
+        if (!marginDragRef.current.active) {
+          capturePdfSelection();
+        }
       }, 150);
     };
 
+    const onWindowMouseMove = (ev: globalThis.MouseEvent) => {
+      const drag = marginDragRef.current;
+      if (!drag.active || !drag.anchorNode) {
+        return;
+      }
+      const layer = textLayerRef.current;
+      if (!layer) {
+        drag.active = false;
+        return;
+      }
+      if (!drag.moved) {
+        if (Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) < 3) {
+          return;
+        }
+        drag.moved = true;
+      }
+      const focus = resolveCaretInLayerAtPoint(layer, ev.clientX, ev.clientY);
+      if (!focus) {
+        return;
+      }
+      const sel = window.getSelection();
+      if (!sel) {
+        return;
+      }
+      try {
+        if (typeof sel.setBaseAndExtent === 'function') {
+          sel.setBaseAndExtent(drag.anchorNode, drag.anchorOffset, focus.node, focus.offset);
+        } else {
+          sel.collapse(drag.anchorNode, drag.anchorOffset);
+          sel.extend(focus.node, focus.offset);
+        }
+      } catch {
+        // Ignora se lo span è stato smontato durante un cambio zoom/pagina
+      }
+    };
+
     const onWindowMouseUp = (ev: globalThis.MouseEvent) => {
+      const wasMarginDrag = marginDragRef.current.active;
+      const marginMoved = marginDragRef.current.moved;
+      marginDragRef.current.active = false;
+      marginDragRef.current.anchorNode = null;
+      marginDragRef.current.moved = false;
+
       const startedHere = dragStartedInLayerRef.current;
       dragStartedInLayerRef.current = false;
-      if (!startedHere) {
+      if (!startedHere && !wasMarginDrag) {
         return;
       }
       const layer = textLayerRef.current;
@@ -2312,17 +2670,31 @@ const PdfPageSurface = memo(function PdfPageSurface({
       if (ev.target instanceof Node && layer.contains(ev.target)) {
         return;
       }
-      capturePdfSelection();
+      if (!wasMarginDrag || marginMoved) {
+        capturePdfSelection();
+      }
+    };
+
+    const onWindowBlur = () => {
+      marginDragRef.current.active = false;
+      marginDragRef.current.anchorNode = null;
+      marginDragRef.current.moved = false;
+      dragStartedInLayerRef.current = false;
     };
 
     document.addEventListener('selectionchange', onSelectionChange);
+    window.addEventListener('mousemove', onWindowMouseMove);
     window.addEventListener('mouseup', onWindowMouseUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       if (debounceTimer) {
         clearTimeout(debounceTimer);
       }
+      marginDragRef.current.active = false;
       document.removeEventListener('selectionchange', onSelectionChange);
+      window.removeEventListener('mousemove', onWindowMouseMove);
       window.removeEventListener('mouseup', onWindowMouseUp);
+      window.removeEventListener('blur', onWindowBlur);
     };
   }, [capturePdfSelection, fullPageText, handMode, shouldRenderSurface]);
 
@@ -2462,16 +2834,39 @@ const PdfPageSurface = memo(function PdfPageSurface({
               onMouseDown={
                 handMode
                   ? undefined
-                  : () => {
+                  : (ev) => {
                       dragStartedInLayerRef.current = true;
+                      const layer = textLayerRef.current;
+                      if (ev.button === 0 && layer && ev.target === layer) {
+                        const anchor = resolveLineEdgeAnchorInLayer(layer, ev.clientX, ev.clientY);
+                        if (anchor) {
+                          ev.preventDefault();
+                          window.getSelection()?.collapse(anchor.node, anchor.offset);
+                          marginDragRef.current = {
+                            active: true,
+                            anchorNode: anchor.node,
+                            anchorOffset: anchor.offset,
+                            startX: ev.clientX,
+                            startY: ev.clientY,
+                            moved: false,
+                          };
+                        }
+                      }
                     }
               }
               onMouseUp={
                 handMode
                   ? undefined
                   : () => {
+                      const wasMargin = marginDragRef.current.active;
+                      const marginMoved = marginDragRef.current.moved;
+                      marginDragRef.current.active = false;
+                      marginDragRef.current.anchorNode = null;
+                      marginDragRef.current.moved = false;
                       dragStartedInLayerRef.current = false;
-                      capturePdfSelection();
+                      if (!wasMargin || marginMoved) {
+                        capturePdfSelection();
+                      }
                     }
               }
               onTouchEnd={handMode ? undefined : capturePdfSelection}
@@ -2484,8 +2879,8 @@ const PdfPageSurface = memo(function PdfPageSurface({
                 if (sp.angleDeg !== 0) {
                   transformParts.push(`rotate(${sp.angleDeg.toFixed(2)}deg)`);
                 }
-                if (sp.scaleX !== 1) {
-                  transformParts.push(`scaleX(${sp.scaleX})`);
+                if (sp.scaleX !== 1 || sp.scaleY !== 1) {
+                  transformParts.push(`scale(${sp.scaleX}, ${sp.scaleY})`);
                 }
                 return (
                   <span
@@ -2496,7 +2891,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
                       left: `${sp.left}px`,
                       top: `${sp.top}px`,
                       fontSize: `${sp.fontSize}px`,
-                      fontFamily: 'sans-serif',
+                      fontFamily: sp.fontFamily,
                       transform: transformParts.length > 0 ? transformParts.join(' ') : undefined,
                     }}
                   >
