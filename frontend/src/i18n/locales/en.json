@@ -370,7 +370,14 @@
     "marginMedium": "Medium",
     "marginWide": "Wide",
     "annotationsAria": "Highlights and notes",
-    "highlightsCount": "{count} highlights"
+    "highlightsCount": "{count} highlights",
+    "openingBook": "Opening document…",
+    "loadingPagePill": "Loading page {page}…",
+    "loadingChapterPill": "Loading chapter…",
+    "recallBadgeCard": "From your cards",
+    "recallBadgeNote": "From your notes",
+    "recallBadgeHighlight": "From your highlights",
+    "recallBadgeTip": "Quick tip"
   },
   "annotations": {
     "menuAriaLabel": "Selected text actions",

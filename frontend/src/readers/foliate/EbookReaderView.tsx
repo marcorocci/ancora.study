@@ -17,6 +17,12 @@ import type {
   ReaderPrefs,
   TocItem,
 } from '../../lib/readerApi';
+import { extractMergedRangeClientRects } from '../anchors/textQuoteAnchor';
+import {
+  ReaderOpeningSheet,
+  ReaderPageLoadingPill,
+  type ReaderRecallSnippet,
+} from '../ReaderLoadingFeedback';
 import type { SelectionAnchorRect } from '../SelectionToolbar';
 import { useReaderGestures } from '../useReaderGestures';
 import {
@@ -76,6 +82,10 @@ interface EbookReaderViewProps {
   }) => void;
   prevPageAria?: string;
   nextPageAria?: string;
+  openingLabel?: string;
+  loadingChapterLabel?: string;
+  openingRecall?: ReaderRecallSnippet | null;
+  revealOpeningRecall?: boolean;
   errorLabel: string;
 }
 
@@ -188,6 +198,10 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
       onForwardKeyDown,
       prevPageAria = 'Pagina precedente',
       nextPageAria = 'Pagina successiva',
+      openingLabel = 'Apertura del documento…',
+      loadingChapterLabel = 'Caricamento capitolo…',
+      openingRecall = null,
+      revealOpeningRecall,
       errorLabel,
     },
     ref
@@ -219,6 +233,9 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
     const [pagesInSection, setPagesInSection] = useState(1);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
+    const [chapterLoadingCount, setChapterLoadingCount] = useState(0);
+    const [showChapterLoadingPill, setShowChapterLoadingPill] = useState(false);
+    const [internalRevealRecall, setInternalRevealRecall] = useState(false);
     const [iframeDocNode, setIframeDocNode] = useState<Document | null>(null);
     const [docRenderVersion, setDocRenderVersion] = useState(0);
     const [edgeArrowInsetPx, setEdgeArrowInsetPx] = useState(28);
@@ -262,11 +279,9 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           continue;
         }
 
-        const clientRects = Array.from(resolved.range.getClientRects()).filter(
-          (r) => r.width > 0.5 && r.height > 0.5
-        );
+        const clientRects = extractMergedRangeClientRects(resolved.range, { mode: 'ebook' });
         const swatch = HIGHLIGHT_SWATCHES[hl.color] ?? HIGHLIGHT_SWATCHES.yellow;
-        const bgColor = isDark ? swatch.darkBg : swatch.lightBg;
+        const groupAlpha = isDark ? swatch.darkAlpha : swatch.lightAlpha;
 
         if (clientRects.length === 0) {
           const marker = doc.createElement('div');
@@ -277,7 +292,14 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           continue;
         }
 
-        clientRects.forEach((r, idx) => {
+        const group = doc.createElement('div');
+        group.dataset.highlightGroup = hl.id;
+        group.style.position = 'absolute';
+        group.style.inset = '0';
+        group.style.pointerEvents = 'none';
+        group.style.opacity = String(groupAlpha);
+
+        clientRects.forEach((r) => {
           const box = doc.createElement('div');
           box.dataset.highlightId = hl.id;
           box.dataset.highlightColor = hl.color;
@@ -286,7 +308,7 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
           box.style.top = `${r.top - bodyRect.top}px`;
           box.style.width = `${r.width}px`;
           box.style.height = `${r.height}px`;
-          box.style.backgroundColor = bgColor;
+          box.style.backgroundColor = swatch.solid;
           box.style.borderRadius = '2px';
           box.style.pointerEvents = 'auto';
           box.style.cursor = 'pointer';
@@ -300,21 +322,25 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
             }
           });
 
-          if (hl.note && idx === clientRects.length - 1) {
-            const dot = doc.createElement('span');
-            dot.dataset.highlightNoteDot = hl.id;
-            dot.style.position = 'absolute';
-            dot.style.right = '-6px';
-            dot.style.top = '-2px';
-            dot.style.width = '7px';
-            dot.style.height = '7px';
-            dot.style.borderRadius = '50%';
-            dot.style.backgroundColor = '#B07A12';
-            box.appendChild(dot);
-          }
-
-          layer.appendChild(box);
+          group.appendChild(box);
         });
+
+        layer.appendChild(group);
+
+        if (hl.note) {
+          const lastRect = clientRects[clientRects.length - 1]!;
+          const dot = doc.createElement('span');
+          dot.dataset.highlightNoteDot = hl.id;
+          dot.style.position = 'absolute';
+          dot.style.left = `${lastRect.right - bodyRect.left - 1}px`;
+          dot.style.top = `${lastRect.top - bodyRect.top - 2}px`;
+          dot.style.width = '7px';
+          dot.style.height = '7px';
+          dot.style.borderRadius = '50%';
+          dot.style.backgroundColor = '#B07A12';
+          dot.style.pointerEvents = 'none';
+          layer.appendChild(dot);
+        }
       }
     }, [highlights, onHighlightClick, prefs.theme, sectionIndex, toWindowAnchorRect]);
 
@@ -541,41 +567,43 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         if (!book || !iframe) {
           return;
         }
-        const section = await book.loadSection(targetSection);
-        setSectionIndex(section.index);
-        setChapterTitle(section.title);
+        setChapterLoadingCount((c) => c + 1);
+        try {
+          const section = await book.loadSection(targetSection);
+          setSectionIndex(section.index);
+          setChapterTitle(section.title);
 
-        // Su Firefox un <iframe> appena montato completa il load asincrono di about:blank dopo il primo frame:
-        // attendere readyState === 'complete' evita che about:blank svuoti il capitolo appena scritto.
-        if (iframe.contentDocument && iframe.contentDocument.readyState !== 'complete') {
-          await new Promise<void>((resolve) => {
-            const onLoad = () => {
-              clearTimeout(timer);
-              resolve();
-            };
-            const timer = setTimeout(() => {
-              iframe.removeEventListener('load', onLoad);
-              resolve();
-            }, 60);
-            iframe.addEventListener('load', onLoad, { once: true });
-          });
-        }
+          // Su Firefox un <iframe> appena montato completa il load asincrono di about:blank dopo il primo frame:
+          // attendere readyState === 'complete' evita che about:blank svuoti il capitolo appena scritto.
+          if (iframe.contentDocument && iframe.contentDocument.readyState !== 'complete') {
+            await new Promise<void>((resolve) => {
+              const onLoad = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(() => {
+                iframe.removeEventListener('load', onLoad);
+                resolve();
+              }, 60);
+              iframe.addEventListener('load', onLoad, { once: true });
+            });
+          }
 
-        const doc = iframe.contentDocument;
-        if (!doc) {
-          return;
-        }
+          const doc = iframe.contentDocument;
+          if (!doc) {
+            return;
+          }
 
-        const safeLang = (documentLanguage || 'it').replace(/[^a-zA-Z-]/g, '') || 'it';
-        const safeDocTitle = (section.title || documentTitle)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
+          const safeLang = (documentLanguage || 'it').replace(/[^a-zA-Z-]/g, '') || 'it';
+          const safeDocTitle = (section.title || documentTitle)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
 
-        // NF-06: CSP restrittiva interna (script-src/object-src/base-uri/form-action 'none') +
-        // sanitizzazione DOM server/client + sandbox="allow-same-origin" dove i listener del parent sono attivi;
-        // overscroll-behavior: contain + height: 100% eliminano il doppio scroll verticale su mobile!
-        const htmlContent = `<!DOCTYPE html>
+          // NF-06: CSP restrittiva interna (script-src/object-src/base-uri/form-action 'none') +
+          // sanitizzazione DOM server/client + sandbox="allow-same-origin" dove i listener del parent sono attivi;
+          // overscroll-behavior: contain + height: 100% eliminano il doppio scroll verticale su mobile!
+          const htmlContent = `<!DOCTYPE html>
 <html lang="${safeLang}">
 <head>
 <meta charset="utf-8">
@@ -644,26 +672,29 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
 </body>
 </html>`;
 
-        doc.open();
-        doc.write(htmlContent);
-        doc.close();
-        doc.querySelector('main')?.normalize();
-        setIframeDocNode(doc);
-        setDocRenderVersion((v) => v + 1);
+          doc.open();
+          doc.write(htmlContent);
+          doc.close();
+          doc.querySelector('main')?.normalize();
+          setIframeDocNode(doc);
+          setDocRenderVersion((v) => v + 1);
 
-        applyStylesAndMeasure(jumpToLastPage);
+          applyStylesAndMeasure(jumpToLastPage);
 
-        if (pendingCfiRef.current) {
-          const cfiToJump = pendingCfiRef.current;
-          pendingCfiRef.current = null;
-          pendingFragmentRef.current = null;
-          positionToCfiInLoadedDoc(doc, cfiToJump);
-        } else if (pendingFragmentRef.current) {
-          const fragmentToJump = pendingFragmentRef.current;
-          pendingFragmentRef.current = null;
-          positionToFragmentInLoadedDoc(doc, fragmentToJump);
+          if (pendingCfiRef.current) {
+            const cfiToJump = pendingCfiRef.current;
+            pendingCfiRef.current = null;
+            pendingFragmentRef.current = null;
+            positionToCfiInLoadedDoc(doc, cfiToJump);
+          } else if (pendingFragmentRef.current) {
+            const fragmentToJump = pendingFragmentRef.current;
+            pendingFragmentRef.current = null;
+            positionToFragmentInLoadedDoc(doc, fragmentToJump);
+          }
+          paintChapterHighlights();
+        } finally {
+          setChapterLoadingCount((c) => Math.max(0, c - 1));
         }
-        paintChapterHighlights();
       },
       [
         applyStylesAndMeasure,
@@ -675,6 +706,30 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         prefs.layout,
       ]
     );
+
+    // Pillola minimale su cambi capitolo lenti (> 180 ms) a libro già aperto
+    useEffect(() => {
+      if (!ready || loadError || chapterLoadingCount <= 0) {
+        setShowChapterLoadingPill(false);
+        return;
+      }
+      const timer = setTimeout(() => {
+        setShowChapterLoadingPill(true);
+      }, 180);
+      return () => clearTimeout(timer);
+    }, [chapterLoadingCount, loadError, ready]);
+
+    // Fallback timer 200 ms quando revealOpeningRecall non è pilotato dal componente padre
+    useEffect(() => {
+      if (revealOpeningRecall !== undefined || ready || loadError || !openingRecall) {
+        setInternalRevealRecall(false);
+        return;
+      }
+      const timer = setTimeout(() => {
+        setInternalRevealRecall(true);
+      }, 200);
+      return () => clearTimeout(timer);
+    }, [loadError, openingRecall, ready, revealOpeningRecall]);
 
     // Apertura libro tramite Blob locale (F-141) oppure zip.js + HttpRangeReader (NF-22)
     useEffect(() => {
@@ -1202,6 +1257,27 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
             transition: swipeOffsetPx !== 0 ? 'none' : 'transform 140ms ease-out',
           }}
         />
+
+        {/* Scheletro foglio di apertura (0 ms) + Ancora di memoria passiva (oltre 200 ms) sopra l'iframe montato */}
+        {!ready && (
+          <div
+            className="absolute inset-0 z-10 flex items-center justify-center p-4 pointer-events-none"
+            style={{ backgroundColor: palette.bg }}
+          >
+            <ReaderOpeningSheet
+              theme={prefs.theme}
+              title={documentTitle}
+              openingLabel={openingLabel}
+              recall={openingRecall}
+              revealRecall={revealOpeningRecall ?? internalRevealRecall}
+            />
+          </div>
+        )}
+
+        {/* Pillola minimale su cambi capitolo lenti (> 180 ms) a libro già aperto */}
+        {ready && showChapterLoadingPill && (
+          <ReaderPageLoadingPill theme={prefs.theme} label={loadingChapterLabel} />
+        )}
 
         {/* Frecce laterali discrete su desktop in modalità Impaginato: almeno 28 px dai pannelli laterali e fuori dal testo */}
         {prefs.layout === 'paginated' && (

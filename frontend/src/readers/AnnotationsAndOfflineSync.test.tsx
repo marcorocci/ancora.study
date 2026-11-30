@@ -21,6 +21,8 @@ import {
 import { ThemeProvider } from '../theme/ThemeProvider';
 import {
   buildTextQuoteSelector,
+  extractMergedRangeClientRects,
+  mergeClientRectsByLine,
   resolveTextQuoteSelector,
 } from './anchors/textQuoteAnchor';
 import { computeRangeCfi, resolveRangeCfi } from './foliate/epubCfi';
@@ -413,5 +415,84 @@ describe('Fase 4 — Ancore stabili, Menu Selezione, Coda Offline, Dettaglio e R
 
     await user.click(screen.getByRole('tab', { name: 'Note 1' }));
     expect(await screen.findByText(/Equilibrio chimico da ripassare/)).toBeInTheDocument();
+  });
+
+  it('F_31_extractMergedRangeClientRectsDeduplicatesIntermediateSpansAndParagraphBlocksWithoutCrossingColumns', () => {
+    // 1. Verifica mergeClientRectsByLine: elimina duplicati (span + Text), fonde parole contigue sulla stessa riga,
+    // NON fonde colonne affiancate e tronca le micro-sovrapposizioni verticali tra righe consecutive.
+    const pdfMerged = mergeClientRectsByLine(
+      [
+        // Riga 1 colonna sinistra (due span contigui + duplicato su span intermedio)
+        { left: 20, top: 100, right: 110, bottom: 118, width: 90, height: 18 },
+        { left: 114, top: 100, right: 240, bottom: 118, width: 126, height: 18 },
+        { left: 114, top: 101, right: 240, bottom: 117, width: 126, height: 16 },
+        // Riga 1 colonna destra (separata da gutter di 80 px: non deve fondersi con colonna sinistra!)
+        { left: 320, top: 100, right: 500, bottom: 118, width: 180, height: 18 },
+        // Riga 2 colonna sinistra con micro-sovrapposizione verticale di 2 px su riga 1
+        { left: 20, top: 116, right: 230, bottom: 134, width: 210, height: 18 },
+        // Duplicato identico sulla riga 2 (faux-bold / Element+Text)
+        { left: 20, top: 116, right: 230, bottom: 134, width: 210, height: 18 },
+      ],
+      'pdf'
+    );
+
+    expect(pdfMerged).toHaveLength(3);
+    const col1Line1 = pdfMerged.find((r) => r.left === 20 && r.top < 110)!;
+    const col2Line1 = pdfMerged.find((r) => r.left === 320)!;
+    const col1Line2 = pdfMerged.find((r) => r.left === 20 && r.top >= 115)!;
+    expect(col1Line1.right).toBe(240);
+    expect(col2Line1.left).toBe(320);
+    expect(col2Line1.right).toBe(500);
+    // Nessuna sovrapposizione verticale tra riga 1 e riga 2 della stessa colonna
+    expect(col1Line1.bottom).toBeLessThanOrEqual(col1Line2.top);
+
+    // 2. Verifica TreeWalker (solo nodi Text): un Range che attraversa <p> e <em> intermedi NON chiama mai
+    // getClientRects sul Range multi-elemento (evitando il maxi-box blocco <p> e i duplicati <em>).
+    const host = document.createElement('div');
+    host.innerHTML =
+      '<p id="p1">Inizio <em>corsivo</em> fine</p><p id="p2">Paragrafo intermedio intero</p><p id="p3">Chiusura</p>';
+    document.body.appendChild(host);
+    try {
+      const p1 = host.querySelector('#p1')!;
+      const p3 = host.querySelector('#p3')!;
+      const range = document.createRange();
+      range.setStart(p1.firstChild!, 0);
+      range.setEnd(p3.firstChild!, 8);
+
+      const visitedContainers: number[] = [];
+      const proto = Range.prototype as unknown as {
+        getClientRects?: () => DOMRectList;
+      };
+      const prevGetClientRects = proto.getClientRects;
+      let yCursor = 10;
+      proto.getClientRects = function mockGetClientRects(this: Range) {
+        visitedContainers.push(this.startContainer.nodeType);
+        const y = yCursor;
+        yCursor += 22;
+        const rect = {
+          left: 10,
+          top: y,
+          right: 180,
+          bottom: y + 18,
+          width: 170,
+          height: 18,
+          x: 10,
+          y,
+          toJSON: () => ({}),
+        };
+        return [rect] as unknown as DOMRectList;
+      };
+      try {
+        const epubRects = extractMergedRangeClientRects(range, { mode: 'ebook' });
+        // Solo nodi Text visitati (5 Text node: "Inizio ", "corsivo", " fine", "Paragrafo intermedio intero", "Chiusura")
+        expect(visitedContainers.length).toBe(5);
+        expect(visitedContainers.every((t) => t === Node.TEXT_NODE)).toBe(true);
+        expect(epubRects).toHaveLength(5);
+      } finally {
+        proto.getClientRects = prevGetClientRects;
+      }
+    } finally {
+      host.remove();
+    }
   });
 });

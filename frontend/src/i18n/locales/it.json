@@ -370,7 +370,14 @@
     "marginMedium": "Medi",
     "marginWide": "Ampi",
     "annotationsAria": "Sottolineature e note",
-    "highlightsCount": "{count} sottolineature"
+    "highlightsCount": "{count} sottolineature",
+    "openingBook": "Apertura del documento…",
+    "loadingPagePill": "Caricamento pagina {page}…",
+    "loadingChapterPill": "Caricamento capitolo…",
+    "recallBadgeCard": "Dalle tue carte",
+    "recallBadgeNote": "Dalle tue note",
+    "recallBadgeHighlight": "Dal tuo quaderno",
+    "recallBadgeTip": "Consiglio rapido"
   },
   "annotations": {
     "menuAriaLabel": "Azioni sul testo selezionato",
