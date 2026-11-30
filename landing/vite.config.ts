@@ -20,6 +20,10 @@ function cleanStaticRoutesPlugin(): Plugin {
       '/studiare-pdf-universitari/': '/studiare-pdf-universitari.html',
       '/flashcard-fsrs-da-pdf': '/flashcard-fsrs-da-pdf.html',
       '/flashcard-fsrs-da-pdf/': '/flashcard-fsrs-da-pdf.html',
+      '/metodo-feynman-e-modalita-esame': '/metodo-feynman-e-modalita-esame.html',
+      '/metodo-feynman-e-modalita-esame/': '/metodo-feynman-e-modalita-esame.html',
+      '/ocr-pdf-scansionati-e-anki': '/ocr-pdf-scansionati-e-anki.html',
+      '/ocr-pdf-scansionati-e-anki/': '/ocr-pdf-scansionati-e-anki.html',
       '/en': '/en/index.html',
       '/en/': '/en/index.html',
       '/en/privacy': '/en/privacy.html',
@@ -31,6 +35,10 @@ function cleanStaticRoutesPlugin(): Plugin {
       '/en/study-pdf-textbooks/': '/en/study-pdf-textbooks.html',
       '/en/pdf-to-fsrs-flashcards': '/en/pdf-to-fsrs-flashcards.html',
       '/en/pdf-to-fsrs-flashcards/': '/en/pdf-to-fsrs-flashcards.html',
+      '/en/feynman-technique-exam-mode': '/en/feynman-technique-exam-mode.html',
+      '/en/feynman-technique-exam-mode/': '/en/feynman-technique-exam-mode.html',
+      '/en/ocr-scanned-pdf-anki-offline': '/en/ocr-scanned-pdf-anki-offline.html',
+      '/en/ocr-scanned-pdf-anki-offline/': '/en/ocr-scanned-pdf-anki-offline.html',
     };
     const mapped = map[pathname];
     if (!mapped) return url;
@@ -83,6 +91,10 @@ export default defineConfig({
         enGuidePdf: resolve(__dirname, 'en/study-pdf-textbooks.html'),
         guideFsrs: resolve(__dirname, 'flashcard-fsrs-da-pdf.html'),
         enGuideFsrs: resolve(__dirname, 'en/pdf-to-fsrs-flashcards.html'),
+        guideExamFeynman: resolve(__dirname, 'metodo-feynman-e-modalita-esame.html'),
+        enGuideExamFeynman: resolve(__dirname, 'en/feynman-technique-exam-mode.html'),
+        guideOcrAnkiOffline: resolve(__dirname, 'ocr-pdf-scansionati-e-anki.html'),
+        enGuideOcrAnkiOffline: resolve(__dirname, 'en/ocr-scanned-pdf-anki-offline.html'),
       },
     },
   },

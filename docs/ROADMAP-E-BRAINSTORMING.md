@@ -47,7 +47,7 @@ Prima o durante l'uso quotidiano in produzione ([MANUALE-VPS.md](MANUALE-VPS.md)
 - [ ] Verificare ricezione email reali da Mailgun UE (verifica indirizzo / reset password) e record DNS (`SPF`, `DKIM`, `DMARC`).
 - [ ] Promuovere il proprio account principale a `role = 'admin', plan = 'pro'` (`Cap. 6.4` del manuale).
 - [ ] Configurare quando desiderato i servizi opzionali: Google OAuth (`Cap. 3.4`), chiavi Web Push VAPID (`Cap. 4.2`) e backup giornalieri cifrati Restic (`Cap. 9`).
-- [ ] Inserire i dati completi del *Titolare del trattamento* in `landing/src/i18n/legalCopy.mjs` prima dell'apertura pubblica.
+- [x] Inseriti i dati del *Titolare del trattamento* (Marco Rocci, Italia, `info@ancora.study` / `privacy@ancora.study`) in `landing/src/i18n/legalCopy.mjs` *(P.IVA, sede legale ed eventuale PEC da aggiungere all'attivazione commerciale/Paddle live)*.
 
 ---
 

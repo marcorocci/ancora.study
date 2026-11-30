@@ -223,6 +223,61 @@ function wireInteractiveWorkspaceShowcase(): void {
         : (fsrsToggle.dataset.labelShow ?? '');
     });
   }
+
+  // Velo anti-sbirciata interattivo e salto citazione nel Tab 5 (Metodo Feynman)
+  const feynmanVeil = document.getElementById('demo-feynman-veil');
+  const feynmanBook = document.getElementById('demo-feynman-book');
+  const feynmanToggle = document.getElementById('demo-feynman-veil-toggle');
+  const feynmanCite = document.getElementById('demo-feynman-cite');
+  const feynmanHighlight = document.getElementById('demo-feynman-highlight');
+
+  const setFeynmanRevealed = (revealed: boolean, spotlight = false) => {
+    if (feynmanVeil) feynmanVeil.hidden = revealed;
+    if (feynmanBook) feynmanBook.hidden = !revealed;
+    if (feynmanToggle) {
+      feynmanToggle.setAttribute('aria-pressed', revealed ? 'true' : 'false');
+      feynmanToggle.textContent = revealed
+        ? (feynmanToggle.dataset.labelHide ?? '')
+        : (feynmanToggle.dataset.labelShow ?? '');
+    }
+    if (feynmanHighlight) {
+      feynmanHighlight.classList.toggle('border-ink', spotlight);
+      feynmanHighlight.classList.toggle('border-border', !spotlight);
+    }
+  };
+
+  feynmanToggle?.addEventListener('click', () => {
+    const willReveal = feynmanBook ? feynmanBook.hidden : false;
+    setFeynmanRevealed(willReveal, false);
+  });
+
+  feynmanCite?.addEventListener('click', () => {
+    setFeynmanRevealed(true, true);
+  });
+
+  // Termometro di padronanza FSRS interattivo sull'Indice nel Tab 6 (Modalità Esame)
+  const examButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-demo-exam-chapter]')
+  );
+  const examDetailTitle = document.getElementById('demo-exam-detail-title');
+  const examDetailBody = document.getElementById('demo-exam-detail-body');
+  const examDetailAction = document.getElementById('demo-exam-detail-action');
+
+  for (const btn of examButtons) {
+    btn.addEventListener('click', () => {
+      for (const other of examButtons) {
+        const isCurrent = other === btn;
+        other.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
+        other.classList.toggle('border-ink', isCurrent);
+        other.classList.toggle('bg-surface-muted', isCurrent);
+        other.classList.toggle('border-border', !isCurrent);
+        other.classList.toggle('bg-surface', !isCurrent);
+      }
+      if (examDetailTitle) examDetailTitle.textContent = btn.dataset.detailTitle ?? '';
+      if (examDetailBody) examDetailBody.textContent = btn.dataset.detailBody ?? '';
+      if (examDetailAction) examDetailAction.textContent = btn.dataset.detailAction ?? '';
+    });
+  }
 }
 
 function readConsent(): CookieConsentRecord | null {

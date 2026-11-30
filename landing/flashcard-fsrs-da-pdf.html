@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Creare flashcard FSRS da PDF e appunti esportabili in Obsidian — Ancora</title>
-  <meta name="description" content="Trasforma le sottolineature di PDF, EPUB e videolezioni in flashcard con algoritmo FSRS ancorate alla pagina, ripassa offline ed esporta tutto in Markdown per Obsidian." />
+  <title>Flashcard FSRS da PDF, Export Anki .apkg e Markdown per Obsidian — Ancora</title>
+  <meta name="description" content="Trasforma le sottolineature di PDF (anche OCR), EPUB e videolezioni in flashcard FSRS ancorate alla pagina. Ripassa offline, pianifica l’esame ed esporta in Anki .apkg e Obsidian." />
   <link rel="canonical" href="https://ancora.study/flashcard-fsrs-da-pdf" />
   <link rel="alternate" hreflang="it" href="https://ancora.study/flashcard-fsrs-da-pdf" />
   <link rel="alternate" hreflang="en" href="https://ancora.study/en/pdf-to-fsrs-flashcards" />
@@ -16,21 +16,21 @@
   <meta property="og:site_name" content="Ancora" />
   <meta property="og:locale" content="it_IT" />
   <meta property="og:locale:alternate" content="en_US" />
-  <meta property="og:title" content="Creare flashcard FSRS da PDF e appunti esportabili in Obsidian — Ancora" />
-  <meta property="og:description" content="Trasforma le sottolineature di PDF, EPUB e videolezioni in flashcard con algoritmo FSRS ancorate alla pagina, ripassa offline ed esporta tutto in Markdown per Obsidian." />
+  <meta property="og:title" content="Flashcard FSRS da PDF, Export Anki .apkg e Markdown per Obsidian — Ancora" />
+  <meta property="og:description" content="Trasforma le sottolineature di PDF (anche OCR), EPUB e videolezioni in flashcard FSRS ancorate alla pagina. Ripassa offline, pianifica l’esame ed esporta in Anki .apkg e Obsidian." />
   <meta property="og:url" content="https://ancora.study/flashcard-fsrs-da-pdf" />
   <meta property="og:image" content="https://ancora.study/og-cover.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Ancora — Workspace a 3 colonne per studiare PDF, EPUB e videolezioni con Tutor AI citato e flashcard FSRS" />
+  <meta property="og:image:alt" content="Ancora — Workspace a 3 colonne per studiare PDF con OCR, EPUB e videolezioni con Metodo Feynman, Modalità Esame e flashcard FSRS" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Creare flashcard FSRS da PDF e appunti esportabili in Obsidian — Ancora" />
-  <meta name="twitter:description" content="Trasforma le sottolineature di PDF, EPUB e videolezioni in flashcard con algoritmo FSRS ancorate alla pagina, ripassa offline ed esporta tutto in Markdown per Obsidian." />
+  <meta name="twitter:title" content="Flashcard FSRS da PDF, Export Anki .apkg e Markdown per Obsidian — Ancora" />
+  <meta name="twitter:description" content="Trasforma le sottolineature di PDF (anche OCR), EPUB e videolezioni in flashcard FSRS ancorate alla pagina. Ripassa offline, pianifica l’esame ed esporta in Anki .apkg e Obsidian." />
   <meta name="twitter:image" content="https://ancora.study/og-cover.png" />
-  <meta name="twitter:image:alt" content="Ancora — Workspace a 3 colonne per studiare PDF, EPUB e videolezioni con Tutor AI citato e flashcard FSRS" />
+  <meta name="twitter:image:alt" content="Ancora — Workspace a 3 colonne per studiare PDF con OCR, EPUB e videolezioni con Metodo Feynman, Modalità Esame e flashcard FSRS" />
   <script>(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
-  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Ancora","applicationCategory":"EducationalApplication","operatingSystem":"Web, iOS, Android, Windows, macOS, Linux","url":"https://ancora.study/","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"description":"Trasforma le sottolineature di PDF, EPUB e videolezioni in flashcard con algoritmo FSRS ancorate alla pagina, ripassa offline ed esporta tutto in Markdown per Obsidian."},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://ancora.study/"},{"@type":"ListItem","position":2,"name":"Flashcard FSRS da PDF","item":"https://ancora.study/flashcard-fsrs-da-pdf"}]},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Serve una chiave API AI per usare le flashcard FSRS su Ancora?","acceptedAnswer":{"@type":"Answer","text":"No. Puoi creare flashcard manualmente dalle tue sottolineature (o da zero) e ripassarle con l’algoritmo FSRS offline al 100% gratis senza alcuna chiave AI. La chiave BYOK è facoltativa e serve solo se vuoi far generare mazzi o mini-quiz dall’AI."}},{"@type":"Question","name":"Posso ripassare le flashcard sul telefono senza connessione Internet?","acceptedAnswer":{"@type":"Answer","text":"Sì. Ancora salva la coda di ripasso e le valutazioni FSRS in locale (IndexedDB) nella PWA e sincronizza automaticamente i progressi appena il telefono torna online."}},{"@type":"Question","name":"Posso esportare appunti e flashcard verso Obsidian o altri strumenti?","acceptedAnswer":{"@type":"Answer","text":"Sì. Puoi scaricare il Quaderno di ogni libro o Progetto in formato Markdown (.md) pulito pronto per Obsidian o Notion, e scaricare le tue flashcard in CSV tramite l’export dati completo."}}]}]</script>
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Ancora","applicationCategory":"EducationalApplication","operatingSystem":"Web, iOS, Android, Windows, macOS, Linux","url":"https://ancora.study/","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"description":"Trasforma le sottolineature di PDF (anche OCR), EPUB e videolezioni in flashcard FSRS ancorate alla pagina. Ripassa offline, pianifica l’esame ed esporta in Anki .apkg e Obsidian."},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://ancora.study/"},{"@type":"ListItem","position":2,"name":"Flashcard FSRS e Export Anki","item":"https://ancora.study/flashcard-fsrs-da-pdf"}]},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Serve una chiave API AI per creare flashcard FSRS ed esportarle in Anki?","acceptedAnswer":{"@type":"Answer","text":"No. La creazione manuale dalle sottolineature, il ripasso FSRS offline e l’esportazione nativa verso Anki (.apkg / .tsv) e Markdown sono gratuiti al 100% senza alcuna chiave AI."}},{"@type":"Question","name":"Posso importare in Anki Desktop o AnkiDroid i mazzi creati in Ancora?","acceptedAnswer":{"@type":"Answer","text":"Sì. Ancora genera pacchetti .apkg nativi (e file .tsv) completi di domanda, risposta, Cloze, tag e riferimento alla pagina del libro, pronti da aprire direttamente in Anki."}},{"@type":"Question","name":"Posso ripassare le flashcard sul telefono senza connessione Internet?","acceptedAnswer":{"@type":"Answer","text":"Sì. La coda di ripasso FSRS e le valutazioni vengono salvate in locale nella PWA (senza limiti oltre le 200 carte) e si sincronizzano automaticamente appena torni online."}}]}]</script>
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body class="bg-paper text-text flex flex-col min-h-screen">
@@ -38,7 +38,7 @@
   <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
     Salta al contenuto principale
   </a>
-  <header class="sticky top-0 z-30 border-b border-border bg-paper/95 backdrop-blur-md">
+  <header class="sticky top-0 z-30 border-b border-border bg-paper">
     <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-3">
       <a href="/" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-2.5 no-underline" aria-label="Ancora — Home">
         <svg width="28" height="28" viewBox="0 0 56 56" fill="none" aria-hidden="true">
@@ -53,7 +53,7 @@
 
       <nav aria-label="Navigazione principale" class="hidden desktop:flex items-center gap-1">
         <a href="/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Perché Ancora</a>
-        <a href="/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Progetti Multi-Fonte</a>
+        <a href="/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Demo Workspace</a>
         <a href="/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Come funziona</a>
         <a href="/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Prezzi</a>
         <a href="/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">FAQ</a>
@@ -115,7 +115,7 @@
     <div id="mobile-nav-drawer" hidden class="desktop:hidden border-t border-border bg-surface px-4 py-3">
       <div class="flex flex-col gap-1">
         <a href="/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Perché Ancora</a>
-        <a href="/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Progetti Multi-Fonte</a>
+        <a href="/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Demo Workspace</a>
         <a href="/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Come funziona</a>
         <a href="/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Prezzi</a>
         <a href="/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">FAQ</a>
@@ -130,20 +130,20 @@
       <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-xs sidebar:text-sm text-text-muted">
         <a href="/" class="min-h-touch px-2 -ml-2 inline-flex items-center rounded-lg font-semibold text-ink hover:bg-surface-muted no-underline">Home</a>
         <span aria-hidden="true">/</span>
-        <span aria-current="page" class="text-text font-medium">Flashcard FSRS da PDF</span>
+        <span aria-current="page" class="text-text font-medium">Flashcard FSRS e Export Anki</span>
       </nav>
 
       <div class="flex flex-col gap-4 max-w-4xl">
         <span class="self-start px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
-          Active Recall · FSRS &amp; Export Markdown
+          Active Recall · FSRS, Anki .apkg &amp; Obsidian
         </span>
 
         <h1 class="m-0 font-reading text-3xl sidebar:text-5xl font-semibold leading-[1.15] tracking-tight text-text">
-          Trasforma PDF e sottolineature in flashcard FSRS ancorate alla pagina
+          Trasforma PDF e sottolineature in flashcard FSRS — con export nativo Anki .apkg e Markdown
         </h1>
 
         <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted">
-          Creare mazzi di flashcard a mano copiando paragrafi da un PDF ad Anki richiede ore e stacca la carta dal suo contesto originale. Con Ancora trasformi una sottolineatura o un capitolo in carte FSRS in due tocchi, ripassi anche offline in treno e puoi sempre riaprire la pagina esatta del libro.
+          Creare mazzi di flashcard a mano copiando paragrafi da un PDF ad Anki richiede ore e stacca la carta dal suo contesto originale. Con Ancora trasformi una sottolineatura, un capitolo o le lacune del Metodo Feynman in carte FSRS in due tocchi, ripassi offline in treno ed esporti liberamente in Anki (.apkg / .tsv) e Markdown (.md).
         </p>
 
         <div class="flex flex-wrap items-center gap-3 pt-1">
@@ -165,7 +165,7 @@
       <div class="rounded-2xl border border-border bg-surface p-5 sidebar:p-6 shadow-card flex flex-col gap-3">
         <h2 class="m-0 text-xs font-semibold uppercase tracking-wider text-ink">In sintesi</h2>
         <ul class="m-0 pl-0 list-none grid grid-cols-1 desktop:grid-cols-3 gap-4">
-          <li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Algoritmo scientifico FSRS (Free Spaced Repetition Scheduler): meno ripassi ridondanti, maggiore ritenzione prima dell’esame.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Ogni flashcard D/R o Cloze conserva il collegamento vivo [Libro · p. X ↗] o [Lezione · mm:ss ↗].</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Coda di ripasso offline in IndexedDB + esportazione aperta in CSV e Markdown (.md) compatibile con Obsidian e Notion.</span></li>
+          <li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Algoritmo scientifico FSRS integrato + Modalità Esame che proietta la probabilità di ricordo sull’Indice fino alla data d’appello.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Ogni flashcard D/R o Cloze conserva il collegamento vivo [Libro · p. X ↗] o [Lezione · mm:ss ↗] per verificare subito la fonte.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Ripasso FSRS offline senza limiti di coda + esportazione nativa verso Anki (.apkg e .tsv) e Markdown (.md) per Obsidian e Notion.</span></li>
         </ul>
       </div>
     </section>
@@ -174,8 +174,8 @@
     <section class="border-t border-divider bg-surface py-14 sidebar:py-20">
       <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
         <div class="max-w-3xl flex flex-col gap-2">
-          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text leading-tight">Workflow classico (PDF + Anki manuale) vs Ancora</h2>
-          <p class="m-0 text-sm sidebar:text-base text-text-muted leading-relaxed">Stesso principio scientifico della ripetizione spaziata FSRS, ma senza attrito tra lettura, sintesi e memorizzazione.</p>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text leading-tight">Workflow manuale (PDF + Anki separato) vs Ancora</h2>
+          <p class="m-0 text-sm sidebar:text-base text-text-muted leading-relaxed">Stesso algoritmo FSRS di nuova generazione, zero attrito tra lettura e memorizzazione e piena compatibilità con Anki quando ti serve.</p>
         </div>
 
         
@@ -183,25 +183,25 @@
     <table class="w-full table-fixed border-collapse text-xs sidebar:text-sm break-words">
       <thead>
         <tr class="border-b border-divider bg-surface-muted text-[11px] sidebar:text-xs uppercase text-text-muted">
-          <th class="p-2.5 sidebar:p-3 text-left font-semibold">Fase del ripasso</th><th class="p-2.5 sidebar:p-3 text-left font-semibold">Ancora (integrato)</th><th class="p-2.5 sidebar:p-3 text-left font-semibold">Lettore PDF + Anki separato</th>
+          <th class="p-2.5 sidebar:p-3 text-left font-semibold">Fase del ripasso</th><th class="p-2.5 sidebar:p-3 text-left font-semibold">Ancora (integrato + export Anki)</th><th class="p-2.5 sidebar:p-3 text-left font-semibold">Lettore PDF + Anki separato</th>
         </tr>
       </thead>
       <tbody>
         
           <tr class="border-b border-divider last:border-b-0">
-            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Creare una carta da un passaggio del libro</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Selezioni il testo → 2 tocchi (o generazione Studio AI guidata dal capitolo scelto)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Copia manuale, cambio finestra, incolla, formattazione e inserimento pagina a mano</td>
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Creare carte da un libro o dispensa OCR</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Selezioni il testo → 2 tocchi, oppure generazione Studio AI da capitolo, sottolineature o lacune del Metodo Feynman</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Copia manuale, cambio finestra, incolla, formattazione e inserimento pagina a mano</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
-            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Tornare al contesto se hai un dubbio</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Un clic su «Apri nel libro · p. X ↗» riapre la pagina esatta con il passaggio evidenziato</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Devi cercare manualmente quale file PDF e quale pagina contenevano quel concetto</td>
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Tornare al contesto se hai un dubbio</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Un clic su «Apri nel libro · p. X ↗» riapre la pagina esatta con il passaggio evidenziato (anche offline se scaricato)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Devi cercare manualmente quale file PDF e quale pagina contenevano quel concetto</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
-            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Algoritmo di programmazione</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">FSRS nativo (Ripeti / Difficile / Bene / Facile) con ritenzione target configurabile</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">FSRS eccellente in Anki, ma disconnesso dalla tua libreria di testi e video</td>
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Algoritmo FSRS e data d’esame</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">FSRS nativo (Ripeti / Difficile / Bene / Facile) + termometro di padronanza sull’Indice e ripasso anticipato «verso l’esame»</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">FSRS eccellente in Anki, ma disconnesso dall’Indice dei capitoli e dai progressi di lettura del manuale</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
-            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Ripasso in mobilità offline</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">PWA con coda IndexedDB offline: ripassi in treno o metro e si sincronizza al ritorno della rete</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Ottimo offline, ma senza accesso integrato al manuale e alle slide del progetto</td>
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Compatibilità con Anki Desktop / AnkiDroid</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Esportazione nativa in pacchetto .apkg (e .tsv) per singolo libro, #tag, Progetto o intera libreria</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Formato nativo di Anki, ma senza import diretto dalle evidenziazioni multi-sorgente</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
-            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Integrazione con Obsidian / Notion</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Export Markdown (.md) pulito con citazioni per libro o Progetto + export CSV/ZIP completo</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Richiede plugin esterni di terze parti per estrarre PDF e collegarli alle note</td>
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Integrazione con Obsidian / Notion</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Export Markdown (.md) pulito ordinato per capitolo con citazioni di pagina + archivio GDPR ZIP completo</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Richiede plugin esterni di terze parti per estrarre PDF e collegarli alle note</td>
           </tr>
       </tbody>
     </table>
@@ -214,24 +214,24 @@
       <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
         
         <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
-          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Perché l’algoritmo FSRS batte la rilettura passiva</h2>
-          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Rileggere dieci volte le stesse pagine sottolineate crea illusione di competenza: riconosci le frasi ma non sai esporle all’esame. FSRS calcola in modo adattivo stabilità e difficoltà di ogni singolo concetto, riproponendoti la carta esattamente poco prima che la curva dell’oblio la faccia svanire.</p>
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Perché FSRS + Metodo Feynman battono la rilettura passiva</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Rileggere dieci volte le stesse pagine sottolineate crea illusione di competenza: riconosci le frasi ma non sai esporle all’esame. In Ancora puoi prima verificare cosa ricordi davvero col Metodo Feynman Inverso (generando flashcard solo sui concetti mancanti) e poi lasciare che FSRS programmi ogni carta poco prima che la curva dell’oblio la faccia svanire.</p>
           <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
-            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Supporta sia flashcard Domanda/Risposta sia carte a completamento Cloze (`{{concetto}}`).</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Puoi ripassare per singolo libro, per intero Progetto d’esame oppure nella coda globale giornaliera.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Promemoria discreti opzionali (Web Push o email) senza streak ansiogene né gamification invasiva.</span></li>
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Supporta sia flashcard Domanda/Risposta sia carte a completamento Cloze (`{{concetto}}`).</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Puoi ripassare per singolo libro, per intero Progetto d’esame, nella coda globale oppure in modalità «verso l’esame».</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Promemoria discreti opzionali (Web Push o email) senza streak ansiogene né gamification invasiva.</span></li>
           </ul>
         </article>
         <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
-          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Creazione manuale immediata o generazione AI controllata</h2>
-          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Non sei obbligato a usare l’AI per creare flashcard: puoi crearle a mano mentre evidenzi in due tocchi, completamente gratis. Se colleghi una chiave BYOK, puoi anche chiedere allo Studio AI di proporre un mazzo sul capitolo o sulle tue sole sottolineature, verificando sempre fonte e citazione pagina prima di studiarle.</p>
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Creazione manuale immediata o generazione AI ancorata alla pagina</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Non sei obbligato a usare l’AI per creare flashcard: puoi crearle a mano mentre evidenzi in due tocchi, completamente gratis. Se usi la tua chiave BYOK o i crediti del Piano Pro, Studio AI e Metodo Feynman propongono mazzi ancorati alle pagine reali scelte da te.</p>
           <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
-            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Ogni carta mantiene l’ancora alla fonte originale: niente definizioni slegate dal libro.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Funziona anche sulle trascrizioni di videolezioni YouTube o MP4/MP3, con salto al minuto esatto.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Le carte create vengono subito programmate nello scheduler FSRS senza passaggi intermedi.</span></li>
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Ogni carta mantiene l’ancora alla fonte originale: niente definizioni generiche slegate dal tuo manuale.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Funziona su PDF nativi, PDF scansionati con OCR, EPUB, DOCX e trascrizioni di videolezioni.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Le carte create entrano subito nello scheduler FSRS e funzionano offline anche su mazzi grandi.</span></li>
           </ul>
         </article>
         <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
-          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Zero lock-in: porta i tuoi appunti su Obsidian, Notion o in stampa</h2>
-          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">I tuoi appunti appartengono a te. Ancora nasce per affiancarsi bene anche al tuo archivio personale su Obsidian o Notion: con un pulsante scarichi il Quaderno del libro o del Progetto in Markdown ordinato con citazioni di pagina, oppure l’intero archivio ZIP con note e flashcard CSV.</p>
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Zero lock-in: porta i mazzi su Anki (.apkg) e gli appunti su Obsidian (.md)</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">I tuoi appunti e le tue carte restano sempre tuoi. Se usi già Anki Desktop, AnkiDroid o AnkiMobile, in Ancora puoi esportare un pacchetto .apkg pronto da importare con tag, fonte e citazione della pagina, oppure scaricare il Quaderno in Markdown pulito per Obsidian e Notion.</p>
           <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
-            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Markdown pulito e leggibile, senza markup proprietario da ripulire.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Export sempre incluso anche nel piano Free, senza blocchi dopo periodi di prova.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Architettura europea conforme al GDPR con cancellazione account ed export self-service.</span></li>
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Esportazione Anki (.apkg e .tsv) filtrabile per libro, #tag, Progetto d’esame o libreria completa.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Markdown (.md) pulito e leggibile, senza markup proprietario da ripulire.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Export sempre incluso anche nel piano Free e garantito anche in caso di ritorno da Pro a Free.</span></li>
           </ul>
         </article>
       </div>
@@ -242,18 +242,27 @@
       <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
         <div class="flex flex-col gap-1.5">
           <span class="text-xs font-semibold uppercase tracking-wider text-ink">Domande frequenti</span>
-          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text">Flashcard FSRS da PDF</h2>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text">Flashcard FSRS e Export Anki</h2>
         </div>
 
         <div class="flex flex-col gap-3">
           
           <details class="rounded-xl border border-border bg-paper overflow-hidden">
             <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
-              <span>Serve una chiave API AI per usare le flashcard FSRS su Ancora?</span>
+              <span>Serve una chiave API AI per creare flashcard FSRS ed esportarle in Anki?</span>
               <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
             </summary>
             <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
-              No. Puoi creare flashcard manualmente dalle tue sottolineature (o da zero) e ripassarle con l’algoritmo FSRS offline al 100% gratis senza alcuna chiave AI. La chiave BYOK è facoltativa e serve solo se vuoi far generare mazzi o mini-quiz dall’AI.
+              No. La creazione manuale dalle sottolineature, il ripasso FSRS offline e l’esportazione nativa verso Anki (.apkg / .tsv) e Markdown sono gratuiti al 100% senza alcuna chiave AI.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-paper overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Posso importare in Anki Desktop o AnkiDroid i mazzi creati in Ancora?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Sì. Ancora genera pacchetti .apkg nativi (e file .tsv) completi di domanda, risposta, Cloze, tag e riferimento alla pagina del libro, pronti da aprire direttamente in Anki.
             </div>
           </details>
           <details class="rounded-xl border border-border bg-paper overflow-hidden">
@@ -262,16 +271,7 @@
               <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
             </summary>
             <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
-              Sì. Ancora salva la coda di ripasso e le valutazioni FSRS in locale (IndexedDB) nella PWA e sincronizza automaticamente i progressi appena il telefono torna online.
-            </div>
-          </details>
-          <details class="rounded-xl border border-border bg-paper overflow-hidden">
-            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
-              <span>Posso esportare appunti e flashcard verso Obsidian o altri strumenti?</span>
-              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
-            </summary>
-            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
-              Sì. Puoi scaricare il Quaderno di ogni libro o Progetto in formato Markdown (.md) pulito pronto per Obsidian o Notion, e scaricare le tue flashcard in CSV tramite l’export dati completo.
+              Sì. La coda di ripasso FSRS e le valutazioni vengono salvate in locale nella PWA (senza limiti oltre le 200 carte) e si sincronizzano automaticamente appena torni online.
             </div>
           </details>
         </div>
@@ -287,23 +287,23 @@
             
             <article class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col justify-between gap-3">
               <div class="flex flex-col gap-2">
-                <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Confronto onesto</span>
-                <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Alternativa a NotebookLM per studiare PDF e libri</h3>
-                <p class="m-0 text-sm text-text-muted leading-relaxed">Confronto pratico: perché tenere il libro aperto al centro, sottolineare, ritagliare formule e ripassare con FSRS cambia il modo di preparare un esame.</p>
+                <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Studio attivo &amp; Appelli</span>
+                <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Metodo Feynman Inverso e Modalità Esame per preparare esami universitari</h3>
+                <p class="m-0 text-sm text-text-muted leading-relaxed">Oscura il libro, spiega a parole tue con riscontro a semaforo citato, poi pianifica l’appello con piano giornaliero e termometro FSRS sull’Indice.</p>
               </div>
               <a
-                href="/alternativa-notebooklm"
+                href="/metodo-feynman-e-modalita-esame"
                 class="min-h-touch self-start inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:underline no-underline"
               >Leggi la guida <span aria-hidden="true">→</span></a>
             </article>
             <article class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col justify-between gap-3">
               <div class="flex flex-col gap-2">
-                <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Guida PDF &amp; STEM</span>
-                <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Come studiare PDF universitari grandi, dispense e formule STEM</h3>
-                <p class="m-0 text-sm text-text-muted leading-relaxed">Apri manuali da 200 MB in meno di due secondi, sottolinea con precisione, ritaglia formule con ✂️ e tieni appunti e Tutor affiancati.</p>
+                <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">OCR, Offline &amp; Anki</span>
+                <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">OCR per PDF scansionati, lettura offline completa ed Export Anki .apkg</h3>
+                <p class="m-0 text-sm text-text-muted leading-relaxed">Trasforma dispense fotocopiate in testo selezionabile, scarica interi libri e lezioni offline sul dispositivo ed esporta i tuoi mazzi in Anki .apkg.</p>
               </div>
               <a
-                href="/studiare-pdf-universitari"
+                href="/ocr-pdf-scansionati-e-anki"
                 class="min-h-touch self-start inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:underline no-underline"
               >Leggi la guida <span aria-hidden="true">→</span></a>
             </article>
@@ -312,7 +312,7 @@
 
         <div class="rounded-2xl border border-border-strong bg-surface p-7 sidebar:p-10 text-center flex flex-col items-center gap-4 shadow-card">
           <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text max-w-2xl">Prova Ancora sui tuoi veri PDF e appunti.</h2>
-          <p class="m-0 text-sm sidebar:text-base text-text-muted max-w-xl">Piano Free incluso (2 GB documenti + 5 GB media), server nell’Unione Europea, esportazione Markdown sempre aperta.</p>
+          <p class="m-0 text-sm sidebar:text-base text-text-muted max-w-xl">Piano Free incluso (2 GB documenti + 5 GB media, OCR e offline), server nell’Unione Europea, esportazione Markdown e Anki .apkg sempre aperta.</p>
           <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
             <a
               href="https://app.ancora.study/register"
@@ -343,15 +343,17 @@
   </svg>
           <span class="font-reading text-2xl font-semibold text-ink">ancora</span>
         </a>
-        <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">Il libro al centro. Leggi, collega le fonti, ricorda nel tempo.</p>
-        <p class="m-0 text-xs text-text-muted">© 2026 Ancora (ancora.study). Server nell’Unione Europea.</p>
+        <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">Il libro al centro. Leggi, verifica, collega le fonti e ricorda fino all’esame.</p>
+        <p class="m-0 text-xs text-text-muted">© 2026 Ancora (ancora.study) · Marco Rocci · Server nell’Unione Europea.</p>
       </div>
 
       <div class="desktop:col-span-3 flex flex-col gap-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Guide e confronti</div>
         <a href="/alternativa-notebooklm" data-testid="footer-guide-notebooklm" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Alternativa a NotebookLM</a>
         <a href="/studiare-pdf-universitari" data-testid="footer-guide-pdf" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Studiare PDF universitari</a>
-        <a href="/flashcard-fsrs-da-pdf" data-testid="footer-guide-fsrs" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Flashcard FSRS da PDF</a>
+        <a href="/flashcard-fsrs-da-pdf" data-testid="footer-guide-fsrs" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Flashcard FSRS e Export Anki</a>
+        <a href="/metodo-feynman-e-modalita-esame" data-testid="footer-guide-examFeynman" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Metodo Feynman &amp; Modalità Esame</a>
+        <a href="/ocr-pdf-scansionati-e-anki" data-testid="footer-guide-ocrAnkiOffline" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">OCR PDF, Offline &amp; Export Anki</a>
       </div>
 
       <div class="desktop:col-span-3 flex flex-col gap-1">
@@ -369,6 +371,7 @@
 
       <div class="desktop:col-span-3 flex flex-col gap-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Contatti</div>
+        <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">info@ancora.study</a>
         <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
         <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
         <a href="/en/pdf-to-fsrs-flashcards" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Switch to English (EN)</a>

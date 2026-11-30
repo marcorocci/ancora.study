@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OCR PDF Scansionati per Studiare, Lettura Offline e Export Anki .apkg — Ancora</title>
+  <meta name="description" content="Rendi selezionabili e sottolineabili PDF scansionati con OCR multilingua in UE, scarica libri e videolezioni offline sul dispositivo ed esporta flashcard native in Anki .apkg e .tsv." />
+  <link rel="canonical" href="https://ancora.study/ocr-pdf-scansionati-e-anki" />
+  <link rel="alternate" hreflang="it" href="https://ancora.study/ocr-pdf-scansionati-e-anki" />
+  <link rel="alternate" hreflang="en" href="https://ancora.study/en/ocr-scanned-pdf-anki-offline" />
+  <link rel="alternate" hreflang="x-default" href="https://ancora.study/ocr-pdf-scansionati-e-anki" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Ancora" />
+  <meta property="og:locale" content="it_IT" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta property="og:title" content="OCR PDF Scansionati per Studiare, Lettura Offline e Export Anki .apkg — Ancora" />
+  <meta property="og:description" content="Rendi selezionabili e sottolineabili PDF scansionati con OCR multilingua in UE, scarica libri e videolezioni offline sul dispositivo ed esporta flashcard native in Anki .apkg e .tsv." />
+  <meta property="og:url" content="https://ancora.study/ocr-pdf-scansionati-e-anki" />
+  <meta property="og:image" content="https://ancora.study/og-cover.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Ancora — Workspace a 3 colonne per studiare PDF con OCR, EPUB e videolezioni con Metodo Feynman, Modalità Esame e flashcard FSRS" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OCR PDF Scansionati per Studiare, Lettura Offline e Export Anki .apkg — Ancora" />
+  <meta name="twitter:description" content="Rendi selezionabili e sottolineabili PDF scansionati con OCR multilingua in UE, scarica libri e videolezioni offline sul dispositivo ed esporta flashcard native in Anki .apkg e .tsv." />
+  <meta name="twitter:image" content="https://ancora.study/og-cover.png" />
+  <meta name="twitter:image:alt" content="Ancora — Workspace a 3 colonne per studiare PDF con OCR, EPUB e videolezioni con Metodo Feynman, Modalità Esame e flashcard FSRS" />
+  <script>(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Ancora","applicationCategory":"EducationalApplication","operatingSystem":"Web, iOS, Android, Windows, macOS, Linux","url":"https://ancora.study/","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"description":"Rendi selezionabili e sottolineabili PDF scansionati con OCR multilingua in UE, scarica libri e videolezioni offline sul dispositivo ed esporta flashcard native in Anki .apkg e .tsv."},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://ancora.study/"},{"@type":"ListItem","position":2,"name":"OCR PDF, Offline & Export Anki","item":"https://ancora.study/ocr-pdf-scansionati-e-anki"}]},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Quali lingue supporta l’OCR dei PDF scansionati su Ancora?","acceptedAnswer":{"@type":"Answer","text":"L’OCR integrato (basato su ocrmypdf e Tesseract) supporta italiano, inglese, francese, tedesco e spagnolo, inclusa la modalità combinata italiano + inglese molto comune nei corsi universitari."}},{"@type":"Question","name":"Posso scaricare offline anche i video YouTube aggiunti a un Progetto?","acceptedAnswer":{"@type":"Answer","text":"Per rispettare i termini di YouTube non scarichiamo mai file da YouTube: il download offline completo sul dispositivo vale per tutti i PDF, EPUB, documenti convertiti e file audio/video caricati da te nella tua libreria, oltre a tutte le note e alla coda FSRS."}},{"@type":"Question","name":"L’export in Anki .apkg mantiene le carte Cloze e i riferimenti alla pagina?","acceptedAnswer":{"@type":"Answer","text":"Sì. I pacchetti .apkg e i file .tsv esportati da Ancora conservano carte Domanda/Risposta, sintassi Cloze, tag e indicazione della fonte/pagina così da funzionare subito in Anki Desktop e AnkiDroid."}}]}]</script>
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  
+  <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
+    Salta al contenuto principale
+  </a>
+  <header class="sticky top-0 z-30 border-b border-border bg-paper">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-3">
+      <a href="/" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-2.5 no-underline" aria-label="Ancora — Home">
+        <svg width="28" height="28" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+        <span class="font-reading text-2xl font-semibold text-ink tracking-tight">ancora</span>
+      </a>
+
+      <nav aria-label="Navigazione principale" class="hidden desktop:flex items-center gap-1">
+        <a href="/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Perché Ancora</a>
+        <a href="/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Demo Workspace</a>
+        <a href="/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Come funziona</a>
+        <a href="/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Prezzi</a>
+        <a href="/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">FAQ</a>
+      </nav>
+
+      <div class="flex items-center gap-1.5">
+        <a
+          href="/en/ocr-scanned-pdf-anki-offline"
+          data-testid="locale-switch"
+          title="Switch to English"
+          aria-label="EN — Switch to English"
+          class="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >EN</a>
+
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          aria-label="Cambia tema chiaro o scuro"
+          title="Cambia tema chiaro o scuro"
+          class="min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text hover:bg-surface-muted cursor-pointer transition-colors"
+        >
+          <svg class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+        </button>
+
+        <a
+          href="https://app.ancora.study/login"
+          data-app-path="/login"
+          data-testid="nav-signin-cta"
+          class="hidden sidebar:inline-flex min-h-touch px-3.5 items-center justify-center rounded-lg border border-border-strong bg-surface text-sm font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >Accedi</a>
+
+        <a
+          href="https://app.ancora.study/register"
+          data-app-path="/register"
+          data-testid="nav-register-cta"
+          class="min-h-touch px-4 inline-flex items-center justify-center rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline transition-colors"
+        >Inizia gratis</a>
+
+        <button
+          type="button"
+          data-testid="mobile-menu-toggle"
+          aria-expanded="false"
+          aria-controls="mobile-nav-drawer"
+          aria-label="Apri o chiudi il menu di navigazione"
+          class="desktop:hidden min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text cursor-pointer"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-nav-drawer" hidden class="desktop:hidden border-t border-border bg-surface px-4 py-3">
+      <div class="flex flex-col gap-1">
+        <a href="/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Perché Ancora</a>
+        <a href="/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Demo Workspace</a>
+        <a href="/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Come funziona</a>
+        <a href="/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Prezzi</a>
+        <a href="/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">FAQ</a>
+        <a href="https://app.ancora.study/login" data-app-path="/login" class="sidebar:hidden min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">Accedi →</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="flex-grow">
+    <!-- BREADCRUMB & HERO VERTICALE -->
+    <section class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-8 pb-12 sidebar:pt-12 sidebar:pb-16 flex flex-col gap-6">
+      <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-xs sidebar:text-sm text-text-muted">
+        <a href="/" class="min-h-touch px-2 -ml-2 inline-flex items-center rounded-lg font-semibold text-ink hover:bg-surface-muted no-underline">Home</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" class="text-text font-medium">OCR PDF, Offline &amp; Export Anki</span>
+      </nav>
+
+      <div class="flex flex-col gap-4 max-w-4xl">
+        <span class="self-start px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
+          Guida tecnica · OCR scansioni, Offline &amp; Anki .apkg
+        </span>
+
+        <h1 class="m-0 font-reading text-3xl sidebar:text-5xl font-semibold leading-[1.15] tracking-tight text-text">
+          Dispense PDF scansionate, studio completamente offline ed export nativo verso Anki
+        </h1>
+
+        <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted">
+          Chi studia all’università o prepara un concorso conosce tre ostacoli concreti: vecchie dispense in PDF scansionato impossibili da sottolineare, viaggi in treno o aule senza rete e la paura di restare intrappolati dentro una singola app. Ancora li risolve tutti e tre in modo nativo, già dal Piano Free.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <a
+            href="https://app.ancora.study/register"
+            data-app-path="/register"
+            data-testid="guide-register-cta"
+            class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline shadow-raised transition-colors inline-flex items-center gap-2"
+          >Crea account gratuito <span aria-hidden="true">→</span></a>
+
+          <a
+            href="/#workspace-demo"
+            class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-sm sidebar:text-base font-semibold text-text no-underline transition-colors inline-flex items-center gap-2"
+          >Prova la demo del workspace</a>
+        </div>
+      </div>
+
+      <!-- BOX IN SINTESI -->
+      <div class="rounded-2xl border border-border bg-surface p-5 sidebar:p-6 shadow-card flex flex-col gap-3">
+        <h2 class="m-0 text-xs font-semibold uppercase tracking-wider text-ink">In sintesi</h2>
+        <ul class="m-0 pl-0 list-none grid grid-cols-1 desktop:grid-cols-3 gap-4">
+          <li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>OCR integrato (`ocrmypdf` + Tesseract) in 5 lingue per rendere selezionabili, sottolineabili e ricercabili PDF scansionati e fotocopie.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>«Scarica sul dispositivo» salva localmente interi PDF, EPUB e lezioni audio/video (OPFS/IndexedDB) con avvio a freddo senza rete e sync automatico.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Esportazione aperta in Anki (.apkg e .tsv) per libro, #tag, Progetto o intera libreria, insieme a Markdown (.md) e archivio GDPR ZIP.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- TABELLA COMPARATIVA TRASPARENTE -->
+    <section class="border-t border-divider bg-surface py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
+        <div class="max-w-3xl flex flex-col gap-2">
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text leading-tight">Catena di tool separati vs Ancora integrato</h2>
+          <p class="m-0 text-sm sidebar:text-base text-text-muted leading-relaxed">Un solo ambiente europeo senza siti OCR pubblicitari, senza limiti di sync offline e senza lock-in sui mazzi di flashcard.</p>
+        </div>
+
+        
+  <div class="border border-border rounded-xl overflow-hidden">
+    <table class="w-full table-fixed border-collapse text-xs sidebar:text-sm break-words">
+      <thead>
+        <tr class="border-b border-divider bg-surface-muted text-[11px] sidebar:text-xs uppercase text-text-muted">
+          <th class="p-2.5 sidebar:p-3 text-left font-semibold">Esigenza pratica</th><th class="p-2.5 sidebar:p-3 text-left font-semibold">Ancora (tutto incluso nel Free)</th><th class="p-2.5 sidebar:p-3 text-left font-semibold">Tool separati (OCR web + lettore + Anki)</th>
+        </tr>
+      </thead>
+      <tbody>
+        
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Rendere selezionabile una dispensa PDF scansionata</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Rilevamento automatico della scansione e OCR in coda protetta sul server UE (ita, eng, fra, deu, spa) con rigenerazione ricerca full-text</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Caricare dispense su siti OCR esterni con limiti di megabyte, attese o scarsa trasparenza sui file</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Studiare libri e video in treno o in aereo</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Download esplicito per documento (blocchi da 2 MB in OPFS/IndexedDB): apri l’app a freddo offline, leggi, sottolinei e ripassi FSRS</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Web app inutilizzabili offline oppure copie locali che non sincronizzano note e posizione al ritorno in rete</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Usare le flashcard create anche su Anki</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Export nativo .apkg e .tsv filtrato per libro, #tag, Progetto o libreria completa, con citazione pagina e Cloze intatti</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Copia manuale carta per carta o script artigianali fragili da mantenere</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Gestione spazio sul telefono o iPad</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Sezione dedicata in Profilo per vedere lo spazio offline occupato e rimuovere singoli libri in un tocco</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Cache opaca del browser difficile da controllare o svuotata senza preavviso</td>
+          </tr>
+      </tbody>
+    </table>
+  </div>
+      </div>
+    </section>
+
+    <!-- SEZIONI DI APPROFONDIMENTO -->
+    <section class="border-t border-divider bg-paper py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
+        
+        <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">OCR integrato per dispense, articoli storici e fotocopie universitarie</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Quando carichi un PDF composto da sole immagini senza livello testuale, Ancora se ne accorge automaticamente e ti propone di eseguire l’OCR nella lingua del documento (italiano, inglese, francese, tedesco o spagnolo). L’elaborazione gira in background nel worker europeo senza bloccare la tua sessione e rigenera subito l’indice di ricerca e i blocchi per Studio AI.</p>
+          <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Una volta completato l’OCR puoi selezionare il testo, evidenziare in 4 colori, cercare parole chiave e creare flashcard.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>I file restano rigorosamente privati sui nostri server UE e non passano mai da siti OCR gratuiti di terze parti.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Compatibile con i Progetti multi-sorgente: una dispensa scansionata dialoga alla pari col manuale nativo e le slide.</span></li>
+          </ul>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">«Scarica sul dispositivo»: lettura e ascolto offline veri, anche a freddo</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Offline non significa solo vedere qualche flashcard in cache. Con «Scarica sul dispositivo» salvi sul tuo PC, tablet o smartphone interi PDF, EPUB e lezioni audio/video caricati (salvati a blocchi da 2 MB in OPFS/IndexedDB per non saturare la RAM su iPhone e telefoni). Puoi aprire la PWA da zero senza connessione, leggere, sottolineare e ripassare con FSRS.</p>
+          <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Controllo integrità automatico (ETag/versione) così se un PDF viene aggiornato con l’OCR il client se ne accorge.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Tutte le sottolineature, le posizioni di lettura e le valutazioni FSRS fatte offline si riallineano appena torni in rete.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Dal Profilo vedi esattamente quanto spazio occupa ogni file offline e puoi liberarlo in un attimo.</span></li>
+          </ul>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Export nativo Anki (.apkg e .tsv) + Markdown: zero prigionia dei dati</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Puoi studiare le tue carte direttamente nello scheduler FSRS di Ancora oppure portarle in qualsiasi momento su Anki Desktop, AnkiDroid o AnkiMobile. Ancora genera veri pacchetti .apkg (oltre a .tsv e Markdown .md) preservando carte D/R, Cloze, tag del libro e citazione alla pagina originale.</p>
+          <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Scegli l’ambito esatto dell’export: singolo libro, specifico #tag, intero Progetto d’esame o tutta la libreria.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Funziona gratuitamente già nel Piano Free e resta sempre sbloccato anche dopo un eventuale downgrade da Pro.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Perfetto insieme a Obsidian/Notion grazie all’export parallelo del Quaderno in Markdown pulito.</span></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <!-- FAQ VERTICALE -->
+    <section class="border-t border-divider bg-surface py-14 sidebar:py-20">
+      <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Domande frequenti</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text">OCR PDF, Offline &amp; Export Anki</h2>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          
+          <details class="rounded-xl border border-border bg-paper overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Quali lingue supporta l’OCR dei PDF scansionati su Ancora?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              L’OCR integrato (basato su ocrmypdf e Tesseract) supporta italiano, inglese, francese, tedesco e spagnolo, inclusa la modalità combinata italiano + inglese molto comune nei corsi universitari.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-paper overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Posso scaricare offline anche i video YouTube aggiunti a un Progetto?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Per rispettare i termini di YouTube non scarichiamo mai file da YouTube: il download offline completo sul dispositivo vale per tutti i PDF, EPUB, documenti convertiti e file audio/video caricati da te nella tua libreria, oltre a tutte le note e alla coda FSRS.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-paper overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>L’export in Anki .apkg mantiene le carte Cloze e i riferimenti alla pagina?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Sì. I pacchetti .apkg e i file .tsv esportati da Ancora conservano carte Domanda/Risposta, sintassi Cloze, tag e indicazione della fonte/pagina così da funzionare subito in Anki Desktop e AnkiDroid.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- GUIDE CORRELATE + CTA FINALE -->
+    <section class="border-t border-divider bg-paper py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="flex flex-col gap-5">
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text">Altre guide utili</h2>
+          <div class="grid grid-cols-1 sidebar:grid-cols-2 gap-5">
+            
+            <article class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col justify-between gap-3">
+              <div class="flex flex-col gap-2">
+                <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Guida PDF &amp; STEM</span>
+                <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Come studiare PDF universitari grandi, dispense OCR e formule STEM</h3>
+                <p class="m-0 text-sm text-text-muted leading-relaxed">Apri manuali da 200 MB in meno di due secondi, applica l’OCR alle fotocopie scansionate, ritaglia formule con ✂️ e leggi anche offline.</p>
+              </div>
+              <a
+                href="/studiare-pdf-universitari"
+                class="min-h-touch self-start inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:underline no-underline"
+              >Leggi la guida <span aria-hidden="true">→</span></a>
+            </article>
+            <article class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col justify-between gap-3">
+              <div class="flex flex-col gap-2">
+                <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Memoria, Anki &amp; Obsidian</span>
+                <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Da PDF evidenziati a flashcard FSRS, export Anki .apkg e Obsidian</h3>
+                <p class="m-0 text-sm text-text-muted leading-relaxed">Trasforma passaggi del libro, slide e lacune Feynman in carte FSRS ancorate alla pagina, ripassabili offline ed esportabili in Anki .apkg e Markdown.</p>
+              </div>
+              <a
+                href="/flashcard-fsrs-da-pdf"
+                class="min-h-touch self-start inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:underline no-underline"
+              >Leggi la guida <span aria-hidden="true">→</span></a>
+            </article>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-border-strong bg-surface p-7 sidebar:p-10 text-center flex flex-col items-center gap-4 shadow-card">
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text max-w-2xl">Prova Ancora sui tuoi veri PDF e appunti.</h2>
+          <p class="m-0 text-sm sidebar:text-base text-text-muted max-w-xl">Piano Free incluso (2 GB documenti + 5 GB media, OCR e offline), server nell’Unione Europea, esportazione Markdown e Anki .apkg sempre aperta.</p>
+          <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <a
+              href="https://app.ancora.study/register"
+              data-app-path="/register"
+              class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline inline-flex items-center"
+            >Inizia gratis su Ancora →</a>
+            <a
+              href="/"
+              class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text no-underline inline-flex items-center"
+            >← Torna alla home di Ancora</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  
+  <footer class="border-t border-border bg-surface-muted">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-12 grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-12 gap-8">
+      <div class="desktop:col-span-3 flex flex-col gap-3">
+        <a href="/" class="min-h-touch self-start inline-flex items-center gap-2.5 no-underline">
+          <svg width="26" height="26" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+          <span class="font-reading text-2xl font-semibold text-ink">ancora</span>
+        </a>
+        <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">Il libro al centro. Leggi, verifica, collega le fonti e ricorda fino all’esame.</p>
+        <p class="m-0 text-xs text-text-muted">© 2026 Ancora (ancora.study) · Marco Rocci · Server nell’Unione Europea.</p>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Guide e confronti</div>
+        <a href="/alternativa-notebooklm" data-testid="footer-guide-notebooklm" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Alternativa a NotebookLM</a>
+        <a href="/studiare-pdf-universitari" data-testid="footer-guide-pdf" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Studiare PDF universitari</a>
+        <a href="/flashcard-fsrs-da-pdf" data-testid="footer-guide-fsrs" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Flashcard FSRS e Export Anki</a>
+        <a href="/metodo-feynman-e-modalita-esame" data-testid="footer-guide-examFeynman" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Metodo Feynman &amp; Modalità Esame</a>
+        <a href="/ocr-pdf-scansionati-e-anki" data-testid="footer-guide-ocrAnkiOffline" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">OCR PDF, Offline &amp; Export Anki</a>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Privacy &amp; Note legali (Italia / UE)</div>
+        <a href="/privacy.html" data-testid="footer-privacy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Informativa Privacy (GDPR)</a>
+        <a href="/cookie-policy.html" data-testid="footer-cookie-policy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Cookie Policy</a>
+        <a href="/terms.html" data-testid="footer-terms-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Termini d’uso</a>
+        <button
+          type="button"
+          data-open-cookie-prefs="true"
+          data-testid="footer-cookie-preferences"
+          class="min-h-touch self-start inline-flex items-center bg-transparent border-0 p-0 text-sm font-semibold text-ink hover:underline cursor-pointer"
+        >Preferenze cookie</button>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Contatti</div>
+        <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">info@ancora.study</a>
+        <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
+        <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
+        <a href="/en/ocr-scanned-pdf-anki-offline" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Switch to English (EN)</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Banner Cookie & Privacy conforme alle Linee Guida del Garante Privacy italiano (10 giugno 2021):
+       - Pari evidenza grafica tra «Rifiuta» e «Accetta tutti»
+       - Pulsante ✕ in alto a destra che mantiene le impostazioni di default (= solo tecnici necessari)
+       - Pannello granulare «Personalizza» e blocco preventivo di qualsiasi script statistico -->
+  <aside
+    id="cookie-banner"
+    data-testid="cookie-banner"
+    aria-label="Informativa sui cookie e preferenze privacy"
+    hidden
+    class="fixed bottom-0 inset-x-0 z-50 p-3 sidebar:p-4 pointer-events-none"
+  >
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-4 sidebar:p-6 pointer-events-auto flex flex-col gap-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex flex-col gap-1.5">
+          <h2 class="m-0 font-reading text-lg font-semibold text-text">Informativa sull’uso dei cookie e scelte di privacy</h2>
+          <p class="m-0 text-xs sidebar:text-sm leading-relaxed text-text-muted">
+            Sul sito pubblico <strong>ancora.study</strong> utilizziamo strumenti tecnici strettamente necessari per memorizzare la tua scelta e il tema grafico, e — <strong>solo previo tuo consenso</strong> — statistiche aggregate anonime ospitate in UE (Umami, senza cookie pubblicitari né profilazione). Chiudendo questo banner con la <strong>✕</strong> o scegliendo <strong>«Rifiuta»</strong> continuerai la navigazione esclusivamente con gli strumenti tecnici necessari. Per tutti i dettagli consulta l’<a href="/privacy.html" data-inline-link="true" class="underline font-semibold text-ink">Informativa Privacy</a> e la <a href="/cookie-policy.html" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          id="cookie-close-x"
+          data-testid="cookie-close-x"
+          aria-label="Chiudi e continua solo con i cookie tecnici strettamente necessari"
+          title="Chiudi e continua solo con i cookie tecnici strettamente necessari"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-surface-muted text-text hover:bg-paper cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+
+      <!-- Pannello granulare espandibile «Personalizza» -->
+      <div id="cookie-customize-panel" data-testid="cookie-customize-panel" hidden class="rounded-xl border border-border bg-paper p-4 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 pb-3 border-b border-divider">
+          <div class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Strumenti tecnici strettamente necessari</span>
+            <span class="text-xs text-text-muted leading-relaxed">Indispensabili per ricordare questa preferenza sui cookie, la lingua/tema scelti e, sull’applicazione app.ancora.study, mantenere l’accesso sicuro (sessione e protezione CSRF). Non richiedono consenso ai sensi dell’art. 122 D.Lgs. 196/2003.</span>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-surface-muted border border-border text-xs font-semibold text-text shrink-0">
+            Sempre attivi
+          </span>
+        </div>
+
+        <label for="cookie-analytics-checkbox" class="flex items-start justify-between gap-3 cursor-pointer">
+          <span class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Misurazione statistica aggregata (Umami self-hosted in UE)</span>
+            <span class="text-xs text-text-muted leading-relaxed">Ci aiuta a capire in forma aggregata quali sezioni della pagina vengono lette, senza cookie di terze parti e senza mai tracciarti su altri siti.</span>
+          </span>
+          <span class="min-h-touch min-w-touch inline-flex items-center justify-center shrink-0">
+            <input
+              id="cookie-analytics-checkbox"
+              data-testid="cookie-analytics-checkbox"
+              type="checkbox"
+              class="w-5 h-5 accent-[#1F3A5F] cursor-pointer"
+            />
+          </span>
+        </label>
+      </div>
+
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti -->
+      <div class="flex flex-wrap items-center justify-end gap-2.5">
+        <button
+          type="button"
+          id="cookie-customize-btn"
+          data-testid="cookie-customize-btn"
+          aria-expanded="false"
+          aria-controls="cookie-customize-panel"
+          class="min-h-touch px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors mr-auto"
+        >Personalizza</button>
+
+        <button
+          type="button"
+          id="cookie-save-prefs-btn"
+          data-testid="cookie-save-prefs-btn"
+          hidden
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+        >Salva le mie scelte</button>
+
+        <button
+          type="button"
+          id="cookie-reject-btn"
+          data-testid="cookie-reject-btn"
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+        >Rifiuta</button>
+
+        <button
+          type="button"
+          id="cookie-accept-btn"
+          data-testid="cookie-accept-btn"
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors"
+        >Accetta tutti</button>
+      </div>
+    </div>
+  </aside>
+
+  <div
+    id="cookie-toast"
+    data-testid="cookie-toast"
+    role="status"
+    aria-live="polite"
+    hidden
+    data-saved-msg="Preferenze privacy salvate correttamente."
+    class="fixed bottom-4 right-4 z-40 px-4 py-2.5 rounded-xl bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold shadow-raised"
+  >Preferenze privacy salvate correttamente.</div>
+</body>
+</html>

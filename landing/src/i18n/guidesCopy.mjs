@@ -10,7 +10,7 @@ export const GUIDES_COPY = {
     ctaSecondary: 'Prova la demo del workspace',
     finalCtaTitle: 'Prova Ancora sui tuoi veri PDF e appunti.',
     finalCtaSubtitle:
-      'Piano Free incluso (2 GB documenti + 5 GB media), server nell’Unione Europea, esportazione Markdown sempre aperta.',
+      'Piano Free incluso (2 GB documenti + 5 GB media, OCR e offline), server nell’Unione Europea, esportazione Markdown e Anki .apkg sempre aperta.',
     finalCtaButton: 'Inizia gratis su Ancora',
     pages: {
       notebooklm: {
@@ -21,57 +21,57 @@ export const GUIDES_COPY = {
         cardTag: 'Confronto onesto',
         cardTitle: 'Alternativa a NotebookLM per studiare PDF e libri',
         cardDesc:
-          'Confronto pratico: perché tenere il libro aperto al centro, sottolineare, ritagliare formule e ripassare con FSRS cambia il modo di preparare un esame.',
-        metaTitle: 'Alternativa a NotebookLM per PDF e studio universitario — Ancora',
+          'Confronto pratico: perché tenere il libro aperto al centro, usare OCR, Metodo Feynman, Modalità Esame e FSRS offline cambia il modo di preparare un esame.',
+        metaTitle: 'Alternativa a NotebookLM per PDF, OCR, Metodo Feynman e FSRS — Ancora',
         metaDescription:
-          'Cerchi un’alternativa a NotebookLM in UE per studiare PDF grandi, dispense e videolezioni? Con Ancora leggi il libro al centro, sottolinei, ritagli formule ✂️ e ripassi con FSRS.',
+          'Cerchi un’alternativa europea a NotebookLM per studiare PDF grandi (anche scansionati con OCR), dispense e videolezioni? Con Ancora leggi al centro anche offline, usi Feynman, Modalità Esame e FSRS.',
         eyebrow: 'Confronto · Ancora vs NotebookLM',
         h1: 'Un’alternativa a NotebookLM pensata per studiare davvero i tuoi libri',
-        lead: 'NotebookLM è ottimo per generare riassunti rapidi o podcast audio da documenti caricati in una chat. Ma quando devi preparare un esame universitario o una ricerca su manuali da 800 pagine, hai bisogno di leggere il testo originale, sottolineare, prendere appunti tuoi e fissare i concetti nella memoria nel tempo.',
+        lead: 'NotebookLM è ottimo per generare riassunti rapidi o podcast audio da documenti caricati in una chat. Ma quando devi preparare un esame universitario o una ricerca su manuali da 800 pagine, hai bisogno di leggere il testo originale (anche scansionato o offline), sottolineare, metterti alla prova col Metodo Feynman e fissare i concetti nella memoria fino al giorno dell’appello.',
         summaryPoints: [
-          'Il libro o la dispensa resta aperto al centro in un Workspace a 3 colonne, non nascosto in una barra laterale.',
-          'Progetti Multi-Sorgente con citazioni cliccabili [Fonte · p. X ↗] che aprono il PDF alla pagina esatta e il video al secondo preciso.',
-          'Flashcard FSRS offline, ritaglio matematico ✂️, server nell’Unione Europea (GDPR), chiave AI BYOK ed export Markdown libero.',
+          'Il libro o la dispensa (fino a 200 MB, anche scansionata con OCR) resta aperto al centro in un Workspace a 3 colonne, scaricabile offline sul dispositivo.',
+          'Progetti Multi-Sorgente con citazioni cliccabili [Fonte · p. X ↗], Metodo Feynman Inverso con velo anti-sbirciata e Modalità Esame con termometro sull’Indice.',
+          'Flashcard FSRS offline, ritaglio matematico ✂️, server UE (GDPR), AI con chiave BYOK o crediti Pro inclusi, ed export libero Markdown (.md) e Anki (.apkg).',
         ],
         comparison: {
           title: 'Ancora vs NotebookLM: confronto diretto e trasparente',
           subtitle:
-            'Due approcci diversi allo studio con l’intelligenza artificiale: chat documentale vs postazione completa di lettura e richiamo attivo.',
+            'Due approcci diversi allo studio con l’intelligenza artificiale: chat documentale vs postazione completa di lettura, studio attivo e preparazione d’esame.',
           columns: ['Aspetto dello studio', 'Ancora (ancora.study)', 'NotebookLM'],
           rows: [
             [
-              'Lettura del PDF / EPUB originale',
-              'Lettore integrato ad alte prestazioni fino a 200 MB per file (pagina singola o scorrimento continuo, zoom, indice)',
-              'Anteprima testo estratto in pannello laterale; non è un vero lettore per studiare manuali completi',
+              'Lettura di PDF / EPUB originali e scansioni',
+              'Lettore integrato fino a 200 MB per file, OCR multilingua per PDF scansionati e download offline completo sul dispositivo',
+              'Anteprima testo estratto in pannello laterale; richiede rete e non è un lettore pensato per manuali completi',
             ],
             [
-              'Sottolineature e note persistenti',
-              'Evidenziatore a 4 colori, note a margine e Quaderno condiviso esportabile in Markdown (.md)',
-              'Note generate o salvate nella chat, senza evidenziatore diretto sulle pagine del PDF/EPUB',
+              'Sottolineature e Quaderno condiviso',
+              'Evidenziatore a 4 colori sulle pagine, note a margine e Quaderno esportabile in Markdown (.md)',
+              'Note generate o salvate nella chat, senza evidenziatore persistente sulle pagine del PDF/EPUB',
+            ],
+            [
+              'Studio attivo & preparazione d’esame',
+              'Metodo Feynman Inverso (velo anti-sbirciata + semaforo citato), Modalità Esame con piano giornaliero e termometro FSRS sull’Indice',
+              'Guide di studio, quiz e chat testuali, ma nessuno scheduler FSRS né piano deterministico verso la data d’appello',
             ],
             [
               'Formule STEM, grafici e dimostrazioni',
               'Mirino di ritaglio visivo ✂️ direttamente sul PDF con spiegazione passo-passo in LaTeX/KaTeX',
-              'Basato principalmente sul testo estratto; meno preciso su equazioni complesse e schemi grafici',
+              'Basato principalmente sul testo estratto; meno preciso su equazioni dense e schemi grafici',
             ],
             [
-              'Memoria a lungo termine (Active Recall)',
-              'Flashcard D/R e Cloze ancorate alla pagina con algoritmo scientifico FSRS funzionante anche offline',
-              'Guide di studio e domande testuali, ma nessuno scheduler FSRS integrato per il ripasso quotidiano',
-            ],
-            [
-              'Controllo su cosa legge l’AI e sui costi',
-              'Scegli pagina, capitolo, intervallo o sorgenti spuntate [✓]; vedi parole e costo stimato prima di inviare (BYOK)',
+              'Controllo AI, BYOK e Piano Pro',
+              'Scegli pagina, capitolo, intervallo o sorgenti spuntate [✓]; usi la tua chiave BYOK oppure crediti AI inclusi nel Pro / Pass Sessione',
               'Gestione automatica del contesto Google; nessun controllo granulare sul modello o sulla chiave API',
             ],
             [
               'Privacy UE e portabilità dei dati',
-              'Server nell’Unione Europea, zero profilazione, export completo Markdown (.md), CSV flashcard e ZIP GDPR',
-              'Ecosistema cloud Google; esportazione strutturata limitata rispetto a un archivio Markdown/CSV aperto',
+              'Server nell’Unione Europea, zero profilazione, export completo Markdown (.md), Anki (.apkg / .tsv) e archivio ZIP GDPR',
+              'Ecosistema cloud Google; esportazione strutturata limitata rispetto a Markdown e pacchetti Anki nativi',
             ],
             [
               'Audio Overview / Podcast automatici',
-              'Focus su lettura attiva, video/audio lezioni reali con trascrizione cliccabile e FSRS',
+              'Focus su studio attivo, lezioni audio/video reali con trascrizione cliccabile e richiamo FSRS',
               'Punto di forza nativo: genera podcast conversazionali audio molto rapidi sulle fonti',
             ],
           ],
@@ -79,47 +79,47 @@ export const GUIDES_COPY = {
         sections: [
           {
             title: 'Quando scegliere NotebookLM e quando scegliere Ancora',
-            body: 'NotebookLM brilla se devi farti un’idea veloce di dieci articoli mentre guidi ascoltando un riassunto audio. Ancora nasce invece per lo studio profondo: quando devi aprire un manuale da 1.000 pagine insieme alle slide del docente e alle registrazioni delle lezioni, evidenziare i passaggi critici, chiarire una dimostrazione oscura e ricordare tutto il giorno dell’esame.',
+            body: 'NotebookLM brilla se devi farti un’idea veloce di dieci articoli ascoltando un podcast riassuntivo. Ancora nasce invece per lo studio profondo: quando devi aprire un manuale da 1.000 pagine insieme a dispense scansionate, slide e lezioni video, verificare se sai davvero spiegare il capitolo senza sbirciare e arrivare pronto il giorno dell’esame.',
             bullets: [
-              'Non sostituisce la lettura: affianca il Tutor AI e lo Studio AI esattamente accanto alla pagina che stai studiando.',
-              'Zero scatole nere: ogni risposta e ogni mappa cita [Manuale · p. 142 ↗] o [Lezione 04 · 31:20 ↗] e salta lì con un clic.',
-              'Funziona al 100% gratis anche senza collegare alcuna chiave AI: lettori PDF/EPUB, evidenziazioni, Progetti e FSRS sono sempre inclusi.',
+              'Non sostituisce la lettura: affianca Tutor AI, Metodo Feynman e Studio AI accanto alla pagina che stai leggendo.',
+              'Zero scatole nere: ogni risposta, mappa e valutazione cita [Manuale · p. 142 ↗] o [Lezione 04 · 31:20 ↗] e salta lì con un clic.',
+              'Funziona al 100% gratis anche senza chiave AI: lettori PDF/EPUB, OCR, download offline, Progetti, FSRS ed export Anki/Markdown sono sempre inclusi.',
             ],
           },
           {
-            title: 'Progetti Multi-Sorgente: manuale, slide e video sullo stesso tavolo',
-            body: 'Come nei notebook multi-fonte, in Ancora raccogli tutto il materiale di un esame in un unico Progetto. La differenza è che passi da una fonte all’altra nella colonna sinistra senza mai chiudere il Tutor o il Quaderno a destra, e decidi tu con una spunta [✓] quali fonti includere in ogni singola domanda.',
+            title: 'Progetti Multi-Sorgente + Modalità Esame: il tavolo completo dell’appello',
+            body: 'Come nei notebook multi-fonte, in Ancora raccogli tutto il materiale di un esame in un unico Progetto. In più cambi libro a sinistra senza mai chiudere il Tutor o il Quaderno a destra, decidi con una spunta [✓] cosa legge l’AI e — con la Modalità Esame — hai un piano giornaliero deterministico e un termometro di padronanza FSRS direttamente sull’Indice dei capitoli.',
             bullets: [
-              'Supporta PDF pesanti (fino a 200 MB), EPUB, DOCX, audio/video locali e link YouTube con trascrizione sincronizzata.',
-              'Puoi interrogare il solo capitolo corrente oppure confrontare cosa dice il libro rispetto alle slide del professore.',
-              'Ogni nota, ritaglio matematico e sintesi finisce nel Quaderno del progetto, pronto da esportare in Markdown per Obsidian o Notion.',
+              'Supporta PDF pesanti (fino a 200 MB), PDF scansionati con OCR, EPUB, DOCX, audio/video locali e link YouTube con trascrizione sincronizzata.',
+              'Scarichi sul dispositivo i testi e le lezioni del Progetto per continuare a studiare in treno o in biblioteca senza Wi-Fi.',
+              'Ogni nota, ritaglio matematico e verifica Feynman finisce nel Quaderno, esportabile in Markdown per Obsidian o Notion.',
             ],
           },
           {
-            title: 'Privacy europea e modello BYOK trasparente',
-            body: 'Molti studenti, ricercatori e professionisti cercano un’alternativa europea a NotebookLM perché lavorano su tesi inedite, documenti aziendali o appunti personali che non vogliono legare a ecosistemi pubblicitari. Ancora gira su server nell’Unione Europea e supporta chiavi API personali cifrate AES-256-GCM (OpenRouter, OpenAI, Anthropic) così paghi solo il consumo effettivo dei token senza abbonamenti AI gonfiati.',
+            title: 'Privacy europea, BYOK trasparente o Piano Pro chiavi-in-mano',
+            body: 'Studenti, ricercatori e professionisti scelgono un’alternativa europea a NotebookLM perché lavorano su tesi inedite, appunti universitari o documenti riservati. Ancora gira su server nell’Unione Europea: puoi collegare la tua chiave API personale cifrata AES-256-GCM (BYOK) oppure scegliere il Piano Pro / Pass Sessione d’Esame con AI già inclusa e zero addestramento sui tuoi file.',
             bullets: [
               'Database, file S3 e backup cifrati ospitati nell’Unione Europea nel rispetto del GDPR.',
-              'Puoi scegliere liberamente il modello che preferisci (es. Gemini Flash, GPT-4o mini, Claude) e cambiare chiave o revocarla in un clic.',
-              'Nessun lock-in: in qualsiasi momento scarichi l’intero archivio di note Markdown e flashcard CSV.',
+              'Con BYOK scegli liberamente il modello (Gemini Flash, GPT-4o mini, Claude); con Pro o Pass Sessione (19 € / 90 gg) hai crediti AI e 3 ore di trascrizione pronti subito.',
+              'Nessun lock-in: in qualsiasi momento scarichi Markdown (.md), mazzi Anki (.apkg / .tsv) e archivio completo GDPR ZIP.',
             ],
           },
         ],
         faq: [
           {
             q: 'Ancora è gratuita come alternativa a NotebookLM?',
-            a: 'Sì. Il piano Free include 2 GB per documenti (fino a 200 MB per singolo file), 5 GB per audio e video, Progetti multi-sorgente illimitati, sottolineature, note, ripasso FSRS offline ed export Markdown. Per le funzioni AI colleghi gratuitamente la tua chiave BYOK (OpenRouter, OpenAI o Anthropic) pagando al provider pochi millesimi di euro a capitolo.',
+            a: 'Sì. Il piano Free include 2 GB per documenti (fino a 200 MB/file), 5 GB per audio e video, OCR per PDF scansionati, download offline dei contenuti, Progetti multi-sorgente, FSRS ed export Markdown/Anki (.apkg). Per le funzioni AI puoi collegare gratis la tua chiave BYOK oppure attivare il Piano Pro o il Pass Sessione d’Esame.',
           },
           {
-            q: 'Posso importare in Ancora sia PDF sia link YouTube nello stesso progetto?',
-            a: 'Sì. Dentro un Progetto di studio puoi unire PDF universitari, EPUB, DOCX, file audio/video e lezioni YouTube con trascrizione cliccabile, e fare domande al Tutor con citazioni incrociate tra tutte le fonti selezionate.',
+            q: 'Posso importare in Ancora sia PDF scansionati sia link YouTube nello stesso progetto?',
+            a: 'Sì. Dentro un Progetto di studio puoi unire PDF nativi, dispense scansionate rese selezionabili con l’OCR integrato, EPUB, DOCX, file audio/video e lezioni YouTube con trascrizione cliccabile, e fare domande al Tutor con citazioni incrociate.',
           },
           {
-            q: 'Posso usare Ancora su iPad, Android e PC senza perdere la pagina?',
-            a: 'Sì. Ancora è una Web App progressiva (PWA) installabile su Windows, macOS, Linux, iPadOS, iOS e Android: posizione di lettura, sottolineature, note e carte FSRS restano sincronizzate su tutti i dispositivi.',
+            q: 'Posso usare Ancora su iPad, Android e PC anche senza connessione Internet?',
+            a: 'Sì. Ancora è una PWA installabile su Windows, macOS, Linux, iPadOS, iOS e Android: puoi scaricare sul dispositivo interi libri e lezioni audio/video oltre alla coda FSRS, studiare offline e sincronizzare automaticamente appena torni online.',
           },
         ],
-        relatedKeys: ['pdf', 'fsrs'],
+        relatedKeys: ['examFeynman', 'pdf'],
       },
 
       pdf: {
@@ -128,56 +128,61 @@ export const GUIDES_COPY = {
         altPath: '/en/study-pdf-textbooks',
         breadcrumbLabel: 'Studiare PDF universitari',
         cardTag: 'Guida PDF & STEM',
-        cardTitle: 'Come studiare PDF universitari grandi, dispense e formule STEM',
+        cardTitle: 'Come studiare PDF universitari grandi, dispense OCR e formule STEM',
         cardDesc:
-          'Apri manuali da 200 MB in meno di due secondi, sottolinea con precisione, ritaglia formule con ✂️ e tieni appunti e Tutor affiancati.',
-        metaTitle: 'App per studiare PDF universitari, sottolineare e capire formule — Ancora',
+          'Apri manuali da 200 MB in meno di due secondi, applica l’OCR alle fotocopie scansionate, ritaglia formule con ✂️ e leggi anche offline.',
+        metaTitle: 'App per studiare PDF universitari, OCR scansioni e formule STEM — Ancora',
         metaDescription:
-          'Apri PDF universitari fino a 200 MB in 2 secondi, sottolinea in 4 colori, ritaglia equazioni e grafici col Tutor AI ✂️ e costruisci il tuo Quaderno esportabile in Markdown.',
-        eyebrow: 'Guida pratica · PDF pesanti, dispense & STEM',
-        h1: 'L’app progettata per studiare PDF universitari pesanti, slide e formule STEM',
-        lead: 'I normali lettori PDF ti fanno leggere passivamente ma non ti aiutano a capire né a ricordare; i chatbot AI non ti permettono di leggere un manuale da 1.200 pagine né di sottolineare i passaggi chiave. Ancora unisce entrambe le cose in un solo tavolo di lavoro pulito.',
+          'Apri PDF universitari fino a 200 MB in 2 secondi, trasforma PDF scansionati con OCR, sottolinea in 4 colori, ritaglia equazioni col Tutor AI ✂️ e studia anche offline.',
+        eyebrow: 'Guida pratica · PDF pesanti, OCR & STEM',
+        h1: 'L’app progettata per studiare PDF universitari pesanti, dispense scansionate e formule STEM',
+        lead: 'I normali lettori PDF ti fanno leggere passivamente e si bloccano sulle fotocopie scansionate; i chatbot AI non ti permettono di leggere un manuale da 1.200 pagine né di sottolineare i passaggi chiave. Ancora unisce lettura veloce, OCR integrato, ritaglio matematico e studio offline in un unico tavolo di lavoro.',
         summaryPoints: [
-          'Streaming HTTP Range e virtualizzazione: apri tomi PDF fino a 200 MB in meno di due secondi anche su smartphone o tablet.',
-          'Selezione testo precisa, 4 colori pastello per evidenziare, note a margine e traduzione istantanea di termini tecnici.',
-          'Mirino di ritaglio visivo ✂️ per equazioni, dimostrazioni, circuiti e grafici con spiegazione matematica passo-passo.',
+          'Streaming HTTP Range e virtualizzazione: apri tomi PDF fino a 200 MB in meno di due secondi e li scarichi sul dispositivo per leggere anche offline.',
+          'OCR multilingua integrato (`ocrmypdf` + Tesseract): rende selezionabili, sottolineabili e ricercabili anche dispense e libri scannerizzati.',
+          'Mirino di ritaglio visivo ✂️ per equazioni, dimostrazioni, circuiti e grafici con spiegazione matematica passo-passo in KaTeX.',
         ],
         comparison: {
           title: 'Lettore PDF tradizionale vs Chat AI vs Ancora',
           subtitle:
-            'Perché tenere aperte 4 finestre diverse (PDF, traduttore, ChatGPT, file Word/Notion) spezza la concentrazione.',
-          columns: ['Attività su PDF', 'Ancora', 'Lettore PDF standard + Chat AI separata'],
+            'Perché tenere aperte 5 finestre diverse (PDF, sito OCR online, traduttore, ChatGPT, file Word/Notion) spezza la concentrazione.',
+          columns: ['Attività su PDF', 'Ancora', 'Lettore PDF standard + tool separati'],
           rows: [
             [
-              'Apertura manuali 100–200 MB',
-              'Streaming a blocchi (Range) + vista pagina singola o scorrimento continuo, posizione sincronizzata',
-              'Spesso download integrale lento o file bloccati su un solo dispositivo',
+              'Apertura manuali 100–200 MB e uso offline',
+              'Streaming a blocchi (Range) online + «Scarica sul dispositivo» per leggere e sottolineare senza rete su PC, tablet e telefono',
+              'Download lento o file bloccati su un solo computer senza sincronizzazione tra dispositivi',
+            ],
+            [
+              'Dispense e libri PDF scansionati',
+              'Rilevamento automatico e OCR integrato (5 lingue) sul server UE: testo selezionabile, indice e ricerca full-text',
+              'Devi caricare i file su siti OCR di terze parti pieni di limiti, watermark o dubbi sulla privacy',
             ],
             [
               'Spiegare equazioni e grafici complessi',
               'Ritaglio visivo ✂️ diretto sulla pagina PDF → spiegazione passo-passo in LaTeX/KaTeX salvabile nel Quaderno',
-              'Copia-incolla di formule rotte in testo illeggibile o screenshot manuali salvati sul desktop',
+              'Copia-incolla di formule rotte in testo illeggibile o screenshot manuali sparsi sul desktop',
             ],
             [
               'Affiancare manuale e slide del docente',
-              'Colonna Sorgenti nel Progetto: cambi documento in un clic mantenendo aperto Tutor e Quaderno',
-              'Decine di schede e finestre sovrapposte senza collegamento fra le note',
+              'Colonna Sorgenti nel Progetto + termometro di padronanza FSRS direttamente sull’Indice dei capitoli',
+              'Decine di schede sovrapposte senza collegamento fra capitoli, note e ripasso',
             ],
             [
-              'Dalle sottolineature agli appunti finali',
-              'Quaderno ordinato automaticamente per pagina/capitolo + export Markdown (.md) in un clic',
-              'Trascrizione manuale lenta oppure evidenziazioni intrappolate dentro il singolo PDF',
+              'Dalle sottolineature agli appunti e flashcard',
+              'Quaderno ordinato per pagina/capitolo + export Markdown (.md) e Anki (.apkg / .tsv) in un clic',
+              'Trascrizione manuale lenta oppure evidenziazioni intrappolate dentro il singolo file PDF',
             ],
           ],
         },
         sections: [
           {
-            title: 'Lettura fluida di manuali universitari da 1.000+ pagine',
-            body: 'Un buon strumento di studio deve innanzitutto farti leggere bene. Il lettore PDF di Ancora carica le pagine on-demand via HTTP Range, supporta sia la vista a pagina singola (perfetta con frecce o tastiera) sia lo scorrimento continuo, zoom calibrato con pan e modalità Focus senza distrazioni.',
+            title: 'Lettura fluida di manuali da 1.000+ pagine — anche scansionati o offline',
+            body: 'Un buon strumento di studio deve innanzitutto farti leggere bene. Il lettore PDF di Ancora carica le pagine on-demand via HTTP Range, riconosce le dispense scansionate proponendoti l’OCR integrato e ti permette di salvare il libro in locale con «Scarica sul dispositivo» per studiare in treno o in biblioteca senza connessione.',
             bullets: [
-              'Indice navigabile (TOC) sempre a portata di mano nella colonna sinistra per saltare tra i capitoli.',
-              'Ricerca full-text istantanea dentro il singolo libro o trasversalmente su tutte le fonti del Progetto.',
-              'Interfaccia pensata anche per mobile e tablet con pinch-to-zoom, doppio tocco e zero doppio scroll.',
+              'Indice navigabile (TOC) sempre a portata di mano nella colonna sinistra — arricchito dal termometro FSRS nella Modalità Esame.',
+              'Ricerca full-text istantanea dentro il singolo libro (anche dopo OCR) o trasversalmente su tutte le fonti del Progetto.',
+              'Interfaccia calibrata per PC, iPad e smartphone con pinch-to-zoom, doppio tocco e zero doppio scroll.',
             ],
           },
           {
@@ -186,133 +191,326 @@ export const GUIDES_COPY = {
             bullets: [
               'Ricevi spiegazioni chiare dei passaggi algebrici rese in notazione matematica leggibile (KaTeX).',
               'Salvi la miniatura del ritaglio + spiegazione nel Quaderno con collegamento diretto alla pagina esatta [p. X ↗].',
-              'Controlli sempre quante parole invii all’AI (pagina corrente, capitolo o intervallo personalizzato) con stima trasparente.',
+              'Controlli sempre quante parole invii all’AI (pagina corrente, capitolo o intervallo personalizzato) con BYOK o crediti Pro.',
             ],
           },
           {
-            title: 'Sottolineature, Quaderno e ripasso nello stesso flusso',
-            body: 'Evidenziare un PDF serve a poco se poi non rivedi mai quei passaggi. In Ancora ogni evidenziazione colorata appare subito nel Quaderno, può diventare una nota commentata oppure una flashcard FSRS in due tocchi, mantenendo sempre il link vivo al punto esatto del libro.',
+            title: 'Sottolineature, Metodo Feynman, Quaderno e ripasso nello stesso flusso',
+            body: 'Evidenziare un PDF serve a poco se poi non verifichi di aver capito davvero. In Ancora ogni evidenziazione colorata entra nel Quaderno, può diventare una flashcard FSRS in due tocchi, e a fine capitolo puoi attivare il Metodo Feynman Inverso per oscurare la pagina e testare la tua spiegazione a parole tue.',
             bullets: [
               '4 colori editoriali calibrati per tema chiaro e tema scuro (contrasto WCAG AA).',
               'Traduzione rapida di parole o paragrafi in inglese o altre lingue direttamente dalla barra di selezione.',
-              'Esportazione pulita in Markdown (.md) per stampare gli appunti o portarli in Obsidian e Notion.',
+              'Esportazione pulita in Markdown (.md) per Obsidian/Notion e mazzi nativi Anki (.apkg / .tsv).',
             ],
           },
         ],
         faq: [
           {
             q: 'Quanto può essere grande un singolo file PDF caricato su Ancora?',
-            a: 'Ogni singolo file PDF, EPUB o DOCX può arrivare fino a 200 MB già nel piano Free (con 2 GB di spazio totale per documenti, più 5 GB separati per video e audio lezioni).',
+            a: 'Ogni singolo file PDF, EPUB o DOCX può arrivare fino a 200 MB già nel piano Free (2 GB totali per documenti, espandibili a 30 GB nel Pro, più 5 GB / 50 GB separati per video e audio).',
           },
           {
-            q: 'Funziona bene anche su smartphone e tablet?',
-            a: 'Sì. Su mobile e tablet Ancora si installa come app PWA, offre zoom fluido a due dita e doppio tocco, barra strumenti compatta e sincronizzazione automatica della pagina corrente col PC.',
+            q: 'Funziona anche sui PDF scansionati o sulle fotocopie dei libri?',
+            a: 'Sì. Ancora rileva automaticamente i PDF privi di testo selezionabile e ti permette di lanciare l’OCR integrato in italiano, inglese, francese, tedesco o spagnolo direttamente in background.',
           },
           {
-            q: 'Posso esportare le sottolineature e le note prese sul PDF?',
-            a: 'Sempre. Con un clic esporti il Quaderno del singolo libro o dell’intero Progetto in un file Markdown (.md) pulito ordinato per pagina/capitolo, oltre all’archivio completo ZIP.',
+            q: 'Posso leggere i miei PDF universitari offline su tablet o smartphone?',
+            a: 'Sì. Premi «Scarica sul dispositivo» su qualsiasi PDF, EPUB o audio/video caricato per salvarlo localmente nella PWA e continuare a leggere, sottolineare e ripassare anche senza rete.',
           },
         ],
-        relatedKeys: ['notebooklm', 'fsrs'],
+        relatedKeys: ['ocrAnkiOffline', 'examFeynman'],
       },
 
       fsrs: {
         filePath: 'flashcard-fsrs-da-pdf.html',
         path: '/flashcard-fsrs-da-pdf',
         altPath: '/en/pdf-to-fsrs-flashcards',
-        breadcrumbLabel: 'Flashcard FSRS da PDF',
-        cardTag: 'Memoria & Obsidian',
-        cardTitle: 'Da PDF evidenziati a flashcard FSRS e Markdown per Obsidian',
+        breadcrumbLabel: 'Flashcard FSRS e Export Anki',
+        cardTag: 'Memoria, Anki & Obsidian',
+        cardTitle: 'Da PDF evidenziati a flashcard FSRS, export Anki .apkg e Obsidian',
         cardDesc:
-          'Trasforma passaggi del libro e slide in carte a ripetizione spaziata FSRS ancorate alla pagina originale, ripassabili anche offline.',
-        metaTitle: 'Creare flashcard FSRS da PDF e appunti esportabili in Obsidian — Ancora',
+          'Trasforma passaggi del libro, slide e lacune Feynman in carte FSRS ancorate alla pagina, ripassabili offline ed esportabili in Anki .apkg e Markdown.',
+        metaTitle: 'Flashcard FSRS da PDF, Export Anki .apkg e Markdown per Obsidian — Ancora',
         metaDescription:
-          'Trasforma le sottolineature di PDF, EPUB e videolezioni in flashcard con algoritmo FSRS ancorate alla pagina, ripassa offline ed esporta tutto in Markdown per Obsidian.',
-        eyebrow: 'Active Recall · FSRS & Export Markdown',
-        h1: 'Trasforma PDF e sottolineature in flashcard FSRS ancorate alla pagina',
-        lead: 'Creare mazzi di flashcard a mano copiando paragrafi da un PDF ad Anki richiede ore e stacca la carta dal suo contesto originale. Con Ancora trasformi una sottolineatura o un capitolo in carte FSRS in due tocchi, ripassi anche offline in treno e puoi sempre riaprire la pagina esatta del libro.',
+          'Trasforma le sottolineature di PDF (anche OCR), EPUB e videolezioni in flashcard FSRS ancorate alla pagina. Ripassa offline, pianifica l’esame ed esporta in Anki .apkg e Obsidian.',
+        eyebrow: 'Active Recall · FSRS, Anki .apkg & Obsidian',
+        h1: 'Trasforma PDF e sottolineature in flashcard FSRS — con export nativo Anki .apkg e Markdown',
+        lead: 'Creare mazzi di flashcard a mano copiando paragrafi da un PDF ad Anki richiede ore e stacca la carta dal suo contesto originale. Con Ancora trasformi una sottolineatura, un capitolo o le lacune del Metodo Feynman in carte FSRS in due tocchi, ripassi offline in treno ed esporti liberamente in Anki (.apkg / .tsv) e Markdown (.md).',
         summaryPoints: [
-          'Algoritmo scientifico FSRS (Free Spaced Repetition Scheduler): meno ripassi ridondanti, maggiore ritenzione prima dell’esame.',
-          'Ogni flashcard D/R o Cloze conserva il collegamento vivo [Libro · p. X ↗] o [Lezione · mm:ss ↗].',
-          'Coda di ripasso offline in IndexedDB + esportazione aperta in CSV e Markdown (.md) compatibile con Obsidian e Notion.',
+          'Algoritmo scientifico FSRS integrato + Modalità Esame che proietta la probabilità di ricordo sull’Indice fino alla data d’appello.',
+          'Ogni flashcard D/R o Cloze conserva il collegamento vivo [Libro · p. X ↗] o [Lezione · mm:ss ↗] per verificare subito la fonte.',
+          'Ripasso FSRS offline senza limiti di coda + esportazione nativa verso Anki (.apkg e .tsv) e Markdown (.md) per Obsidian e Notion.',
         ],
         comparison: {
-          title: 'Workflow classico (PDF + Anki manuale) vs Ancora',
+          title: 'Workflow manuale (PDF + Anki separato) vs Ancora',
           subtitle:
-            'Stesso principio scientifico della ripetizione spaziata FSRS, ma senza attrito tra lettura, sintesi e memorizzazione.',
-          columns: ['Fase del ripasso', 'Ancora (integrato)', 'Lettore PDF + Anki separato'],
+            'Stesso algoritmo FSRS di nuova generazione, zero attrito tra lettura e memorizzazione e piena compatibilità con Anki quando ti serve.',
+          columns: ['Fase del ripasso', 'Ancora (integrato + export Anki)', 'Lettore PDF + Anki separato'],
           rows: [
             [
-              'Creare una carta da un passaggio del libro',
-              'Selezioni il testo → 2 tocchi (o generazione Studio AI guidata dal capitolo scelto)',
+              'Creare carte da un libro o dispensa OCR',
+              'Selezioni il testo → 2 tocchi, oppure generazione Studio AI da capitolo, sottolineature o lacune del Metodo Feynman',
               'Copia manuale, cambio finestra, incolla, formattazione e inserimento pagina a mano',
             ],
             [
               'Tornare al contesto se hai un dubbio',
-              'Un clic su «Apri nel libro · p. X ↗» riapre la pagina esatta con il passaggio evidenziato',
+              'Un clic su «Apri nel libro · p. X ↗» riapre la pagina esatta con il passaggio evidenziato (anche offline se scaricato)',
               'Devi cercare manualmente quale file PDF e quale pagina contenevano quel concetto',
             ],
             [
-              'Algoritmo di programmazione',
-              'FSRS nativo (Ripeti / Difficile / Bene / Facile) con ritenzione target configurabile',
-              'FSRS eccellente in Anki, ma disconnesso dalla tua libreria di testi e video',
+              'Algoritmo FSRS e data d’esame',
+              'FSRS nativo (Ripeti / Difficile / Bene / Facile) + termometro di padronanza sull’Indice e ripasso anticipato «verso l’esame»',
+              'FSRS eccellente in Anki, ma disconnesso dall’Indice dei capitoli e dai progressi di lettura del manuale',
             ],
             [
-              'Ripasso in mobilità offline',
-              'PWA con coda IndexedDB offline: ripassi in treno o metro e si sincronizza al ritorno della rete',
-              'Ottimo offline, ma senza accesso integrato al manuale e alle slide del progetto',
+              'Compatibilità con Anki Desktop / AnkiDroid',
+              'Esportazione nativa in pacchetto .apkg (e .tsv) per singolo libro, #tag, Progetto o intera libreria',
+              'Formato nativo di Anki, ma senza import diretto dalle evidenziazioni multi-sorgente',
             ],
             [
               'Integrazione con Obsidian / Notion',
-              'Export Markdown (.md) pulito con citazioni per libro o Progetto + export CSV/ZIP completo',
+              'Export Markdown (.md) pulito ordinato per capitolo con citazioni di pagina + archivio GDPR ZIP completo',
               'Richiede plugin esterni di terze parti per estrarre PDF e collegarli alle note',
             ],
           ],
         },
         sections: [
           {
-            title: 'Perché l’algoritmo FSRS batte la rilettura passiva',
-            body: 'Rileggere dieci volte le stesse pagine sottolineate crea illusione di competenza: riconosci le frasi ma non sai esporle all’esame. FSRS calcola in modo adattivo stabilità e difficoltà di ogni singolo concetto, riproponendoti la carta esattamente poco prima che la curva dell’oblio la faccia svanire.',
+            title: 'Perché FSRS + Metodo Feynman battono la rilettura passiva',
+            body: 'Rileggere dieci volte le stesse pagine sottolineate crea illusione di competenza: riconosci le frasi ma non sai esporle all’esame. In Ancora puoi prima verificare cosa ricordi davvero col Metodo Feynman Inverso (generando flashcard solo sui concetti mancanti) e poi lasciare che FSRS programmi ogni carta poco prima che la curva dell’oblio la faccia svanire.',
             bullets: [
               'Supporta sia flashcard Domanda/Risposta sia carte a completamento Cloze (`{{concetto}}`).',
-              'Puoi ripassare per singolo libro, per intero Progetto d’esame oppure nella coda globale giornaliera.',
+              'Puoi ripassare per singolo libro, per intero Progetto d’esame, nella coda globale oppure in modalità «verso l’esame».',
               'Promemoria discreti opzionali (Web Push o email) senza streak ansiogene né gamification invasiva.',
             ],
           },
           {
-            title: 'Creazione manuale immediata o generazione AI controllata',
-            body: 'Non sei obbligato a usare l’AI per creare flashcard: puoi crearle a mano mentre evidenzi in due tocchi, completamente gratis. Se colleghi una chiave BYOK, puoi anche chiedere allo Studio AI di proporre un mazzo sul capitolo o sulle tue sole sottolineature, verificando sempre fonte e citazione pagina prima di studiarle.',
+            title: 'Creazione manuale immediata o generazione AI ancorata alla pagina',
+            body: 'Non sei obbligato a usare l’AI per creare flashcard: puoi crearle a mano mentre evidenzi in due tocchi, completamente gratis. Se usi la tua chiave BYOK o i crediti del Piano Pro, Studio AI e Metodo Feynman propongono mazzi ancorati alle pagine reali scelte da te.',
             bullets: [
-              'Ogni carta mantiene l’ancora alla fonte originale: niente definizioni slegate dal libro.',
-              'Funziona anche sulle trascrizioni di videolezioni YouTube o MP4/MP3, con salto al minuto esatto.',
-              'Le carte create vengono subito programmate nello scheduler FSRS senza passaggi intermedi.',
+              'Ogni carta mantiene l’ancora alla fonte originale: niente definizioni generiche slegate dal tuo manuale.',
+              'Funziona su PDF nativi, PDF scansionati con OCR, EPUB, DOCX e trascrizioni di videolezioni.',
+              'Le carte create entrano subito nello scheduler FSRS e funzionano offline anche su mazzi grandi.',
             ],
           },
           {
-            title: 'Zero lock-in: porta i tuoi appunti su Obsidian, Notion o in stampa',
-            body: 'I tuoi appunti appartengono a te. Ancora nasce per affiancarsi bene anche al tuo archivio personale su Obsidian o Notion: con un pulsante scarichi il Quaderno del libro o del Progetto in Markdown ordinato con citazioni di pagina, oppure l’intero archivio ZIP con note e flashcard CSV.',
+            title: 'Zero lock-in: porta i mazzi su Anki (.apkg) e gli appunti su Obsidian (.md)',
+            body: 'I tuoi appunti e le tue carte restano sempre tuoi. Se usi già Anki Desktop, AnkiDroid o AnkiMobile, in Ancora puoi esportare un pacchetto .apkg pronto da importare con tag, fonte e citazione della pagina, oppure scaricare il Quaderno in Markdown pulito per Obsidian e Notion.',
             bullets: [
-              'Markdown pulito e leggibile, senza markup proprietario da ripulire.',
-              'Export sempre incluso anche nel piano Free, senza blocchi dopo periodi di prova.',
-              'Architettura europea conforme al GDPR con cancellazione account ed export self-service.',
+              'Esportazione Anki (.apkg e .tsv) filtrabile per libro, #tag, Progetto d’esame o libreria completa.',
+              'Markdown (.md) pulito e leggibile, senza markup proprietario da ripulire.',
+              'Export sempre incluso anche nel piano Free e garantito anche in caso di ritorno da Pro a Free.',
             ],
           },
         ],
         faq: [
           {
-            q: 'Serve una chiave API AI per usare le flashcard FSRS su Ancora?',
-            a: 'No. Puoi creare flashcard manualmente dalle tue sottolineature (o da zero) e ripassarle con l’algoritmo FSRS offline al 100% gratis senza alcuna chiave AI. La chiave BYOK è facoltativa e serve solo se vuoi far generare mazzi o mini-quiz dall’AI.',
+            q: 'Serve una chiave API AI per creare flashcard FSRS ed esportarle in Anki?',
+            a: 'No. La creazione manuale dalle sottolineature, il ripasso FSRS offline e l’esportazione nativa verso Anki (.apkg / .tsv) e Markdown sono gratuiti al 100% senza alcuna chiave AI.',
+          },
+          {
+            q: 'Posso importare in Anki Desktop o AnkiDroid i mazzi creati in Ancora?',
+            a: 'Sì. Ancora genera pacchetti .apkg nativi (e file .tsv) completi di domanda, risposta, Cloze, tag e riferimento alla pagina del libro, pronti da aprire direttamente in Anki.',
           },
           {
             q: 'Posso ripassare le flashcard sul telefono senza connessione Internet?',
-            a: 'Sì. Ancora salva la coda di ripasso e le valutazioni FSRS in locale (IndexedDB) nella PWA e sincronizza automaticamente i progressi appena il telefono torna online.',
-          },
-          {
-            q: 'Posso esportare appunti e flashcard verso Obsidian o altri strumenti?',
-            a: 'Sì. Puoi scaricare il Quaderno di ogni libro o Progetto in formato Markdown (.md) pulito pronto per Obsidian o Notion, e scaricare le tue flashcard in CSV tramite l’export dati completo.',
+            a: 'Sì. La coda di ripasso FSRS e le valutazioni vengono salvate in locale nella PWA (senza limiti oltre le 200 carte) e si sincronizzano automaticamente appena torni online.',
           },
         ],
-        relatedKeys: ['notebooklm', 'pdf'],
+        relatedKeys: ['examFeynman', 'ocrAnkiOffline'],
+      },
+
+      examFeynman: {
+        filePath: 'metodo-feynman-e-modalita-esame.html',
+        path: '/metodo-feynman-e-modalita-esame',
+        altPath: '/en/feynman-technique-exam-mode',
+        breadcrumbLabel: 'Metodo Feynman & Modalità Esame',
+        cardTag: 'Studio attivo & Appelli',
+        cardTitle: 'Metodo Feynman Inverso e Modalità Esame per preparare esami universitari',
+        cardDesc:
+          'Oscura il libro, spiega a parole tue con riscontro a semaforo citato, poi pianifica l’appello con piano giornaliero e termometro FSRS sull’Indice.',
+        metaTitle: 'Metodo Feynman App & Modalità Esame Universitario con FSRS — Ancora',
+        metaDescription:
+          'Prepara esami universitari e concorsi con il Metodo Feynman Inverso (velo anti-sbirciata e semaforo ancorato al libro) e la Modalità Esame con piano giornaliero e termometro FSRS.',
+        eyebrow: 'Metodo di studio · Feynman Inverso & Modalità Esame',
+        h1: 'Preparare un esame universitario davvero: Metodo Feynman Inverso + Modalità Esame',
+        lead: 'Il rischio più grande quando studi sotto esame con l’AI è l’illusione di aver capito leggendo riassunti fatti dalla macchina — e accorgerti troppo tardi di essere indietro col programma. Ancora unisce due strumenti progettati attorno al vero metodo di studio: il Metodo Feynman Inverso per verificare subito la comprensione e la Modalità Esame per governare tempi e memoria fino all’appello.',
+        summaryPoints: [
+          'Metodo Feynman Inverso («Spiegalo tu al libro»): velo opaco anti-sbirciata sul testo, spiegazione a parole tue e valutazione a semaforo ancorata solo alle pagine lette.',
+          'Modalità Esame sui Progetti (Pro & Pass Sessione 19 €/90 gg): conto alla rovescia, piano giornaliero deterministico per sorgente e giorni finali di solo ripasso.',
+          'Termometro di padronanza FSRS direttamente sull’Indice dei capitoli + ripasso anticipato «verso l’esame» a costo AI zero.',
+        ],
+        comparison: {
+          title: 'Studio passivo con riassunti AI vs Metodo Feynman + Modalità Esame',
+          subtitle:
+            'Passare da «ho sottolineato e riletto 3 volte» a «so esattamente cosa ricordo, cosa mi manca e quante pagine devo fare oggi».',
+          columns: ['Momento della preparazione', 'Ancora (Feynman + Modalità Esame)', 'Riassunti AI + foglio Excel manuale'],
+          rows: [
+            [
+              'Verificare di aver capito un capitolo',
+              'Velo anti-sbirciata opaco sul libro, spieghi a parole tue e ottieni ✅ centrati / ⚠️ imprecisioni / ❌ omissioni con link [p. X ↗]',
+              'Leggi un riassunto passivo che suona familiare ma non testa la tua capacità di esporre',
+            ],
+            [
+              'Trasformare le lacune in memoria',
+              'Un clic su «Genera flashcard sulle lacune» crea carte FSRS mirate solo su ciò che hai dimenticato o confuso',
+              'Ripassi tutto in blocco perdendo ore su definizioni che già sai',
+            ],
+            [
+              'Sapere quanto studiare oggi per arrivare in tempo',
+              'Piano giornaliero deterministico calcolato automaticamente: pagine PDF, % ebook, minuti audio/video e carte FSRS',
+              'Calcoli manuali su fogli di calcolo che diventano obsoleti appena salti un giorno',
+            ],
+            [
+              'Capire quali capitoli stanno sbiadendo prima dell’appello',
+              'Termometro di padronanza FSRS proiettato alla data d’esame direttamente sull’Indice del libro (costo AI zero)',
+              'Nessuna visibilità matematica su quali capitoli rischiano di scendere sotto soglia il giorno dell’esame',
+            ],
+            [
+              'Ripasso mirato negli ultimi giorni',
+              'Coda «verso l’esame» che anticipa le carte destinate a scadere prima dell’appello + finestra finale di solo ripasso',
+              'Rilettura frenetica di tutte le pagine la notte prima dell’esame',
+            ],
+          ],
+        },
+        sections: [
+          {
+            title: 'Metodo Feynman Inverso: «Spiegalo tu al libro» senza poter sbirciare',
+            body: 'Richard Feynman insegnava che capisci davvero un argomento solo quando riesci a spiegarlo in modo semplice a parole tue. In Ancora, quando finisci un paragrafo o un capitolo, attivi il Metodo Feynman Inverso: un velo opaco copre il testo (e mette in pausa l’eventuale video/audio), scrivi o detti la tua spiegazione e l’AI la confronta esclusivamente con le pagine reali appena studiate.',
+            bullets: [
+              'Riscontro immediato a semaforo: concetti centrati, imprecisioni terminologiche e passaggi chiave omessi.',
+              'Ogni citazione [Manuale · p. 142 ↗] apre e illumina con spotlight il passaggio esatto sul libro (anche su Progetti multi-sorgente).',
+              'Storico delle verifiche salvato nel Quaderno, esportabile nel GDPR ZIP, più pulsante diretto «Genera flashcard sulle lacune».',
+            ],
+          },
+          {
+            title: 'Modalità Esame: piano giornaliero deterministico e termometro FSRS sull’Indice',
+            body: 'Impostando la data d’esame su un Progetto di Studio (con giorni finali di solo ripasso configurabili), Ancora calcola matematicamente il ritmo sostenibile per ogni fonte del corso — pagine PDF, percentuale ebook e minuti di videolezioni — e usa la curva FSRS reale delle tue carte per stimare la padronanza di ogni capitolo esattamente il giorno dell’appello.',
+            bullets: [
+              'Il termometro compare discretamente accanto ai capitoli nell’Indice del lettore (desktop e mobile) senza gamification ansiogena.',
+              'Calcolo 100% deterministico sui parametri FSRS: non consuma crediti AI e funziona in tempo reale.',
+              'La coda «Ripassa verso l’esame» anticipa in modo controllato (max 20 carte extra al giorno in fase di lettura) le carte più esposte all’oblio.',
+            ],
+          },
+          {
+            title: 'Pensata per la sessione universitaria: Pass Sessione d’Esame da 19 € senza rinnovo',
+            body: 'Il Metodo Feynman Inverso è disponibile anche nel Piano Free con la tua chiave BYOK (e incluso con i crediti del Pro). La Modalità Esame fa parte del Piano Pro e del Pass Sessione d’Esame: 19 € una tantum per 90 giorni pieni, senza abbonamento né rinnovo automatico, perfetto per preparare una sessione invernale, estiva o un concorso.',
+            bullets: [
+              'Include anche 30 GB documenti, 50 GB video/audio, crediti AI mensili e 3 ore di trascrizione audio.',
+              'Zero lock-in al termine dei 90 giorni: libri, verifiche Feynman, appunti e flashcard restano sempre accessibili ed esportabili.',
+              'Si integra con tutte le fonti del Progetto: manuali PDF (anche OCR), slide, EPUB e lezioni video.',
+            ],
+          },
+        ],
+        faq: [
+          {
+            q: 'Il Metodo Feynman Inverso funziona anche nel Piano Free?',
+            a: 'Sì. Nel Piano Free puoi usare il Metodo Feynman Inverso collegando la tua chiave personale BYOK (OpenRouter, OpenAI o Anthropic); nel Piano Pro e nel Pass Sessione d’Esame usa direttamente i crediti AI inclusi.',
+          },
+          {
+            q: 'La Modalità Esame consuma crediti AI per calcolare il piano e il termometro?',
+            a: 'No. Sia il piano giornaliero per sorgente sia la proiezione di padronanza FSRS alla data d’esame sono calcoli matematici deterministici a costo AI zero.',
+          },
+          {
+            q: 'Cosa succede ai miei dati quando scade il Pass Sessione d’Esame da 90 giorni?',
+            a: 'Nessun file, nota, verifica Feynman o flashcard viene bloccato o eliminato. Il Pass non si rinnova mai automaticamente, puoi continuare a leggere ed esportare tutto in Markdown, Anki (.apkg) e ZIP, e puoi sempre consultare o rimuovere l’esame.',
+          },
+        ],
+        relatedKeys: ['fsrs', 'notebooklm'],
+      },
+
+      ocrAnkiOffline: {
+        filePath: 'ocr-pdf-scansionati-e-anki.html',
+        path: '/ocr-pdf-scansionati-e-anki',
+        altPath: '/en/ocr-scanned-pdf-anki-offline',
+        breadcrumbLabel: 'OCR PDF, Offline & Export Anki',
+        cardTag: 'OCR, Offline & Anki',
+        cardTitle: 'OCR per PDF scansionati, lettura offline completa ed Export Anki .apkg',
+        cardDesc:
+          'Trasforma dispense fotocopiate in testo selezionabile, scarica interi libri e lezioni offline sul dispositivo ed esporta i tuoi mazzi in Anki .apkg.',
+        metaTitle: 'OCR PDF Scansionati per Studiare, Lettura Offline e Export Anki .apkg — Ancora',
+        metaDescription:
+          'Rendi selezionabili e sottolineabili PDF scansionati con OCR multilingua in UE, scarica libri e videolezioni offline sul dispositivo ed esporta flashcard native in Anki .apkg e .tsv.',
+        eyebrow: 'Guida tecnica · OCR scansioni, Offline & Anki .apkg',
+        h1: 'Dispense PDF scansionate, studio completamente offline ed export nativo verso Anki',
+        lead: 'Chi studia all’università o prepara un concorso conosce tre ostacoli concreti: vecchie dispense in PDF scansionato impossibili da sottolineare, viaggi in treno o aule senza rete e la paura di restare intrappolati dentro una singola app. Ancora li risolve tutti e tre in modo nativo, già dal Piano Free.',
+        summaryPoints: [
+          'OCR integrato (`ocrmypdf` + Tesseract) in 5 lingue per rendere selezionabili, sottolineabili e ricercabili PDF scansionati e fotocopie.',
+          '«Scarica sul dispositivo» salva localmente interi PDF, EPUB e lezioni audio/video (OPFS/IndexedDB) con avvio a freddo senza rete e sync automatico.',
+          'Esportazione aperta in Anki (.apkg e .tsv) per libro, #tag, Progetto o intera libreria, insieme a Markdown (.md) e archivio GDPR ZIP.',
+        ],
+        comparison: {
+          title: 'Catena di tool separati vs Ancora integrato',
+          subtitle:
+            'Un solo ambiente europeo senza siti OCR pubblicitari, senza limiti di sync offline e senza lock-in sui mazzi di flashcard.',
+          columns: ['Esigenza pratica', 'Ancora (tutto incluso nel Free)', 'Tool separati (OCR web + lettore + Anki)'],
+          rows: [
+            [
+              'Rendere selezionabile una dispensa PDF scansionata',
+              'Rilevamento automatico della scansione e OCR in coda protetta sul server UE (ita, eng, fra, deu, spa) con rigenerazione ricerca full-text',
+              'Caricare dispense su siti OCR esterni con limiti di megabyte, attese o scarsa trasparenza sui file',
+            ],
+            [
+              'Studiare libri e video in treno o in aereo',
+              'Download esplicito per documento (blocchi da 2 MB in OPFS/IndexedDB): apri l’app a freddo offline, leggi, sottolinei e ripassi FSRS',
+              'Web app inutilizzabili offline oppure copie locali che non sincronizzano note e posizione al ritorno in rete',
+            ],
+            [
+              'Usare le flashcard create anche su Anki',
+              'Export nativo .apkg e .tsv filtrato per libro, #tag, Progetto o libreria completa, con citazione pagina e Cloze intatti',
+              'Copia manuale carta per carta o script artigianali fragili da mantenere',
+            ],
+            [
+              'Gestione spazio sul telefono o iPad',
+              'Sezione dedicata in Profilo per vedere lo spazio offline occupato e rimuovere singoli libri in un tocco',
+              'Cache opaca del browser difficile da controllare o svuotata senza preavviso',
+            ],
+          ],
+        },
+        sections: [
+          {
+            title: 'OCR integrato per dispense, articoli storici e fotocopie universitarie',
+            body: 'Quando carichi un PDF composto da sole immagini senza livello testuale, Ancora se ne accorge automaticamente e ti propone di eseguire l’OCR nella lingua del documento (italiano, inglese, francese, tedesco o spagnolo). L’elaborazione gira in background nel worker europeo senza bloccare la tua sessione e rigenera subito l’indice di ricerca e i blocchi per Studio AI.',
+            bullets: [
+              'Una volta completato l’OCR puoi selezionare il testo, evidenziare in 4 colori, cercare parole chiave e creare flashcard.',
+              'I file restano rigorosamente privati sui nostri server UE e non passano mai da siti OCR gratuiti di terze parti.',
+              'Compatibile con i Progetti multi-sorgente: una dispensa scansionata dialoga alla pari col manuale nativo e le slide.',
+            ],
+          },
+          {
+            title: '«Scarica sul dispositivo»: lettura e ascolto offline veri, anche a freddo',
+            body: 'Offline non significa solo vedere qualche flashcard in cache. Con «Scarica sul dispositivo» salvi sul tuo PC, tablet o smartphone interi PDF, EPUB e lezioni audio/video caricati (salvati a blocchi da 2 MB in OPFS/IndexedDB per non saturare la RAM su iPhone e telefoni). Puoi aprire la PWA da zero senza connessione, leggere, sottolineare e ripassare con FSRS.',
+            bullets: [
+              'Controllo integrità automatico (ETag/versione) così se un PDF viene aggiornato con l’OCR il client se ne accorge.',
+              'Tutte le sottolineature, le posizioni di lettura e le valutazioni FSRS fatte offline si riallineano appena torni in rete.',
+              'Dal Profilo vedi esattamente quanto spazio occupa ogni file offline e puoi liberarlo in un attimo.',
+            ],
+          },
+          {
+            title: 'Export nativo Anki (.apkg e .tsv) + Markdown: zero prigionia dei dati',
+            body: 'Puoi studiare le tue carte direttamente nello scheduler FSRS di Ancora oppure portarle in qualsiasi momento su Anki Desktop, AnkiDroid o AnkiMobile. Ancora genera veri pacchetti .apkg (oltre a .tsv e Markdown .md) preservando carte D/R, Cloze, tag del libro e citazione alla pagina originale.',
+            bullets: [
+              'Scegli l’ambito esatto dell’export: singolo libro, specifico #tag, intero Progetto d’esame o tutta la libreria.',
+              'Funziona gratuitamente già nel Piano Free e resta sempre sbloccato anche dopo un eventuale downgrade da Pro.',
+              'Perfetto insieme a Obsidian/Notion grazie all’export parallelo del Quaderno in Markdown pulito.',
+            ],
+          },
+        ],
+        faq: [
+          {
+            q: 'Quali lingue supporta l’OCR dei PDF scansionati su Ancora?',
+            a: 'L’OCR integrato (basato su ocrmypdf e Tesseract) supporta italiano, inglese, francese, tedesco e spagnolo, inclusa la modalità combinata italiano + inglese molto comune nei corsi universitari.',
+          },
+          {
+            q: 'Posso scaricare offline anche i video YouTube aggiunti a un Progetto?',
+            a: 'Per rispettare i termini di YouTube non scarichiamo mai file da YouTube: il download offline completo sul dispositivo vale per tutti i PDF, EPUB, documenti convertiti e file audio/video caricati da te nella tua libreria, oltre a tutte le note e alla coda FSRS.',
+          },
+          {
+            q: 'L’export in Anki .apkg mantiene le carte Cloze e i riferimenti alla pagina?',
+            a: 'Sì. I pacchetti .apkg e i file .tsv esportati da Ancora conservano carte Domanda/Risposta, sintassi Cloze, tag e indicazione della fonte/pagina così da funzionare subito in Anki Desktop e AnkiDroid.',
+          },
+        ],
+        relatedKeys: ['pdf', 'fsrs'],
       },
     },
   },
@@ -328,7 +526,7 @@ export const GUIDES_COPY = {
     ctaSecondary: 'Try the live workspace demo',
     finalCtaTitle: 'Try Ancora on your real PDFs and study notes.',
     finalCtaSubtitle:
-      'Free Plan included (2 GB documents + 5 GB media), EU-hosted infrastructure, and always-open Markdown export.',
+      'Free Plan included (2 GB documents + 5 GB media, OCR & offline downloads), EU-hosted infrastructure, and open Markdown & Anki .apkg export.',
     finalCtaButton: 'Start free on Ancora',
     pages: {
       notebooklm: {
@@ -339,33 +537,38 @@ export const GUIDES_COPY = {
         cardTag: 'Honest comparison',
         cardTitle: 'NotebookLM Alternative for Studying PDFs & Textbooks',
         cardDesc:
-          'Side-by-side comparison: keeping your book open at the center, highlighting pages, snipping math formulas, and retaining with FSRS.',
-        metaTitle: 'NotebookLM Alternative for PDF Textbooks & FSRS Study — Ancora',
+          'Side-by-side comparison: reading at the center, OCR for scans, Reverse Feynman, Exam Mode, offline downloads, and FSRS flashcards.',
+        metaTitle: 'NotebookLM Alternative for PDFs, OCR, Feynman & FSRS — Ancora',
         metaDescription:
-          'Looking for an EU-hosted NotebookLM alternative to study large PDFs, slides, and lectures? Keep the book open at the center, highlight, snip math ✂️, and review with FSRS.',
+          'Looking for an EU-hosted NotebookLM alternative to study large or OCR-scanned PDFs, slides, and lectures? Read offline at the center, test recall with Feynman, plan exams, and retain with FSRS.',
         eyebrow: 'Comparison · Ancora vs NotebookLM',
         h1: 'A NotebookLM alternative built for actually studying your textbooks',
-        lead: 'NotebookLM is great for quick overviews and generated audio podcasts over uploaded files. But when preparing for university exams or deep technical research across 800-page textbooks, you need to read the real pages, highlight passages, keep your own structured notes, and retain key concepts long-term.',
+        lead: 'NotebookLM is great for quick overviews and generated audio podcasts over uploaded files. But when preparing for university exams or deep technical research across 800-page textbooks, you need to read the real pages (even scanned or offline), highlight passages, verify mastery with Reverse Feynman, and retain key concepts until exam day.',
         summaryPoints: [
-          'Your PDF, EPUB, or video lecture stays open at the center of a 3-column workspace—not buried behind a chat box.',
-          'Multi-Source Projects with clickable citations [Source · p. X ↗] that jump straight to the exact PDF page or video second.',
-          'Offline FSRS flashcards, visual math snip ✂️, EU-hosted GDPR privacy, Bring-Your-Own-Key (BYOK) AI, and clean Markdown export.',
+          'Your PDF or handout (up to 200 MB, including scanned PDFs via built-in OCR) stays open at the center of a 3-column workspace, downloadable for full offline study.',
+          'Multi-Source Projects with clickable citations [Source · p. X ↗], Reverse Feynman with anti-peek veil, and Exam Mode with an FSRS mastery thermometer on your TOC.',
+          'Offline FSRS flashcards, visual math snip ✂️, EU GDPR hosting, BYOK or turnkey Pro AI credits, plus open Markdown (.md) and Anki (.apkg) export.',
         ],
         comparison: {
           title: 'Ancora vs NotebookLM: transparent feature comparison',
           subtitle:
-            'Two distinct philosophies: document chat & audio summaries vs an end-to-end active reading and spaced repetition desk.',
+            'Two distinct philosophies: document chat & audio summaries vs an end-to-end active reading, recall, and exam preparation desk.',
           columns: ['Study capability', 'Ancora (ancora.study)', 'NotebookLM'],
           rows: [
             [
-              'Reading full PDFs & EPUBs',
-              'Dedicated fast reader up to 200 MB per file (paginated or smooth scroll, zoom, outline, synced position)',
-              'Extracted source viewer in a side drawer; not built as a primary reader for long textbooks',
+              'Reading full PDFs, EPUBs & scans',
+              'Dedicated fast reader up to 200 MB/file, multilingual OCR for scanned PDFs, and full offline downloads to your device',
+              'Extracted source viewer in a side drawer; requires internet and is not built as a primary textbook reader',
             ],
             [
-              'Persistent highlights & margin notes',
+              'Persistent highlights & shared Notebook',
               '4-color editorial highlighter directly on PDF/EPUB pages + unified Notebook exported to Markdown (.md)',
               'Saved chat notes without direct page-anchored PDF/EPUB highlighting',
+            ],
+            [
+              'Active recall & exam preparation',
+              'Reverse Feynman (anti-peek veil + cited feedback), Exam Mode with daily study plan and FSRS TOC mastery thermometer',
+              'Generated study guides and quizzes, with no built-in FSRS scheduler or deterministic exam-date planner',
             ],
             [
               'STEM formulas, proofs & diagrams',
@@ -373,19 +576,14 @@ export const GUIDES_COPY = {
               'Relies mostly on extracted text; weaker on dense equations, matrices, and circuit diagrams',
             ],
             [
-              'Long-term retention (Active Recall)',
-              'Page-anchored Q&A and Cloze flashcards powered by FSRS spaced repetition, working offline too',
-              'Generated study guides and Q&A, with no built-in FSRS daily review scheduler',
-            ],
-            [
-              'Context scope & AI cost control',
-              'Pick exact page, chapter, custom range, highlights, or checked [✓] project sources; see cost estimate upfront (BYOK)',
+              'AI scope control, BYOK & Pro Plan',
+              'Pick exact page, chapter, range, or checked [✓] sources; use your own BYOK key or included Pro / Exam Pass AI credits',
               'Google-managed automatic context and model selection with no BYOK flexibility',
             ],
             [
               'EU privacy & note portability',
-              'Hosted in the European Union (GDPR), zero ad tracking, open Markdown (.md), CSV cards, and GDPR ZIP export',
-              'Google cloud ecosystem; limited open Markdown/CSV export workflows',
+              'Hosted in the European Union (GDPR), zero ad tracking, open Markdown (.md), native Anki (.apkg / .tsv), and GDPR ZIP export',
+              'Google cloud ecosystem; limited open Markdown and native Anki package export workflows',
             ],
             [
               'Instant AI audio podcasts',
@@ -397,47 +595,47 @@ export const GUIDES_COPY = {
         sections: [
           {
             title: 'When NotebookLM shines—and when Ancora fits better',
-            body: 'Choose NotebookLM when you want a fast conversational audio digest of ten articles on a commute. Choose Ancora when you actually need to master a 1,000-page textbook alongside lecture slides and recorded classes: reading actively, highlighting core claims, clarifying hard derivations, and recalling them weeks later on exam day.',
+            body: 'Choose NotebookLM when you want a fast conversational audio digest of ten articles on a commute. Choose Ancora when you actually need to master a 1,000-page textbook alongside scanned handouts, slides, and recorded lectures: checking whether you can explain concepts without peeking and pacing your memory up to exam day.',
             bullets: [
-              'Reading stays primary: AI Studio and the Visual Tutor sit beside the open page instead of replacing it.',
-              'Zero black-box hallucinations: every synthesis and answer links to [Textbook · p. 142 ↗] or [Lecture 04 · 31:20 ↗].',
-              'Works 100% free even with no AI key connected: PDF/EPUB readers, highlights, Projects, and offline FSRS are always unlocked.',
+              'Reading stays primary: AI Studio, Reverse Feynman, and the Visual Tutor sit beside the open page instead of replacing it.',
+              'Zero black-box hallucinations: every synthesis, answer, and Feynman check links to [Textbook · p. 142 ↗] or [Lecture 04 · 31:20 ↗].',
+              'Works 100% free with no AI key connected: PDF/EPUB readers, OCR, offline downloads, Projects, FSRS, and Anki/Markdown export are always unlocked.',
             ],
           },
           {
-            title: 'Multi-Source Projects: textbook, slides, and videos on one desk',
-            body: 'Just like multi-source notebooks, Ancora groups every exam source into one Project. The difference is that you switch active books in the left column without ever unmounting your Tutor conversation or shared Notebook on the right, and toggle [✓] checkboxes to choose exact sources per prompt.',
+            title: 'Multi-Source Projects + Exam Mode: your complete exam desk',
+            body: 'Just like multi-source notebooks, Ancora groups every exam source into one Project. You switch active books in the left column without unmounting your Tutor or Notebook on the right, toggle [✓] checkboxes per prompt, and—with Exam Mode—track a deterministic daily quota plus an FSRS mastery thermometer right on your chapter outline.',
             bullets: [
-              'Combines large PDFs (up to 200 MB), EPUBs, DOCX files, MP4/MP3 lectures, and YouTube videos with synced transcripts.',
-              'Cross-source citations jump across books automatically so you can verify textbook proofs against professor slides.',
-              'Every highlight, math snip, and synthesis lands in a unified Project Notebook ready to export to Obsidian or Notion.',
+              'Combines large PDFs (up to 200 MB), OCR-processed scans, EPUBs, DOCX files, MP4/MP3 lectures, and YouTube links with synced transcripts.',
+              'Download textbooks and lectures locally to study offline on planes, trains, or spotty campus Wi-Fi.',
+              'Every highlight, math snip, and Feynman check lands in your unified Notebook ready for Obsidian or Notion.',
             ],
           },
           {
-            title: 'EU hosting, GDPR compliance, and transparent BYOK pricing',
-            body: 'Researchers, students, and professionals looking for a European NotebookLM alternative want control over private PDFs and drafts. Ancora runs on EU infrastructure and supports AES-256-GCM encrypted personal API keys (OpenRouter, OpenAI, Anthropic) so you pay raw token rates with zero AI markup.',
+            title: 'EU hosting, transparent BYOK, or turnkey Pro AI credits',
+            body: 'Researchers, students, and professionals looking for a European NotebookLM alternative want control over unpublished theses and private PDFs. Ancora runs on EU servers: connect AES-256-GCM encrypted personal API keys (BYOK) or pick the Pro Plan / Exam Session Pass with built-in AI credits and zero model training on your files.',
             bullets: [
               'Databases, object storage, and encrypted backups live in the European Union under GDPR.',
-              'Choose the exact LLM you prefer (Gemini Flash, GPT-4o mini, Claude, etc.) and revoke keys anytime in one click.',
-              'Zero lock-in: download your full Markdown notes and CSV flashcards whenever you like.',
+              'With BYOK choose any LLM (Gemini Flash, GPT-4o mini, Claude); with Pro or the €19 90-day Exam Pass get ready-to-use AI credits and 3h transcription.',
+              'Zero lock-in: download Markdown (.md), native Anki decks (.apkg / .tsv), and full GDPR ZIP archives anytime.',
             ],
           },
         ],
         faq: [
           {
             q: 'Is Ancora free to use as a NotebookLM alternative?',
-            a: 'Yes. The Free plan includes 2 GB for documents (up to 200 MB per file), 5 GB for video/audio lectures, unlimited Multi-Source Projects, highlights, notes, offline FSRS reviews, and Markdown export. For AI actions you connect your own BYOK key (OpenRouter, OpenAI, or Anthropic) and pay only raw provider token usage.',
+            a: 'Yes. The Free plan includes 2 GB for documents (up to 200 MB/file), 5 GB for video/audio lectures, OCR for scanned PDFs, full offline device downloads, Multi-Source Projects, FSRS reviews, and Markdown/Anki (.apkg) export. Connect your own BYOK key for free AI usage, or choose Pro / Exam Session Pass for included credits.',
           },
           {
-            q: 'Can I combine PDF textbooks and YouTube lectures in the same project?',
-            a: 'Yes. Inside any Study Project you can mix large PDFs, EPUBs, DOCX files, uploaded media, and YouTube links with clickable transcripts, then ask cross-source questions with verifiable citations.',
+            q: 'Can I combine scanned PDF handouts and YouTube lectures in the same project?',
+            a: 'Yes. Inside any Study Project you can mix native PDFs, scanned handouts converted via built-in OCR, EPUBs, DOCX files, uploaded media, and YouTube links with clickable transcripts, then ask cross-source questions with clickable citations.',
           },
           {
-            q: 'Does Ancora work across desktop, iPad, Android, and iPhone?',
-            a: 'Yes. Ancora is an installable Progressive Web App (PWA) that syncs your reading position, highlights, notes, and FSRS flashcards across Windows, macOS, Linux, iPadOS, iOS, and Android.',
+            q: 'Does Ancora work across desktop, iPad, Android, and iPhone without internet?',
+            a: 'Yes. Ancora is an installable PWA for Windows, macOS, Linux, iPadOS, iOS, and Android: download entire books and uploaded media locally alongside your FSRS queue, study offline, and sync automatically once back online.',
           },
         ],
-        relatedKeys: ['pdf', 'fsrs'],
+        relatedKeys: ['examFeynman', 'pdf'],
       },
 
       pdf: {
@@ -446,30 +644,35 @@ export const GUIDES_COPY = {
         altPath: '/studiare-pdf-universitari',
         breadcrumbLabel: 'Study Large PDF Textbooks',
         cardTag: 'PDF & STEM guide',
-        cardTitle: 'How to Study Large PDF Textbooks, Slides & STEM Formulas',
+        cardTitle: 'How to Study Large PDF Textbooks, OCR Scans & STEM Formulas',
         cardDesc:
-          'Open 200 MB PDFs in under two seconds, highlight accurately, visually snip equations ✂️, and keep notes beside every page.',
-        metaTitle: 'App to Study Large PDF Textbooks, Highlight & Snip Math — Ancora',
+          'Open 200 MB PDFs in under two seconds, run OCR on scanned handouts, visually snip equations ✂️, and read offline anywhere.',
+        metaTitle: 'App to Study Large PDF Textbooks, OCR Scans & Math Formulas — Ancora',
         metaDescription:
-          'Open 200 MB PDF textbooks in under 2 seconds, highlight in 4 colors, visually snip equations & diagrams for step-by-step AI explanations ✂️, and export notes to Markdown.',
-        eyebrow: 'Practical guide · Large PDFs & STEM courses',
-        h1: 'Built for studying 200 MB PDF textbooks, lecture slides, and STEM formulas',
-        lead: 'Standard PDF viewers leave you reading passively with notes scattered across files, while AI chat apps cannot render a 1,200-page textbook or let you highlight properly. Ancora brings fast PDF reading, visual math snipping, and structured notes into one calm desk.',
+          'Open 200 MB PDF textbooks in under 2 seconds, run multilingual OCR on scanned PDFs, highlight in 4 colors, visually snip equations ✂️, and read offline.',
+        eyebrow: 'Practical guide · Large PDFs, OCR & STEM courses',
+        h1: 'Built for studying 200 MB PDF textbooks, scanned handouts, and STEM formulas',
+        lead: 'Standard PDF viewers leave you reading passively and fail on scanned photocopies, while AI chat apps cannot render a 1,200-page textbook or let you highlight properly. Ancora brings fast PDF streaming, built-in OCR, visual math snipping, and offline reading into one calm desk.',
         summaryPoints: [
-          'HTTP Range streaming and virtualized pages open 200 MB textbooks in under two seconds on desktop, tablet, and phone.',
-          'Precision text selection, 4 pastel highlight colors, margin notes, and instant translation right from the selection bar.',
+          'HTTP Range streaming opens 200 MB textbooks in under two seconds—and “Download to device” keeps them readable offline.',
+          'Built-in multilingual OCR (`ocrmypdf` + Tesseract) turns image-only scanned PDFs into selectable, searchable, highlightable pages.',
           'Visual crop crosshair ✂️ for equations, proofs, circuits, and charts with clear step-by-step KaTeX derivations.',
         ],
         comparison: {
-          title: 'Standard PDF viewer + separate AI chat vs Ancora',
+          title: 'Standard PDF viewer + scattered tools vs Ancora',
           subtitle:
-            'Eliminate constant window-switching between PDF reader, translator, ChatGPT, and note apps.',
-          columns: ['Textbook workflow', 'Ancora', 'PDF reader + separate AI chat'],
+            'Eliminate constant window-switching between PDF viewer, web OCR sites, translator, ChatGPT, and note apps.',
+          columns: ['Textbook workflow', 'Ancora', 'PDF reader + separate tools'],
           rows: [
             [
-              'Opening 100–200 MB textbooks',
-              'On-demand HTTP Range streaming with paginated or continuous scroll and cross-device sync',
-              'Slow full-file downloads or local-only files stuck on one computer',
+              'Opening 100–200 MB textbooks & offline study',
+              'On-demand HTTP Range streaming online + “Download to device” for full offline reading and highlighting across devices',
+              'Slow full-file downloads or local-only files stuck on one computer without sync',
+            ],
+            [
+              'Scanned PDF handouts & older books',
+              'Automatic scan detection and EU-hosted multilingual OCR (5 languages) with instant full-text search',
+              'Uploading study files to ad-heavy web OCR tools with size caps and privacy concerns',
             ],
             [
               'Understanding equations & diagrams',
@@ -478,23 +681,23 @@ export const GUIDES_COPY = {
             ],
             [
               'Cross-checking textbook & slides',
-              'Left Sources column switches books in one click while keeping Tutor and Notebook open',
+              'Left Sources column switches books in one click + FSRS mastery thermometer right on the chapter TOC',
               'Dozens of tabs and disconnected note files with no clickable citations',
             ],
             [
-              'Turning highlights into clean study notes',
-              'Shared Notebook auto-organized by page/chapter + one-click Markdown (.md) export',
+              'Turning highlights into notes & flashcards',
+              'Shared Notebook auto-organized by page/chapter + one-click Markdown (.md) and Anki (.apkg / .tsv) export',
               'Slow manual copy-pasting or annotations trapped inside a single PDF file',
             ],
           ],
         },
         sections: [
           {
-            title: 'Fast, comfortable reading for 1,000+ page academic PDFs',
-            body: 'Deep study starts with a reader that never gets in your way. Ancora streams only the byte ranges you need, supports both crisp single-page navigation and continuous vertical scroll, calibrated zoom and hand-pan mode, keyboard shortcuts, and distraction-free Focus mode.',
+            title: 'Fast, comfortable reading for 1,000+ page academic PDFs—even scanned or offline',
+            body: 'Deep study starts with a reader that never gets in your way. Ancora streams only the byte ranges you need, detects scanned PDFs to offer built-in OCR, and lets you store full books locally with “Download to device” for offline study on flights or commutes.',
             bullets: [
-              'Navigable table of contents (TOC) right in the left rail to jump straight to any chapter.',
-              'Full-text search across a single textbook or across every source in your exam Project.',
+              'Navigable table of contents (TOC) in the left rail—enhanced with an FSRS mastery thermometer in Exam Mode.',
+              'Instant full-text search inside a single textbook (including post-OCR text) or across every source in your Project.',
               'Smooth mobile & tablet reading with pinch-to-zoom, double-tap zoom, and zero nested-scroll glitches.',
             ],
           },
@@ -504,133 +707,326 @@ export const GUIDES_COPY = {
             bullets: [
               'Step-by-step derivations rendered cleanly in mathematical notation (KaTeX).',
               'Save the cropped thumbnail and explanation into your Notebook with a live [p. X ↗] link back to the page.',
-              'Always see word counts and estimated cost before running AI on a page, chapter, or custom page range.',
+              'Always see word counts and estimates before running AI via BYOK or included Pro credits.',
             ],
           },
           {
-            title: 'From page highlights to structured notes and active recall',
-            body: 'Highlighting only helps when you review and connect what you marked. Every highlight in Ancora flows into your Notebook automatically, can carry margin commentary, or becomes a scheduled FSRS flashcard in two taps—always anchored to the original page.',
+            title: 'From page highlights to Reverse Feynman, notes, and active recall',
+            body: 'Highlighting only helps when you test your understanding. Every highlight in Ancora flows into your Notebook automatically, becomes a scheduled FSRS flashcard in two taps, and pairs with Reverse Feynman to veil the page and verify your own-words explanation.',
             bullets: [
               '4 calm pastel highlight colors tuned for both light and dark modes (WCAG AA contrast).',
               'One-tap translation for foreign-language papers and technical terms.',
-              'Clean Markdown (.md) export ready for Obsidian, Notion, or printing before exams.',
+              'Clean Markdown (.md) export for Obsidian/Notion plus native Anki (.apkg / .tsv) decks.',
             ],
           },
         ],
         faq: [
           {
             q: 'How large can a single PDF file be on Ancora?',
-            a: 'Each individual PDF, EPUB, or DOCX file can be up to 200 MB even on the Free plan (2 GB total document storage plus 5 GB separate video/audio storage).',
+            a: 'Each individual PDF, EPUB, or DOCX file can be up to 200 MB even on the Free plan (2 GB total document storage, expandable to 30 GB on Pro, plus 5 GB / 50 GB separate media storage).',
           },
           {
-            q: 'Does the PDF reader work well on iPad, Android tablets, and phones?',
-            a: 'Yes. Ancora installs as a lightweight PWA with smooth pinch-to-zoom, double-tap zoom, touch-friendly controls, and instant reading position sync with your laptop.',
+            q: 'Does it work on scanned PDFs and photocopied lecture handouts?',
+            a: 'Yes. Ancora automatically detects PDFs without a text layer and lets you run built-in OCR in English, Italian, French, German, or Spanish in the background.',
           },
           {
-            q: 'Can I export my PDF highlights and notes out of Ancora?',
-            a: 'Anytime. Export any book or multi-source Project Notebook to clean chapter-ordered Markdown (.md), or download your complete GDPR ZIP archive with notes and CSV flashcards.',
+            q: 'Can I read my PDF textbooks offline on an iPad or phone?',
+            a: 'Yes. Tap “Download to device” on any PDF, EPUB, or uploaded audio/video file to store it locally inside the PWA and keep reading, highlighting, and reviewing with zero internet connection.',
           },
         ],
-        relatedKeys: ['notebooklm', 'fsrs'],
+        relatedKeys: ['ocrAnkiOffline', 'examFeynman'],
       },
 
       fsrs: {
         filePath: 'en/pdf-to-fsrs-flashcards.html',
         path: '/en/pdf-to-fsrs-flashcards',
         altPath: '/flashcard-fsrs-da-pdf',
-        breadcrumbLabel: 'PDF to FSRS Flashcards',
-        cardTag: 'Memory & Obsidian',
-        cardTitle: 'Turn PDF Highlights into FSRS Flashcards & Obsidian Markdown',
+        breadcrumbLabel: 'PDF to FSRS & Anki Export',
+        cardTag: 'Memory, Anki & Obsidian',
+        cardTitle: 'Turn PDF Highlights into FSRS Flashcards, Anki .apkg & Obsidian',
         cardDesc:
-          'Convert book passages and slides into page-anchored FSRS spaced repetition cards you can review offline and export cleanly.',
-        metaTitle: 'Turn PDF Highlights into FSRS Flashcards & Obsidian Markdown — Ancora',
+          'Convert book passages, slides, and Feynman gaps into page-anchored FSRS cards you can review offline and export natively to Anki .apkg and Markdown.',
+        metaTitle: 'PDF to FSRS Flashcards, Native Anki .apkg & Obsidian Markdown — Ancora',
         metaDescription:
-          'Convert highlights from PDFs, EPUBs, and video lectures into page-anchored FSRS flashcards. Review offline on mobile and export clean Markdown notes for Obsidian.',
-        eyebrow: 'Active Recall · FSRS & Obsidian Workflow',
-        h1: 'Turn PDF highlights into page-anchored FSRS flashcards—and export clean Markdown',
-        lead: 'Manually copying excerpts from textbooks into Anki takes hours and severs every flashcard from its source page. Ancora lets you turn highlights or chapters into FSRS cards in two taps, review offline on the train, and jump straight back to the exact textbook page whenever you need context.',
+          'Convert highlights from PDFs (including OCR scans), EPUBs, and lectures into page-anchored FSRS flashcards. Review offline, plan exams, and export native Anki .apkg & Obsidian Markdown.',
+        eyebrow: 'Active Recall · FSRS, Anki .apkg & Obsidian',
+        h1: 'Turn PDF highlights into page-anchored FSRS flashcards—with native Anki .apkg and Markdown export',
+        lead: 'Manually copying excerpts from textbooks into Anki takes hours and severs every flashcard from its source page. Ancora lets you turn highlights, chapters, or Reverse Feynman gaps into FSRS cards in two taps, review offline on the train, and export freely to native Anki (.apkg / .tsv) and Obsidian Markdown (.md).',
         summaryPoints: [
-          'Built-in FSRS (Free Spaced Repetition Scheduler): fewer repetitive reviews and stronger exam recall.',
+          'Built-in FSRS spaced repetition + Exam Mode projecting exam-day retention directly onto your chapter TOC.',
           'Every Q&A or Cloze card keeps its live source anchor [Textbook · p. X ↗] or [Lecture · mm:ss ↗].',
-          'Offline IndexedDB review queue + open Markdown (.md) export for Obsidian/Notion and CSV card export.',
+          'Unbounded offline FSRS queue + native Anki export (.apkg / .tsv) and clean Markdown (.md) for Obsidian and Notion.',
         ],
         comparison: {
           title: 'Manual PDF + Anki workflow vs Ancora integrated FSRS',
           subtitle:
-            'The same modern FSRS spaced repetition science, without the friction between reading and remembering.',
-          columns: ['Review workflow', 'Ancora (all-in-one)', 'Separate PDF reader + manual Anki'],
+            'The same modern FSRS spaced repetition science, zero friction between reading and remembering, plus native Anki export whenever you want it.',
+          columns: ['Review workflow', 'Ancora (all-in-one + Anki export)', 'Separate PDF reader + manual Anki'],
           rows: [
             [
-              'Creating cards from a textbook',
-              'Highlight passage → 2 taps (or scope-bounded AI Studio card suggestions from a chosen chapter)',
+              'Creating cards from a book or OCR scan',
+              'Highlight passage → 2 taps, or generate cited cards from a chapter, highlights, or Reverse Feynman gaps',
               'Manual copy-paste, window switching, reformatting, and typing page numbers by hand',
             ],
             [
               'Checking source context during review',
-              'One tap on “Open in book · p. X ↗” jumps straight to the highlighted textbook page',
+              'One tap on “Open in book · p. X ↗” jumps straight to the highlighted textbook page (even offline if downloaded)',
               'Manually hunting down which PDF and page a card originally came from',
             ],
             [
-              'Spaced repetition algorithm',
-              'Native FSRS engine (Again / Hard / Good / Easy) with configurable target retention',
-              'Great FSRS in Anki, but disconnected from your reading library and lecture videos',
+              'FSRS scheduling & exam deadlines',
+              'Native FSRS engine + chapter mastery thermometer on the TOC and “toward exam” early review',
+              'Great FSRS in Anki, but disconnected from your textbook outline and daily reading pace',
             ],
             [
-              'Offline mobile reviews',
-              'Installable PWA with local IndexedDB queue that syncs automatically when back online',
-              'Strong offline mobile review, without integrated textbook or lecture playback',
+              'Anki Desktop / AnkiDroid compatibility',
+              'Native .apkg (and .tsv) export filtered by book, #tag, Study Project, or entire library',
+              'Native Anki format, without direct extraction from multi-source PDF/video highlights',
             ],
             [
               'Obsidian & Notion compatibility',
-              'One-click clean Markdown (.md) export per book or Project + full CSV/ZIP archive',
+              'One-click clean chapter-ordered Markdown (.md) export + full GDPR ZIP archive',
               'Requires third-party plugins to bridge PDF highlights, cards, and Markdown vaults',
             ],
           ],
         },
         sections: [
           {
-            title: 'Why FSRS spaced repetition outperforms passive re-reading',
-            body: 'Re-reading highlighted paragraphs creates an illusion of mastery: text feels familiar on the page, yet vanishes during an oral or written exam. FSRS tracks memory stability and difficulty per card and schedules each review right before forgetting sets in.',
+            title: 'Why FSRS + Reverse Feynman outperform passive re-reading',
+            body: 'Re-reading highlighted paragraphs creates an illusion of mastery: text feels familiar on the page, yet vanishes during an oral or written exam. In Ancora you can test real comprehension with Reverse Feynman (turning only your missed points into flashcards) and let FSRS schedule each card right before forgetting sets in.',
             bullets: [
               'Supports both Q&A cards and Cloze deletion cards (`{{term}}`).',
-              'Review by single book, by full exam Project, or across your unified daily queue.',
+              'Review by single book, by full exam Project, in your unified daily queue, or “toward exam”.',
               'Optional gentle Web Push or email reminders—zero anxious streaks or manipulative gamification.',
             ],
           },
           {
-            title: 'Manual 2-tap card creation or controlled BYOK AI generation',
-            body: 'You never need an AI key to build and review FSRS decks: manual card creation from highlights is 100% free forever. If you attach a BYOK key, AI Studio can also draft flashcards or exam mini-quizzes strictly from the chapter or highlights you pick, always citing the exact source page.',
+            title: 'Manual 2-tap card creation or source-grounded AI generation',
+            body: 'You never need an AI key to build and review FSRS decks: manual card creation from highlights is 100% free forever. With a BYOK key or included Pro credits, AI Studio and Reverse Feynman can draft flashcards strictly anchored to the exact pages you pick.',
             bullets: [
               'Every card stays linked to its exact book page or lecture timestamp.',
-              'Works seamlessly on PDFs, EPUBs, DOCX files, and transcribed MP4/YouTube lectures.',
-              'Cards enter your FSRS schedule immediately with zero export/import ceremony.',
+              'Works across native PDFs, OCR-scanned PDFs, EPUBs, DOCX files, and transcribed MP4/YouTube lectures.',
+              'Cards enter your FSRS schedule immediately and work offline even on large review decks.',
             ],
           },
           {
-            title: 'Zero lock-in: seamless Markdown export for Obsidian and Notion',
-            body: 'Your study archive should remain portable forever. Ancora pairs naturally with personal knowledge vaults like Obsidian or Notion: export any book or multi-source Project Notebook to clean Markdown (.md) with page citations, or download your entire ZIP archive with notes and CSV cards.',
+            title: 'Zero lock-in: export native Anki (.apkg) decks and Obsidian Markdown',
+            body: 'Your study archive remains portable forever. Keep reviewing inside Ancora or take your decks straight into Anki Desktop, AnkiDroid, or AnkiMobile via native .apkg / .tsv export—while syncing your Notebooks to Obsidian or Notion in clean Markdown.',
             bullets: [
-              'Clean, human-readable Markdown with zero proprietary syntax.',
-              'Full export unlocked on the Free plan with no trial traps.',
-              'EU-hosted GDPR-compliant architecture with self-service export and deletion.',
+              'Export Anki (.apkg / .tsv) scoped by book, #tag, Exam Project, or full library.',
+              'Clean, human-readable Markdown (.md) with zero proprietary syntax.',
+              'Full export unlocked on the Free plan and preserved even if you downgrade from Pro.',
             ],
           },
         ],
         faq: [
           {
-            q: 'Do I need an AI API key to create and review FSRS flashcards?',
-            a: 'No. Manual flashcard creation from highlights (or from scratch) and full offline FSRS spaced repetition are 100% free with no API key required. BYOK is optional for AI-assisted deck generation.',
+            q: 'Do I need an AI API key to create FSRS flashcards or export to Anki?',
+            a: 'No. Manual flashcard creation from highlights, offline FSRS reviews, and native Anki (.apkg / .tsv) plus Markdown export are 100% free with no API key required.',
           },
           {
-            q: 'Can I review my FSRS flashcards offline on my phone?',
-            a: 'Yes. Ancora stores your review queue and ratings locally in IndexedDB inside the installable PWA and syncs automatically as soon as your connection returns.',
+            q: 'Can I import Ancora decks directly into Anki Desktop or AnkiDroid?',
+            a: 'Yes. Ancora exports native .apkg packages (and .tsv files) complete with Q&A, Cloze syntax, tags, and source page citations ready to open straight inside Anki.',
           },
           {
-            q: 'How does Ancora work with Obsidian or Notion?',
-            a: 'With one click you export the Notebook of any book or multi-source Project as clean Markdown (.md) complete with page citations, ready to drop straight into an Obsidian vault or Notion page, plus CSV flashcards in the ZIP export.',
+            q: 'Can I review flashcards on my phone without an internet connection?',
+            a: 'Yes. Your FSRS queue and review ratings are stored locally inside the PWA (with full sync beyond 200 items) and reconcile automatically as soon as you reconnect.',
           },
         ],
-        relatedKeys: ['notebooklm', 'pdf'],
+        relatedKeys: ['examFeynman', 'ocrAnkiOffline'],
+      },
+
+      examFeynman: {
+        filePath: 'en/feynman-technique-exam-mode.html',
+        path: '/en/feynman-technique-exam-mode',
+        altPath: '/metodo-feynman-e-modalita-esame',
+        breadcrumbLabel: 'Reverse Feynman & Exam Mode',
+        cardTag: 'Active Recall & Exam Prep',
+        cardTitle: 'Reverse Feynman & Exam Mode for University Exam Preparation',
+        cardDesc:
+          'Veil the book, explain concepts in your own words for cited traffic-light feedback, then pace exam deadlines with a deterministic daily plan and FSRS TOC thermometer.',
+        metaTitle: 'Feynman Technique Study App & FSRS Exam Mode Planner — Ancora',
+        metaDescription:
+          'Prepare for university exams with Reverse Feynman (anti-peek veil + source-grounded feedback) and Exam Mode featuring daily reading quotas and an FSRS mastery thermometer on your TOC.',
+        eyebrow: 'Study method · Reverse Feynman & Exam Mode',
+        h1: 'Master university exams for real: Reverse Feynman + deterministic Exam Mode',
+        lead: 'The biggest trap when studying with AI is mistaking smooth machine-generated summaries for real understanding—and realizing too late you are behind schedule. Ancora pairs two active study engines: Reverse Feynman to test recall before moving on, and Exam Mode to pace every source and memory curve straight to exam day.',
+        summaryPoints: [
+          'Reverse Feynman (“Explain it back to the book”): opaque anti-peek veil over your text, own-words explanation, and traffic-light feedback anchored strictly to your pages.',
+          'Exam Mode on Projects (Pro & €19 90-day Exam Pass): countdown, deterministic daily quota per source, and configurable final review-only days.',
+          'FSRS mastery thermometer directly on your chapter Table of Contents + early “toward exam” review at zero AI cost.',
+        ],
+        comparison: {
+          title: 'Passive AI summaries + spreadsheets vs Reverse Feynman + Exam Mode',
+          subtitle:
+            'Move from “I re-read my highlights three times” to “I know exactly what I missed and what pages and cards matter today”.',
+          columns: ['Exam prep stage', 'Ancora (Feynman + Exam Mode)', 'AI summaries + manual spreadsheet'],
+          rows: [
+            [
+              'Checking real comprehension after a chapter',
+              'Opaque anti-peek veil covers the page; write in your own words and get ✅ nailed / ⚠️ refine / ❌ missed with [p. X ↗] links',
+              'Skimming an AI summary that feels familiar without testing whether you can recall it unassisted',
+            ],
+            [
+              'Closing specific knowledge gaps',
+              'One click on “Generate flashcards from gaps” creates FSRS cards strictly for what you omitted or blurred',
+              'Reviewing everything blindly and wasting hours on facts you already know',
+            ],
+            [
+              'Knowing today’s exact reading pace',
+              'Deterministic daily quota updated automatically: PDF pages, ebook %, video minutes, and due FSRS cards',
+              'Manual spreadsheet formulas that break the moment you miss a study day',
+            ],
+            [
+              'Spotting fading chapters before exam day',
+              'FSRS mastery thermometer projected to your exam date right beside every chapter in the TOC (zero AI cost)',
+              'No quantitative view of which chapters will drop below target retention by exam day',
+            ],
+            [
+              'Final pre-exam review sprint',
+              '“Toward exam” review pulls fragile cards forward early + dedicated final review-only window',
+              'Frantic all-nighter re-reading of entire chapters before the exam',
+            ],
+          ],
+        },
+        sections: [
+          {
+            title: 'Reverse Feynman: “Explain it back to the book” with zero peeking',
+            body: 'Richard Feynman taught that true understanding means explaining a concept cleanly in your own words. When you finish a section in Ancora, launch Reverse Feynman: an opaque veil covers the book (and pauses any lecture audio/video), you type or dictate your explanation, and AI checks it exclusively against the real pages you just studied.',
+            bullets: [
+              'Clear traffic-light breakdown: nailed concepts, imprecise terminology, and omitted key premises.',
+              'Every [Textbook · p. 142 ↗] citation lifts straight to the exact source line with temporary spotlight—across single books or multi-source Projects.',
+              'Checks persist in your Notebook and GDPR export, paired with a one-click “Generate flashcards from gaps” action.',
+            ],
+          },
+          {
+            title: 'Exam Mode: deterministic daily plan & FSRS mastery thermometer on your TOC',
+            body: 'Set an exam date on any Study Project (with configurable final review-only days) and Ancora computes a sustainable daily quota across every source—PDF pages, ebook percentage, and media minutes—while projecting real FSRS memory stability onto your chapter outline for exam day.',
+            bullets: [
+              'Calm mastery indicators appear beside chapters in your reader TOC (desktop and mobile) without anxious streaks.',
+              '100% deterministic math over FSRS curves: uses zero AI credits and updates immediately as you study.',
+              '“Review toward exam” surfaces cards predicted to fade before exam day (capped at 20 extra cards/day during reading phases).',
+            ],
+          },
+          {
+            title: 'Built for exam season: €19 Exam Session Pass with zero auto-renewal',
+            body: 'Reverse Feynman works even on the Free plan with your own BYOK key (and with included credits on Pro). Exam Mode is unlocked on Pro and on the one-off Exam Session Pass: €19 for 90 full days with zero automatic renewal—tailored for university finals, bar exams, or medical boards.',
+            bullets: [
+              'Includes 30 GB documents, 50 GB video/audio, monthly AI credits, and 3 hours of audio transcription.',
+              'Zero lock-in after 90 days: every book, Feynman check, note, and flashcard remains readable and exportable.',
+              'Works seamlessly across native PDFs, OCR scans, EPUBs, slides, and recorded lectures.',
+            ],
+          },
+        ],
+        faq: [
+          {
+            q: 'Is Reverse Feynman available on the Free plan?',
+            a: 'Yes. Free users can run Reverse Feynman using their own BYOK API key (OpenRouter, OpenAI, or Anthropic), while Pro and Exam Session Pass users can run it directly with included AI credits.',
+          },
+          {
+            q: 'Does Exam Mode spend AI credits to calculate the daily plan or TOC thermometer?',
+            a: 'No. Both the deterministic daily reading plan and the FSRS exam-day retention projection run purely on deterministic math at zero AI credit cost.',
+          },
+          {
+            q: 'What happens when my 90-day Exam Session Pass ends?',
+            a: 'Nothing is locked or deleted. The pass never auto-renews, all your books, notes, Feynman history, and flashcards remain readable and exportable to Markdown, Anki (.apkg), and GDPR ZIP, and you can still view or delete your exam record.',
+          },
+        ],
+        relatedKeys: ['fsrs', 'notebooklm'],
+      },
+
+      ocrAnkiOffline: {
+        filePath: 'en/ocr-scanned-pdf-anki-offline.html',
+        path: '/en/ocr-scanned-pdf-anki-offline',
+        altPath: '/ocr-pdf-scansionati-e-anki',
+        breadcrumbLabel: 'Scanned PDF OCR, Offline & Anki',
+        cardTag: 'OCR, Offline & Anki',
+        cardTitle: 'OCR for Scanned PDFs, Full Offline Study & Native Anki .apkg Export',
+        cardDesc:
+          'Turn photocopied PDFs into selectable text, download entire textbooks and lectures offline to your device, and export native Anki .apkg decks.',
+        metaTitle: 'OCR Scanned PDF Study App, Offline Reader & Anki .apkg Export — Ancora',
+        metaDescription:
+          'Run EU-hosted multilingual OCR on scanned PDFs so you can highlight and search them, download books and lectures for cold-start offline study, and export native Anki .apkg decks.',
+        eyebrow: 'Technical guide · Scanned PDF OCR, Offline & Anki .apkg',
+        h1: 'Scanned PDF handouts, true offline reading, and native Anki .apkg export—all free',
+        lead: 'University and research workflows constantly hit three roadblocks: image-only scanned PDF handouts you cannot highlight, flights or commutes with zero signal, and the fear of getting trapped inside a closed flashcard ecosystem. Ancora solves all three out of the box—even on the Free plan.',
+        summaryPoints: [
+          'Built-in EU-hosted OCR (`ocrmypdf` + Tesseract) in 5 languages makes scanned PDFs selectable, highlightable, and full-text searchable.',
+          '“Download to device” stores entire PDFs, EPUBs, and uploaded audio/video locally (OPFS/IndexedDB) with cold-start offline launch and automatic sync.',
+          'Native Anki export (.apkg and .tsv) filtered by book, #tag, Project, or library alongside clean Markdown (.md) and GDPR ZIP export.',
+        ],
+        comparison: {
+          title: 'Disconnected web tools vs Ancora built-in pipeline',
+          subtitle:
+            'One EU-hosted workspace with zero ad-ridden OCR sites, true cold-start offline files, and zero lock-in on your flashcards.',
+          columns: ['Everyday study need', 'Ancora (included on Free)', 'Separate tools (Web OCR + viewer + Anki)'],
+          rows: [
+            [
+              'Making scanned PDF handouts selectable',
+              'Automatic scan detection and background EU-hosted OCR (EN, IT, FR, DE, ES) that rebuilds full-text search and AI chunks',
+              'Uploading private PDFs to web OCR tools with file-size limits, ads, or unclear data retention',
+            ],
+            [
+              'Reading textbooks & listening on planes/trains',
+              'Explicit per-item downloads in 2 MB chunks (OPFS/IndexedDB): launch cold offline, read, highlight, and complete FSRS reviews',
+              'Cloud web apps fail offline or local copies stop syncing highlights and reading spots',
+            ],
+            [
+              'Taking flashcards into Anki Desktop / AnkiDroid',
+              'One-click native .apkg and .tsv export scoped by book, #tag, Project, or library—keeping Cloze and page references intact',
+              'Manual copy-pasting card by card or brittle third-party export scripts',
+            ],
+            [
+              'Controlling mobile & iPad disk storage',
+              'Dedicated Offline Storage section in Profile showing exact local size per item with one-tap removal',
+              'Opaque browser cache that is hard to inspect or silently evicted',
+            ],
+          ],
+        },
+        sections: [
+          {
+            title: 'Built-in multilingual OCR for scanned textbooks and lecture handouts',
+            body: 'Upload an image-only scanned PDF and Ancora detects the missing text layer automatically, letting you run background OCR in English, Italian, French, German, or Spanish. Processing runs privately on our EU worker without blocking your reading and automatically regenerates full-text search and Studio AI chunks.',
+            bullets: [
+              'Once OCR completes you can select passages, highlight in 4 colors, search keywords, and create flashcards.',
+              'Your documents stay strictly private in your EU library—never sent to ad-supported public OCR websites.',
+              'Works inside Multi-Source Projects so scanned course packs sit side-by-side with native PDFs and slides.',
+            ],
+          },
+          {
+            title: '“Download to device”: genuine cold-start offline reading and FSRS',
+            body: 'Offline study should mean more than a handful of cached cards. Tap “Download to device” to store entire PDFs, EPUBs, and uploaded audio/video lectures locally in 2 MB chunks (OPFS with IndexedDB fallback to respect iPhone and mobile RAM limits). Open the PWA cold with zero network, read, highlight, and review FSRS seamlessly.',
+            bullets: [
+              'Automatic ETag/version integrity checks ensure locally saved PDFs stay valid if re-processed by OCR.',
+              'All highlights, reading positions, and FSRS review ratings sync automatically the moment you reconnect.',
+              'Inspect and free local device space per document anytime from your Profile screen.',
+            ],
+          },
+          {
+            title: 'Native Anki (.apkg / .tsv) & Markdown export: zero data lock-in',
+            body: 'Review directly inside Ancora’s FSRS engine or export your decks straight into Anki Desktop, AnkiDroid, or AnkiMobile whenever you prefer. Ancora generates standard .apkg packages (plus .tsv and Markdown .md) preserving Q&A, Cloze deletions, tags, and book page citations.',
+            bullets: [
+              'Export strictly what you need: a single book, a specific #tag, an Exam Project, or your entire library.',
+              'Included on the Free plan and guaranteed accessible even if you ever downgrade from Pro.',
+              'Pairs naturally with Obsidian and Notion via parallel clean Markdown Notebook export.',
+            ],
+          },
+        ],
+        faq: [
+          {
+            q: 'Which languages are supported by Ancora’s built-in PDF OCR?',
+            a: 'Built-in OCR (powered by ocrmypdf and Tesseract) supports English, Italian, French, German, and Spanish, including combined Italian + English detection for bilingual academic courses.',
+          },
+          {
+            q: 'Can I download YouTube videos offline through Ancora?',
+            a: 'To respect YouTube’s Terms of Service, Ancora never downloads video or audio files from YouTube. Full offline device downloads cover all PDFs, EPUBs, converted documents, and audio/video files you uploaded yourself, plus all notes and FSRS decks.',
+          },
+          {
+            q: 'Does Anki .apkg export preserve Cloze cards and textbook page citations?',
+            a: 'Yes. Both .apkg packages and .tsv files exported by Ancora keep Q&A cards, Cloze syntax, tags, and source/page metadata so they import cleanly into Anki Desktop and AnkiDroid.',
+          },
+        ],
+        relatedKeys: ['pdf', 'fsrs'],
       },
     },
   },

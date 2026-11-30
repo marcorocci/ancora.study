@@ -1,7 +1,7 @@
 export const LEGAL_COPY = {
   it: {
     backHome: 'Torna alla home',
-    lastUpdated: 'Ultimo aggiornamento: 26 novembre 2026',
+    lastUpdated: 'Ultimo aggiornamento: 30 novembre 2026',
     openCookieModalBtn: 'Modifica le tue preferenze cookie ora',
     privacy: {
       metaTitle: 'Informativa sulla Privacy (GDPR) — Ancora',
@@ -13,7 +13,7 @@ export const LEGAL_COPY = {
       sections: [
         {
           title: '1. Titolare del trattamento e contatti privacy',
-          body: 'Per qualsiasi richiesta relativa al trattamento dei dati personali, all’esercizio dei diritti GDPR o a chiarimenti su questa informativa puoi scrivere in ogni momento all’indirizzo dedicato privacy@ancora.study.',
+          body: 'Il Titolare del trattamento dei dati personali è Marco Rocci (Italia). Per qualsiasi richiesta relativa al trattamento dei dati personali, all’esercizio dei diritti GDPR o a chiarimenti su questa informativa puoi scrivere in ogni momento all’indirizzo dedicato privacy@ancora.study oppure a info@ancora.study.',
         },
         {
           title: '2. Base giuridica, finalità e localizzazione nell’Unione Europea',
@@ -33,7 +33,7 @@ export const LEGAL_COPY = {
         },
         {
           title: '6. Diritti dell’interessato (artt. 15–22 GDPR) e reclamo al Garante',
-          body: 'Hai diritto di accesso, rettifica, cancellazione («diritto all’oblio»), limitazione, portabilità dei dati (tramite esportazione autonoma ZIP/Markdown/CSV dal Profilo) e revoca del consenso in qualsiasi momento senza pregiudicare la liceità del trattamento precedente. Hai inoltre il diritto di proporre reclamo all’Autorità Garante per la protezione dei dati personali (Piazza Venezia 11, 00187 Roma — www.garanteprivacy.it).',
+          body: 'Hai diritto di accesso, rettifica, cancellazione («diritto all’oblio»), limitazione, portabilità dei dati (tramite esportazione autonoma ZIP, Markdown .md, Anki .apkg/.tsv e CSV dal Profilo) e revoca del consenso in qualsiasi momento senza pregiudicare la liceità del trattamento precedente. Hai inoltre il diritto di proporre reclamo all’Autorità Garante per la protezione dei dati personali (Piazza Venezia 11, 00187 Roma — www.garanteprivacy.it).',
         },
       ],
       providersTitle: 'Fornitori e responsabili esterni del trattamento',
@@ -137,7 +137,7 @@ export const LEGAL_COPY = {
       metaDescription: 'Condizioni generali di utilizzo della piattaforma di studio personale Ancora.',
       title: 'Termini d’uso',
       intro:
-        'Utilizzando Ancora (ancora.study e app.ancora.study) accetti queste regole essenziali pensate per mantenere il servizio sicuro, trasparente e rispettoso del diritto d’autore.',
+        'Utilizzando Ancora (ancora.study e app.ancora.study), gestita da Marco Rocci (Italia — contatti: info@ancora.study), accetti queste regole essenziali pensate per mantenere il servizio sicuro, trasparente e rispettoso del diritto d’autore.',
       sections: [
         {
           title: '1. Età minima (14 anni)',
@@ -165,7 +165,7 @@ export const LEGAL_COPY = {
 
   en: {
     backHome: 'Back to home',
-    lastUpdated: 'Last updated: November 26, 2026',
+    lastUpdated: 'Last updated: November 30, 2026',
     openCookieModalBtn: 'Manage your cookie preferences now',
     privacy: {
       metaTitle: 'Privacy Policy (GDPR) — Ancora',
@@ -177,7 +177,7 @@ export const LEGAL_COPY = {
       sections: [
         {
           title: '1. Data Controller & Privacy Contact',
-          body: 'For any inquiry regarding personal data processing, exercising your GDPR rights, or questions about this notice, please contact us anytime at privacy@ancora.study.',
+          body: 'The Data Controller is Marco Rocci (Italy). For any inquiry regarding personal data processing, exercising your GDPR rights, or questions about this notice, please contact us anytime at privacy@ancora.study or info@ancora.study.',
         },
         {
           title: '2. Legal Basis, Purposes & European Union Hosting',
@@ -197,7 +197,7 @@ export const LEGAL_COPY = {
         },
         {
           title: '6. Your GDPR Rights (Arts. 15–22) & Supervisory Authority',
-          body: 'You have the right to access, rectify, erase (“right to be forgotten”), restrict processing, export your data in portable open formats (via self-service ZIP/Markdown/CSV export in Profile), and withdraw consent at any time. You also have the right to lodge a complaint with the Italian Data Protection Authority (Garante per la protezione dei dati personali — www.garanteprivacy.it) or your local EU supervisory authority.',
+          body: 'You have the right to access, rectify, erase (“right to be forgotten”), restrict processing, export your data in portable open formats (via self-service ZIP, Markdown .md, Anki .apkg/.tsv, and CSV export in Profile), and withdraw consent at any time. You also have the right to lodge a complaint with the Italian Data Protection Authority (Garante per la protezione dei dati personali — www.garanteprivacy.it) or your local EU supervisory authority.',
         },
       ],
       providersTitle: 'Service Providers & Data Processors',
@@ -301,7 +301,7 @@ export const LEGAL_COPY = {
       metaDescription: 'Terms of Use for the Ancora personal study platform.',
       title: 'Terms of Use',
       intro:
-        'By using Ancora (ancora.study and app.ancora.study) you agree to these clear rules designed to keep the platform safe, sustainable, and respectful of copyright.',
+        'By using Ancora (ancora.study and app.ancora.study), operated by Marco Rocci (Italy — contact: info@ancora.study), you agree to these clear rules designed to keep the platform safe, sustainable, and respectful of copyright.',
       sections: [
         {
           title: '1. Minimum Age (14 Years)',
