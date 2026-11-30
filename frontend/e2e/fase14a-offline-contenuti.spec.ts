@@ -300,6 +300,15 @@ test.describe('Fase 14A — Offline Completo dei Contenuti (Mobile 390px & Deskt
     const syncedOperations: Array<{ entity: string; action: string }> = [];
 
     try {
+      // Limitazione nota di Playwright WebKit: quando un Service Worker controlla la pagina,
+      // `context.route()` non intercetta più le richieste `/api/v1/**` verso il server mock.
+      // Su WebKit disabilitiamo la registrazione di `sw.js` e verifichiamo tutto il flusso offline
+      // (storage OPFS/IDB, lettura PDF/EPUB/Audio, ripasso FSRS e risincronizzazione outbox) via SPA;
+      // Chromium (e Firefox) verificano anche il cold reload reale dell'App Shell tramite Service Worker.
+      if (browserName === 'webkit') {
+        await context.route('**/sw.js', (route) => route.abort());
+      }
+
       await context.route('**/api/v1/**', async (route) => {
         const req = route.request();
         const url = new URL(req.url());
@@ -587,12 +596,12 @@ test.describe('Fase 14A — Offline Completo dei Contenuti (Mobile 390px & Deskt
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
       });
 
-      // 1. Apri Libreria online e attendi attivazione Service Worker (su Chromium)
+      // 1. Apri Libreria online e attendi attivazione Service Worker (su Chromium e Firefox)
       await page.goto('/library');
       await expect(page.getByRole('heading', { level: 1, name: 'Libreria' })).toBeVisible();
       await expect(page.getByText('Dispensa Elettrodinamica').first()).toBeVisible();
 
-      if (browserName === 'chromium') {
+      if (browserName !== 'webkit') {
         await page.evaluate(async () => {
           if ('serviceWorker' in navigator) {
             await navigator.serviceWorker.ready;
@@ -613,13 +622,11 @@ test.describe('Fase 14A — Offline Completo dei Contenuti (Mobile 390px & Deskt
       await page.getByRole('button', { name: 'Vista a elenco' }).click();
       await expect(page.getByTestId('library-offline-toggle-doc-14a-pdf')).toBeVisible();
       await assertTouchTargetsAndAxe(page);
-      await page.evaluate(() => {
-        document.documentElement.dataset.theme = 'dark';
-      });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/);
       await assertTouchTargetsAndAxe(page);
-      await page.evaluate(() => {
-        document.documentElement.dataset.theme = 'light';
-      });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
       await page.getByRole('button', { name: 'Vista a griglia' }).click();
 
       // 2b. Scarica EPUB direttamente dal pulsante offline nell'header del lettore + verifica pannello Aa
@@ -657,20 +664,37 @@ test.describe('Fase 14A — Offline Completo dei Contenuti (Mobile 390px & Deskt
       await assertTouchTargetsAndAxe(page);
 
       // Verifica tema scuro sul profilo offline (NF-33)
-      await page.evaluate(() => {
-        document.documentElement.dataset.theme = 'dark';
-      });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/);
       await assertTouchTargetsAndAxe(page);
-      await page.evaluate(() => {
-        document.documentElement.dataset.theme = 'light';
-      });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
 
       // 4. Visita Libreria e verifica filtro Offline (3)
+      // Attende che `warmReaderChunksIfNeeded` abbia completato il fetch del worker PDF `.mjs`
+      // (cache SW su Chromium/Firefox, blob URL in memoria su WebKit) prima di staccare la rete.
+      const pdfWorkerWarmed = page.waitForResponse(
+        (res) => res.url().includes('pdf.worker.min') && res.url().endsWith('.mjs') && res.ok(),
+        { timeout: 15_000 }
+      );
       await page.goto('/library');
       const offlineChip = page.getByTestId('library-filter-offline');
       await expect(offlineChip).toBeVisible();
       await offlineChip.click();
       await expect(page.getByText('Dispensa Elettrodinamica').first()).toBeVisible();
+      const workerRes = await pdfWorkerWarmed;
+      await workerRes.finished();
+
+      const navigateOffline = async (targetPath: string) => {
+        if (browserName !== 'chromium') {
+          await page.evaluate((p) => {
+            window.history.pushState({}, '', p);
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          }, targetPath);
+          return;
+        }
+        await page.goto(targetPath);
+      };
 
       // =========================================================================
       // 5. MODALITÀ AEREO REALE + COLD RELOAD (F-141, F-142)
@@ -686,7 +710,7 @@ test.describe('Fase 14A — Offline Completo dei Contenuti (Mobile 390px & Deskt
       await expect(page.getByText('Dispensa Elettrodinamica').first()).toBeVisible();
 
       // 6. Apri il PDF offline, verifica il rendering reale dal disco locale e gira a pagina 2 (accoda posizione in outbox)
-      await page.goto('/read/doc-14a-pdf');
+      await navigateOffline('/read/doc-14a-pdf');
       await expect(page.getByText(/Elettrodinamica offline pagina uno/i)).toBeVisible({
         timeout: 15_000,
       });
@@ -697,28 +721,28 @@ test.describe('Fase 14A — Offline Completo dei Contenuti (Mobile 390px & Deskt
       await page.waitForTimeout(700); // attende debounce 450ms del salvataggio posizione
 
       // 7. Apri EPUB offline e verifica rendering capitolo locale
-      await page.goto('/read/doc-14a-epub');
+      await navigateOffline('/read/doc-14a-epub');
       const epubIframe = page.frameLocator('[data-testid="ebook-sandbox-iframe"]');
       await expect(epubIframe.getByText(/lago di Como letto completamente offline/i)).toBeVisible({
         timeout: 15_000,
       });
 
       // 8. Apri Audio offline e verifica player + trascrizione sincronizzata locale
-      await page.goto('/read/doc-14a-audio');
+      await navigateOffline('/read/doc-14a-audio');
       await expect(page.getByTestId('media-audio-only-stage')).toBeVisible({ timeout: 15_000 });
       await expect(
         page.getByText('Secondo principio di Carnot ascoltato offline.')
       ).toBeVisible();
 
       // 9. Progetti offline: avviso dedicato con link ai documenti scaricati
-      await page.goto('/projects/proj-14a-demo');
+      await navigateOffline('/projects/proj-14a-demo');
       await expect(page.getByTestId('project-offline-notice')).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole('link', { name: 'Dispensa Elettrodinamica' })).toBeVisible();
 
       // 10. Ripasso FSRS offline (/study -> /review)
-      await page.goto('/study');
+      await navigateOffline('/study');
       await expect(page.getByRole('heading', { level: 1, name: 'Studio' })).toBeVisible();
-      await page.goto('/review');
+      await navigateOffline('/review');
       await expect(page.getByText('Legge di Faraday-Neumann')).toBeVisible({ timeout: 15_000 });
       await page.getByRole('button', { name: /Mostra risposta/i }).click();
       await page.getByRole('button', { name: /Bene/i }).click();
