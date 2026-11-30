@@ -96,12 +96,13 @@ async function createManzoniEpubBuffer(): Promise<Buffer> {
 }
 
 function createZoomTestPdfBuffer(): Buffer {
-  const stream = 'BT /F1 20 Tf 56 740 Td (Principio di indeterminazione quantistica) Tj ET';
+  const stream =
+    'BT /F1 20 Tf 56 740 Td (Principio di indeterminazione quantistica) Tj 0 -34 Td (Fine del paragrafo.) Tj ET';
   const objects: Record<number, string> = {
     1: '<< /Type /Catalog /Pages 2 0 R >>',
     2: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     3: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    4: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    4: '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>',
     5: `<< /Length ${Buffer.byteLength(stream, 'ascii')} >>\nstream\n${stream}\nendstream`,
   };
 
@@ -884,6 +885,50 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
       await page.goto('/read/pdf-zoom');
       const textLayer = page.getByTestId('pdf-text-layer-1');
       await expect(textLayer).toContainText('indeterminazione');
+      await expect(textLayer).toContainText('Fine del paragrafo.');
+
+      // Anti-regressione selezione da destra a sinistra (anche con doppio-clic + trascina partendo fuori dalla fine di una riga corta sotto una riga più lunga):
+      // deve selezionare fino all'ultimo carattere ("paragrafo.") senza troncare gli ultimi caratteri né saltare alla riga sopra!
+      const secondLineBox = await textLayer.evaluate((layer) => {
+        const spans = Array.from(layer.querySelectorAll('span'));
+        const sp = spans.find((s) => (s.textContent ?? '').includes('Fine del paragrafo.'))!;
+        const r = sp.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
+      });
+      const lineMidY = (secondLineBox.top + secondLineBox.bottom) / 2;
+
+      // 1. Trascinamento singolo da 18 px fuori dal bordo destro verso l'interno della frase
+      await page.mouse.move(secondLineBox.right + 18, lineMidY);
+      await page.mouse.down();
+      await page.mouse.move(secondLineBox.left + secondLineBox.width * 0.35, lineMidY, {
+        steps: 8,
+      });
+      await page.mouse.up();
+      const rtlDragSelected = await page.evaluate(() =>
+        (window.getSelection()?.toString() ?? '').trim()
+      );
+      expect(rtlDragSelected).toMatch(/paragrafo\.$/);
+      expect(rtlDragSelected).not.toContain('quantistica');
+      await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+      await page.getByRole('button', { name: 'Chiudi menu selezione' }).click();
+
+      // 2. Doppio clic + trascina da 18 px fuori dal bordo destro verso l'interno della frase
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      await page.mouse.move(secondLineBox.right + 18, lineMidY);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.mouse.down();
+      await page.mouse.move(secondLineBox.left + secondLineBox.width * 0.35, lineMidY, {
+        steps: 8,
+      });
+      await page.mouse.up();
+      const rtlDblDragSelected = await page.evaluate(() =>
+        (window.getSelection()?.toString() ?? '').trim()
+      );
+      expect(rtlDblDragSelected).toMatch(/paragrafo\.$/);
+      expect(rtlDblDragSelected).not.toContain('quantistica');
+      await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+      await page.getByRole('button', { name: 'Chiudi menu selezione' }).click();
 
       // Seleziona la parola «indeterminazione» nel layer di testo PDF
       await textLayer.evaluate((layer) => {
