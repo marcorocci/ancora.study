@@ -76,10 +76,19 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     );
     expect(storedAfterCustom.analytics).toBe(true);
 
-    // 4. Verifica CTA dev (:4174 -> :5173/register) e Mockup interattivo a 4 tab
+    // 4. Verifica CTA dev (:4174 -> :5173/register), JSON-LD Home e Mockup interattivo a 6 tab
     await expect(page.getByTestId('hero-register-cta')).toHaveAttribute(
       'href',
       'http://127.0.0.1:5173/register'
+    );
+
+    const homeJsonLdTypes = await page.evaluate(() => {
+      const raw = document.querySelector('script[type="application/ld+json"]')?.textContent ?? '[]';
+      const parsed = JSON.parse(raw) as Array<{ '@type'?: string }>;
+      return parsed.map((entry) => entry['@type']);
+    });
+    expect(homeJsonLdTypes).toEqual(
+      expect.arrayContaining(['Organization', 'SoftwareApplication', 'FAQPage'])
     );
 
     // Salto incrociato nel Tab 1
@@ -95,24 +104,47 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await page.getByTestId('demo-quiz-correct').click();
     await expect(page.locator('#demo-quiz-feedback')).toContainText('Esatto!');
 
-    // Tab 4 (Ripasso FSRS interattivo)
+    // Tab 4 (Ripasso FSRS & Anki interattivo)
     await page.getByTestId('demo-tab-fsrs').click();
     await page.getByTestId('demo-fsrs-toggle').click();
     await expect(page.locator('#demo-fsrs-answer')).toBeVisible();
 
-    // 5. Verifica WCAG 2.1 AA anche in Tema Scuro
+    // Tab 5 (Metodo Feynman Inverso: velo anti-sbirciata + salto citazione)
+    await page.getByTestId('demo-tab-feynman').click();
+    await expect(page.getByTestId('demo-feynman-veil')).toBeVisible();
+    await expect(page.getByTestId('demo-feynman-book')).toBeHidden();
+    await page.getByTestId('demo-feynman-veil-toggle').click();
+    await expect(page.getByTestId('demo-feynman-book')).toBeVisible();
+    await page.getByTestId('demo-feynman-veil-toggle').click();
+    await expect(page.getByTestId('demo-feynman-veil')).toBeVisible();
+    await page.getByTestId('demo-feynman-cite').click();
+    await expect(page.getByTestId('demo-feynman-book')).toBeVisible();
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    // Tab 6 (Modalità Esame: termometro padronanza sull'Indice cliccabile)
+    await page.getByTestId('demo-tab-exam').click();
+    await expect(page.getByTestId('demo-exam-detail-title')).toContainText('Cap. 24');
+    await page.getByTestId('demo-exam-chapter-ch25').click();
+    await expect(page.getByTestId('demo-exam-detail-title')).toContainText('Cap. 25');
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    // 5. Verifica WCAG 2.1 AA anche in Tema Scuro (con Tab 6 attivo)
     await page.getByTestId('theme-toggle').click();
     await assertLandingAccessibilityAndTouchTargets(page);
 
-    // 6. Switch in Inglese (/en/) + verifica accessibilità
+    // 6. Switch in Inglese (/en/) + verifica localizzazione mappa Tab 3 e accessibilità
     await page.getByTestId('locale-switch').click();
     await expect(page).toHaveURL(/\/en\/$/);
     await expect(page.locator('h1')).toContainText('Your book stays at the center.');
+    await page.getByTestId('demo-tab-studio').click();
+    await expect(page.locator('#demo-panel-studio')).toContainText('Single-Source Shortest Paths');
     await assertLandingAccessibilityAndTouchTargets(page);
 
-    // 7. Pagine legali: Privacy, Cookie Policy (con pulsante preferenze) e Termini
+    // 7. Pagine legali: Privacy (Titolare Marco Rocci + info@ancora.study), Cookie Policy e Termini
     await page.goto('/privacy');
     await expect(page.locator('h1')).toContainText('Informativa sulla Privacy');
+    await expect(page.locator('main')).toContainText('Marco Rocci');
+    await expect(page.locator('main')).toContainText('info@ancora.study');
     await assertLandingAccessibilityAndTouchTargets(page);
 
     await page.goto('/cookie-policy');
@@ -123,6 +155,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
 
     await page.goto('/terms');
     await expect(page.locator('h1')).toContainText('Termini');
+    await expect(page.locator('main')).toContainText('Marco Rocci');
     await assertLandingAccessibilityAndTouchTargets(page);
   });
 
@@ -159,7 +192,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       'https://ancora.study/og-cover-en.png'
     );
 
-    // 2. Verifica tutte e 6 le pagine SEO verticali (IT + EN): clean URL, canonical, hreflang, JSON-LD, zero overflow, WCAG 2.1 AA
+    // 2. Verifica tutte e 10 le pagine SEO verticali (5 IT + 5 EN): clean URL, canonical, hreflang, JSON-LD, zero overflow, WCAG 2.1 AA
     const guidePairs: Array<{
       itPath: string;
       enPath: string;
@@ -183,6 +216,18 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
         enPath: '/en/pdf-to-fsrs-flashcards',
         itH1: 'flashcard FSRS',
         enH1: 'FSRS flashcards',
+      },
+      {
+        itPath: '/metodo-feynman-e-modalita-esame',
+        enPath: '/en/feynman-technique-exam-mode',
+        itH1: 'Metodo Feynman',
+        enH1: 'Reverse Feynman',
+      },
+      {
+        itPath: '/ocr-pdf-scansionati-e-anki',
+        enPath: '/en/ocr-scanned-pdf-anki-offline',
+        itH1: 'Anki',
+        enH1: 'Anki .apkg',
       },
     ];
 

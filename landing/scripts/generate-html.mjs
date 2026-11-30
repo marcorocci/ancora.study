@@ -85,7 +85,7 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
   <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
     ${escapeHtml(c.nav.skipToContent)}
   </a>
-  <header class="sticky top-0 z-30 border-b border-border bg-paper/95 backdrop-blur-md">
+  <header class="sticky top-0 z-30 border-b border-border bg-paper">
     <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-3">
       <a href="${c.paths.home}" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-2.5 no-underline" aria-label="Ancora — Home">
         ${renderLogoSvg(28)}
@@ -168,10 +168,20 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
 
 function renderInteractiveShowcase(c) {
   const s = c.showcase;
+  const defaultExamChapter = s.examChapters[1] ?? s.examChapters[0];
+  const examToneClasses = (tone) => {
+    if (tone === 'strong') {
+      return 'bg-surface border border-border text-success';
+    }
+    if (tone === 'low') {
+      return 'bg-surface border border-danger-border text-danger';
+    }
+    return 'bg-amber-tint text-amber-text';
+  };
   return `
   <section id="workspace-demo" aria-label="${escapeHtml(s.sectionAria)}" class="max-w-6xl mx-auto px-4 sidebar:px-6 pb-16 sidebar:pb-24">
-    <!-- Tablist interattiva a 4 modalità (target >= 44x44 px) -->
-    <div role="tablist" aria-label="${escapeHtml(s.tabsAria)}" class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-4 gap-2 mb-4">
+    <!-- Tablist interattiva a 6 modalità (target >= 44x44 px) -->
+    <div role="tablist" aria-label="${escapeHtml(s.tabsAria)}" class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-3 gap-2 mb-4">
       <button
         type="button"
         role="tab"
@@ -218,6 +228,30 @@ function renderInteractiveShowcase(c) {
         tabindex="-1"
         class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer bg-surface text-text border-border hover:bg-surface-muted"
       >${escapeHtml(s.tabs.fsrs)}</button>
+
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-feynman"
+        data-demo-tab="feynman"
+        data-testid="demo-tab-feynman"
+        aria-selected="false"
+        aria-controls="demo-panel-feynman"
+        tabindex="-1"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer bg-surface text-text border-border hover:bg-surface-muted"
+      >${escapeHtml(s.tabs.feynman)}</button>
+
+      <button
+        type="button"
+        role="tab"
+        id="demo-tab-exam"
+        data-demo-tab="exam"
+        data-testid="demo-tab-exam"
+        aria-selected="false"
+        aria-controls="demo-panel-exam"
+        tabindex="-1"
+        class="min-h-touch px-4 py-2.5 rounded-xl border text-left text-sm font-semibold cursor-pointer bg-surface text-text border-border hover:bg-surface-muted"
+      >${escapeHtml(s.tabs.exam)}</button>
     </div>
 
     <!-- Cornice realistica del Workspace a 3 colonne -->
@@ -355,7 +389,7 @@ function renderInteractiveShowcase(c) {
           </div>
           <div class="rounded-xl border border-border bg-surface p-6 shadow-card flex flex-col gap-4">
             <div class="font-reading text-base font-semibold text-text">${escapeHtml(s.snipPdfHeading)}</div>
-            <div class="p-4 rounded-xl border-2 border-dashed border-[#F2B544] bg-amber-tint/40 flex flex-col gap-1.5">
+            <div class="p-4 rounded-xl border-2 border-dashed border-[#F2B544] bg-amber-tint flex flex-col gap-1.5">
               <span class="text-[11px] font-semibold uppercase tracking-wide text-amber-text">${escapeHtml(s.snipBoxLabel)}</span>
               <div class="font-reading text-xl font-semibold text-text">${escapeHtml(s.snipFormula)}</div>
             </div>
@@ -383,18 +417,16 @@ function renderInteractiveShowcase(c) {
           <div class="text-sm font-semibold text-text">${escapeHtml(s.mindmapTitle)}</div>
           <div class="rounded-xl border border-border bg-surface p-4 flex flex-col gap-2.5 text-xs">
             <div class="px-3 py-2 rounded-lg bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] font-semibold self-start">
-              Cammini Minimi da Sorgente Singola
+              ${escapeHtml(s.mindmapRoot)}
             </div>
             <div class="pl-5 border-l-2 border-border-strong flex flex-col gap-2">
-              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
-                ├─ Pesi w(u,v) ≥ 0 → <strong>Dijkstra + Heap Binario</strong> · O((V + E) log V) [Slide · p. 14]
-              </div>
-              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
-                ├─ Limite teorico → <strong>Heap di Fibonacci</strong> · O(V log V + E) [Manuale · p. 662]
-              </div>
-              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
-                └─ Pesi negativi ammessi → <strong>Bellman-Ford</strong> · O(V · E) [Manuale · p. 651]
-              </div>
+${s.mindmapBranches
+  .map(
+    (branch) => `              <div class="p-2.5 rounded-lg bg-surface-muted text-text font-medium">
+                ${escapeHtml(branch.prefix)}<strong>${escapeHtml(branch.strong)}</strong>${escapeHtml(branch.suffix)}
+              </div>`
+  )
+  .join('\n')}
             </div>
           </div>
         </div>
@@ -461,6 +493,130 @@ function renderInteractiveShowcase(c) {
           </div>
         </div>
       </div>
+
+      <!-- PANNELLO 5: METODO FEYNMAN INVERSO CON VELO ANTI-SBIRCIATA -->
+      <div id="demo-panel-feynman" role="tabpanel" aria-labelledby="demo-tab-feynman" data-demo-panel="feynman" hidden class="grid grid-cols-1 desktop:grid-cols-12">
+        <div class="desktop:col-span-6 border-b desktop:border-b-0 desktop:border-r border-border p-6 bg-paper flex flex-col justify-between gap-4">
+          <div class="flex flex-col gap-3">
+            <span class="self-start px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(s.feynmanBadge)}</span>
+
+            <div id="demo-feynman-veil" data-testid="demo-feynman-veil" class="rounded-xl border-2 border-dashed border-border-strong bg-surface p-6 flex flex-col items-center justify-center text-center gap-2.5 min-h-[210px]">
+              <span class="text-xs font-semibold uppercase tracking-wider text-ink">● ● ●</span>
+              <div class="font-reading text-base font-semibold text-text">${escapeHtml(s.feynmanVeilTitle)}</div>
+              <p class="m-0 text-xs leading-relaxed text-text-muted max-w-sm">${escapeHtml(s.feynmanVeilDesc)}</p>
+            </div>
+
+            <div id="demo-feynman-book" data-testid="demo-feynman-book" hidden class="rounded-xl border border-border bg-surface p-5 shadow-card flex flex-col gap-3 min-h-[210px]">
+              <div class="font-reading text-base font-semibold text-text">${escapeHtml(s.pdfHeadingCormen)}</div>
+              <p class="m-0 font-reading text-sm leading-relaxed text-text">${escapeHtml(s.pdfBodyCormen1)}</p>
+              <p id="demo-feynman-highlight" class="m-0 font-reading text-sm leading-relaxed text-text p-2.5 rounded-lg bg-paper border border-border">
+                <span class="hl-yellow">${escapeHtml(s.feynmanBookHighlight)}</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              id="demo-feynman-veil-toggle"
+              data-testid="demo-feynman-veil-toggle"
+              aria-pressed="false"
+              data-label-show="${escapeHtml(s.feynmanVeilShowBtn)}"
+              data-label-hide="${escapeHtml(s.feynmanVeilHideBtn)}"
+              class="min-h-touch px-4 rounded-lg border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+            >${escapeHtml(s.feynmanVeilShowBtn)}</button>
+          </div>
+        </div>
+
+        <div class="desktop:col-span-6 p-6 bg-surface flex flex-col gap-3">
+          <div class="text-xs font-semibold uppercase tracking-wider text-text-muted">${escapeHtml(s.feynmanStudentLabel)}</div>
+          <div class="p-3 rounded-xl bg-surface-muted border border-border text-xs leading-relaxed text-text">
+            ${escapeHtml(s.feynmanStudentText)}
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <div class="p-3 rounded-xl border border-border bg-paper flex flex-col gap-1">
+              <span class="text-xs font-semibold text-success">✓ ${escapeHtml(s.feynmanOkTitle)}</span>
+              <span class="text-xs text-text leading-relaxed">${escapeHtml(s.feynmanOkBody)}</span>
+            </div>
+            <div class="p-3 rounded-xl border border-border bg-paper flex flex-col gap-1">
+              <span class="self-start px-2 py-0.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(s.feynmanWarnTitle)}</span>
+              <span class="text-xs text-text leading-relaxed">${escapeHtml(s.feynmanWarnBody)}</span>
+            </div>
+            <div class="p-3 rounded-xl border border-danger-border bg-paper flex flex-col gap-1">
+              <span class="text-xs font-semibold text-danger">✕ ${escapeHtml(s.feynmanMissTitle)}</span>
+              <span class="text-xs text-text leading-relaxed">${escapeHtml(s.feynmanMissBody)}</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              id="demo-feynman-cite"
+              data-testid="demo-feynman-cite"
+              class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs font-semibold text-ink cursor-pointer transition-colors"
+            >📖 ${escapeHtml(s.feynmanCiteBtn)}</button>
+            <span class="px-3 py-1.5 rounded-lg bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(s.feynmanCardsHint)}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANNELLO 6: MODALITÀ ESAME & TERMOMETRO FSRS SULL'INDICE -->
+      <div id="demo-panel-exam" role="tabpanel" aria-labelledby="demo-tab-exam" data-demo-panel="exam" hidden class="flex flex-col">
+        <div class="px-6 py-4 bg-surface-muted border-b border-border flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-col gap-1">
+            <span class="self-start px-3 py-0.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(s.examBadge)}</span>
+            <div class="font-reading text-lg font-semibold text-text">${escapeHtml(s.examTitle)}</div>
+            <div class="text-xs text-text-muted">${escapeHtml(s.examPhasePill)}</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${s.examDailyStats
+              .map(
+                (stat) =>
+                  `<span class="px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-text">${escapeHtml(stat)}</span>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 desktop:grid-cols-12">
+          <div class="desktop:col-span-6 border-b desktop:border-b-0 desktop:border-r border-border p-6 bg-paper flex flex-col gap-3">
+            <div class="text-xs font-semibold uppercase tracking-wider text-text-muted">${escapeHtml(s.examTocTitle)}</div>
+            <div class="flex flex-col gap-2">
+${s.examChapters
+  .map((ch) => {
+    const isDefault = ch.id === defaultExamChapter.id;
+    return `              <button
+                type="button"
+                data-demo-exam-chapter="${escapeHtml(ch.id)}"
+                data-testid="demo-exam-chapter-${escapeHtml(ch.id)}"
+                aria-pressed="${isDefault ? 'true' : 'false'}"
+                data-detail-title="${escapeHtml(ch.detailTitle)}"
+                data-detail-body="${escapeHtml(ch.detailBody)}"
+                data-detail-action="${escapeHtml(ch.detailAction)}"
+                class="min-h-touch p-3 rounded-xl border ${isDefault ? 'border-ink bg-surface-muted' : 'border-border bg-surface hover:bg-surface-muted'} text-left flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors"
+              >
+                <span class="text-xs font-semibold text-text">${escapeHtml(ch.label)}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${examToneClasses(ch.statusTone)}">${escapeHtml(ch.score)}</span>
+              </button>`;
+  })
+  .join('\n')}
+            </div>
+          </div>
+
+          <div class="desktop:col-span-6 p-6 bg-surface flex flex-col justify-between gap-4">
+            <div class="rounded-xl border border-border bg-paper p-5 flex flex-col gap-3">
+              <div id="demo-exam-detail-title" data-testid="demo-exam-detail-title" class="font-reading text-base font-semibold text-text">${escapeHtml(defaultExamChapter.detailTitle)}</div>
+              <p id="demo-exam-detail-body" class="m-0 text-xs leading-relaxed text-text-muted">${escapeHtml(defaultExamChapter.detailBody)}</p>
+              <div id="demo-exam-detail-action" class="px-3 py-2 rounded-lg bg-surface border border-border text-xs font-semibold text-ink">${escapeHtml(defaultExamChapter.detailAction)}</div>
+            </div>
+
+            <div class="text-xs text-text-muted">
+              ✓ ${escapeHtml(s.examFooterNote)}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>`;
 }
@@ -506,6 +662,7 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
 
       <div class="desktop:col-span-3 flex flex-col gap-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">${escapeHtml(c.footer.colContacts)}</div>
+        <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">info@ancora.study</a>
         <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
         <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
         <a href="${localeSwitchHref}" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(c.localeSwitchTitle)} (${escapeHtml(c.localeSwitchLabel)})</a>
@@ -623,16 +780,47 @@ function renderHomePage(locale) {
   const jsonLd = [
     {
       '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: 'Ancora',
+      url: 'https://ancora.study/',
+      logo: 'https://ancora.study/logo.svg',
+      email: 'info@ancora.study',
+    },
+    {
+      '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
       name: 'Ancora',
       applicationCategory: 'EducationalApplication',
       operatingSystem: 'Web, iOS, Android, Windows, macOS, Linux',
-      url: 'https://ancora.study/',
-      offers: {
-        '@type': 'Offer',
-        price: '0',
-        priceCurrency: 'EUR',
-      },
+      inLanguage: ['it', 'en'],
+      url: c.meta.canonical,
+      featureList: c.schemaFeatures,
+      offers: [
+        {
+          '@type': 'Offer',
+          name: c.pricing.free.name,
+          price: '0',
+          priceCurrency: 'EUR',
+        },
+        {
+          '@type': 'Offer',
+          name: `${c.pricing.pro.name} (Monthly)`,
+          price: '7.90',
+          priceCurrency: 'EUR',
+        },
+        {
+          '@type': 'Offer',
+          name: `${c.pricing.pro.name} (Annual)`,
+          price: '59.00',
+          priceCurrency: 'EUR',
+        },
+        {
+          '@type': 'Offer',
+          name: locale === 'it' ? 'Pass Sessione d’Esame (90 giorni)' : 'Exam Session Pass (90 days)',
+          price: '19.00',
+          priceCurrency: 'EUR',
+        },
+      ],
       description: c.meta.description,
     },
     {
@@ -772,7 +960,7 @@ function renderHomePage(locale) {
       </div>
     </section>
 
-    <!-- PIANI E PREZZI (OPZIONE 1: PIANO FREE APERTO + PRO IN ARRIVO) -->
+    <!-- PIANI E PREZZI (FREE + PRO + PASS SESSIONE D'ESAME) -->
     <section id="prezzi" class="border-t border-divider bg-paper py-16 sidebar:py-24">
       <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
         <div class="text-center max-w-2xl mx-auto flex flex-col gap-2.5">
@@ -882,7 +1070,7 @@ function renderHomePage(locale) {
           <p class="m-0 text-base text-text-muted leading-relaxed">${escapeHtml(c.guidesSection.subtitle)}</p>
         </div>
 
-        <div class="grid grid-cols-1 desktop:grid-cols-3 gap-5">
+        <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-3 gap-5">
           ${Object.entries(GUIDES_COPY[locale].pages)
             .map(
               ([key, page]) => `
@@ -1283,6 +1471,7 @@ function renderGuidePage(locale, guideKey) {
 }
 
 function renderSitemapXml() {
+  const lastMod = '2026-11-30';
   const entries = [
     { it: '/', en: '/en/', freq: 'weekly', priorityIt: '1.0', priorityEn: '0.9' },
     ...Object.keys(GUIDES_COPY.it.pages).map((key) => ({
@@ -1300,6 +1489,7 @@ function renderSitemapXml() {
   const blocks = entries.flatMap(({ it, en, freq, priorityIt, priorityEn }) => [
     `  <url>
     <loc>https://ancora.study${it}</loc>
+    <lastmod>${lastMod}</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study${it}" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study${en}" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${it}" />
@@ -1308,6 +1498,7 @@ function renderSitemapXml() {
   </url>`,
     `  <url>
     <loc>https://ancora.study${en}</loc>
+    <lastmod>${lastMod}</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study${it}" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study${en}" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${it}" />
