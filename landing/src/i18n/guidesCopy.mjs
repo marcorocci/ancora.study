@@ -8,6 +8,7 @@ export const GUIDES_COPY = {
     relatedHeading: 'Altre guide utili',
     ctaPrimary: 'Crea account gratuito',
     ctaSecondary: 'Prova la demo del workspace',
+    authorByline: 'A cura di Marco Rocci · Aggiornato il 1° dicembre 2026',
     finalCtaTitle: 'Prova Ancora sui tuoi veri PDF e appunti.',
     finalCtaSubtitle:
       'Piano Free incluso (2 GB documenti + 5 GB media, OCR e offline), server nell’Unione Europea, esportazione Markdown e Anki .apkg sempre aperta.',
@@ -17,6 +18,13 @@ export const GUIDES_COPY = {
         filePath: 'alternativa-notebooklm.html',
         path: '/alternativa-notebooklm',
         altPath: '/en/notebooklm-alternative',
+        datePublished: '2026-11-24',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/notebooklm-it.png',
+        visualAlt:
+          'Anteprima del workspace a 3 colonne di Ancora: sorgenti PDF/OCR/YouTube a sinistra, pagina del manuale aperta al centro con evidenziatore e Tutor AI citato con FSRS a destra',
+        visualCaption:
+          'Workspace a 3 colonne di Ancora: il manuale resta al centro, mentre le citazioni incrociate [Slide · p. 14 ↗] aprono subito la fonte citata.',
         breadcrumbLabel: 'Alternativa a NotebookLM',
         cardTag: 'Confronto onesto',
         cardTitle: 'Alternativa a NotebookLM per studiare PDF e libri',
@@ -126,6 +134,13 @@ export const GUIDES_COPY = {
         filePath: 'studiare-pdf-universitari.html',
         path: '/studiare-pdf-universitari',
         altPath: '/en/study-pdf-textbooks',
+        datePublished: '2026-11-24',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/pdf-it.png',
+        visualAlt:
+          'Ritaglio matematico visivo ✂️ su un PDF universitario di Algoritmi in Ancora: formula del Teorema Master ritagliata al centro e spiegazione passo-passo in KaTeX nel Tutor visivo',
+        visualCaption:
+          'Mirino di ritaglio visivo ✂️ su PDF da 200 MB: ritagli una formula o un grafico e salvi la spiegazione KaTeX nel Quaderno con link [p. 97 ↗].',
         breadcrumbLabel: 'Studiare PDF universitari',
         cardTag: 'Guida PDF & STEM',
         cardTitle: 'Come studiare PDF universitari grandi, dispense OCR e formule STEM',
@@ -225,6 +240,13 @@ export const GUIDES_COPY = {
         filePath: 'flashcard-fsrs-da-pdf.html',
         path: '/flashcard-fsrs-da-pdf',
         altPath: '/en/pdf-to-fsrs-flashcards',
+        datePublished: '2026-11-24',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/fsrs-it.png',
+        visualAlt:
+          'Flusso da evidenziazione PDF a flashcard Cloze con algoritmo FSRS offline in Ancora, link alla pagina [Slide p. 14 ↗] ed esportazione nativa Anki .apkg e Markdown Obsidian',
+        visualCaption:
+          'Ogni flashcard FSRS D/R o Cloze mantiene il collegamento alla pagina reale ed è esportabile in Anki (.apkg / .tsv) e Markdown (.md).',
         breadcrumbLabel: 'Flashcard FSRS e Export Anki',
         cardTag: 'Memoria, Anki & Obsidian',
         cardTitle: 'Da PDF evidenziati a flashcard FSRS, export Anki .apkg e Obsidian',
@@ -324,6 +346,13 @@ export const GUIDES_COPY = {
         filePath: 'metodo-feynman-e-modalita-esame.html',
         path: '/metodo-feynman-e-modalita-esame',
         altPath: '/en/feynman-technique-exam-mode',
+        datePublished: '2026-11-30',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/exam-feynman-it.png',
+        visualAlt:
+          'Metodo Feynman Inverso con velo anti-sbirciata e semaforo citato affiancato alla Modalità Esame con termometro di padronanza FSRS sull’Indice dei capitoli',
+        visualCaption:
+          'Velo opaco anti-sbirciata con semaforo ancorato al testo e termometro FSRS sull’Indice proiettato al giorno dell’appello.',
         breadcrumbLabel: 'Metodo Feynman & Modalità Esame',
         cardTag: 'Studio attivo & Appelli',
         cardTitle: 'Metodo Feynman Inverso e Modalità Esame per preparare esami universitari',
@@ -423,6 +452,13 @@ export const GUIDES_COPY = {
         filePath: 'ocr-pdf-scansionati-e-anki.html',
         path: '/ocr-pdf-scansionati-e-anki',
         altPath: '/en/ocr-scanned-pdf-anki-offline',
+        datePublished: '2026-11-30',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/ocr-anki-it.png',
+        visualAlt:
+          'Pipeline gratuita in Ancora: rilevamento automatico PDF scansionato, OCR Tesseract in 5 lingue, download offline a blocchi da 2 MB (OPFS/IndexedDB) ed export Anki .apkg',
+        visualCaption:
+          'Dalla dispensa fotocopiata allo studio completamente offline sul dispositivo e all’export nativo Anki .apkg, già incluso nel Piano Free.',
         breadcrumbLabel: 'OCR PDF, Offline & Export Anki',
         cardTag: 'OCR, Offline & Anki',
         cardTitle: 'OCR per PDF scansionati, lettura offline completa ed Export Anki .apkg',
@@ -524,6 +560,7 @@ export const GUIDES_COPY = {
     relatedHeading: 'Related guides',
     ctaPrimary: 'Create free account',
     ctaSecondary: 'Try the live workspace demo',
+    authorByline: 'By Marco Rocci · Updated December 1, 2026',
     finalCtaTitle: 'Try Ancora on your real PDFs and study notes.',
     finalCtaSubtitle:
       'Free Plan included (2 GB documents + 5 GB media, OCR & offline downloads), EU-hosted infrastructure, and open Markdown & Anki .apkg export.',
@@ -533,6 +570,13 @@ export const GUIDES_COPY = {
         filePath: 'en/notebooklm-alternative.html',
         path: '/en/notebooklm-alternative',
         altPath: '/alternativa-notebooklm',
+        datePublished: '2026-11-24',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/notebooklm-en.png',
+        visualAlt:
+          'Ancora 3-column workspace preview: PDF, OCR slides, and YouTube sources on the left, open textbook with highlights in the center, and cited AI Tutor with FSRS on the right',
+        visualCaption:
+          'Ancora’s 3-column workspace keeps your textbook open at the center while clickable [Slides · p. 14 ↗] citations jump straight across sources.',
         breadcrumbLabel: 'NotebookLM Alternative',
         cardTag: 'Honest comparison',
         cardTitle: 'NotebookLM Alternative for Studying PDFs & Textbooks',
@@ -642,6 +686,13 @@ export const GUIDES_COPY = {
         filePath: 'en/study-pdf-textbooks.html',
         path: '/en/study-pdf-textbooks',
         altPath: '/studiare-pdf-universitari',
+        datePublished: '2026-11-24',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/pdf-en.png',
+        visualAlt:
+          'Visual math snip ✂️ on an Algorithms PDF textbook in Ancora: Master Theorem equation cropped in the center and step-by-step KaTeX explanation in the Visual Tutor',
+        visualCaption:
+          'Visual crop crosshair ✂️ on 200 MB PDFs: snip equations or diagrams and save clean KaTeX derivations into your Notebook with [p. 97 ↗] links.',
         breadcrumbLabel: 'Study Large PDF Textbooks',
         cardTag: 'PDF & STEM guide',
         cardTitle: 'How to Study Large PDF Textbooks, OCR Scans & STEM Formulas',
@@ -741,6 +792,13 @@ export const GUIDES_COPY = {
         filePath: 'en/pdf-to-fsrs-flashcards.html',
         path: '/en/pdf-to-fsrs-flashcards',
         altPath: '/flashcard-fsrs-da-pdf',
+        datePublished: '2026-11-24',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/fsrs-en.png',
+        visualAlt:
+          'Workflow from PDF highlights to offline FSRS Cloze flashcards in Ancora, live [Slides p. 14 ↗] anchor, and native Anki .apkg and Obsidian Markdown export',
+        visualCaption:
+          'Every Q&A or Cloze FSRS flashcard stays linked to its exact page and exports natively to Anki (.apkg / .tsv) and Markdown (.md).',
         breadcrumbLabel: 'PDF to FSRS & Anki Export',
         cardTag: 'Memory, Anki & Obsidian',
         cardTitle: 'Turn PDF Highlights into FSRS Flashcards, Anki .apkg & Obsidian',
@@ -840,6 +898,13 @@ export const GUIDES_COPY = {
         filePath: 'en/feynman-technique-exam-mode.html',
         path: '/en/feynman-technique-exam-mode',
         altPath: '/metodo-feynman-e-modalita-esame',
+        datePublished: '2026-11-30',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/exam-feynman-en.png',
+        visualAlt:
+          'Reverse Feynman with opaque anti-peek veil and cited traffic-light feedback paired with Exam Mode deterministic daily plan and FSRS TOC mastery thermometer',
+        visualCaption:
+          'Opaque anti-peek veil with book-grounded feedback alongside the deterministic Exam Mode TOC mastery thermometer.',
         breadcrumbLabel: 'Reverse Feynman & Exam Mode',
         cardTag: 'Active Recall & Exam Prep',
         cardTitle: 'Reverse Feynman & Exam Mode for University Exam Preparation',
@@ -939,6 +1004,13 @@ export const GUIDES_COPY = {
         filePath: 'en/ocr-scanned-pdf-anki-offline.html',
         path: '/en/ocr-scanned-pdf-anki-offline',
         altPath: '/ocr-pdf-scansionati-e-anki',
+        datePublished: '2026-11-30',
+        dateModified: '2026-12-01',
+        visualImage: '/guides/ocr-anki-en.png',
+        visualAlt:
+          'Built-in free pipeline in Ancora: automatic scanned PDF detection, 5-language Tesseract OCR, 2 MB chunked offline device downloads (OPFS/IndexedDB), and native Anki .apkg export',
+        visualCaption:
+          'From photocopied PDFs to cold-start offline study on your device and native Anki .apkg export—all included on the Free Plan.',
         breadcrumbLabel: 'Scanned PDF OCR, Offline & Anki',
         cardTag: 'OCR, Offline & Anki',
         cardTitle: 'OCR for Scanned PDFs, Full Offline Study & Native Anki .apkg Export',
