@@ -27,9 +27,9 @@ export const LANDING_COPY = {
       guideOcrAnkiOffline: '/en/ocr-scanned-pdf-anki-offline',
     },
     meta: {
-      title: 'Ancora — App per studiare PDF, EPUB e video con AI, Metodo Feynman e FSRS',
+      title: 'Ancora — Studia PDF, EPUB e video con AI, Feynman e FSRS',
       description:
-        'Studia PDF universitari fino a 200 MB (anche scansionati con OCR), EPUB e videolezioni in un workspace a 3 colonne: Metodo Feynman, Modalità Esame, Tutor AI citato, lettura offline, FSRS ed export Anki .apkg. Gratis, server UE.',
+        'Studia PDF fino a 200 MB (anche OCR), EPUB e video: workspace a 3 colonne, Metodo Feynman, Modalità Esame, offline, FSRS ed export Anki. Gratis, UE.',
       canonical: 'https://ancora.study/',
       ogLocale: 'it_IT',
       ogLocaleAlternate: 'en_US',
@@ -491,9 +491,9 @@ export const LANDING_COPY = {
       guideOcrAnkiOffline: '/ocr-pdf-scansionati-e-anki',
     },
     meta: {
-      title: 'Ancora — PDF, EPUB & Lecture Study App with Feynman, Exam Mode & FSRS',
+      title: 'Ancora — PDF, EPUB & Video Study App with Feynman & FSRS',
       description:
-        'Study 200 MB PDF textbooks (with OCR for scanned PDFs), EPUBs, and lectures in a 3-column workspace: Reverse Feynman, Exam Mode, cited AI Tutor, offline reading, FSRS & Anki .apkg export. Free, EU-hosted.',
+        'Study 200 MB PDFs (with OCR), EPUBs & lectures in a 3-column workspace: Reverse Feynman, Exam Mode, offline reading, FSRS & Anki export. EU-hosted.',
       canonical: 'https://ancora.study/en/',
       ogLocale: 'en_US',
       ogLocaleAlternate: 'it_IT',

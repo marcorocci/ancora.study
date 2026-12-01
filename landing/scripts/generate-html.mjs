@@ -10,6 +10,27 @@ const rootDir = resolve(__dirname, '..');
 
 const defaultAppUrl = (process.env.VITE_APP_URL || 'https://app.ancora.study').replace(/\/+$/, '');
 
+// Soglie SEO compatibili con Bing Webmaster Tools e Google Search (niente troncamenti né warning)
+const SEO_TITLE_MIN = 30;
+const SEO_TITLE_MAX = 60;
+const SEO_DESCRIPTION_MIN = 110;
+const SEO_DESCRIPTION_MAX = 155;
+
+function assertSeoMetaBounds({ canonical, title, description }) {
+  const titleLen = title.trim().length;
+  const descLen = description.trim().length;
+  if (titleLen < SEO_TITLE_MIN || titleLen > SEO_TITLE_MAX) {
+    throw new Error(
+      `SEO <title> fuori soglia su ${canonical}: ${titleLen} caratteri (attesi ${SEO_TITLE_MIN}-${SEO_TITLE_MAX}) -> "${title}"`
+    );
+  }
+  if (descLen < SEO_DESCRIPTION_MIN || descLen > SEO_DESCRIPTION_MAX) {
+    throw new Error(
+      `SEO <meta description> fuori soglia su ${canonical}: ${descLen} caratteri (attesi ${SEO_DESCRIPTION_MIN}-${SEO_DESCRIPTION_MAX}) -> "${description}"`
+    );
+  }
+}
+
 const ORGANIZATION_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
@@ -62,6 +83,7 @@ function renderHead({
   modifiedTime = null,
   jsonLd = null,
 }) {
+  assertSeoMetaBounds({ canonical, title, description });
   const themeBootScript = `(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();`;
   const articleMeta = [
     publishedTime ? `  <meta property="article:published_time" content="${publishedTime}" />` : '',

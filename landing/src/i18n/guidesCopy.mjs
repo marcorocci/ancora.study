@@ -30,9 +30,9 @@ export const GUIDES_COPY = {
         cardTitle: 'Alternativa a NotebookLM per studiare PDF e libri',
         cardDesc:
           'Confronto pratico: perché tenere il libro aperto al centro, usare OCR, Metodo Feynman, Modalità Esame e FSRS offline cambia il modo di preparare un esame.',
-        metaTitle: 'Alternativa a NotebookLM per PDF, OCR, Metodo Feynman e FSRS — Ancora',
+        metaTitle: 'Alternativa a NotebookLM per PDF, OCR e FSRS — Ancora',
         metaDescription:
-          'Cerchi un’alternativa europea a NotebookLM per studiare PDF grandi (anche scansionati con OCR), dispense e videolezioni? Con Ancora leggi al centro anche offline, usi Feynman, Modalità Esame e FSRS.',
+          'Alternativa europea a NotebookLM per PDF grandi e scansionati (OCR), dispense e video: leggi offline al centro, usa Feynman, Modalità Esame e FSRS.',
         eyebrow: 'Confronto · Ancora vs NotebookLM',
         h1: 'Un’alternativa a NotebookLM pensata per studiare davvero i tuoi libri',
         lead: 'NotebookLM è ottimo per generare riassunti rapidi o podcast audio da documenti caricati in una chat. Ma quando devi preparare un esame universitario o una ricerca su manuali da 800 pagine, hai bisogno di leggere il testo originale (anche scansionato o offline), sottolineare, metterti alla prova col Metodo Feynman e fissare i concetti nella memoria fino al giorno dell’appello.',
@@ -146,9 +146,9 @@ export const GUIDES_COPY = {
         cardTitle: 'Come studiare PDF universitari grandi, dispense OCR e formule STEM',
         cardDesc:
           'Apri manuali da 200 MB in meno di due secondi, applica l’OCR alle fotocopie scansionate, ritaglia formule con ✂️ e leggi anche offline.',
-        metaTitle: 'App per studiare PDF universitari, OCR scansioni e formule STEM — Ancora',
+        metaTitle: 'App per studiare PDF universitari, OCR e STEM — Ancora',
         metaDescription:
-          'Apri PDF universitari fino a 200 MB in 2 secondi, trasforma PDF scansionati con OCR, sottolinea in 4 colori, ritaglia equazioni col Tutor AI ✂️ e studia anche offline.',
+          'Apri PDF universitari da 200 MB in 2 secondi, usa l’OCR sulle scansioni, sottolinea in 4 colori, ritaglia equazioni col Tutor AI e studia offline.',
         eyebrow: 'Guida pratica · PDF pesanti, OCR & STEM',
         h1: 'L’app progettata per studiare PDF universitari pesanti, dispense scansionate e formule STEM',
         lead: 'I normali lettori PDF ti fanno leggere passivamente e si bloccano sulle fotocopie scansionate; i chatbot AI non ti permettono di leggere un manuale da 1.200 pagine né di sottolineare i passaggi chiave. Ancora unisce lettura veloce, OCR integrato, ritaglio matematico e studio offline in un unico tavolo di lavoro.',
@@ -252,9 +252,9 @@ export const GUIDES_COPY = {
         cardTitle: 'Da PDF evidenziati a flashcard FSRS, export Anki .apkg e Obsidian',
         cardDesc:
           'Trasforma passaggi del libro, slide e lacune Feynman in carte FSRS ancorate alla pagina, ripassabili offline ed esportabili in Anki .apkg e Markdown.',
-        metaTitle: 'Flashcard FSRS da PDF, Export Anki .apkg e Markdown per Obsidian — Ancora',
+        metaTitle: 'Flashcard FSRS da PDF, Anki .apkg e Obsidian — Ancora',
         metaDescription:
-          'Trasforma le sottolineature di PDF (anche OCR), EPUB e videolezioni in flashcard FSRS ancorate alla pagina. Ripassa offline, pianifica l’esame ed esporta in Anki .apkg e Obsidian.',
+          'Trasforma sottolineature di PDF, OCR, EPUB e video in flashcard FSRS ancorate alla pagina. Ripassa offline ed esporta in Anki .apkg e Obsidian.',
         eyebrow: 'Active Recall · FSRS, Anki .apkg & Obsidian',
         h1: 'Trasforma PDF e sottolineature in flashcard FSRS — con export nativo Anki .apkg e Markdown',
         lead: 'Creare mazzi di flashcard a mano copiando paragrafi da un PDF ad Anki richiede ore e stacca la carta dal suo contesto originale. Con Ancora trasformi una sottolineatura, un capitolo o le lacune del Metodo Feynman in carte FSRS in due tocchi, ripassi offline in treno ed esporti liberamente in Anki (.apkg / .tsv) e Markdown (.md).',
@@ -358,9 +358,9 @@ export const GUIDES_COPY = {
         cardTitle: 'Metodo Feynman Inverso e Modalità Esame per preparare esami universitari',
         cardDesc:
           'Oscura il libro, spiega a parole tue con riscontro a semaforo citato, poi pianifica l’appello con piano giornaliero e termometro FSRS sull’Indice.',
-        metaTitle: 'Metodo Feynman App & Modalità Esame Universitario con FSRS — Ancora',
+        metaTitle: 'Metodo Feynman e Modalità Esame con FSRS — Ancora',
         metaDescription:
-          'Prepara esami universitari e concorsi con il Metodo Feynman Inverso (velo anti-sbirciata e semaforo ancorato al libro) e la Modalità Esame con piano giornaliero e termometro FSRS.',
+          'Prepara esami e concorsi con il Metodo Feynman Inverso (velo anti-sbirciata citato) e la Modalità Esame con piano giornaliero e termometro FSRS.',
         eyebrow: 'Metodo di studio · Feynman Inverso & Modalità Esame',
         h1: 'Preparare un esame universitario davvero: Metodo Feynman Inverso + Modalità Esame',
         lead: 'Il rischio più grande quando studi sotto esame con l’AI è l’illusione di aver capito leggendo riassunti fatti dalla macchina — e accorgerti troppo tardi di essere indietro col programma. Ancora unisce due strumenti progettati attorno al vero metodo di studio: il Metodo Feynman Inverso per verificare subito la comprensione e la Modalità Esame per governare tempi e memoria fino all’appello.',
@@ -464,9 +464,9 @@ export const GUIDES_COPY = {
         cardTitle: 'OCR per PDF scansionati, lettura offline completa ed Export Anki .apkg',
         cardDesc:
           'Trasforma dispense fotocopiate in testo selezionabile, scarica interi libri e lezioni offline sul dispositivo ed esporta i tuoi mazzi in Anki .apkg.',
-        metaTitle: 'OCR PDF Scansionati per Studiare, Lettura Offline e Export Anki .apkg — Ancora',
+        metaTitle: 'OCR PDF Scansionati, Studio Offline e Anki — Ancora',
         metaDescription:
-          'Rendi selezionabili e sottolineabili PDF scansionati con OCR multilingua in UE, scarica libri e videolezioni offline sul dispositivo ed esporta flashcard native in Anki .apkg e .tsv.',
+          'Rendi selezionabili PDF scansionati con OCR multilingua in UE, scarica libri e lezioni offline sul dispositivo ed esporta mazzi Anki .apkg e .tsv.',
         eyebrow: 'Guida tecnica · OCR scansioni, Offline & Anki .apkg',
         h1: 'Dispense PDF scansionate, studio completamente offline ed export nativo verso Anki',
         lead: 'Chi studia all’università o prepara un concorso conosce tre ostacoli concreti: vecchie dispense in PDF scansionato impossibili da sottolineare, viaggi in treno o aule senza rete e la paura di restare intrappolati dentro una singola app. Ancora li risolve tutti e tre in modo nativo, già dal Piano Free.',
@@ -582,9 +582,9 @@ export const GUIDES_COPY = {
         cardTitle: 'NotebookLM Alternative for Studying PDFs & Textbooks',
         cardDesc:
           'Side-by-side comparison: reading at the center, OCR for scans, Reverse Feynman, Exam Mode, offline downloads, and FSRS flashcards.',
-        metaTitle: 'NotebookLM Alternative for PDFs, OCR, Feynman & FSRS — Ancora',
+        metaTitle: 'NotebookLM Alternative for PDFs, OCR & FSRS — Ancora',
         metaDescription:
-          'Looking for an EU-hosted NotebookLM alternative to study large or OCR-scanned PDFs, slides, and lectures? Read offline at the center, test recall with Feynman, plan exams, and retain with FSRS.',
+          'EU-hosted NotebookLM alternative for large and OCR-scanned PDFs, slides, and lectures: read offline, test recall with Feynman, and retain with FSRS.',
         eyebrow: 'Comparison · Ancora vs NotebookLM',
         h1: 'A NotebookLM alternative built for actually studying your textbooks',
         lead: 'NotebookLM is great for quick overviews and generated audio podcasts over uploaded files. But when preparing for university exams or deep technical research across 800-page textbooks, you need to read the real pages (even scanned or offline), highlight passages, verify mastery with Reverse Feynman, and retain key concepts until exam day.',
@@ -698,9 +698,9 @@ export const GUIDES_COPY = {
         cardTitle: 'How to Study Large PDF Textbooks, OCR Scans & STEM Formulas',
         cardDesc:
           'Open 200 MB PDFs in under two seconds, run OCR on scanned handouts, visually snip equations ✂️, and read offline anywhere.',
-        metaTitle: 'App to Study Large PDF Textbooks, OCR Scans & Math Formulas — Ancora',
+        metaTitle: 'Study Large PDF Textbooks, OCR & Math Snips — Ancora',
         metaDescription:
-          'Open 200 MB PDF textbooks in under 2 seconds, run multilingual OCR on scanned PDFs, highlight in 4 colors, visually snip equations ✂️, and read offline.',
+          'Open 200 MB PDF textbooks in 2 seconds, run multilingual OCR on scans, highlight in 4 colors, visually snip math equations, and read fully offline.',
         eyebrow: 'Practical guide · Large PDFs, OCR & STEM courses',
         h1: 'Built for studying 200 MB PDF textbooks, scanned handouts, and STEM formulas',
         lead: 'Standard PDF viewers leave you reading passively and fail on scanned photocopies, while AI chat apps cannot render a 1,200-page textbook or let you highlight properly. Ancora brings fast PDF streaming, built-in OCR, visual math snipping, and offline reading into one calm desk.',
@@ -804,9 +804,9 @@ export const GUIDES_COPY = {
         cardTitle: 'Turn PDF Highlights into FSRS Flashcards, Anki .apkg & Obsidian',
         cardDesc:
           'Convert book passages, slides, and Feynman gaps into page-anchored FSRS cards you can review offline and export natively to Anki .apkg and Markdown.',
-        metaTitle: 'PDF to FSRS Flashcards, Native Anki .apkg & Obsidian Markdown — Ancora',
+        metaTitle: 'PDF to FSRS Flashcards, Anki .apkg & Obsidian — Ancora',
         metaDescription:
-          'Convert highlights from PDFs (including OCR scans), EPUBs, and lectures into page-anchored FSRS flashcards. Review offline, plan exams, and export native Anki .apkg & Obsidian Markdown.',
+          'Turn PDF, OCR, EPUB, and lecture highlights into page-anchored FSRS flashcards. Review offline, plan exams, and export native Anki .apkg & Markdown.',
         eyebrow: 'Active Recall · FSRS, Anki .apkg & Obsidian',
         h1: 'Turn PDF highlights into page-anchored FSRS flashcards—with native Anki .apkg and Markdown export',
         lead: 'Manually copying excerpts from textbooks into Anki takes hours and severs every flashcard from its source page. Ancora lets you turn highlights, chapters, or Reverse Feynman gaps into FSRS cards in two taps, review offline on the train, and export freely to native Anki (.apkg / .tsv) and Obsidian Markdown (.md).',
@@ -910,9 +910,9 @@ export const GUIDES_COPY = {
         cardTitle: 'Reverse Feynman & Exam Mode for University Exam Preparation',
         cardDesc:
           'Veil the book, explain concepts in your own words for cited traffic-light feedback, then pace exam deadlines with a deterministic daily plan and FSRS TOC thermometer.',
-        metaTitle: 'Feynman Technique Study App & FSRS Exam Mode Planner — Ancora',
+        metaTitle: 'Feynman Technique & FSRS Exam Mode Planner — Ancora',
         metaDescription:
-          'Prepare for university exams with Reverse Feynman (anti-peek veil + source-grounded feedback) and Exam Mode featuring daily reading quotas and an FSRS mastery thermometer on your TOC.',
+          'Prepare university exams with Reverse Feynman (anti-peek veil and cited feedback) plus Exam Mode with daily study quotas and an FSRS TOC thermometer.',
         eyebrow: 'Study method · Reverse Feynman & Exam Mode',
         h1: 'Master university exams for real: Reverse Feynman + deterministic Exam Mode',
         lead: 'The biggest trap when studying with AI is mistaking smooth machine-generated summaries for real understanding—and realizing too late you are behind schedule. Ancora pairs two active study engines: Reverse Feynman to test recall before moving on, and Exam Mode to pace every source and memory curve straight to exam day.',
@@ -1016,9 +1016,9 @@ export const GUIDES_COPY = {
         cardTitle: 'OCR for Scanned PDFs, Full Offline Study & Native Anki .apkg Export',
         cardDesc:
           'Turn photocopied PDFs into selectable text, download entire textbooks and lectures offline to your device, and export native Anki .apkg decks.',
-        metaTitle: 'OCR Scanned PDF Study App, Offline Reader & Anki .apkg Export — Ancora',
+        metaTitle: 'OCR Scanned PDFs, Offline Study & Anki .apkg — Ancora',
         metaDescription:
-          'Run EU-hosted multilingual OCR on scanned PDFs so you can highlight and search them, download books and lectures for cold-start offline study, and export native Anki .apkg decks.',
+          'Run EU-hosted OCR on scanned PDFs to highlight and search text, download books and lectures for offline study, and export native Anki .apkg decks.',
         eyebrow: 'Technical guide · Scanned PDF OCR, Offline & Anki .apkg',
         h1: 'Scanned PDF handouts, true offline reading, and native Anki .apkg export—all free',
         lead: 'University and research workflows constantly hit three roadblocks: image-only scanned PDF handouts you cannot highlight, flights or commutes with zero signal, and the fear of getting trapped inside a closed flashcard ecosystem. Ancora solves all three out of the box—even on the Free plan.',

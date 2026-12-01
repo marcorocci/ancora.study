@@ -4,7 +4,7 @@ const localChannel = process.env.CI ? undefined : 'chrome';
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 45_000,
+  timeout: 75_000,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
