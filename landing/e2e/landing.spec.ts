@@ -1,6 +1,21 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 
+async function assertSeoMetaLengths(page: Page) {
+  const { titleLen, descLen, h1Count } = await page.evaluate(() => ({
+    titleLen: document.title.trim().length,
+    descLen: (
+      document.querySelector('meta[name="description"]')?.getAttribute('content') ?? ''
+    ).trim().length,
+    h1Count: document.querySelectorAll('h1').length,
+  }));
+  expect(titleLen).toBeGreaterThanOrEqual(30);
+  expect(titleLen).toBeLessThanOrEqual(60);
+  expect(descLen).toBeGreaterThanOrEqual(110);
+  expect(descLen).toBeLessThanOrEqual(155);
+  expect(h1Count).toBe(1);
+}
+
 async function assertLandingAccessibilityAndTouchTargets(page: Page) {
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -54,6 +69,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     expect(acceptBox).not.toBeNull();
     expect(Math.abs(rejectBox!.height - acceptBox!.height)).toBeLessThanOrEqual(1.5);
 
+    await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
 
     // 2. Rifiuto cookie opzionali: salva analytics=false e chiude il banner
@@ -154,6 +170,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await expect(page.locator('h1')).toContainText('Your book stays at the center.');
     await page.getByTestId('demo-tab-studio').click();
     await expect(page.locator('#demo-panel-studio')).toContainText('Single-Source Shortest Paths');
+    await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
 
     // 7. Pagine legali: Privacy (Titolare Marco Rocci + info@ancora.study), Cookie Policy e Termini
@@ -161,10 +178,12 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await expect(page.locator('h1')).toContainText('Informativa sulla Privacy');
     await expect(page.locator('main')).toContainText('Marco Rocci');
     await expect(page.locator('main')).toContainText('info@ancora.study');
+    await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
 
     await page.goto('/cookie-policy');
     await expect(page.locator('h1')).toContainText('Cookie Policy');
+    await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
     await page.getByTestId('cookie-page-open-prefs').click();
     await expect(page.getByTestId('cookie-banner')).toBeVisible();
@@ -172,6 +191,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await page.goto('/terms');
     await expect(page.locator('h1')).toContainText('Termini');
     await expect(page.locator('main')).toContainText('Marco Rocci');
+    await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
   });
 
@@ -296,6 +316,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       );
       expect(hasOverflowIt).toBe(false);
 
+      await assertSeoMetaLengths(page);
       await assertLandingAccessibilityAndTouchTargets(page);
 
       // Switch lingua bidirezionale dalla pagina guida IT -> guida EN corrispondente
@@ -320,6 +341,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       );
       expect(hasOverflowEn).toBe(false);
 
+      await assertSeoMetaLengths(page);
       await assertLandingAccessibilityAndTouchTargets(page);
     }
 

@@ -6,6 +6,7 @@ Questo file vale per qualsiasi agente AI che lavora nel repository (Claude Code 
 
 - La specifica è `docs/SPEC.md`: rileggi la sezione **«Istruzioni per l'AI che sviluppa»** all'inizio di ogni fase. Lì ci sono le regole su fonte di verità, tracciabilità dei requisiti, multiutente, migrazioni Flyway, test, segreti, Git e definizione di fatto. Non vengono ripetute qui.
 - Le decisioni architetturali sono in `docs/adr/`; il manuale della VPS è `docs/MANUALE-VPS.md` e va aggiornato nello stesso commit di ogni modifica a installazione, configurazione o servizi esterni.
+- Le regole SEO/Webmaster della landing (`ancora.study`, Google Search Console, Bing Webmaster Tools e IndexNow) sono in `docs/SEO-LANDING.md`: leggile prima di creare o modificare pagine della landing (`<title>` 30–60 car., `<meta description>` 110–155 car., 1 solo `<h1>`, verificati automaticamente da `generate-html.mjs` e dai test E2E).
 - Documentazione, commenti e messaggi all'utente sono in italiano; testi dell'interfaccia sempre in italiano **e** inglese (parità verificata dai test, NF-32).
 
 ## Scrivere un piano: prove, misure e revisione critica prima della consegna

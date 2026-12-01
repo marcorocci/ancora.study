@@ -6,7 +6,7 @@ export const LEGAL_COPY = {
     privacy: {
       metaTitle: 'Informativa sulla Privacy (GDPR) — Ancora',
       metaDescription:
-        'Informativa sul trattamento dei dati personali ai sensi degli artt. 13 e 14 del Regolamento UE 2016/679 (GDPR) e del D.Lgs. 196/2003 per ancora.study e app.ancora.study.',
+        'Informativa GDPR (Reg. UE 2016/679 e D.Lgs. 196/2003) sul trattamento dei dati personali per ancora.study e app.ancora.study su server UE.',
       title: 'Informativa sulla Privacy (GDPR)',
       intro:
         'Ai sensi degli artt. 13 e 14 del Regolamento (UE) 2016/679 («GDPR») e del D.Lgs. 196/2003 (Codice in materia di protezione dei dati personali, come modificato dal D.Lgs. 101/2018), questa informativa descrive come Ancora (ancora.study e app.ancora.study) tratta i dati personali degli utenti. Ogni utente accede esclusivamente ai propri file, progetti, sottolineature, note e flashcard.',
@@ -75,7 +75,7 @@ export const LEGAL_COPY = {
     cookies: {
       metaTitle: 'Cookie Policy (Linee guida Garante Privacy) — Ancora',
       metaDescription:
-        'Informativa estesa sui cookie e altri strumenti di tracciamento conforme alle Linee guida del Garante per la protezione dei dati personali del 10 giugno 2021.',
+        'Informativa estesa su cookie e strumenti di tracciamento di Ancora conforme al GDPR e alle Linee guida del Garante Privacy del 10 giugno 2021.',
       title: 'Cookie Policy',
       intro:
         'La presente Cookie Policy è resa in conformità all’art. 122 del D.Lgs. 196/2003, al Regolamento UE 2016/679 (GDPR) e alle «Linee guida cookie e altri strumenti di tracciamento» emanate dal Garante per la protezione dei dati personali il 10 giugno 2021.',
@@ -133,8 +133,9 @@ export const LEGAL_COPY = {
       ],
     },
     terms: {
-      metaTitle: 'Termini d’uso — Ancora',
-      metaDescription: 'Condizioni generali di utilizzo della piattaforma di studio personale Ancora.',
+      metaTitle: 'Termini d’uso e Condizioni del Servizio — Ancora',
+      metaDescription:
+        'Termini e condizioni d’uso di Ancora: requisiti di età, studio personale, chiavi BYOK, Piano Free, Piano Pro, Pass Sessione e tutela copyright.',
       title: 'Termini d’uso',
       intro:
         'Utilizzando Ancora (ancora.study e app.ancora.study), gestita da Marco Rocci (Italia — contatti: info@ancora.study), accetti queste regole essenziali pensate per mantenere il servizio sicuro, trasparente e rispettoso del diritto d’autore.',
@@ -168,7 +169,7 @@ export const LEGAL_COPY = {
     lastUpdated: 'Last updated: November 30, 2026',
     openCookieModalBtn: 'Manage your cookie preferences now',
     privacy: {
-      metaTitle: 'Privacy Policy (GDPR) — Ancora',
+      metaTitle: 'Privacy Policy (EU GDPR) — Ancora',
       metaDescription:
         'GDPR Privacy Policy (Articles 13 & 14 of EU Regulation 2016/679 and Italian Legislative Decree 196/2003) for ancora.study and app.ancora.study.',
       title: 'Privacy Policy (GDPR)',
@@ -237,7 +238,7 @@ export const LEGAL_COPY = {
       ],
     },
     cookies: {
-      metaTitle: 'Cookie Policy — Ancora',
+      metaTitle: 'Cookie Policy & Privacy Preferences — Ancora',
       metaDescription:
         'Extended Cookie Policy compliant with GDPR, EU ePrivacy rules, and the Italian Data Protection Authority (Garante Privacy) guidelines of June 10, 2021.',
       title: 'Cookie Policy',
@@ -297,8 +298,9 @@ export const LEGAL_COPY = {
       ],
     },
     terms: {
-      metaTitle: 'Terms of Use — Ancora',
-      metaDescription: 'Terms of Use for the Ancora personal study platform.',
+      metaTitle: 'Terms of Use & Service Conditions — Ancora',
+      metaDescription:
+        'Terms of Use for Ancora (ancora.study): minimum age, personal study rules, BYOK keys, Free and Pro plans, Exam Session Pass, and copyright policy.',
       title: 'Terms of Use',
       intro:
         'By using Ancora (ancora.study and app.ancora.study), operated by Marco Rocci (Italy — contact: info@ancora.study), you agree to these clear rules designed to keep the platform safe, sustainable, and respectful of copyright.',
