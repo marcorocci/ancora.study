@@ -11,6 +11,7 @@
   <p>
     <a href="https://ancora.study/en/"><strong>Website</strong></a> ·
     <a href="https://app.ancora.study"><strong>Hosted App</strong></a> ·
+    <a href="https://www.youtube.com/@ancora_study"><strong>YouTube Demos</strong></a> ·
     <a href="#quick-start-docker-compose"><strong>Self-Host with Docker</strong></a> ·
     <a href="CONTRIBUTING.md"><strong>Contributing</strong></a>
   </p>
@@ -55,12 +56,14 @@ Most study workflows are split across four disconnected tools: a PDF reader, an 
 - **3-Column Workspace & Multi-Source Study Projects**
   - NotebookLM-style **Study Projects** combining textbooks, slides, and video lectures in one shared workspace.
   - 4-color highlights (W3C `TextQuoteSelector` / EPUB CFI), Markdown notes, `#tags`, and full-text search across your library.
-- **AI Tutor, Studio & Visual Math Snipping (`BYOK` + Optional Pro)**
+- **AI Tutor, Studio, Reverse Feynman & Visual Math Snipping (`BYOK` + Optional Pro)**
   - **Bring Your Own Key (BYOK):** connect OpenRouter, OpenAI, or Anthropic (keys encrypted at rest with `AES-256-GCM`) for streaming SSE Tutor Q&A, structured summaries, concept maps, quizzes, and card generation.
+  - **Reverse Feynman ("Explain it back to the book"):** places an opaque anti-peek veil over your page (pausing any media) while you explain a section in your own words, then evaluates your recall strictly against the real pages with traffic-light citations and one-click gap flashcard generation.
   - **Visual Math Snipping (`✂️`):** crop equations, diagrams, or proofs straight from a PDF and send them to Vision models with native `KaTeX` rendering.
   - **Private Translation:** optional self-hosted `LibreTranslate` profile.
-- **FSRS Spaced Repetition & Anki Export**
+- **Exam Mode, FSRS Spaced Repetition & Anki Export**
   - Powered by the official `java-fsrs` scheduler, supporting Q&A and Cloze cards anchored to the source location, plus `.apkg` and `.tsv` export for Anki Desktop / AnkiDroid.
+  - **Exam Mode:** set an exam date on any Study Project to get a deterministic daily reading quota per source, a projected exam-day FSRS mastery thermometer directly on your chapter Table of Contents (zero AI credits), and early "toward exam" review.
 - **Full Offline-First PWA**
   - Explicitly save PDFs, ebooks, and uploaded audio/video to your device (OPFS with automatic 2 MB chunked IndexedDB fallback for Safari/iOS and private browsing).
   - Reopen the app cold without internet, read/listen locally, highlight, take notes, review FSRS cards, and automatically resync when back online.

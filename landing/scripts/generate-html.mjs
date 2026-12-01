@@ -10,6 +10,24 @@ const rootDir = resolve(__dirname, '..');
 
 const defaultAppUrl = (process.env.VITE_APP_URL || 'https://app.ancora.study').replace(/\/+$/, '');
 
+const ORGANIZATION_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: 'Ancora',
+  url: 'https://ancora.study/',
+  logo: 'https://ancora.study/logo.svg',
+  email: 'info@ancora.study',
+  founder: {
+    '@type': 'Person',
+    name: 'Marco Rocci',
+    url: 'https://github.com/marcorocci',
+  },
+  sameAs: [
+    'https://github.com/marcorocci/ancora.study',
+    'https://www.youtube.com/@ancora_study',
+  ],
+};
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -35,13 +53,22 @@ function renderHead({
   canonical,
   itHref,
   enHref,
+  ogType = 'website',
   ogLocale,
   ogLocaleAlternate,
   ogImage,
   ogImageAlt,
+  publishedTime = null,
+  modifiedTime = null,
   jsonLd = null,
 }) {
   const themeBootScript = `(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();`;
+  const articleMeta = [
+    publishedTime ? `  <meta property="article:published_time" content="${publishedTime}" />` : '',
+    modifiedTime ? `  <meta property="article:modified_time" content="${modifiedTime}" />` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -56,7 +83,7 @@ function renderHead({
   <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
-  <meta property="og:type" content="website" />
+  <meta property="og:type" content="${ogType}" />
   <meta property="og:site_name" content="Ancora" />
   <meta property="og:locale" content="${ogLocale}" />
   <meta property="og:locale:alternate" content="${ogLocaleAlternate}" />
@@ -68,7 +95,7 @@ function renderHead({
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="${escapeHtml(ogImageAlt)}" />
-  <meta name="twitter:card" content="summary_large_image" />
+${articleMeta ? `${articleMeta}\n` : ''}  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
   <meta name="twitter:image" content="${ogImage}" />
@@ -97,6 +124,7 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
         <a href="${prefix}#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.projects)}</a>
         <a href="${prefix}#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.workflow)}</a>
         <a href="${prefix}#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.pricing)}</a>
+        <a href="${prefix}#guide" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.guides)}</a>
         <a href="${prefix}#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.faq)}</a>
       </nav>
 
@@ -159,6 +187,7 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
         <a href="${prefix}#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.projects)}</a>
         <a href="${prefix}#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.workflow)}</a>
         <a href="${prefix}#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.pricing)}</a>
+        <a href="${prefix}#guide" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.guides)}</a>
         <a href="${prefix}#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">${escapeHtml(c.nav.faq)}</a>
         <a href="${defaultAppUrl}/login" data-app-path="/login" class="sidebar:hidden min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">${escapeHtml(c.nav.signIn)} →</a>
       </div>
@@ -665,6 +694,8 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
         <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">info@ancora.study</a>
         <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
         <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
+        <a href="https://github.com/marcorocci/ancora.study" target="_blank" rel="noopener noreferrer" data-testid="footer-github-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.githubLink)}</a>
+        <a href="https://www.youtube.com/@ancora_study" target="_blank" rel="noopener noreferrer" data-testid="footer-youtube-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.youtubeLink)}</a>
         <a href="${localeSwitchHref}" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(c.localeSwitchTitle)} (${escapeHtml(c.localeSwitchLabel)})</a>
       </div>
     </div>
@@ -673,18 +704,20 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
   <!-- Banner Cookie & Privacy conforme alle Linee Guida del Garante Privacy italiano (10 giugno 2021):
        - Pari evidenza grafica tra «Rifiuta» e «Accetta tutti»
        - Pulsante ✕ in alto a destra che mantiene le impostazioni di default (= solo tecnici necessari)
-       - Pannello granulare «Personalizza» e blocco preventivo di qualsiasi script statistico -->
+       - Pannello granulare «Personalizza» e blocco preventivo di qualsiasi script statistico
+       - data-nosnippet evita che il testo legale del banner entri negli snippet Google -->
   <aside
     id="cookie-banner"
     data-testid="cookie-banner"
+    data-nosnippet
     aria-label="${escapeHtml(cb.regionAria)}"
     hidden
-    class="fixed bottom-0 inset-x-0 z-50 p-3 sidebar:p-4 pointer-events-none"
+    class="fixed bottom-0 inset-x-0 z-50 p-2.5 sidebar:p-4 pointer-events-none"
   >
-    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-4 sidebar:p-6 pointer-events-auto flex flex-col gap-4">
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1.25rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-3.5 sidebar:p-5 pointer-events-auto flex flex-col gap-3">
       <div class="flex items-start justify-between gap-3">
-        <div class="flex flex-col gap-1.5">
-          <h2 class="m-0 font-reading text-lg font-semibold text-text">${escapeHtml(cb.title)}</h2>
+        <div class="flex flex-col gap-1">
+          <h2 class="m-0 font-reading text-base sidebar:text-lg font-semibold text-text">${escapeHtml(cb.title)}</h2>
           <p class="m-0 text-xs sidebar:text-sm leading-relaxed text-text-muted">
             ${cb.bodyHtml}
           </p>
@@ -767,6 +800,7 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
   <div
     id="cookie-toast"
     data-testid="cookie-toast"
+    data-nosnippet
     role="status"
     aria-live="polite"
     hidden
@@ -778,13 +812,13 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
 function renderHomePage(locale) {
   const c = LANDING_COPY[locale];
   const jsonLd = [
+    ORGANIZATION_JSON_LD,
     {
       '@context': 'https://schema.org',
-      '@type': 'Organization',
+      '@type': 'WebSite',
       name: 'Ancora',
       url: 'https://ancora.study/',
-      logo: 'https://ancora.study/logo.svg',
-      email: 'info@ancora.study',
+      inLanguage: ['it', 'en'],
     },
     {
       '@context': 'https://schema.org',
@@ -906,7 +940,12 @@ function renderHomePage(locale) {
             <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-3">
               <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(card.tag)}</span>
               <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">${escapeHtml(card.title)}</h3>
-              <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(card.body)}</p>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(card.body)}</p>${
+                card.guideHref && card.guideLinkLabel
+                  ? `
+              <a href="${card.guideHref}" class="mt-auto min-h-touch self-start inline-flex items-center gap-1 text-xs font-semibold text-ink hover:underline no-underline">${escapeHtml(card.guideLinkLabel)} <span aria-hidden="true">→</span></a>`
+                  : ''
+              }
             </article>`
             )
             .join('')}
@@ -1242,15 +1281,37 @@ function renderGuidePage(locale, guideKey) {
   const enHref = GUIDES_COPY.en.pages[guideKey].path;
   const switchHref = locale === 'it' ? enHref : itHref;
   const canonical = `https://ancora.study${page.path}`;
+  const guideImageUrl = `https://ancora.study${page.visualImage}`;
 
   const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Article',
+      headline: page.h1,
+      description: page.metaDescription,
+      inLanguage: c.lang,
+      mainEntityOfPage: {
+        '@type': 'WebPage',
+        '@id': canonical,
+      },
+      image: [guideImageUrl],
+      datePublished: page.datePublished,
+      dateModified: page.dateModified,
+      author: {
+        '@type': 'Person',
+        name: 'Marco Rocci',
+        url: 'https://github.com/marcorocci',
+      },
+      publisher: ORGANIZATION_JSON_LD,
+    },
     {
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
       name: 'Ancora',
       applicationCategory: 'EducationalApplication',
       operatingSystem: 'Web, iOS, Android, Windows, macOS, Linux',
-      url: 'https://ancora.study/',
+      inLanguage: c.lang,
+      url: `https://ancora.study${c.paths.home}`,
       offers: {
         '@type': 'Offer',
         price: '0',
@@ -1297,10 +1358,13 @@ function renderGuidePage(locale, guideKey) {
     canonical,
     itHref,
     enHref,
+    ogType: 'article',
     ogLocale: c.meta.ogLocale,
     ogLocaleAlternate: c.meta.ogLocaleAlternate,
-    ogImage: c.meta.ogImage,
-    ogImageAlt: c.meta.ogImageAlt,
+    ogImage: guideImageUrl,
+    ogImageAlt: page.visualAlt,
+    publishedTime: page.datePublished,
+    modifiedTime: page.dateModified,
     jsonLd,
   })}
 <body class="bg-paper text-text flex flex-col min-h-screen">
@@ -1328,6 +1392,10 @@ function renderGuidePage(locale, guideKey) {
           ${escapeHtml(page.lead)}
         </p>
 
+        <p class="m-0 text-xs font-medium text-text-muted">
+          ${escapeHtml(g.authorByline)}
+        </p>
+
         <div class="flex flex-wrap items-center gap-3 pt-1">
           <a
             href="${defaultAppUrl}/register"
@@ -1342,6 +1410,23 @@ function renderGuidePage(locale, guideKey) {
           >${escapeHtml(g.ctaSecondary)}</a>
         </div>
       </div>
+
+      <!-- SCHEMA VISIVO DEDICATO ALLA GUIDA -->
+      <figure class="m-0 flex flex-col gap-2.5">
+        <img
+          src="${page.visualImage}"
+          alt="${escapeHtml(page.visualAlt)}"
+          width="1200"
+          height="630"
+          loading="eager"
+          decoding="async"
+          data-testid="guide-hero-visual"
+          class="w-full h-auto rounded-2xl border border-border shadow-card"
+        />
+        <figcaption class="text-xs sidebar:text-sm text-text-muted leading-relaxed">
+          ${escapeHtml(page.visualCaption)}
+        </figcaption>
+      </figure>
 
       <!-- BOX IN SINTESI -->
       <div class="rounded-2xl border border-border bg-surface p-5 sidebar:p-6 shadow-card flex flex-col gap-3">
@@ -1471,30 +1556,24 @@ function renderGuidePage(locale, guideKey) {
 }
 
 function renderSitemapXml() {
-  const lastMod = '2026-11-30';
+  // Concentra il crawl budget iniziale sulle 12 pagine editoriali principali (Home IT/EN + 10 guide verticali);
+  // le pagine legali restano raggiungibili e indicizzabili dal footer senza diluire la sitemap.
   const entries = [
-    { it: '/', en: '/en/', freq: 'weekly', priorityIt: '1.0', priorityEn: '0.9' },
+    { it: '/', en: '/en/', lastMod: '2026-12-01' },
     ...Object.keys(GUIDES_COPY.it.pages).map((key) => ({
       it: GUIDES_COPY.it.pages[key].path,
       en: GUIDES_COPY.en.pages[key].path,
-      freq: 'weekly',
-      priorityIt: '0.8',
-      priorityEn: '0.8',
+      lastMod: GUIDES_COPY.it.pages[key].dateModified,
     })),
-    { it: '/privacy.html', en: '/en/privacy.html', freq: 'monthly', priorityIt: '0.5', priorityEn: '0.5' },
-    { it: '/cookie-policy.html', en: '/en/cookie-policy.html', freq: 'monthly', priorityIt: '0.5', priorityEn: '0.5' },
-    { it: '/terms.html', en: '/en/terms.html', freq: 'monthly', priorityIt: '0.4', priorityEn: '0.4' },
   ];
 
-  const blocks = entries.flatMap(({ it, en, freq, priorityIt, priorityEn }) => [
+  const blocks = entries.flatMap(({ it, en, lastMod }) => [
     `  <url>
     <loc>https://ancora.study${it}</loc>
     <lastmod>${lastMod}</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study${it}" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study${en}" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${it}" />
-    <changefreq>${freq}</changefreq>
-    <priority>${priorityIt}</priority>
   </url>`,
     `  <url>
     <loc>https://ancora.study${en}</loc>
@@ -1502,8 +1581,6 @@ function renderSitemapXml() {
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study${it}" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study${en}" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${it}" />
-    <changefreq>${freq}</changefreq>
-    <priority>${priorityEn}</priority>
   </url>`,
   ]);
 

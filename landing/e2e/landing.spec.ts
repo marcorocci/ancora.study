@@ -82,13 +82,29 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       'http://127.0.0.1:5173/register'
     );
 
-    const homeJsonLdTypes = await page.evaluate(() => {
+    const homeJsonLd = await page.evaluate(() => {
       const raw = document.querySelector('script[type="application/ld+json"]')?.textContent ?? '[]';
-      const parsed = JSON.parse(raw) as Array<{ '@type'?: string }>;
-      return parsed.map((entry) => entry['@type']);
+      return JSON.parse(raw) as Array<{ '@type'?: string; sameAs?: string[] }>;
     });
+    const homeJsonLdTypes = homeJsonLd.map((entry) => entry['@type']);
     expect(homeJsonLdTypes).toEqual(
-      expect.arrayContaining(['Organization', 'SoftwareApplication', 'FAQPage'])
+      expect.arrayContaining(['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage'])
+    );
+    const orgSchema = homeJsonLd.find((entry) => entry['@type'] === 'Organization');
+    expect(orgSchema?.sameAs).toEqual(
+      expect.arrayContaining([
+        'https://github.com/marcorocci/ancora.study',
+        'https://www.youtube.com/@ancora_study',
+      ])
+    );
+    await expect(banner).toHaveAttribute('data-nosnippet', '');
+    await expect(page.getByTestId('footer-github-link')).toHaveAttribute(
+      'href',
+      'https://github.com/marcorocci/ancora.study'
+    );
+    await expect(page.getByTestId('footer-youtube-link')).toHaveAttribute(
+      'href',
+      'https://www.youtube.com/@ancora_study'
     );
 
     // Salto incrociato nel Tab 1
@@ -192,42 +208,54 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       'https://ancora.study/og-cover-en.png'
     );
 
-    // 2. Verifica tutte e 10 le pagine SEO verticali (5 IT + 5 EN): clean URL, canonical, hreflang, JSON-LD, zero overflow, WCAG 2.1 AA
+    // 2. Verifica tutte e 10 le pagine SEO verticali (5 IT + 5 EN): clean URL, canonical, hreflang, visual dedicato, JSON-LD Article, zero overflow, WCAG 2.1 AA
     const guidePairs: Array<{
       itPath: string;
       enPath: string;
       itH1: string;
       enH1: string;
+      itImg: string;
+      enImg: string;
     }> = [
       {
         itPath: '/alternativa-notebooklm',
         enPath: '/en/notebooklm-alternative',
         itH1: 'NotebookLM',
         enH1: 'NotebookLM alternative',
+        itImg: '/guides/notebooklm-it.png',
+        enImg: '/guides/notebooklm-en.png',
       },
       {
         itPath: '/studiare-pdf-universitari',
         enPath: '/en/study-pdf-textbooks',
         itH1: 'PDF universitari',
         enH1: 'PDF textbooks',
+        itImg: '/guides/pdf-it.png',
+        enImg: '/guides/pdf-en.png',
       },
       {
         itPath: '/flashcard-fsrs-da-pdf',
         enPath: '/en/pdf-to-fsrs-flashcards',
         itH1: 'flashcard FSRS',
         enH1: 'FSRS flashcards',
+        itImg: '/guides/fsrs-it.png',
+        enImg: '/guides/fsrs-en.png',
       },
       {
         itPath: '/metodo-feynman-e-modalita-esame',
         enPath: '/en/feynman-technique-exam-mode',
         itH1: 'Metodo Feynman',
         enH1: 'Reverse Feynman',
+        itImg: '/guides/exam-feynman-it.png',
+        enImg: '/guides/exam-feynman-en.png',
       },
       {
         itPath: '/ocr-pdf-scansionati-e-anki',
         enPath: '/en/ocr-scanned-pdf-anki-offline',
         itH1: 'Anki',
         enH1: 'Anki .apkg',
+        itImg: '/guides/ocr-anki-it.png',
+        enImg: '/guides/ocr-anki-en.png',
       },
     ];
 
@@ -242,22 +270,27 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
         'href',
         `https://ancora.study${pair.enPath}`
       );
+      await expect(page.locator('meta[property="og:type"]')).toHaveAttribute('content', 'article');
       await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
         'content',
-        'https://ancora.study/og-cover.png'
+        `https://ancora.study${pair.itImg}`
       );
+      await expect(page.getByTestId('guide-hero-visual')).toBeVisible();
+      const itVisualRes = await request.get(pair.itImg);
+      expect(itVisualRes.status()).toBe(200);
+      expect(itVisualRes.headers()['content-type']).toContain('image/png');
 
-      // JSON-LD valido (SoftwareApplication + BreadcrumbList + FAQPage)
+      // JSON-LD valido (Article + SoftwareApplication + BreadcrumbList + FAQPage)
       const jsonLdTypes = await page.evaluate(() => {
         const raw = document.querySelector('script[type="application/ld+json"]')?.textContent ?? '[]';
         const parsed = JSON.parse(raw) as Array<{ '@type'?: string }>;
         return parsed.map((entry) => entry['@type']);
       });
       expect(jsonLdTypes).toEqual(
-        expect.arrayContaining(['SoftwareApplication', 'BreadcrumbList', 'FAQPage'])
+        expect.arrayContaining(['Article', 'SoftwareApplication', 'BreadcrumbList', 'FAQPage'])
       );
 
-      // Nessun overflow orizzontale (critico su mobile 390px con tabelle comparative)
+      // Nessun overflow orizzontale (critico su mobile 390px con tabelle comparative e visual)
       const hasOverflowIt = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 1
       );
@@ -275,8 +308,12 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       );
       await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
         'content',
-        'https://ancora.study/og-cover-en.png'
+        `https://ancora.study${pair.enImg}`
       );
+      await expect(page.getByTestId('guide-hero-visual')).toBeVisible();
+      const enVisualRes = await request.get(pair.enImg);
+      expect(enVisualRes.status()).toBe(200);
+      expect(enVisualRes.headers()['content-type']).toContain('image/png');
 
       const hasOverflowEn = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 1
@@ -286,7 +323,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       await assertLandingAccessibilityAndTouchTargets(page);
     }
 
-    // 3. Verifica sitemap.xml con tutte le pagine IT + EN + guide
+    // 3. Verifica sitemap.xml (12 pagine editoriali IT + EN) e file chiave IndexNow
     const sitemapRes = await request.get('/sitemap.xml');
     expect(sitemapRes.status()).toBe(200);
     const sitemapBody = await sitemapRes.text();
@@ -294,5 +331,11 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       expect(sitemapBody).toContain(`https://ancora.study${pair.itPath}`);
       expect(sitemapBody).toContain(`https://ancora.study${pair.enPath}`);
     }
+    const locMatches = sitemapBody.match(/<loc>https:\/\/ancora\.study[^<]+<\/loc>/g) ?? [];
+    expect(locMatches).toHaveLength(12);
+
+    const indexNowRes = await request.get('/8f3c2a91e4b7d605a2c8f19e3b74d5a0.txt');
+    expect(indexNowRes.status()).toBe(200);
+    expect((await indexNowRes.text()).trim()).toBe('8f3c2a91e4b7d605a2c8f19e3b74d5a0');
   });
 });
