@@ -648,6 +648,8 @@
     "pauseAria": "Pause",
     "audioOnly": "Audio only",
     "audioOnlyActiveBadge": "Audio-only mode (Opus)",
+    "collapsePlayer": "Compact video",
+    "expandPlayer": "Show video",
     "chaptersButton": "Chapters",
     "chapterShort": "Ch. {index}",
     "speedAria": "Playback speed {speed}",

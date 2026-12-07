@@ -6,10 +6,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -32,6 +36,7 @@ import study.ancora.storage.StorageProperties;
 @Service
 public class MediaTranscriptService {
 
+    private static final Logger log = LoggerFactory.getLogger(MediaTranscriptService.class);
     private static final long DEFAULT_WINDOW_MS = 30L * 60L * 1000L; // blocchi da 30 minuti (NF-24)
     private static final int MAX_SEGMENTS_PER_BLOCK = 600;
     private static final int MAX_EXTRACTED_CHARS = 180_000;
@@ -44,6 +49,7 @@ public class MediaTranscriptService {
     private final S3Presigner s3Presigner;
     private final StorageProperties storageProperties;
     private final LibraryProperties libraryProperties;
+    private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
     public MediaTranscriptService(
@@ -55,6 +61,7 @@ public class MediaTranscriptService {
             S3Presigner s3Presigner,
             StorageProperties storageProperties,
             LibraryProperties libraryProperties,
+            PlatformTransactionManager transactionManager,
             Clock clock
     ) {
         this.documentRepository = documentRepository;
@@ -65,6 +72,7 @@ public class MediaTranscriptService {
         this.s3Presigner = s3Presigner;
         this.storageProperties = storageProperties;
         this.libraryProperties = libraryProperties;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.clock = clock;
     }
 
@@ -162,6 +170,93 @@ public class MediaTranscriptService {
         doc.setUpdatedAt(now);
         documentRepository.save(doc);
         documentChunkService.indexMediaTranscriptChunks(userId, documentId, searchConfig);
+    }
+
+    /**
+     * Ripara in modo idempotente le trascrizioni già salvate da sottotitoli YouTube OAuth o file .vtt/.srt
+     * che contengono duplicati roll-up o micro-cue non normalizzati (F-71, F-73, F-183).
+     * Nessun testo della trascrizione viene mai scritto nei log (NF-12).
+     */
+    public int repairExistingRollUpTranscripts() {
+        List<UUID> candidateDocIds = jdbcTemplate.queryForList(
+                """
+                SELECT id
+                FROM documents
+                WHERE render_kind = 'media'
+                  AND transcript_status = 'ready'
+                  AND transcript_source IN ('youtube_oauth', 'subtitle_file')
+                """,
+                UUID.class
+        );
+        int repairedCount = 0;
+        for (UUID docId : candidateDocIds) {
+            try {
+                List<TranscriptParser.ParsedSegment> current = loadParsedSegments(docId);
+                if (current.isEmpty()) {
+                    continue;
+                }
+                List<TranscriptParser.ParsedSegment> normalized = TranscriptParser.normalizeCueSegments(current);
+                if (normalized.isEmpty() || normalized.equals(current)) {
+                    continue;
+                }
+
+                Boolean repaired = transactionTemplate.execute(status -> {
+                    List<UUID> locked = jdbcTemplate.queryForList(
+                            "SELECT id FROM documents WHERE id = ? FOR UPDATE",
+                            UUID.class,
+                            docId
+                    );
+                    if (locked.isEmpty()) {
+                        return Boolean.FALSE;
+                    }
+                    DocumentEntity doc = documentRepository.findById(docId).orElse(null);
+                    if (doc == null
+                            || !"media".equals(doc.getRenderKind())
+                            || !"ready".equals(doc.getTranscriptStatus())
+                            || (!"youtube_oauth".equals(doc.getTranscriptSource())
+                                    && !"subtitle_file".equals(doc.getTranscriptSource()))) {
+                        return Boolean.FALSE;
+                    }
+                    List<TranscriptParser.ParsedSegment> lockedCurrent = loadParsedSegments(docId);
+                    if (lockedCurrent.isEmpty()) {
+                        return Boolean.FALSE;
+                    }
+                    List<TranscriptParser.ParsedSegment> lockedNormalized =
+                            TranscriptParser.normalizeCueSegments(lockedCurrent);
+                    if (lockedNormalized.isEmpty() || lockedNormalized.equals(lockedCurrent)) {
+                        return Boolean.FALSE;
+                    }
+                    saveParsedSegments(doc, lockedNormalized, doc.getTranscriptSource());
+                    log.info("Repaired roll-up transcript documentId={} segmentsBefore={} segmentsAfter={}",
+                            docId, lockedCurrent.size(), lockedNormalized.size());
+                    return Boolean.TRUE;
+                });
+                if (Boolean.TRUE.equals(repaired)) {
+                    repairedCount++;
+                }
+            } catch (Exception ex) {
+                log.warn("Roll-up transcript repair skipped for documentId={}: {}",
+                        docId, ex.getClass().getSimpleName());
+            }
+        }
+        return repairedCount;
+    }
+
+    private List<TranscriptParser.ParsedSegment> loadParsedSegments(UUID documentId) {
+        return jdbcTemplate.query(
+                """
+                SELECT start_ms, end_ms, text
+                FROM transcript_segments
+                WHERE document_id = ?
+                ORDER BY idx ASC, start_ms ASC
+                """,
+                (rs, rowNum) -> new TranscriptParser.ParsedSegment(
+                        rs.getLong("start_ms"),
+                        rs.getLong("end_ms"),
+                        rs.getString("text")
+                ),
+                documentId
+        );
     }
 
     @Transactional(readOnly = true)

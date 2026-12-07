@@ -476,8 +476,9 @@ export function StudioWorkspacePanel({
         if (cancelled) {
           return;
         }
-        setAvailableModels(res.models);
-        const first = res.models[0];
+        const models = Array.isArray(res?.models) ? res.models : [];
+        setAvailableModels(models);
+        const first = models[0];
         setOverrideModel((prev) => prev || providerDefaultModel || first?.id || '');
       })
       .catch(() => {});
@@ -642,8 +643,9 @@ export function StudioWorkspacePanel({
         const endMin = Math.max(startMin, Math.round(toVal));
         const spanMin = endMin - startMin;
         const maxMinutes = Math.floor(MAX_STUDIO_RANGE_MEDIA_SECONDS / 60);
+        const timeRangeLabel = `${startMin}:00–${endMin}:00`;
         return {
-          label: `${startMin}:00–${endMin}:00`,
+          label: mode === 'chapter' && chTitle ? `${chTitle} (${timeRangeLabel})` : timeRangeLabel,
           apiStart: startMin * 60,
           apiEnd: endMin * 60,
           guardrailError: spanMin > maxMinutes ? t('studio.guardrailTooManyMinutes') : null,

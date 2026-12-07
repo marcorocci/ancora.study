@@ -193,6 +193,8 @@ class MediaPipelineAndYouTubeIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
     @Autowired
+    private MediaTranscriptService mediaTranscriptService;
+    @Autowired
     private study.ancora.billing.BillingEntitlementService entitlementService;
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
@@ -807,6 +809,58 @@ class MediaPipelineAndYouTubeIntegrationTest {
 
         mockMvc.perform(withSession(userB, req))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void F_71_F_73_F_183_repairExistingRollUpTranscriptsCleansDuplicatedDbRowsAndIsIdempotent() throws Exception {
+        SessionAuth auth = createAndLoginVerifiedUser("repair-rollup@ancora.study");
+
+        UUID docId = UUID.randomUUID();
+        Instant now = Instant.now();
+        DocumentEntity doc = new DocumentEntity();
+        doc.setId(docId);
+        doc.setUserId(auth.userId());
+        doc.setTitle("Video YouTube con sottotitoli roll-up già importati");
+        doc.setAuthor("Marco Rocci");
+        doc.setLanguage("it");
+        doc.setSearchConfig("italian");
+        doc.setOriginalFormat("youtube");
+        doc.setRenderKind("media");
+        doc.setMediaSource("youtube");
+        doc.setYoutubeVideoId("dQw4w9WgXcQ");
+        doc.setSourceUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        doc.setDurationMs(191_000L);
+        doc.setSizeBytes(0L);
+        doc.setStatus("ready");
+        doc.setTranscriptStatus("ready");
+        doc.setTranscriptSource("youtube_oauth");
+        doc.setCreatedAt(now);
+        doc.setUpdatedAt(now);
+        documentRepository.saveAndFlush(doc);
+
+        // Simula righe roll-up duplicate già presenti in DB prima del fix
+        List<TranscriptParser.ParsedSegment> legacyDuplicated = List.of(
+                new TranscriptParser.ParsedSegment(1_160L, 1_660L, "stai scorrendo Facebook e a un certo"),
+                new TranscriptParser.ParsedSegment(1_170L, 3_190L, "stai scorrendo Facebook e a un certo punto ti compare un video, c'è Giorgia"),
+                new TranscriptParser.ParsedSegment(3_190L, 3_690L, "punto ti compare un video, c'è Giorgia"),
+                new TranscriptParser.ParsedSegment(3_200L, 5_390L, "punto ti compare un video, c'è Giorgia Meloni e accanto a lei il presidente")
+        );
+        mediaTranscriptService.saveParsedSegments(doc, legacyDuplicated, "youtube_oauth");
+
+        assertThat(mediaTranscriptService.repairExistingRollUpTranscripts()).isEqualTo(1);
+
+        MvcResult afterRepair = mockMvc.perform(withSession(auth, get("/api/v1/media/" + docId + "/transcript")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalSegments").value(1))
+                .andReturn();
+        String repairedText = objectMapper.readTree(afterRepair.getResponse().getContentAsString())
+                .path("segments").get(0).path("text").asText();
+        assertThat(repairedText).isEqualTo(
+                "stai scorrendo Facebook e a un certo punto ti compare un video, c'è Giorgia Meloni e accanto a lei il presidente"
+        );
+
+        // Seconda esecuzione strettamente idempotente: 0 documenti toccati
+        assertThat(mediaTranscriptService.repairExistingRollUpTranscripts()).isZero();
     }
 
     // =========================================================================

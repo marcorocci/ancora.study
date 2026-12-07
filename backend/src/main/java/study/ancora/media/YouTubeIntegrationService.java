@@ -375,7 +375,7 @@ public class YouTubeIntegrationService {
                 && oauth != null
                 && oauth.getYoutubeChannelId() != null
                 && oauth.getYoutubeChannelId().equals(meta.channelId())) {
-            String captionVtt = downloadOwnVideoCaptionsOrNull(videoId, userAccessToken);
+            String captionVtt = downloadOwnVideoCaptionsOrNull(videoId, userAccessToken, meta.defaultLanguage());
             if (captionVtt != null && !captionVtt.isBlank()) {
                 List<TranscriptParser.ParsedSegment> parsed =
                         TranscriptParser.parse("auto", captionVtt, meta.durationMs());
@@ -604,7 +604,11 @@ public class YouTubeIntegrationService {
                         && oauth != null
                         && oauth.getYoutubeChannelId() != null
                         && oauth.getYoutubeChannelId().equals(video.channelId())) {
-                    String captionVtt = downloadOwnVideoCaptionsOrNull(video.videoId(), ownCaptionsAccessToken);
+                    String captionVtt = downloadOwnVideoCaptionsOrNull(
+                            video.videoId(),
+                            ownCaptionsAccessToken,
+                            video.defaultLanguage()
+                    );
                     if (captionVtt != null && !captionVtt.isBlank()) {
                         try {
                             ownCaptionSegments = TranscriptParser.parse("auto", captionVtt, video.durationMs());
@@ -1154,10 +1158,14 @@ public class YouTubeIntegrationService {
                     channelId = snippet.path("channelId").asText(null);
                     channelTitle = snippet.path("channelTitle").asText("YouTube");
                     description = snippet.path("description").asText(null);
+                    String defaultLang = firstNonBlank(
+                            snippet.path("defaultAudioLanguage").asText(null),
+                            snippet.path("defaultLanguage").asText(null)
+                    );
                     durationMs = TranscriptParser.parseIso8601DurationMs(
                             v.path("contentDetails").path("duration").asText(null)
                     );
-                    return new YouTubeVideoMetadata(title, channelId, channelTitle, description, durationMs);
+                    return new YouTubeVideoMetadata(title, channelId, channelTitle, description, durationMs, defaultLang);
                 }
             } catch (Exception ex) {
                 log.warn("YouTube Data API metadata lookup fallback videoId={}: {}",
@@ -1189,10 +1197,10 @@ public class YouTubeIntegrationService {
         } catch (Exception ignored) {
         }
 
-        return new YouTubeVideoMetadata(title, channelId, channelTitle, description, durationMs);
+        return new YouTubeVideoMetadata(title, channelId, channelTitle, description, durationMs, null);
     }
 
-    private String downloadOwnVideoCaptionsOrNull(String videoId, String accessToken) {
+    private String downloadOwnVideoCaptionsOrNull(String videoId, String accessToken, String preferredLanguage) {
         try {
             String listUrl = trimSlash(mediaProperties.youtubeApiBaseUrl())
                     + "/captions?part=snippet&videoId=" + videoId;
@@ -1202,12 +1210,8 @@ public class YouTubeIntegrationService {
                     .retrieve()
                     .body(String.class);
             JsonNode root = objectMapper.readTree(listBody != null ? listBody : "{}");
-            JsonNode items = root.path("items");
-            if (!items.isArray() || items.isEmpty()) {
-                return null;
-            }
-            String captionId = items.get(0).path("id").asText("");
-            if (captionId.isEmpty()) {
+            String captionId = selectBestCaptionId(root.path("items"), preferredLanguage);
+            if (captionId == null || captionId.isEmpty()) {
                 return null;
             }
             String downloadUrl = trimSlash(mediaProperties.youtubeApiBaseUrl())
@@ -1222,6 +1226,77 @@ public class YouTubeIntegrationService {
                     videoId, ex.getClass().getSimpleName());
             return null;
         }
+    }
+
+    static String selectBestCaptionId(JsonNode items, String preferredLanguage) {
+        if (items == null || !items.isArray() || items.isEmpty()) {
+            return null;
+        }
+        String prefNorm = preferredLanguage == null ? "" : preferredLanguage.trim().toLowerCase(Locale.ROOT);
+        String prefPrimary = primaryLanguageSubtag(prefNorm);
+
+        String bestId = null;
+        int bestScore = Integer.MIN_VALUE;
+
+        for (JsonNode item : items) {
+            String id = item.path("id").asText("").trim();
+            if (id.isEmpty()) {
+                continue;
+            }
+            JsonNode snippet = item.path("snippet");
+            if (snippet.path("isDraft").asBoolean(false)) {
+                continue;
+            }
+            String status = snippet.path("status").asText("").trim();
+            if (!status.isEmpty() && !"serving".equalsIgnoreCase(status)) {
+                continue;
+            }
+
+            String trackKind = snippet.path("trackKind").asText("").trim().toLowerCase(Locale.ROOT);
+            int score;
+            if (trackKind.isEmpty() || "standard".equals(trackKind)) {
+                score = 100;
+            } else if ("asr".equals(trackKind)) {
+                score = 50;
+            } else {
+                score = 10;
+            }
+
+            String trackLang = snippet.path("language").asText("").trim().toLowerCase(Locale.ROOT);
+            if (!prefNorm.isEmpty() && !trackLang.isEmpty()) {
+                if (trackLang.equals(prefNorm)) {
+                    score += 20;
+                } else if (!prefPrimary.isEmpty() && prefPrimary.equals(primaryLanguageSubtag(trackLang))) {
+                    score += 10;
+                }
+            }
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestId = id;
+            }
+        }
+        return bestId;
+    }
+
+    private static String primaryLanguageSubtag(String lang) {
+        if (lang == null || lang.isBlank()) {
+            return "";
+        }
+        int sep = lang.indexOf('-');
+        int under = lang.indexOf('_');
+        int cut = (sep >= 0 && under >= 0) ? Math.min(sep, under) : Math.max(sep, under);
+        return (cut >= 0 ? lang.substring(0, cut) : lang).trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        if (a != null && !a.isBlank()) {
+            return a.trim();
+        }
+        if (b != null && !b.isBlank()) {
+            return b.trim();
+        }
+        return null;
     }
 
     private URI validateDirectMediaUri(String rawUrl) {
@@ -1349,7 +1424,8 @@ public class YouTubeIntegrationService {
             String channelId,
             String channelTitle,
             String description,
-            Long durationMs
+            Long durationMs,
+            String defaultLanguage
     ) {
     }
 
@@ -1359,7 +1435,8 @@ public class YouTubeIntegrationService {
             String channelId,
             String channelTitle,
             String description,
-            Long durationMs
+            Long durationMs,
+            String defaultLanguage
     ) {
     }
 
@@ -1588,12 +1665,16 @@ public class YouTubeIntegrationService {
                     vChannelTitle = "YouTube";
                 }
                 String vDescription = snippet.path("description").asText(null);
+                String vDefaultLang = firstNonBlank(
+                        snippet.path("defaultAudioLanguage").asText(null),
+                        snippet.path("defaultLanguage").asText(null)
+                );
                 Long vDurationMs = TranscriptParser.parseIso8601DurationMs(
                         v.path("contentDetails").path("duration").asText(null)
                 );
                 resolvedByVideoId.put(
                         vid,
-                        new PlaylistVideoInfo(vid, vTitle, vChannelId, vChannelTitle, vDescription, vDurationMs)
+                        new PlaylistVideoInfo(vid, vTitle, vChannelId, vChannelTitle, vDescription, vDurationMs, vDefaultLang)
                 );
             }
         }
