@@ -1,6 +1,8 @@
 import {
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   Download,
   FileUp,
   Headphones,
@@ -157,7 +159,12 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const [audioOnly, setAudioOnly] = useState<boolean>(
     nativeAudioFile || offlineLockedToAudioOnly
   );
+  const [playerCollapsed, setPlayerCollapsed] = useState(false);
   const [preferOriginalQuality, setPreferOriginalQuality] = useState(false);
+
+  useEffect(() => {
+    setPlayerCollapsed(false);
+  }, [doc.id]);
 
   useEffect(() => {
     if (offlineLockedToAudioOnly && !audioOnly) {
@@ -515,6 +522,40 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     return null;
   }, [currentTimeMs, segments]);
 
+  // Auto-scroll morbido del solo pannello trascrizione durante la riproduzione (mai durante selezione testo, sicuro in jsdom)
+  useEffect(() => {
+    if (!playing || !activeSegmentId || typeof window === 'undefined') {
+      return;
+    }
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) {
+      return;
+    }
+    const container = transcriptContainerRef.current;
+    if (!container) {
+      return;
+    }
+    const activeEl = container.querySelector('[aria-current="true"]') as HTMLElement | null;
+    if (!activeEl) {
+      return;
+    }
+    const relTop = activeEl.offsetTop - container.offsetTop;
+    const viewTop = container.scrollTop;
+    const viewBottom = viewTop + container.clientHeight;
+    if (relTop >= viewTop + 24 && relTop + activeEl.offsetHeight <= viewBottom - 24) {
+      return;
+    }
+    const targetTop = Math.max(0, relTop - Math.round(container.clientHeight * 0.28));
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)')?.matches;
+    if (typeof container.scrollTo === 'function') {
+      container.scrollTo({ top: targetTop, behavior: reducedMotion ? 'auto' : 'smooth' });
+    } else {
+      container.scrollTop = targetTop;
+    }
+  }, [activeSegmentId, playing]);
+
   const activeChapter = useMemo(() => {
     if (chapters.length === 0) {
       return null;
@@ -854,7 +895,9 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 data-segment-end-ms={seg.endMs}
                 aria-current={isActive ? 'true' : undefined}
                 className={`flex items-start gap-2.5 px-2.5 py-2 rounded-md transition-colors ${
-                  isActive ? 'bg-ink-tint text-text' : 'text-text hover:bg-surface-muted/60'
+                  isActive
+                    ? 'bg-ink-tint text-text ring-1 ring-border-strong'
+                    : 'text-text hover:bg-surface-muted/70'
                 }`}
               >
                 <button
@@ -895,7 +938,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                       seekToMs(seg.startMs);
                     }
                   }}
-                  className="m-0 py-2 font-reading text-lg leading-relaxed flex-grow cursor-pointer"
+                  className="m-0 py-2 font-reading text-[17px] sidebar:text-lg leading-[1.65] flex-grow cursor-pointer"
                 >
                   {matchedHighlight ? (
                     <span className="rounded-xs px-0.5" style={{ backgroundColor: hlBg }}>
@@ -1032,174 +1075,200 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
         <div
           className={
             embedded
-              ? 'shrink-0 flex flex-col bg-paper'
+              ? 'shrink-0 flex flex-col bg-paper border-b border-border'
               : 'shrink-0 flex flex-col sidebar:border-r sidebar:border-border bg-paper'
           }
         >
-          <section aria-label={t('media.playerRegionAria')} className="bg-[#121417]">
-            {isYouTube && doc.youtubeVideoId ? (
-              isOffline ? (
+          <div
+            className={
+              embedded && !playerCollapsed
+                ? 'w-full max-w-[720px] mx-auto sidebar:px-5 sidebar:pt-3.5'
+                : undefined
+            }
+          >
+            <section
+              aria-label={t('media.playerRegionAria')}
+              inert={embedded && playerCollapsed ? true : undefined}
+              aria-hidden={embedded && playerCollapsed ? true : undefined}
+              className={
+                embedded && playerCollapsed
+                  ? 'h-0 overflow-hidden opacity-0 pointer-events-none invisible'
+                  : embedded
+                    ? 'sidebar:rounded-xl overflow-hidden sidebar:shadow-card sidebar:border sidebar:border-border bg-[#121417]'
+                    : 'bg-[#121417]'
+              }
+            >
+              {isYouTube && doc.youtubeVideoId ? (
+                isOffline ? (
+                  <div
+                    data-testid="media-youtube-offline-notice"
+                    className={`${embedded ? 'h-[184px]' : 'h-[219px]'} px-6 flex flex-col items-center justify-center text-center gap-2 bg-[#121417] text-on-ink`}
+                  >
+                    <p className="m-0 text-base font-semibold">{t('offline.youtubeUnavailableTitle')}</p>
+                    <p className="m-0 text-sm text-on-ink-muted max-w-[360px]">
+                      {t('offline.youtubeUnavailableHint')}
+                    </p>
+                  </div>
+                ) : (
+                  <YouTubeEmbeddedPlayer
+                    ref={ytRef}
+                    videoId={doc.youtubeVideoId}
+                    title={doc.title}
+                    initialTimeMs={initialTimeMs}
+                    durationMs={effectiveDurationMs}
+                    playbackRate={playbackRate}
+                    audioOnly={audioOnly}
+                    embedded={embedded}
+                    playAriaLabel={t('media.playAria')}
+                    pauseAriaLabel={t('media.pauseAria')}
+                    audioOnlyBadgeLabel={t('media.audioOnly')}
+                    onPlayingChange={setPlaying}
+                    onTimeUpdateMs={(ms) => {
+                      setCurrentTimeMs(ms);
+                      const sec = Math.floor(ms / 1000);
+                      if (sec !== lastSavedSecRef.current && sec % 4 === 0) {
+                        lastSavedSecRef.current = sec;
+                        const prog = effectiveDurationMs > 0 ? Math.min(1, ms / effectiveDurationMs) : 0;
+                        onPositionChange({ kind: 'media', start_ms: ms }, prog);
+                      }
+                    }}
+                    onDurationMs={(d) => {
+                      setDurationMs(d);
+                      if (d > 0) {
+                        onDurationChange?.(d);
+                      }
+                    }}
+                  />
+                )
+              ) : audioOnly || nativeAudioFile ? (
                 <div
-                  data-testid="media-youtube-offline-notice"
-                  className={`${embedded ? 'h-[184px]' : 'h-[219px]'} px-6 flex flex-col items-center justify-center text-center gap-2 bg-[#121417] text-on-ink`}
+                  data-testid="media-audio-only-stage"
+                  className={`relative ${embedded ? 'h-[184px]' : 'h-[219px]'} bg-gradient-to-b from-[#1F3A5F]/45 to-[#121417] flex items-center justify-center p-4`}
                 >
-                  <p className="m-0 text-base font-semibold">{t('offline.youtubeUnavailableTitle')}</p>
-                  <p className="m-0 text-sm text-on-ink-muted max-w-[360px]">
-                    {t('offline.youtubeUnavailableHint')}
-                  </p>
+                  <audio
+                    ref={(el) => {
+                      mediaElRef.current = el;
+                    }}
+                    data-testid="html5-audio-element"
+                    src={mediaStreamUrl || undefined}
+                    preload="metadata"
+                    onLoadedMetadata={(e) => {
+                      const dur = e.currentTarget.duration;
+                      if (Number.isFinite(dur) && dur > 0) {
+                        const durMs = Math.round(dur * 1000);
+                        setDurationMs((prev) => Math.max(prev, durMs));
+                        onDurationChange?.(durMs);
+                      }
+                      const targetSec = currentTimeMs / 1000;
+                      if (
+                        currentTimeMs > 0 &&
+                        Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800 &&
+                        (!Number.isFinite(dur) || dur <= 0 || targetSec <= dur)
+                      ) {
+                        e.currentTarget.currentTime = targetSec;
+                      }
+                      e.currentTarget.playbackRate = playbackRate;
+                    }}
+                    onPlay={() => setPlaying(true)}
+                    onPause={() => setPlaying(false)}
+                    onTimeUpdate={handleTimeUpdateFromNative}
+                  />
+
+                  <div className="absolute left-5 top-4 right-5 text-xs text-on-ink-muted truncate">
+                    {activeChapter ? activeChapter.title : t('media.audioOnlyActiveBadge')}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="media-play-toggle"
+                    aria-label={playing ? t('media.pauseAria') : t('media.playAria')}
+                    onClick={() => {
+                      const el = mediaElRef.current;
+                      if (!el) {
+                        return;
+                      }
+                      if (playing) {
+                        el.pause();
+                      } else {
+                        void el.play().catch(() => {});
+                      }
+                    }}
+                    className="w-[56px] h-[56px] rounded-pill bg-surface/20 border-0 flex items-center justify-center text-on-ink cursor-pointer"
+                  >
+                    {playing ? (
+                      <Pause size={26} strokeWidth={2.2} aria-hidden="true" />
+                    ) : (
+                      <Play size={26} strokeWidth={2.2} aria-hidden="true" />
+                    )}
+                  </button>
+
+                  <div className="absolute left-4 right-4 bottom-3 flex flex-col gap-1.5">
+                    <div className="h-1 rounded-pill bg-surface/25 overflow-hidden">
+                      <div className="h-1 bg-amber" style={{ width: `${progressPct}%` }} />
+                    </div>
+                    <div className="flex justify-between text-xs text-on-ink tabular-nums">
+                      <span data-testid="media-current-time">{formatTimestampMs(currentTimeMs)}</span>
+                      <span>{formatTimestampMs(effectiveDurationMs)}</span>
+                    </div>
+                  </div>
                 </div>
               ) : (
-                <YouTubeEmbeddedPlayer
-                  ref={ytRef}
-                  videoId={doc.youtubeVideoId}
-                  title={doc.title}
-                  initialTimeMs={initialTimeMs}
-                  durationMs={effectiveDurationMs}
-                  playbackRate={playbackRate}
-                  audioOnly={audioOnly}
-                  embedded={embedded}
-                  playAriaLabel={t('media.playAria')}
-                  pauseAriaLabel={t('media.pauseAria')}
-                  audioOnlyBadgeLabel={t('media.audioOnly')}
-                  onTimeUpdateMs={(ms) => {
-                    setCurrentTimeMs(ms);
-                    const sec = Math.floor(ms / 1000);
-                    if (sec !== lastSavedSecRef.current && sec % 4 === 0) {
-                      lastSavedSecRef.current = sec;
-                      const prog = effectiveDurationMs > 0 ? Math.min(1, ms / effectiveDurationMs) : 0;
-                      onPositionChange({ kind: 'media', start_ms: ms }, prog);
-                    }
-                  }}
-                  onDurationMs={(d) => {
-                    setDurationMs(d);
-                    if (d > 0) {
-                      onDurationChange?.(d);
-                    }
-                  }}
-                />
-              )
-            ) : audioOnly || nativeAudioFile ? (
-              <div
-                data-testid="media-audio-only-stage"
-                className={`relative ${embedded ? 'h-[184px]' : 'h-[219px]'} bg-gradient-to-b from-[#1F3A5F]/45 to-[#121417] flex items-center justify-center p-4`}
-              >
-                <audio
-                  ref={(el) => {
-                    mediaElRef.current = el;
-                  }}
-                  data-testid="html5-audio-element"
-                  src={mediaStreamUrl || undefined}
-                  preload="metadata"
-                  onLoadedMetadata={(e) => {
-                    const dur = e.currentTarget.duration;
-                    if (Number.isFinite(dur) && dur > 0) {
-                      const durMs = Math.round(dur * 1000);
-                      setDurationMs((prev) => Math.max(prev, durMs));
-                      onDurationChange?.(durMs);
-                    }
-                    const targetSec = currentTimeMs / 1000;
-                    if (
-                      currentTimeMs > 0 &&
-                      Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800 &&
-                      (!Number.isFinite(dur) || dur <= 0 || targetSec <= dur)
-                    ) {
-                      e.currentTarget.currentTime = targetSec;
-                    }
-                    e.currentTarget.playbackRate = playbackRate;
-                  }}
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onTimeUpdate={handleTimeUpdateFromNative}
-                />
-
-                <div className="absolute left-5 top-4 right-5 text-xs text-on-ink-muted truncate">
-                  {activeChapter ? activeChapter.title : t('media.audioOnlyActiveBadge')}
+                <div className="relative bg-[#121417]">
+                  <video
+                    ref={(el) => {
+                      mediaElRef.current = el;
+                    }}
+                    data-testid="html5-video-element"
+                    src={mediaStreamUrl || undefined}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className={`${embedded ? 'w-full max-h-[224px] sidebar:max-h-[300px] desktop:max-h-[340px] mx-auto' : 'w-full max-h-[240px] sidebar:max-h-[340px]'} bg-[#121417] block`}
+                    onLoadedMetadata={(e) => {
+                      const dur = e.currentTarget.duration;
+                      if (Number.isFinite(dur) && dur > 0) {
+                        const durMs = Math.round(dur * 1000);
+                        setDurationMs((prev) => Math.max(prev, durMs));
+                        onDurationChange?.(durMs);
+                      }
+                      const targetSec = currentTimeMs / 1000;
+                      if (
+                        currentTimeMs > 0 &&
+                        Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800 &&
+                        (!Number.isFinite(dur) || dur <= 0 || targetSec <= dur)
+                      ) {
+                        e.currentTarget.currentTime = targetSec;
+                      }
+                      e.currentTarget.playbackRate = playbackRate;
+                    }}
+                    onPlay={() => setPlaying(true)}
+                    onPause={() => setPlaying(false)}
+                    onTimeUpdate={handleTimeUpdateFromNative}
+                  />
+                  <span
+                    data-testid="media-current-time"
+                    className="sr-only"
+                  >
+                    {formatTimestampMs(currentTimeMs)}
+                  </span>
                 </div>
+              )}
+            </section>
+          </div>
 
-                <button
-                  type="button"
-                  data-testid="media-play-toggle"
-                  aria-label={playing ? t('media.pauseAria') : t('media.playAria')}
-                  onClick={() => {
-                    const el = mediaElRef.current;
-                    if (!el) {
-                      return;
-                    }
-                    if (playing) {
-                      el.pause();
-                    } else {
-                      void el.play().catch(() => {});
-                    }
-                  }}
-                  className="w-[56px] h-[56px] rounded-pill bg-surface/20 border-0 flex items-center justify-center text-on-ink cursor-pointer"
-                >
-                  {playing ? (
-                    <Pause size={26} strokeWidth={2.2} aria-hidden="true" />
-                  ) : (
-                    <Play size={26} strokeWidth={2.2} aria-hidden="true" />
-                  )}
-                </button>
-
-                <div className="absolute left-4 right-4 bottom-3 flex flex-col gap-1.5">
-                  <div className="h-1 rounded-pill bg-surface/25 overflow-hidden">
-                    <div className="h-1 bg-amber" style={{ width: `${progressPct}%` }} />
-                  </div>
-                  <div className="flex justify-between text-xs text-on-ink tabular-nums">
-                    <span data-testid="media-current-time">{formatTimestampMs(currentTimeMs)}</span>
-                    <span>{formatTimestampMs(effectiveDurationMs)}</span>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="relative bg-[#121417]">
-                <video
-                  ref={(el) => {
-                    mediaElRef.current = el;
-                  }}
-                  data-testid="html5-video-element"
-                  src={mediaStreamUrl || undefined}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className={`${embedded ? 'w-full max-w-[560px] mx-auto max-h-[208px] desktop:max-h-[248px]' : 'w-full max-h-[240px] sidebar:max-h-[340px]'} bg-[#121417] block`}
-                  onLoadedMetadata={(e) => {
-                    const dur = e.currentTarget.duration;
-                    if (Number.isFinite(dur) && dur > 0) {
-                      const durMs = Math.round(dur * 1000);
-                      setDurationMs((prev) => Math.max(prev, durMs));
-                      onDurationChange?.(durMs);
-                    }
-                    const targetSec = currentTimeMs / 1000;
-                    if (
-                      currentTimeMs > 0 &&
-                      Math.abs(e.currentTarget.currentTime * 1000 - currentTimeMs) > 800 &&
-                      (!Number.isFinite(dur) || dur <= 0 || targetSec <= dur)
-                    ) {
-                      e.currentTarget.currentTime = targetSec;
-                    }
-                    e.currentTarget.playbackRate = playbackRate;
-                  }}
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onTimeUpdate={handleTimeUpdateFromNative}
-                />
-                <span
-                  data-testid="media-current-time"
-                  className="sr-only"
-                >
-                  {formatTimestampMs(currentTimeMs)}
-                </span>
-              </div>
-            )}
-          </section>
-
-          {/* Barra controlli: Capitoli · Velocità · Solo audio (Video.dc.html righe 46-52, target >= 44px NF-30) */}
-          <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border">
+          {/* Barra controlli: Capitoli · Velocità · Solo audio · Compatta video (Video.dc.html, target >= 44px NF-30) */}
+          <div
+            className={
+              embedded
+                ? 'w-full max-w-[720px] mx-auto flex flex-wrap items-center gap-2 px-3 sidebar:px-5 py-2.5'
+                : 'flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-border'
+            }
+          >
             <button
               type="button"
               data-testid="media-chapters-button"
               onClick={() => setChaptersSheetOpen(true)}
-              className="min-h-touch flex-grow min-w-0 flex items-center gap-1.5 px-3 bg-surface text-text border border-border rounded-lg text-sm font-medium cursor-pointer truncate"
+              className="min-h-touch min-w-touch flex-grow basis-[140px] max-w-full overflow-hidden flex items-center gap-1.5 px-3 bg-surface text-text border border-border rounded-lg text-sm font-medium cursor-pointer"
             >
               <ListIcon size={16} strokeWidth={2} className="shrink-0 text-ink" aria-hidden="true" />
               <span className="truncate">
@@ -1208,6 +1277,17 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   : t('media.chaptersButton')}
               </span>
             </button>
+
+            {embedded && playerCollapsed && (
+              <span
+                data-testid="media-collapsed-time-pill"
+                className="px-2.5 py-1 rounded-pill bg-surface-muted border border-border text-xs font-semibold text-ink tabular-nums shrink-0"
+              >
+                {effectiveDurationMs > 0
+                  ? `${formatTimestampMs(currentTimeMs)} / ${formatTimestampMs(effectiveDurationMs)}`
+                  : formatTimestampMs(currentTimeMs)}
+              </span>
+            )}
 
             <button
               type="button"
@@ -1227,7 +1307,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 disabled={offlineLockedToAudioOnly}
                 title={offlineLockedToAudioOnly ? t('offline.videoOfflineAudioOnlyHint') : undefined}
                 onClick={handleToggleAudioOnly}
-                className={`min-h-touch flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium shrink-0 border ${
+                className={`min-h-touch min-w-touch flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium shrink-0 border ${
                   offlineLockedToAudioOnly
                     ? 'bg-ink-solid text-on-ink border-ink-solid opacity-75 cursor-not-allowed'
                     : audioOnly
@@ -1239,10 +1319,41 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 <span>{t('media.audioOnly')}</span>
               </button>
             )}
+
+            {embedded && !nativeAudioFile && (
+              <button
+                type="button"
+                data-testid="media-collapse-player-button"
+                aria-pressed={playerCollapsed}
+                aria-label={playerCollapsed ? t('media.expandPlayer') : t('media.collapsePlayer')}
+                title={playerCollapsed ? t('media.expandPlayer') : t('media.collapsePlayer')}
+                onClick={() => setPlayerCollapsed((v) => !v)}
+                className={`min-h-touch min-w-touch inline-flex items-center justify-center gap-1.5 px-2.5 sidebar:px-3 rounded-lg text-sm font-medium shrink-0 border cursor-pointer ${
+                  playerCollapsed
+                    ? 'bg-ink-solid text-on-ink border-ink-solid'
+                    : 'bg-surface text-text border-border hover:bg-surface-muted'
+                }`}
+              >
+                {playerCollapsed ? (
+                  <ChevronDown size={16} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <ChevronUp size={16} strokeWidth={2} aria-hidden="true" />
+                )}
+                <span className="hidden sidebar:inline">
+                  {playerCollapsed ? t('media.expandPlayer') : t('media.collapsePlayer')}
+                </span>
+              </button>
+            )}
           </div>
 
           {!isYouTube && !nativeAudioFile && !audioOnly && doc.hasLowVideo && (
-            <div className="px-4 py-1.5 border-b border-border flex items-center justify-between text-xs text-text-muted">
+            <div
+              className={
+                embedded
+                  ? 'w-full max-w-[720px] mx-auto px-3 sidebar:px-5 py-1.5 border-t border-border flex items-center justify-between text-xs text-text-muted'
+                  : 'px-4 py-1.5 border-b border-border flex items-center justify-between text-xs text-text-muted'
+              }
+            >
               <span>
                 {preferOriginalQuality ? t('media.playingOriginalQuality') : t('media.playing480pQuality')}
               </span>
@@ -1274,9 +1385,9 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               aria-label={t('media.transcriptAria')}
               onMouseUp={handleTranscriptMouseUp}
               onTouchEnd={handleTranscriptMouseUp}
-              className="flex-1 min-h-0 overflow-y-auto px-3 desktop:px-5 py-3 flex flex-col gap-0.5"
+              className="flex-1 min-h-0 overflow-y-auto px-3 sidebar:px-6 py-3 sidebar:py-5 flex flex-col gap-1"
             >
-              <div className="w-full max-w-[760px] mx-auto flex flex-col gap-0.5">
+              <div className="w-full max-w-[700px] mx-auto flex flex-col gap-1">
                 {transcriptContent}
               </div>
             </div>
@@ -1298,23 +1409,31 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
           <footer
             className={
               embedded
-                ? 'shrink-0 px-3 desktop:px-4 py-2 bg-surface-muted border-t border-border flex items-center gap-3'
+                ? 'shrink-0 px-3 sidebar:px-5 py-2 bg-surface-muted border-t border-border'
                 : 'sticky bottom-0 px-4 py-2.5 bg-surface-muted border-t border-border flex items-center gap-3'
             }
           >
-            <span className="flex-grow text-xs text-text-muted leading-snug">
-              {t('media.selectionFooterHint')}
-            </span>
-            <button
-              type="button"
-              data-testid="media-summarize-chapter-btn"
-              disabled={segments.length === 0}
-              onClick={handleSummarizeCurrentChapter}
-              className="min-h-touch px-3.5 rounded-lg bg-ink-solid text-on-ink border-0 text-base-sm font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            <div
+              className={
+                embedded
+                  ? 'w-full max-w-[720px] mx-auto flex items-center gap-3'
+                  : 'w-full flex items-center gap-3'
+              }
             >
-              <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
-              <span>{t('media.summarizeButton')}</span>
-            </button>
+              <span className="flex-grow text-xs text-text-muted leading-snug">
+                {t('media.selectionFooterHint')}
+              </span>
+              <button
+                type="button"
+                data-testid="media-summarize-chapter-btn"
+                disabled={segments.length === 0}
+                onClick={handleSummarizeCurrentChapter}
+                className="min-h-touch px-3.5 rounded-lg bg-ink-solid text-on-ink border-0 text-base-sm font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+                <span>{t('media.summarizeButton')}</span>
+              </button>
+            </div>
           </footer>
         </div>
       </div>

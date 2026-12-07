@@ -50,6 +50,7 @@ import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
+import { useTheme } from '../theme/ThemeProvider';
 import {
   type AiKeysListDto,
   fetchAiKeys,
@@ -59,8 +60,6 @@ import {
 } from '../lib/aiApi';
 import { apiFetch } from '../lib/api';
 import {
-  describeHighlightLocation,
-  HIGHLIGHT_SWATCHES,
   type HighlightColor,
   type HighlightItem,
   type HighlightLocator,
@@ -262,6 +261,7 @@ export function ReaderPage() {
   const searchParamsRef = useRef(searchParams);
   searchParamsRef.current = searchParams;
   const { t, locale } = useI18n();
+  const { resolvedTheme } = useTheme();
   const { user, isOfflineSession } = useAuth();
   const queryClient = useQueryClient();
 
@@ -361,7 +361,6 @@ export function ReaderPage() {
 
   const [tocOpen, setTocOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [annotationsOpen, setAnnotationsOpen] = useState(false);
   const [colorFilter, setColorFilter] = useState<HighlightColor | 'all'>('all');
 
   const [highlights, setHighlights] = useState<HighlightItem[]>([]);
@@ -681,16 +680,14 @@ export function ReaderPage() {
       return;
     }
     if (isReaderOfflineReady) {
-      if (doc.renderKind !== 'media') {
-        setSettingsOpen((v) => {
-          if (!v) {
-            setPendingSelection(null);
-            setEditingHighlight(null);
-            setEditingHighlightRect(null);
-          }
-          return !v;
-        });
-      }
+      setSettingsOpen((v) => {
+        if (!v) {
+          setPendingSelection(null);
+          setEditingHighlight(null);
+          setEditingHighlightRect(null);
+        }
+        return !v;
+      });
       return;
     }
     if (isOffline) {
@@ -768,15 +765,12 @@ export function ReaderPage() {
         await loadNotesAndCards();
         return undefined;
       }
-      const timer = setTimeout(
-        () => {
-          void loadNotesAndCards();
-        },
-        doc?.renderKind === 'media' && !isProjectMode ? 2800 : 120
-      );
+      const timer = setTimeout(() => {
+        void loadNotesAndCards();
+      }, 120);
       return () => clearTimeout(timer);
     },
-    [doc?.renderKind, id, isProjectMode, refreshProjectNotebook, userId]
+    [id, isProjectMode, refreshProjectNotebook, userId]
   );
 
   useEffect(() => {
@@ -806,8 +800,7 @@ export function ReaderPage() {
 
   // Blocca lo scroll esterno di html/body mentre si è nel lettore (zero doppio slide su mobile)
   useEffect(() => {
-    const shouldLock =
-      !loading && !fatalError && !(doc?.renderKind === 'media' && !isProjectMode);
+    const shouldLock = !loading && !fatalError;
     if (!shouldLock || typeof document === 'undefined') {
       return;
     }
@@ -817,7 +810,7 @@ export function ReaderPage() {
       document.documentElement.classList.remove('ancora-reader-lock');
       document.body.classList.remove('ancora-reader-lock');
     };
-  }, [doc?.renderKind, fatalError, isProjectMode, loading]);
+  }, [fatalError, loading]);
 
   // Ripristina o imposta il default intelligente di fitMode / zoom per il PDF corrente
   useEffect(() => {
@@ -1284,14 +1277,11 @@ export function ReaderPage() {
       : fetchReaderPrefs().catch(() => ({ ...DEFAULT_READER_PREFS }));
 
     Promise.all([prefsPromise, applySourceDataToState(routeDocId, () => cancelled)])
-      .then(([prefsData, docData]) => {
+      .then(([prefsData]) => {
         if (cancelled) {
           return;
         }
         setPrefs(prefsData);
-        if (docData && docData.renderKind === 'media') {
-          setRightPanelOpen(false);
-        }
         setLoading(false);
       })
       .catch(() => {
@@ -2037,6 +2027,10 @@ export function ReaderPage() {
         return;
       }
 
+      if (doc?.renderKind === 'media') {
+        return;
+      }
+
       if (
         ev.key === 'ArrowRight' ||
         ev.key === 'PageDown' ||
@@ -2093,6 +2087,9 @@ export function ReaderPage() {
         if (e.key === 'Escape' && projectMetaPopoverRef.current?.contains(target)) {
           setProjectMetaOpen(false);
         }
+        return;
+      }
+      if (e.code === 'Space' && target?.closest('button, a, video, audio, [role="button"]')) {
         return;
       }
       handleReaderKeyAction({
@@ -2955,7 +2952,38 @@ export function ReaderPage() {
   };
 
   const activeChapterRange = useMemo(() => {
-    if (!doc || toc.length === 0 || doc.renderKind === 'media') {
+    if (!doc) {
+      return null;
+    }
+    if (doc.renderKind === 'media') {
+      if (mediaChapters.length === 0) {
+        return null;
+      }
+      const curMs = currentMediaSeconds * 1000;
+      let matchedIdx = 0;
+      for (let i = 0; i < mediaChapters.length; i++) {
+        if (mediaChapters[i]!.startMs <= curMs) {
+          matchedIdx = i;
+        } else {
+          break;
+        }
+      }
+      const ch = mediaChapters[matchedIdx]!;
+      const effDurMs = Math.max(0, resolvedMediaDurationMs || (doc.durationMs ?? 0));
+      const rawEndMs =
+        ch.endMs && ch.endMs > ch.startMs
+          ? ch.endMs
+          : (mediaChapters[matchedIdx + 1]?.startMs ??
+            Math.max(ch.startMs + 60_000, effDurMs));
+      const startMin = Math.max(0, Math.floor(ch.startMs / 60_000));
+      const endMin = Math.min(startMin + 30, Math.max(startMin + 1, Math.ceil(rawEndMs / 60_000)));
+      return {
+        title: ch.title,
+        start: startMin,
+        end: endMin,
+      };
+    }
+    if (toc.length === 0) {
       return null;
     }
     const isPdfDoc = doc.renderKind === 'pdf' || doc.originalFormat === 'pdf';
@@ -3006,7 +3034,42 @@ export function ReaderPage() {
       start: startSecOneBased,
       end: Math.max(startSecOneBased, endSecOneBased),
     };
-  }, [currentEbookSection, currentPdfPage, doc, pdfTotalPages, toc]);
+  }, [
+    currentEbookSection,
+    currentMediaSeconds,
+    currentPdfPage,
+    doc,
+    mediaChapters,
+    pdfTotalPages,
+    resolvedMediaDurationMs,
+    toc,
+  ]);
+
+  const handleApplyMediaChapterRangeToStudio = (chapterIndex: number) => {
+    const ch = mediaChapters[chapterIndex];
+    if (!ch || !doc) {
+      return;
+    }
+    const targetTab: 'ai' | 'tutor' =
+      (rightPanelOpen || mobileAiSheetOpen) && rightPanelTab === 'tutor' ? 'tutor' : 'ai';
+    const effDurMs = Math.max(0, resolvedMediaDurationMs || (doc.durationMs ?? 0));
+    const rawEndMs =
+      ch.endMs && ch.endMs > ch.startMs
+        ? ch.endMs
+        : (mediaChapters[chapterIndex + 1]?.startMs ?? Math.max(ch.startMs + 60_000, effDurMs));
+    const startMin = Math.max(0, Math.floor(ch.startMs / 60_000));
+    const endMin = Math.min(startMin + 30, Math.max(startMin + 1, Math.ceil(rawEndMs / 60_000)));
+    mediaRef.current?.seekToMs(ch.startMs);
+    setExternalRangePreset({
+      token: `${ch.id}-${Date.now()}`,
+      mode: 'chapter',
+      start: startMin,
+      end: endMin,
+      chapterTitle: ch.title,
+      targetTab,
+    });
+    openStudioTab(targetTab);
+  };
 
   const handleApplyTocRangeToStudio = (tocIndex: number) => {
     const item = toc[tocIndex];
@@ -3125,7 +3188,7 @@ export function ReaderPage() {
     return (
       <main className="min-h-screen bg-paper text-text flex items-center justify-center p-4">
         <ReaderOpeningSheet
-          theme={prefs.theme}
+          theme={doc?.renderKind === 'media' ? resolvedTheme : prefs.theme}
           title={doc?.title ?? project?.title}
           openingLabel={t('reader.openingBook')}
           recall={openingRecallState.recall}
@@ -3254,287 +3317,10 @@ export function ReaderPage() {
         ? pdfTotalPages || (doc.pageCount ?? 0)
         : ebookRef.current?.getSectionCount() ?? Math.max(1, toc.length);
 
-  if (isMedia && !isProjectMode && doc) {
-    const filteredMediaHighlights =
-      colorFilter === 'all'
-        ? highlights
-        : highlights.filter((h) => h.color === colorFilter);
-
-    return (
-      <div className="min-h-screen flex flex-col bg-paper text-text">
-        <div className="flex-grow min-h-0 flex items-stretch">
-          <div className="flex-grow min-w-0 relative">
-            {renderCitationSpotlight('top-[64px]')}
-            {renderFeynmanVeil('top-[56px] inset-x-0 bottom-0')}
-            <Suspense fallback={<LoadingState />}>
-              <LazyMediaReader
-                ref={mediaRef}
-                doc={doc}
-                initialTimeMs={initialMediaTimeMs}
-                hasOpenAiKey={hasOpenAiKey}
-                hasAnyAiKey={hasAnyAiKey}
-                aiKeysLoaded={aiKeys !== null}
-                highlights={highlights}
-                localBlob={localBlob}
-                localMediaVariant={localMediaVariant}
-                localTranscript={localTranscript}
-                isOffline={isOffline}
-                offlineStatus={
-                  canShowReaderOfflineBtn
-                    ? isReaderOfflineDownloading
-                      ? 'downloading'
-                      : isReaderOfflineReady
-                        ? 'ready'
-                        : 'idle'
-                    : null
-                }
-                offlinePercent={readerOfflineProgress}
-                offlineSizeLabel={readerOfflineRecord?.sizeLabel ?? ''}
-                onOfflineAction={() => void handleReaderOfflineHeaderAction()}
-                onOpenAnnotations={() => toggleStudioTab('notebook')}
-                onOpenStudio={() => {
-                  setAiInitialAction(null);
-                  toggleStudioTab('ai');
-                }}
-                onContentReady={bumpReaderReady}
-                onPositionChange={(loc, nextProg) => {
-                  setProgress(nextProg);
-                  setCurrentMediaSeconds(Math.floor(loc.start_ms / 1000));
-                  schedulePositionSave(loc, nextProg);
-                }}
-                onSelectPassage={handleSelectionCapture}
-                onSelectExistingHighlight={handleHighlightClick}
-                onSummarizeChapter={(chapTitle, chapText) => {
-                  setLocationLabel(chapTitle);
-                  mediaChapterTextRef.current = chapText;
-                  setAiSelectionContext(null);
-                  setAiInitialAction('chapter_summary');
-                  setAiActionTriggerId((n) => n + 1);
-                  openStudioTab('tutor');
-                }}
-                onDocumentTranscriptReady={() => {
-                  void fetchDocument(id)
-                    .then((fresh) => setDoc(fresh))
-                    .catch(() => {});
-                  if (isProjectMode && projectId) {
-                    void fetchProjectApi(projectId)
-                      .then((freshProject) => setProject(freshProject))
-                      .catch(() => {});
-                    void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
-                  }
-                }}
-              />
-            </Suspense>
-
-            {(pendingSelection || editingHighlight) && (
-              <SelectionToolbar
-                activeColor={editingHighlight?.color ?? null}
-                existingNote={editingHighlight?.note ?? null}
-                isExistingHighlight={Boolean(editingHighlight)}
-                selectedQuote={editingHighlight?.quote ?? pendingSelection?.quote ?? ''}
-                showTranslateButton={
-                  !isOffline && isLanguageDifferent(doc.language, userTranslateTo || locale)
-                }
-                onSelectColor={(c) => void handleSelectHighlightColor(c)}
-                onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
-                onSaveQuickCard={handleSaveQuickCardFromSelection}
-                onDeleteHighlight={
-                  editingHighlight ? () => void handleDeleteActiveHighlight() : undefined
-                }
-                onTranslate={() =>
-                  translateSelectionText({
-                    documentId: id,
-                    text: editingHighlight?.quote ?? pendingSelection?.quote ?? '',
-                    from: doc.language ?? undefined,
-                    to: userTranslateTo || locale,
-                  })
-                }
-                onAskAi={() => openAiFromSelection('explain')}
-                onSuggestCards={() => openAiFromSelection('suggest_cards')}
-                onDismiss={() => {
-                  setPendingSelection(null);
-                  setEditingHighlight(null);
-                }}
-              />
-            )}
-          </div>
-
-          {rightPanelOpen && isThreeColumnDesktop && (
-            <aside
-              aria-label={t('ai.panelAria')}
-              data-testid="ai-desktop-sidebar"
-              className="w-[380px] xl:w-[420px] shrink-0 bg-surface text-text border-l border-border p-4 overflow-hidden flex flex-col"
-            >
-              <Suspense fallback={<LoadingState />}>
-                <LazyStudioWorkspacePanel
-                  documentId={id}
-                  documentLanguage={doc.language}
-                  renderKind="media"
-                  currentUnit={currentStudioUnit}
-                  totalUnits={totalStudioUnits}
-                  readerReadyTick={readerReadyTick}
-                  chapterTitle={locationLabel || doc.title}
-                  activeTab={rightPanelTab}
-                  onChangeTab={setRightPanelTab}
-                  externalRangePreset={externalRangePreset}
-                  activeChapterRange={activeChapterRange}
-                  selectedQuote={
-                    aiSelectionContext?.quote ??
-                    editingHighlight?.quote ??
-                    pendingSelection?.quote ??
-                    null
-                  }
-                  onClearSelection={() => setAiSelectionContext(null)}
-                  initialAction={aiInitialAction}
-                  actionTriggerId={aiActionTriggerId}
-                  aiKeys={aiKeys}
-                  defaultResponseLanguage={userAiResponseLang}
-                  highlights={highlights}
-                  notes={notes}
-                  cards={cards}
-                  colorFilter={colorFilter}
-                  onChangeColorFilter={setColorFilter}
-                  extractUnitRangeText={extractUnitRangeText}
-                  getActiveSectionText={getActiveSectionText}
-                  onJumpCitation={handleJumpStudioCitation}
-                  onJumpToHighlight={jumpToHighlightLocator}
-                  onJumpToCard={jumpToBookCard}
-                  onSaveAsNote={handleSaveAiResponseAsNote}
-                  onConfirmCard={handleConfirmAiCard}
-                  onSaveStudioCard={handleSaveStudioCard}
-                  onUpdateCard={handleUpdateBookCard}
-                  onDeleteCard={handleDeleteBookCard}
-                  onAddFreeNote={handleCreateFreeNote}
-                  onUpdateFreeNote={handleUpdateFreeNote}
-                  onDeleteFreeNote={handleDeleteFreeNote}
-                  onUpdateHighlightNote={handleUpdateInlineHighlightNote}
-                  onDeleteHighlight={handleDeleteHighlightById}
-                  onClose={closeStudioPanel}
-                  isOffline={isOffline}
-                  feynmanVeilActive={showFeynmanVeil}
-                  onRequestFeynmanVeil={setFeynmanVeilRequested}
-                />
-              </Suspense>
-            </aside>
-          )}
-        </div>
-
-        {!isThreeColumnDesktop && (
-          <BottomSheet
-            open={mobileAiSheetOpen}
-            onOpenChange={setMobileAiSheetOpen}
-            title={t('studio.tabStudioAi')}
-            closeLabel={t('ai.closePanelAria')}
-          >
-            {mobileAiSheetOpen && (
-              <div className="h-[72dvh] max-h-[75dvh] flex flex-col overflow-hidden pr-0.5 relative">
-                <Suspense fallback={<LoadingState />}>
-                  <LazyStudioWorkspacePanel
-                    documentId={id}
-                    documentLanguage={doc.language}
-                    renderKind="media"
-                    currentUnit={currentStudioUnit}
-                    totalUnits={totalStudioUnits}
-                    readerReadyTick={readerReadyTick}
-                    chapterTitle={locationLabel || doc.title}
-                    activeTab={rightPanelTab}
-                    onChangeTab={setRightPanelTab}
-                    externalRangePreset={externalRangePreset}
-                    activeChapterRange={activeChapterRange}
-                    selectedQuote={aiSelectionContext?.quote ?? null}
-                    initialAction={aiInitialAction}
-                    aiKeys={aiKeys}
-                    defaultResponseLanguage={userAiResponseLang}
-                    highlights={highlights}
-                    notes={notes}
-                    cards={cards}
-                    colorFilter={colorFilter}
-                    onChangeColorFilter={setColorFilter}
-                    extractUnitRangeText={extractUnitRangeText}
-                    getActiveSectionText={getActiveSectionText}
-                    onJumpCitation={handleJumpStudioCitation}
-                    onJumpToHighlight={jumpToHighlightLocator}
-                    onJumpToCard={(c) => {
-                      jumpToBookCard(c);
-                      setMobileAiSheetOpen(false);
-                    }}
-                    onSaveAsNote={handleSaveAiResponseAsNote}
-                    onConfirmCard={handleConfirmAiCard}
-                    onSaveStudioCard={handleSaveStudioCard}
-                    onUpdateCard={handleUpdateBookCard}
-                    onDeleteCard={handleDeleteBookCard}
-                    onAddFreeNote={handleCreateFreeNote}
-                    onUpdateFreeNote={handleUpdateFreeNote}
-                    onDeleteFreeNote={handleDeleteFreeNote}
-                    onUpdateHighlightNote={handleUpdateInlineHighlightNote}
-                    onDeleteHighlight={handleDeleteHighlightById}
-                    onClose={closeStudioPanel}
-                    hideCloseButton
-                    isOffline={isOffline}
-                    feynmanVeilActive={showFeynmanVeil}
-                    onRequestFeynmanVeil={setFeynmanVeilRequested}
-                  />
-                </Suspense>
-              </div>
-            )}
-          </BottomSheet>
-        )}
-
-        {!isThreeColumnDesktop && (
-          <BottomSheet
-            open={annotationsOpen}
-            onOpenChange={setAnnotationsOpen}
-            title={t('annotations.panelTitle')}
-            closeLabel={t('reader.close')}
-          >
-            <div className="flex flex-col gap-3 max-h-[72vh] overflow-y-auto pr-1">
-              {filteredMediaHighlights.length === 0 ? (
-                <p className="m-0 text-base-sm text-text-muted py-3">
-                  {t('annotations.emptyHighlights')}
-                </p>
-              ) : (
-                filteredMediaHighlights.map((hl) => {
-                  const swatch =
-                    HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
-                  const locLabel = describeHighlightLocation(hl.locator);
-                  return (
-                    <button
-                      key={hl.id}
-                      type="button"
-                      onClick={() => {
-                        jumpToHighlightLocator(hl);
-                        setAnnotationsOpen(false);
-                      }}
-                      className="min-h-touch flex gap-2.5 p-2.5 rounded-lg bg-surface border border-border text-left cursor-pointer text-text"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="w-1 shrink-0 rounded-xs"
-                        style={{ backgroundColor: swatch }}
-                      />
-                      <span className="flex flex-col gap-1 min-w-0">
-                        <span className="font-serif text-base-sm leading-snug">«{hl.quote}»</span>
-                        {hl.note && (
-                          <span className="text-xs text-text p-1.5 rounded bg-surface-muted">
-                            {hl.note}
-                          </span>
-                        )}
-                        <span className="text-xs text-text-muted">{locLabel}</span>
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </BottomSheet>
-        )}
-      </div>
-    );
-  }
-
-  const palette = CHROME_PALETTES[prefs.theme];
+  const effectiveChromeTheme: ReaderTheme = isMedia ? resolvedTheme : prefs.theme;
+  const palette = CHROME_PALETTES[effectiveChromeTheme];
   const percentInt = Math.min(100, Math.max(0, Math.round(progress * 100)));
-  const projectSourceProgressLabel = isMedia
+  const sourceProgressLabel = isMedia
     ? effectiveMediaDurationMs > 0
       ? `${formatTimestampMs(currentMediaSeconds * 1000)} / ${formatTimestampMs(effectiveMediaDurationMs)}`
       : currentMediaSeconds > 0
@@ -3555,7 +3341,9 @@ export function ReaderPage() {
 
   const renderReaderSettingsControls = () => (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
+      {!isMedia && (
+        <>
+          <div className="flex flex-col gap-1.5">
         <span className="text-base-sm font-semibold text-text">{t('reader.themeLabel')}</span>
         <div className="grid grid-cols-3 gap-2">
           {(
@@ -3736,11 +3524,13 @@ export function ReaderPage() {
           </div>
         </>
       )}
+        </>
+      )}
 
       {!isProjectMode && doc && isReaderOfflineReady && (
         <div
           data-testid="reader-settings-offline-section"
-          className="pt-3 border-t border-divider flex flex-col gap-2"
+          className={`${isMedia ? '' : 'pt-3 border-t border-divider '}flex flex-col gap-2`}
         >
           <div className="flex items-center gap-2 text-sm font-medium text-text">
             <CheckCircle2
@@ -3976,7 +3766,7 @@ export function ReaderPage() {
   return (
     <div
       data-testid="reader-shell"
-      data-reader-theme={prefs.theme}
+      data-reader-theme={effectiveChromeTheme}
       className="ancora-reader-shell relative"
       style={{ backgroundColor: palette.bg, color: palette.text }}
     >
@@ -4018,7 +3808,7 @@ export function ReaderPage() {
                       setProjectMetaOpen((v) => !v);
                     }}
                     className={`min-w-touch min-h-touch shrink-0 inline-flex items-center justify-center rounded-md border-0 bg-transparent cursor-pointer ${
-                      prefs.theme === 'dark' ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.05]'
+                      effectiveChromeTheme === 'dark' ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.05]'
                     }`}
                   >
                     <span
@@ -4058,7 +3848,7 @@ export function ReaderPage() {
                           style={{
                             backgroundColor: palette.bg,
                             color: palette.text,
-                            borderColor: prefs.theme === 'dark' ? '#8FB3E0' : '#1F3A5F',
+                            borderColor: effectiveChromeTheme === 'dark' ? '#8FB3E0' : '#1F3A5F',
                           }}
                         />
                       ) : (
@@ -4069,9 +3859,9 @@ export function ReaderPage() {
                           title={t('projects.renameInlineHint')}
                           onClick={startInlineProjectTitleEdit}
                           className={`h-7 min-w-[28px] max-w-full px-1.5 rounded-md border border-transparent inline-flex items-center gap-1.5 bg-transparent text-left text-base font-semibold leading-snug cursor-text ${
-                            prefs.theme === 'dark'
+                            effectiveChromeTheme === 'dark'
                               ? 'hover:border-white/25 hover:bg-white/[0.07]'
-                              : prefs.theme === 'sepia'
+                              : effectiveChromeTheme === 'sepia'
                                 ? 'hover:border-[#B7A686] hover:bg-black/[0.05]'
                                 : 'hover:border-[#C9C1B2] hover:bg-black/[0.04]'
                           }`}
@@ -4093,7 +3883,7 @@ export function ReaderPage() {
                       style={{ color: palette.quiet }}
                     >
                       {doc
-                        ? [doc.title, locationLabel, projectSourceProgressLabel]
+                        ? [doc.title, locationLabel, sourceProgressLabel]
                             .filter(Boolean)
                             .join(' · ')
                         : t('projects.sourcesCountBadge', { count: project.sources.length })}
@@ -4119,7 +3909,7 @@ export function ReaderPage() {
                     style={{ color: palette.quiet }}
                   >
                     {doc
-                      ? [doc.title, locationLabel, projectSourceProgressLabel]
+                      ? [doc.title, locationLabel, sourceProgressLabel]
                           .filter(Boolean)
                           .join(' · ')
                       : t('projects.sourcesCountBadge', { count: project.sources.length })}
@@ -4130,8 +3920,12 @@ export function ReaderPage() {
               doc && (
                 <div className="min-w-0 flex-grow flex flex-col">
                   <h1 className="m-0 text-base font-semibold truncate">{doc.title}</h1>
-                  <span className="text-xs truncate" style={{ color: palette.quiet }}>
-                    {[doc.author, locationLabel, t('reader.percentOfBook', { percent: percentInt })]
+                  <span
+                    data-testid="reader-header-subtitle"
+                    className="text-xs truncate"
+                    style={{ color: palette.quiet }}
+                  >
+                    {[doc.author, locationLabel, sourceProgressLabel]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
@@ -4333,7 +4127,7 @@ export function ReaderPage() {
             </button>
           )}
 
-          {doc && !isMedia && canShowReaderOfflineBtn && (
+          {doc && canShowReaderOfflineBtn && (
             <button
               ref={offlineToggleBtnRef}
               type="button"
@@ -4366,7 +4160,7 @@ export function ReaderPage() {
               className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
               style={{
                 color: isReaderOfflineReady
-                  ? prefs.theme === 'dark'
+                  ? effectiveChromeTheme === 'dark'
                     ? '#6EE7B7'
                     : '#2E6F40'
                   : palette.text,
@@ -4587,19 +4381,33 @@ export function ReaderPage() {
                     mediaChapters.length === 0 ? (
                       <p className="m-0 text-xs text-text-muted py-2">{t('media.noChaptersYet')}</p>
                     ) : (
-                      mediaChapters.map((ch) => (
-                        <button
+                      mediaChapters.map((ch, chIdx) => (
+                        <div
                           key={ch.id}
-                          type="button"
-                          data-testid={`project-media-chapter-${ch.idx}`}
-                          onClick={() => mediaRef.current?.seekToMs(ch.startMs)}
-                          className="min-h-touch px-2.5 py-1.5 rounded-lg border border-border bg-surface hover:bg-surface-muted text-left text-xs text-text flex items-center justify-between gap-2 cursor-pointer"
+                          className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
                         >
-                          <span className="truncate font-medium">{ch.title}</span>
-                          <span className="text-[11px] text-ink font-semibold shrink-0 tabular-nums">
-                            {formatTimestampMs(ch.startMs)}
-                          </span>
-                        </button>
+                          <button
+                            type="button"
+                            data-testid={`project-media-chapter-${ch.idx}`}
+                            onClick={() => mediaRef.current?.seekToMs(ch.startMs)}
+                            className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+                          >
+                            <span className="truncate font-medium">{ch.title}</span>
+                            <span className="text-[11px] text-ink font-semibold shrink-0 tabular-nums">
+                              {formatTimestampMs(ch.startMs)}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`media-chapter-use-range-${ch.idx}`}
+                            aria-label={`${t('studio.useChapterRange')}: ${ch.title}`}
+                            title={t('studio.useChapterRange')}
+                            onClick={() => handleApplyMediaChapterRangeToStudio(chIdx)}
+                            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
+                          >
+                            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+                          </button>
+                        </div>
                       ))
                     )
                   ) : toc.length === 0 ? (
@@ -4736,7 +4544,7 @@ export function ReaderPage() {
           ) : sourceLoading || !doc || (!isMedia && !signedUrl && !localBlob) ? (
             <div className="flex-grow min-h-0 flex items-center justify-center p-4">
               <ReaderOpeningSheet
-                theme={prefs.theme}
+                theme={effectiveChromeTheme}
                 title={doc?.title ?? project?.title}
                 openingLabel={t('reader.openingBook')}
                 recall={openingRecallState.recall}
@@ -4833,7 +4641,7 @@ export function ReaderPage() {
                   ) : (
                     <div className="flex-grow min-h-0 flex items-center justify-center p-4">
                       <ReaderOpeningSheet
-                        theme={prefs.theme}
+                        theme={effectiveChromeTheme}
                         title={doc?.title}
                         openingLabel={t('reader.openingBook')}
                         recall={openingRecallState.recall}
@@ -5085,8 +4893,8 @@ export function ReaderPage() {
             </section>
           )}
 
-          {/* Popover leggero ancorato Aa su desktop (zero velo modale, F-100) */}
-          {settingsOpen && isThreeColumnDesktop && doc && !isMedia && (
+          {/* Popover leggero ancorato Aa / Offline su desktop (zero velo modale, F-100) */}
+          {settingsOpen && isThreeColumnDesktop && doc && (!isMedia || isReaderOfflineReady) && (
             <section
               ref={aaPopoverRef}
               aria-label={t('reader.settingsTitle')}
@@ -5709,7 +5517,7 @@ export function ReaderPage() {
             </div>
           </BottomSheet>
 
-          {doc && !isMedia && (
+          {doc && (!isMedia || isReaderOfflineReady) && (
             <BottomSheet
               open={settingsOpen}
               onOpenChange={setSettingsOpen}

@@ -50,6 +50,7 @@ interface YouTubeEmbeddedPlayerProps {
   audioOnlyBadgeLabel: string;
   onTimeUpdateMs: (ms: number) => void;
   onDurationMs: (ms: number) => void;
+  onPlayingChange?: (playing: boolean) => void;
 }
 
 let ytScriptPromise: Promise<boolean> | null = null;
@@ -106,6 +107,7 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
       audioOnlyBadgeLabel,
       onTimeUpdateMs,
       onDurationMs,
+      onPlayingChange,
     },
     ref
   ) {
@@ -132,9 +134,10 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
             // Ignora in ambienti senza IFrame API
           }
           setPlaying(false);
+          onPlayingChange?.(false);
         },
       }),
-      [onTimeUpdateMs]
+      [onPlayingChange, onTimeUpdateMs]
     );
 
     useEffect(() => {
@@ -149,6 +152,7 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
             playsinline: 1,
             rel: 0,
             modestbranding: 1,
+            iv_load_policy: 3,
             start: Math.floor(initialTimeMs / 1000),
           },
           events: {
@@ -171,7 +175,9 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
               if (!mounted) {
                 return;
               }
-              setPlaying(ev.data === 1);
+              const nextPlaying = ev.data === 1;
+              setPlaying(nextPlaying);
+              onPlayingChange?.(nextPlaying);
             },
           },
         });
@@ -230,7 +236,7 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
       <div
         className={
           embedded
-            ? 'relative w-full max-w-[560px] mx-auto aspect-video max-h-[208px] desktop:max-h-[248px] bg-[#121417] overflow-hidden flex items-center justify-center'
+            ? 'relative w-full aspect-video max-h-[224px] sidebar:max-h-[300px] desktop:max-h-[340px] bg-[#121417] overflow-hidden flex items-center justify-center'
             : 'relative w-full aspect-video max-h-[260px] sidebar:max-h-[360px] bg-[#121417] overflow-hidden flex items-center justify-center'
         }
       >

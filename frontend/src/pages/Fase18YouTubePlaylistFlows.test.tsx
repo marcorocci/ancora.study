@@ -759,4 +759,153 @@ describe('Fase 18 — Importazione Playlist YouTube & Sottotitoli Multipli (F-18
       });
     }
   });
+
+  it('Opzione A — Video YouTube standalone /read/:id su desktop usa Workspace 3 colonne, Compatta video e capitolo -> Studio AI', async () => {
+    const user = userEvent.setup();
+    const originalInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 1280,
+    });
+
+    try {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/api/v1/me')) {
+          return jsonRes(USER_F18);
+        }
+        if (url.endsWith('/api/v1/settings')) {
+          return jsonRes({
+            locale: 'it',
+            readerPrefs: {},
+            defaultProvider: null,
+            defaultModel: null,
+            aiResponseLanguage: 'ui',
+            translateTo: 'it',
+          });
+        }
+        if (url.endsWith('/api/v1/ai/keys')) {
+          return jsonRes({ keys: [], defaultProvider: null, defaultModel: null });
+        }
+        if (url.endsWith('/api/v1/documents/doc-yt-standalone')) {
+          return jsonRes({
+            id: 'doc-yt-standalone',
+            title: 'Il video con Meloni e Mattarella',
+            author: 'Marco Rocci',
+            language: 'it',
+            originalFormat: 'youtube',
+            renderKind: 'media',
+            category: 'media',
+            hasCover: false,
+            sizeBytes: 0,
+            pageCount: null,
+            progress: 0,
+            status: 'ready',
+            error: null,
+            mediaSource: 'youtube',
+            youtubeVideoId: 'dQw4w9WgXcQ',
+            durationMs: 191_000,
+            transcriptStatus: 'ready',
+            transcriptSource: 'youtube_oauth',
+            tags: [],
+            lastOpenedAt: null,
+            createdAt: '2026-12-07T18:00:00Z',
+          });
+        }
+        if (url.endsWith('/api/v1/documents/doc-yt-standalone/position')) {
+          return jsonRes({ documentId: 'doc-yt-standalone', locator: null, progress: 0 });
+        }
+        if (
+          url.endsWith('/api/v1/documents/doc-yt-standalone/highlights') ||
+          url.endsWith('/api/v1/documents/doc-yt-standalone/notes') ||
+          url.includes('/api/v1/cards') ||
+          url.includes('/api/v1/studio/artifacts')
+        ) {
+          return jsonRes([]);
+        }
+        if (url.includes('/api/v1/media/doc-yt-standalone/chapters')) {
+          return jsonRes({
+            documentId: 'doc-yt-standalone',
+            chapters: [
+              {
+                id: 'ch-standalone-1',
+                idx: 0,
+                startMs: 0,
+                endMs: 191_000,
+                title: 'Il video con Meloni e Mattarella',
+                summary: null,
+                source: 'youtube',
+              },
+            ],
+          });
+        }
+        if (url.includes('/api/v1/media/doc-yt-standalone/transcript')) {
+          return jsonRes({
+            documentId: 'doc-yt-standalone',
+            transcriptStatus: 'ready',
+            transcriptSource: 'youtube_oauth',
+            durationMs: 191_000,
+            fromMs: 0,
+            toMs: 1_800_000,
+            nextFromMs: null,
+            totalSegments: 1,
+            segments: [
+              {
+                id: 'seg-clean-1',
+                idx: 0,
+                startMs: 1_160,
+                endMs: 8_050,
+                text: "stai scorrendo Facebook e a un certo punto ti compare un video, c'è Giorgia Meloni.",
+              },
+            ],
+          });
+        }
+        return jsonRes({});
+      });
+
+      renderWithProviders(<AppRoutes />, '/read/doc-yt-standalone');
+
+      const mediaRoot = await screen.findByTestId('media-reader-root');
+      expect(mediaRoot).toBeInTheDocument();
+      // Workspace 3 colonne unificato: shell unica, colonna destra Studio AI aperta di default, nessun doppio header/main
+      expect(screen.getByTestId('reader-shell')).toBeInTheDocument();
+      expect(screen.getByTestId('ai-desktop-sidebar')).toBeInTheDocument();
+      expect(mediaRoot.querySelector('header')).toBeNull();
+      expect(mediaRoot.querySelector('main')).toBeNull();
+      expect(screen.getAllByTestId('reader-ai-button')).toHaveLength(1);
+
+      // Sottotitolo header mostra autore e minutaggio 00:00 / 03:11 (mai "% del libro")
+      const headerSub = screen.getByTestId('reader-header-subtitle');
+      expect(headerSub).toHaveTextContent('Marco Rocci · 00:00 / 03:11');
+      expect(headerSub).not.toHaveTextContent('del libro');
+
+      // Pulsante Compatta video collassa lo stage senza smontarlo e mostra la pillola minutaggio
+      const collapseBtn = screen.getByTestId('media-collapse-player-button');
+      expect(collapseBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByTestId('media-collapsed-time-pill')).toBeNull();
+
+      await user.click(collapseBtn);
+      expect(collapseBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('media-collapsed-time-pill')).toHaveTextContent('00:00 / 03:11');
+
+      await user.click(collapseBtn);
+      expect(collapseBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByTestId('media-collapsed-time-pill')).toBeNull();
+
+      // Colonna sinistra Indice con capitolo video e pulsante ✨ per pre-impostare il range Studio AI
+      expect(await screen.findByTestId('project-media-chapter-0')).toHaveTextContent(
+        'Il video con Meloni e Mattarella'
+      );
+      const useRangeBtn = screen.getByTestId('media-chapter-use-range-0');
+      await user.click(useRangeBtn);
+      expect(screen.getByTestId('ai-desktop-sidebar')).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: originalInnerWidth,
+      });
+    }
+  });
 });

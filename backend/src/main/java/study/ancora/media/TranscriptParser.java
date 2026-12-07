@@ -26,7 +26,19 @@ public final class TranscriptParser {
     private static final Pattern INLINE_TIMESTAMP_LINE = Pattern.compile(
             "^\\s*\\[?((?:\\d{1,2}:)?\\d{1,2}:\\d{2})(?:[,.]\\d{1,3})?\\]?\\s*(?:[-–—·:|]\\s*)?(.+?)\\s*$"
     );
+    private static final Pattern INLINE_KARAOKE_TAGS = Pattern.compile(
+            "</?c(?:\\.[^>]+)?>|<(?:\\d{1,2}:)?\\d{1,2}:\\d{2}[,.]\\d{1,3}>",
+            Pattern.CASE_INSENSITIVE
+    );
     private static final Pattern TAG_CLEANER = Pattern.compile("<[^>]+>|\\{\\\\[^}]+\\}");
+    private static final long SHORT_OVERLAP_MAX_GAP_MS = 300L;
+    private static final long LONG_OVERLAP_MAX_GAP_MS = 1_500L;
+    private static final long TRANSIENT_CUE_MAX_MS = 250L;
+    private static final long MERGE_MAX_GAP_MS = 1_200L;
+    private static final long MERGE_MAX_DURATION_MS = 10_000L;
+    private static final int MERGE_MAX_CHARS = 160;
+    private static final int LONG_OVERLAP_MIN_WORDS = 3;
+    private static final int LONG_OVERLAP_MIN_CHARS = 15;
     private static final Pattern YT_ID_VALID = Pattern.compile("^[A-Za-z0-9_-]{11}$");
     private static final Pattern YT_PLAYLIST_ID_VALID = Pattern.compile("^[A-Za-z0-9_-]{2,128}$");
 
@@ -92,55 +104,310 @@ public final class TranscriptParser {
     }
 
     public static List<ParsedSegment> parseCueBased(String content, boolean webVtt) {
-        String[] blocks = content.split("\n\\s*\n+");
-        List<ParsedSegment> result = new ArrayList<>();
+        String[] lines = content.split("\n", -1);
+        List<Integer> arrowIndices = new ArrayList<>();
+        boolean inSkippedHeaderBlock = false;
+        boolean prevLineEmpty = true;
 
-        for (String block : blocks) {
-            String trimmed = block.trim();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-            if (webVtt && (trimmed.startsWith("WEBVTT")
-                    || trimmed.startsWith("NOTE")
-                    || trimmed.startsWith("STYLE")
-                    || trimmed.startsWith("REGION"))) {
-                continue;
-            }
-
-            String[] lines = trimmed.split("\n");
-            int arrowLineIdx = -1;
-            Matcher arrowMatcher = null;
-            for (int i = 0; i < lines.length; i++) {
-                Matcher m = CUE_ARROW_PATTERN.matcher(lines[i]);
-                if (m.matches()) {
-                    arrowLineIdx = i;
-                    arrowMatcher = m;
-                    break;
+        for (int i = 0; i < lines.length; i++) {
+            String trimmed = lines[i].trim();
+            if (inSkippedHeaderBlock) {
+                if (trimmed.isEmpty()) {
+                    inSkippedHeaderBlock = false;
+                    prevLineEmpty = true;
                 }
+                continue;
             }
-            if (arrowLineIdx < 0 || arrowMatcher == null) {
+            if (webVtt && prevLineEmpty && isWebVttMetadataHeader(trimmed)) {
+                inSkippedHeaderBlock = true;
+                prevLineEmpty = false;
+                continue;
+            }
+            if (CUE_ARROW_PATTERN.matcher(lines[i]).matches()) {
+                arrowIndices.add(i);
+            }
+            prevLineEmpty = trimmed.isEmpty();
+        }
+
+        List<ParsedSegment> rawSegments = new ArrayList<>(arrowIndices.size());
+        for (int k = 0; k < arrowIndices.size(); k++) {
+            int arrowIdx = arrowIndices.get(k);
+            Matcher arrowMatcher = CUE_ARROW_PATTERN.matcher(lines[arrowIdx]);
+            if (!arrowMatcher.matches()) {
                 continue;
             }
 
             long startMs = parseTimestampMs(arrowMatcher.group(1));
-            long endMs = Math.max(startMs + 500L, parseTimestampMs(arrowMatcher.group(2)));
+            long endMs = Math.max(startMs, parseTimestampMs(arrowMatcher.group(2)));
+
+            int bodyEnd = (k + 1 < arrowIndices.size()) ? arrowIndices.get(k + 1) : lines.length;
+            if (k + 1 < arrowIndices.size()
+                    && bodyEnd - 1 > arrowIdx
+                    && !lines[bodyEnd - 1].trim().isEmpty()
+                    && bodyEnd - 2 > arrowIdx
+                    && lines[bodyEnd - 2].isEmpty()) {
+                // Esclude eventuale cue identifier (es. numero progressivo SRT o ID WebVTT) preceduto da riga vuota
+                bodyEnd = bodyEnd - 1;
+            }
 
             StringBuilder textBuf = new StringBuilder();
-            for (int i = arrowLineIdx + 1; i < lines.length; i++) {
-                String cleanLine = cleanCueText(lines[i]);
+            boolean sawBlankLineInBody = false;
+            for (int i = arrowIdx + 1; i < bodyEnd; i++) {
+                String rawLine = lines[i];
+                if (rawLine.isEmpty()) {
+                    sawBlankLineInBody = true;
+                    continue;
+                }
+                String trimmedLine = rawLine.trim();
+                if (webVtt && sawBlankLineInBody && isWebVttMetadataHeader(trimmedLine)) {
+                    break;
+                }
+                String cleanLine = cleanCueText(rawLine);
                 if (!cleanLine.isEmpty()) {
                     if (!textBuf.isEmpty()) {
                         textBuf.append(' ');
                     }
                     textBuf.append(cleanLine);
+                    sawBlankLineInBody = false;
                 }
             }
 
             if (!textBuf.isEmpty()) {
-                result.add(new ParsedSegment(startMs, endMs, textBuf.toString()));
+                rawSegments.add(new ParsedSegment(startMs, endMs, textBuf.toString()));
             }
         }
-        return result;
+
+        return normalizeCueSegments(rawSegments);
+    }
+
+    /**
+     * Normalizza i segmenti provenienti da file .vtt/.srt (o già salvati in DB):
+     * 1) deduplica i cue roll-up (karaoke a 2/3 righe e micro-cue di transizione YouTube ASR);
+     * 2) accorpa i micro-frammenti non punteggiati in blocchi leggibili (<= 10 s, <= 160 car.).
+     * È pura e strettamente idempotente: {@code normalizeCueSegments(normalizeCueSegments(x)).equals(normalizeCueSegments(x))}.
+     */
+    public static List<ParsedSegment> normalizeCueSegments(List<ParsedSegment> segments) {
+        if (segments == null || segments.isEmpty()) {
+            return List.of();
+        }
+        List<ParsedSegment> cleaned = new ArrayList<>(segments.size());
+        for (ParsedSegment seg : segments) {
+            if (seg == null || seg.text() == null) {
+                continue;
+            }
+            String text = collapseWhitespace(seg.text());
+            if (!text.isEmpty()) {
+                long start = Math.max(0L, seg.startMs());
+                long end = Math.max(start, seg.endMs());
+                cleaned.add(new ParsedSegment(start, end, text));
+            }
+        }
+        if (cleaned.isEmpty()) {
+            return List.of();
+        }
+
+        List<ParsedSegment> current = cleaned;
+        for (int iter = 0; iter < 3; iter++) {
+            List<ParsedSegment> next = normalizeCueSegmentsOnce(current);
+            if (next.equals(current)) {
+                return next;
+            }
+            current = next;
+        }
+        return current;
+    }
+
+    private static List<ParsedSegment> normalizeCueSegmentsOnce(List<ParsedSegment> input) {
+        List<ParsedSegment> dedup = new ArrayList<>(input.size());
+        String prevOriginalText = "";
+
+        for (ParsedSegment cur : input) {
+            String curFullText = cur.text();
+            if (dedup.isEmpty()) {
+                dedup.add(cur);
+                prevOriginalText = curFullText;
+                continue;
+            }
+
+            ParsedSegment prev = dedup.getLast();
+            long gapFromPrevEnd = cur.startMs() - prev.endMs();
+
+            // Caso 1: duplicato esatto consecutivo
+            if (curFullText.equalsIgnoreCase(prev.text())
+                    && isOverlapGapAllowed(countWords(curFullText), curFullText.length(), gapFromPrevEnd, true)) {
+                dedup.set(dedup.size() - 1, new ParsedSegment(
+                        prev.startMs(),
+                        Math.max(prev.endMs(), cur.endMs()),
+                        prev.text()
+                ));
+                prevOriginalText = curFullText;
+                continue;
+            }
+
+            // Caso 2: micro-cue freeze che ripete solo la coda di prev (es. "B" subito dopo "A B")
+            OverlapMatch tailMatchPrev = findWordBoundaryOverlap(prev.text(), curFullText);
+            OverlapMatch tailMatchOrig = prevOriginalText.equals(prev.text())
+                    ? OverlapMatch.NONE
+                    : findWordBoundaryOverlap(prevOriginalText, curFullText);
+            OverlapMatch bestOverlap = tailMatchOrig.wordCount() > tailMatchPrev.wordCount()
+                    ? tailMatchOrig
+                    : tailMatchPrev;
+
+            if (bestOverlap.wordCount() > 0 && bestOverlap.remainingCurText().isEmpty()
+                    && isOverlapGapAllowed(bestOverlap.wordCount(), bestOverlap.charLen(), gapFromPrevEnd, bestOverlap.equalsFullPrev())) {
+                dedup.set(dedup.size() - 1, new ParsedSegment(
+                        prev.startMs(),
+                        Math.max(prev.endMs(), cur.endMs()),
+                        prev.text()
+                ));
+                continue;
+            }
+
+            // Caso 3: prev è un micro-cue transitorio o simultaneo che fa da prefisso esatto a cur ("A" -> "A B")
+            if (tailMatchPrev.equalsFullPrev()
+                    && !tailMatchPrev.remainingCurText().isEmpty()
+                    && (prev.endMs() - prev.startMs() <= TRANSIENT_CUE_MAX_MS
+                            || cur.startMs() - prev.startMs() <= TRANSIENT_CUE_MAX_MS)) {
+                dedup.set(dedup.size() - 1, new ParsedSegment(
+                        prev.startMs(),
+                        Math.max(prev.endMs(), cur.endMs()),
+                        curFullText
+                ));
+                prevOriginalText = curFullText;
+                continue;
+            }
+
+            // Caso 4: sovrapposizione suffisso-prefisso roll-up ("A B" -> "B C" oppure 3 righe "A B" -> "A B C")
+            if (bestOverlap.wordCount() > 0
+                    && isOverlapGapAllowed(bestOverlap.wordCount(), bestOverlap.charLen(), gapFromPrevEnd, bestOverlap.equalsFullPrev())) {
+                String remainder = bestOverlap.remainingCurText();
+                if (remainder.isEmpty()) {
+                    dedup.set(dedup.size() - 1, new ParsedSegment(
+                            prev.startMs(),
+                            Math.max(prev.endMs(), cur.endMs()),
+                            prev.text()
+                    ));
+                    prevOriginalText = curFullText;
+                    continue;
+                }
+                dedup.add(new ParsedSegment(cur.startMs(), cur.endMs(), remainder));
+                prevOriginalText = curFullText;
+                continue;
+            }
+
+            dedup.add(cur);
+            prevOriginalText = curFullText;
+        }
+
+        // Clamp durata minima a fine Passo 1 (prima del Passo 2 così i gap visti dal Passo 2 sono stabili)
+        List<ParsedSegment> clamped = new ArrayList<>(dedup.size());
+        for (ParsedSegment seg : dedup) {
+            clamped.add(new ParsedSegment(seg.startMs(), Math.max(seg.startMs() + 500L, seg.endMs()), seg.text()));
+        }
+
+        // Passo 2: accorpa micro-frammenti privi di punteggiatura terminale in periodi leggibili
+        List<ParsedSegment> merged = new ArrayList<>(clamped.size());
+        for (ParsedSegment next : clamped) {
+            if (merged.isEmpty()) {
+                merged.add(next);
+                continue;
+            }
+            ParsedSegment acc = merged.getLast();
+            long gapMs = next.startMs() - acc.endMs();
+            long combinedEndMs = Math.max(acc.endMs(), next.endMs());
+            long combinedDurationMs = combinedEndMs - acc.startMs();
+            int combinedChars = acc.text().length() + 1 + next.text().length();
+
+            if (!endsWithSentencePunctuation(acc.text())
+                    && gapMs <= MERGE_MAX_GAP_MS
+                    && combinedDurationMs <= MERGE_MAX_DURATION_MS
+                    && combinedChars <= MERGE_MAX_CHARS) {
+                merged.set(merged.size() - 1, new ParsedSegment(
+                        acc.startMs(),
+                        combinedEndMs,
+                        acc.text() + " " + next.text()
+                ));
+            } else {
+                merged.add(next);
+            }
+        }
+        return merged;
+    }
+
+    private static boolean isWebVttMetadataHeader(String trimmed) {
+        return trimmed.equals("WEBVTT") || trimmed.startsWith("WEBVTT ") || trimmed.startsWith("WEBVTT\t")
+                || trimmed.equals("NOTE") || trimmed.startsWith("NOTE ") || trimmed.startsWith("NOTE\t")
+                || trimmed.equals("STYLE") || trimmed.startsWith("STYLE ") || trimmed.startsWith("STYLE\t")
+                || trimmed.equals("REGION") || trimmed.startsWith("REGION ") || trimmed.startsWith("REGION\t");
+    }
+
+    private static boolean isOverlapGapAllowed(int wordCount, int charLen, long gapMs, boolean equalsFullPrev) {
+        if (wordCount >= LONG_OVERLAP_MIN_WORDS || charLen >= LONG_OVERLAP_MIN_CHARS) {
+            return gapMs <= LONG_OVERLAP_MAX_GAP_MS;
+        }
+        return equalsFullPrev && gapMs <= SHORT_OVERLAP_MAX_GAP_MS;
+    }
+
+    private static boolean endsWithSentencePunctuation(String text) {
+        int i = text.length() - 1;
+        while (i >= 0) {
+            char c = text.charAt(i);
+            if (c == '"' || c == '\'' || c == '»' || c == '”' || c == '’' || c == ')' || c == ']') {
+                i--;
+                continue;
+            }
+            return c == '.' || c == '!' || c == '?' || c == '…';
+        }
+        return false;
+    }
+
+    private static int countWords(String text) {
+        return wordSpans(text).size();
+    }
+
+    private static OverlapMatch findWordBoundaryOverlap(String prev, String cur) {
+        if (prev == null || prev.isEmpty() || cur == null || cur.isEmpty()) {
+            return OverlapMatch.NONE;
+        }
+        List<WordSpan> prevWords = wordSpans(prev);
+        List<WordSpan> curWords = wordSpans(cur);
+        int maxK = Math.min(prevWords.size(), curWords.size());
+        for (int k = maxK; k >= 1; k--) {
+            boolean allMatch = true;
+            int prevOffset = prevWords.size() - k;
+            for (int j = 0; j < k; j++) {
+                if (!prevWords.get(prevOffset + j).lower().equals(curWords.get(j).lower())) {
+                    allMatch = false;
+                    break;
+                }
+            }
+            if (allMatch) {
+                int overlapEndInCur = curWords.get(k - 1).end();
+                String remainder = cur.substring(overlapEndInCur).trim();
+                return new OverlapMatch(k, overlapEndInCur, k == prevWords.size(), remainder);
+            }
+        }
+        return OverlapMatch.NONE;
+    }
+
+    private static List<WordSpan> wordSpans(String text) {
+        List<WordSpan> spans = new ArrayList<>();
+        int len = text.length();
+        int i = 0;
+        while (i < len) {
+            while (i < len && Character.isWhitespace(text.charAt(i))) {
+                i++;
+            }
+            if (i >= len) {
+                break;
+            }
+            int start = i;
+            while (i < len && !Character.isWhitespace(text.charAt(i))) {
+                i++;
+            }
+            spans.add(new WordSpan(start, i, text.substring(start, i).toLowerCase(Locale.ROOT)));
+        }
+        return spans;
     }
 
     public static List<ParsedSegment> parsePastedWithTimestamps(String content, Long mediaDurationMs) {
@@ -397,7 +664,34 @@ public final class TranscriptParser {
     }
 
     private static String cleanCueText(String line) {
-        return TAG_CLEANER.matcher(line).replaceAll(" ").replaceAll("\\s+", " ").trim();
+        String withoutKaraoke = INLINE_KARAOKE_TAGS.matcher(line).replaceAll("");
+        String withoutTags = TAG_CLEANER.matcher(withoutKaraoke).replaceAll(" ");
+        String decoded = decodeHtmlEntities(withoutTags);
+        return collapseWhitespace(decoded);
+    }
+
+    private static String decodeHtmlEntities(String text) {
+        if (text.indexOf('&') < 0) {
+            return text;
+        }
+        // Decodifica &amp; per ultimo per evitare doppio unescape (es. &amp;lt; -> &lt;)
+        return text
+                .replace("&nbsp;", " ")
+                .replace("&#160;", " ")
+                .replace("&quot;", "\"")
+                .replace("&#34;", "\"")
+                .replace("&#39;", "'")
+                .replace("&apos;", "'")
+                .replace("&lt;", "<")
+                .replace("&#60;", "<")
+                .replace("&gt;", ">")
+                .replace("&#62;", ">")
+                .replace("&amp;", "&")
+                .replace("&#38;", "&");
+    }
+
+    private static String collapseWhitespace(String text) {
+        return text.replaceAll("\\s+", " ").trim();
     }
 
     private static String stripBom(String text) {
@@ -414,5 +708,12 @@ public final class TranscriptParser {
     }
 
     private record RawStartText(long startMs, String text) {
+    }
+
+    private record WordSpan(int start, int end, String lower) {
+    }
+
+    private record OverlapMatch(int wordCount, int charLen, boolean equalsFullPrev, String remainingCurText) {
+        private static final OverlapMatch NONE = new OverlapMatch(0, 0, false, "");
     }
 }

@@ -697,6 +697,7 @@ test.describe('Fase 7 — Lezione di 1 ora trascritta, Flashcard a minutaggio + 
       await expect(page).toHaveURL(/\/read\/lecture-1h/);
       await expect(page.getByTestId('media-current-time')).toHaveText('13:14');
       await expect(page.getByTestId('transcript-segment-1')).toHaveAttribute('aria-current', 'true');
+      await expect(page.getByTestId('studio-gen-summary')).toBeEnabled();
       await assertWcagAndTouchTargets(page);
 
       // =========================================================================
