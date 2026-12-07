@@ -14,7 +14,10 @@ public final class LogSanitizer {
 
     private static final Pattern BEARER_OR_KEY_PATTERN = Pattern.compile(
             "(?i)(bearer\\s+[A-Za-z0-9._\\-~+/]+=*|sk-or-v1-[A-Za-z0-9_\\-]{8,}|sk-ant-[A-Za-z0-9_\\-]{8,}|sk-[A-Za-z0-9_\\-]{8,}|ya29\\.[A-Za-z0-9._\\-]+"
-                    + "|pdl_[A-Za-z0-9_\\-]{8,}|ts=\\d+;h1=[0-9a-f]{16,}(?:;h1=[0-9a-f]{16,})*)");
+                    + "|AIza[A-Za-z0-9_\\-]{20,}|pdl_[A-Za-z0-9_\\-]{8,}|ts=\\d+;h1=[0-9a-f]{16,}(?:;h1=[0-9a-f]{16,})*)");
+
+    private static final Pattern QUERY_SECRET_PARAM_PATTERN = Pattern.compile(
+            "(?i)((?:[?&]|\\b)(?:api_key|access_token)=|[?&]key=)[^&\\s\"']+");
 
     private static final Set<String> SENSITIVE_FIELD_NAMES = Set.of(
             "authorization",
@@ -50,7 +53,11 @@ public final class LogSanitizer {
             "student_explanation",
             "focusprompt",
             "focus_prompt",
-            "explanation"
+            "explanation",
+            "playlisturl",
+            "playlist_url",
+            "autotagname",
+            "auto_tag_name"
     );
 
     private LogSanitizer() {
@@ -60,7 +67,8 @@ public final class LogSanitizer {
         if (input == null || input.isEmpty()) {
             return input;
         }
-        return BEARER_OR_KEY_PATTERN.matcher(input).replaceAll(REDACTED);
+        String redactedKeys = BEARER_OR_KEY_PATTERN.matcher(input).replaceAll(REDACTED);
+        return QUERY_SECRET_PARAM_PATTERN.matcher(redactedKeys).replaceAll("$1" + REDACTED);
     }
 
     public static boolean isSensitiveFieldName(String fieldName) {

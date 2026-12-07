@@ -3,6 +3,9 @@ package study.ancora.projects;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -95,6 +98,12 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
     private record ChunkRow(int ordinal, String unitLabel, String text, int wordCount) {
     }
 
+    private record CrossSourceChunkRow(UUID documentId, int ordinal, String unitLabel, String text, int wordCount) {
+    }
+
+    private record AnnotationsAppendResult(int usedWords, int blocksAdded, Set<UUID> contributingDocIds) {
+    }
+
     private final JdbcTemplate jdbcTemplate;
     private final DocumentRepository documentRepository;
     private final DocumentChunkService documentChunkService;
@@ -120,7 +129,19 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
             String scopeMode,
             String query
     ) {
-        AssembledProjectContext ctx = assembleContext(userId, projectId, scopeMode, query);
+        return resolveProjectTutorContext(userId, projectId, scopeMode, query, false);
+    }
+
+    @Override
+    @Transactional
+    public AiActionStreamService.ProjectTutorContext resolveProjectTutorContext(
+            UUID userId,
+            UUID projectId,
+            String scopeMode,
+            String query,
+            boolean allowEmptyForImageSnip
+    ) {
+        AssembledProjectContext ctx = assembleContext(userId, projectId, scopeMode, query, allowEmptyForImageSnip);
         UUID primaryDoc = ctx.sources().isEmpty() ? null : ctx.sources().getFirst().documentId();
         return new AiActionStreamService.ProjectTutorContext(
                 ctx.projectTitle(),
@@ -137,6 +158,17 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
             UUID projectId,
             String rawScopeMode,
             String rawQuery
+    ) {
+        return assembleContext(userId, projectId, rawScopeMode, rawQuery, false);
+    }
+
+    @Transactional
+    public AssembledProjectContext assembleContext(
+            UUID userId,
+            UUID projectId,
+            String rawScopeMode,
+            String rawQuery,
+            boolean allowEmptyContext
     ) {
         ProjectMetaRow project = requireOwnedProjectMeta(userId, projectId);
         String scopeMode = normalizeScopeMode(rawScopeMode);
@@ -163,25 +195,36 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
             );
         }
 
+        // Batch load in 1 sola query invece di N findByIdAndUserId (F-183)
+        Map<UUID, DocumentEntity> docsById = new HashMap<>();
+        for (DocumentEntity d : documentRepository.findAllById(enabledDocIds)) {
+            if (userId.equals(d.getUserId()) && d.getHiddenAt() == null) {
+                docsById.put(d.getId(), d);
+            }
+        }
+
         List<DocumentEntity> docs = new ArrayList<>();
         List<IndexedSource> indexedSources = new ArrayList<>();
+        Map<UUID, IndexedSource> sourceByDocId = new HashMap<>();
         String primaryLang = null;
         int idx = 1;
         for (UUID docId : enabledDocIds) {
-            DocumentEntity doc = documentRepository.findByIdAndUserId(docId, userId).orElse(null);
-            if (doc == null || doc.getHiddenAt() != null) {
+            DocumentEntity doc = docsById.get(docId);
+            if (doc == null) {
                 continue;
             }
             docs.add(doc);
             String shortTitle = shortenTitle(doc.getTitle());
-            indexedSources.add(new IndexedSource(
+            IndexedSource indexed = new IndexedSource(
                     idx,
                     doc.getId(),
                     doc.getTitle(),
                     shortTitle,
                     doc.getRenderKind(),
                     doc.getLanguage()
-            ));
+            );
+            indexedSources.add(indexed);
+            sourceByDocId.put(doc.getId(), indexed);
             if (primaryLang == null && doc.getLanguage() != null && !doc.getLanguage().isBlank()) {
                 primaryLang = doc.getLanguage();
             }
@@ -197,29 +240,41 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
             );
         }
 
-        StringBuilder out = new StringBuilder();
-        int usedWords = 0;
-
-        // Indice esplicito delle sorgenti in cima per citazioni rigorose
-        out.append("=== SORGENTI ATTIVE DEL PROGETTO «").append(project.title()).append("» ===\n");
-        for (IndexedSource src : indexedSources) {
-            out.append("- S").append(src.index()).append(": ").append(src.title())
-                    .append(" (").append(src.renderKind()).append(")\n");
+        // Individua sorgenti con testo effettivamente leggibile/trascrivibile (salta media senza trascrizione!)
+        List<Integer> textCapableIndices = new ArrayList<>();
+        List<UUID> textCapableDocIds = new ArrayList<>();
+        int omittedMediaWithoutTranscript = 0;
+        for (int i = 0; i < docs.size(); i++) {
+            DocumentEntity doc = docs.get(i);
+            boolean mediaWithoutTranscript = "media".equalsIgnoreCase(doc.getRenderKind())
+                    && !"ready".equalsIgnoreCase(doc.getTranscriptStatus())
+                    && (doc.getExtractedText() == null || doc.getExtractedText().isBlank());
+            if (mediaWithoutTranscript) {
+                omittedMediaWithoutTranscript++;
+            } else {
+                textCapableIndices.add(i);
+                textCapableDocIds.add(doc.getId());
+            }
         }
-        out.append("\n");
-        usedWords += AiContextTextSplitter.wordCount(out.toString());
+
+        StringBuilder bodyOut = new StringBuilder();
+        int contentBlocksAdded = 0;
+        int bodyWords = 0;
+        Set<UUID> headerDocIds = new LinkedHashSet<>();
 
         if ("project_highlights".equals(scopeMode)) {
-            usedWords = appendProjectHighlightsAndNotes(
+            AnnotationsAppendResult ann = appendProjectHighlightsAndNotesBatch(
                     userId,
                     projectId,
                     indexedSources,
-                    out,
-                    usedWords,
-                    AiActionStreamService.MAX_STUDIO_RANGE_WORDS
+                    bodyOut,
+                    0,
+                    AiActionStreamService.MAX_STUDIO_RANGE_WORDS - 400
             );
-            String contentOnly = out.toString().trim();
-            if (usedWords <= indexedSources.size() * 8 + 15 || !contentOnly.contains("[S")) {
+            bodyWords = ann.usedWords();
+            contentBlocksAdded += ann.blocksAdded();
+            headerDocIds.addAll(ann.contributingDocIds());
+            if (contentBlocksAdded == 0 && !allowEmptyContext) {
                 throw new ApiProblemException(
                         HttpStatus.BAD_REQUEST,
                         "range-empty",
@@ -228,55 +283,149 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
                 );
             }
         } else {
-            // 1. Includi prima le sottolineature e note rilevanti dell'utente (fino a ~2.500 parole)
-            usedWords = appendProjectHighlightsAndNotes(
+            // 1. Sottolineature e note in batch (3 query totali invece di 2*N)
+            AnnotationsAppendResult ann = appendProjectHighlightsAndNotesBatch(
                     userId,
                     projectId,
                     indexedSources,
-                    out,
-                    usedWords,
-                    usedWords + HIGHLIGHTS_BUDGET_WORDS
+                    bodyOut,
+                    0,
+                    HIGHLIGHTS_BUDGET_WORDS
             );
+            bodyWords = ann.usedWords();
+            contentBlocksAdded += ann.blocksAdded();
+            headerDocIds.addAll(ann.contributingDocIds());
 
-            // 2. Indicizza (backfill idempotente se necessario) ed estrai chunk bilanciati per sorgente
-            int remainingWords = Math.max(1_500, TARGET_TOTAL_WORDS - usedWords);
-            int perSourceBudget = Math.max(600, remainingWords / docs.size());
-            String cleanQuery = rawQuery == null ? "" : rawQuery.trim();
-
-            for (int sIdx = 0; sIdx < docs.size(); sIdx++) {
-                DocumentEntity doc = docs.get(sIdx);
-                IndexedSource src = indexedSources.get(sIdx);
-                documentChunkService.ensureDocumentIndexed(doc);
-
-                List<ChunkRow> picked = selectRelevantOrRepresentativeChunks(
-                        userId,
-                        doc.getId(),
-                        cleanQuery,
-                        perSourceBudget
-                );
-                if (picked.isEmpty() && doc.getExtractedText() != null && !doc.getExtractedText().isBlank()) {
-                    String snippet = AiContextTextSplitter.limitWords(doc.getExtractedText(), perSourceBudget);
-                    String unitFallback = defaultUnitForKind(doc.getRenderKind());
-                    String marker = formatSourceMarker(src, unitFallback);
-                    int blockWords = AiContextTextSplitter.wordCount(snippet) + 6;
-                    if (usedWords + blockWords <= AiActionStreamService.MAX_STUDIO_RANGE_WORDS) {
-                        out.append(marker).append("\n").append(snippet).append("\n\n");
-                        usedWords += blockWords;
-                    }
-                    continue;
+            // 2. Solo sorgenti dotate di testo/trascrizione: backfill idempotente, FTS cross-sorgente e copertura bilanciata
+            if (!textCapableIndices.isEmpty()) {
+                for (int sIdx : textCapableIndices) {
+                    documentChunkService.ensureDocumentIndexed(docs.get(sIdx));
                 }
 
-                for (ChunkRow chunk : picked) {
-                    String marker = formatSourceMarker(src, chunk.unitLabel());
-                    int blockWords = chunk.wordCount() + 6;
-                    if (usedWords + blockWords > AiActionStreamService.MAX_STUDIO_RANGE_WORDS) {
+                String cleanQuery = rawQuery == null ? "" : rawQuery.trim();
+                Set<String> addedChunkKeys = new HashSet<>();
+                int maxBodyWords = AiActionStreamService.MAX_STUDIO_RANGE_WORDS - 600;
+                int remainingWords = Math.max(1_500, TARGET_TOTAL_WORDS - bodyWords);
+
+                // Passo A: FTS cross-sorgente su tutti i documenti con testo (raggiunge anche le lezioni oltre S25 su 200 fonti!)
+                if (!cleanQuery.isEmpty()) {
+                    int crossBudget = Math.max(1_200, remainingWords / 2);
+                    List<CrossSourceChunkRow> crossHits = selectCrossSourceFtsChunks(
+                            userId,
+                            textCapableDocIds,
+                            cleanQuery
+                    );
+                    int crossUsed = 0;
+                    for (CrossSourceChunkRow hit : crossHits) {
+                        IndexedSource src = sourceByDocId.get(hit.documentId());
+                        if (src == null) {
+                            continue;
+                        }
+                        String key = hit.documentId() + ":" + hit.ordinal();
+                        if (!addedChunkKeys.add(key)) {
+                            continue;
+                        }
+                        int blockWords = hit.wordCount() + 6;
+                        if ((crossUsed + blockWords > crossBudget && crossUsed > 0)
+                                || bodyWords + blockWords > maxBodyWords) {
+                            break;
+                        }
+                        bodyOut.append(formatSourceMarker(src, hit.unitLabel()))
+                                .append("\n")
+                                .append(hit.text())
+                                .append("\n\n");
+                        bodyWords += blockWords;
+                        crossUsed += blockWords;
+                        contentBlocksAdded++;
+                        headerDocIds.add(src.documentId());
+                    }
+                }
+
+                // Passo B: copertura bilanciata sulle sorgenti dotate di testo (pavimento 120 parole su progetti ampi)
+                int leftForBalanced = Math.max(800, TARGET_TOTAL_WORDS - bodyWords);
+                int perSourceBudget = Math.max(120, leftForBalanced / textCapableIndices.size());
+
+                for (int sIdx : textCapableIndices) {
+                    if (bodyWords >= maxBodyWords) {
                         break;
                     }
-                    out.append(marker).append("\n").append(chunk.text()).append("\n\n");
-                    usedWords += blockWords;
+                    DocumentEntity doc = docs.get(sIdx);
+                    IndexedSource src = indexedSources.get(sIdx);
+
+                    List<ChunkRow> picked = selectRelevantOrRepresentativeChunks(
+                            userId,
+                            doc.getId(),
+                            cleanQuery,
+                            perSourceBudget
+                    );
+                    if (picked.isEmpty() && doc.getExtractedText() != null && !doc.getExtractedText().isBlank()) {
+                        String snippet = AiContextTextSplitter.limitWords(doc.getExtractedText(), perSourceBudget);
+                        String unitFallback = defaultUnitForKind(doc.getRenderKind());
+                        int blockWords = AiContextTextSplitter.wordCount(snippet) + 6;
+                        if (bodyWords + blockWords <= maxBodyWords) {
+                            bodyOut.append(formatSourceMarker(src, unitFallback))
+                                    .append("\n")
+                                    .append(snippet)
+                                    .append("\n\n");
+                            bodyWords += blockWords;
+                            contentBlocksAdded++;
+                            headerDocIds.add(src.documentId());
+                        }
+                        continue;
+                    }
+
+                    for (ChunkRow chunk : picked) {
+                        String key = doc.getId() + ":" + chunk.ordinal();
+                        if (!addedChunkKeys.add(key)) {
+                            continue;
+                        }
+                        int blockWords = chunk.wordCount() + 6;
+                        if (bodyWords + blockWords > maxBodyWords) {
+                            break;
+                        }
+                        bodyOut.append(formatSourceMarker(src, chunk.unitLabel()))
+                                .append("\n")
+                                .append(chunk.text())
+                                .append("\n\n");
+                        bodyWords += blockWords;
+                        contentBlocksAdded++;
+                        headerDocIds.add(src.documentId());
+                    }
+                }
+            }
+
+            if (contentBlocksAdded == 0 && !allowEmptyContext) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "range-empty",
+                        "Contesto vuoto",
+                        "Nessuna trascrizione, testo o nota disponibile nelle sorgenti selezionate: carica i sottotitoli .srt/.vtt o incolla la trascrizione su almeno una lezione prima di usare lo Studio AI."
+                );
+            }
+        }
+
+        // Intestazione compatta con le sole sorgenti che contribuiscono (evita 3.000 parole di titoli vuoti)
+        StringBuilder out = new StringBuilder();
+        out.append("=== SORGENTI ATTIVE DEL PROGETTO «").append(project.title()).append("» ===\n");
+        if (headerDocIds.isEmpty()) {
+            IndexedSource first = indexedSources.getFirst();
+            out.append("- S").append(first.index()).append(": ").append(first.shortTitle())
+                    .append(" (").append(first.renderKind()).append(")\n");
+        } else {
+            for (IndexedSource src : indexedSources) {
+                if (headerDocIds.contains(src.documentId())) {
+                    out.append("- S").append(src.index()).append(": ").append(src.shortTitle())
+                            .append(" (").append(src.renderKind()).append(")\n");
                 }
             }
         }
+        if (omittedMediaWithoutTranscript > 0 && "project_sources".equals(scopeMode)) {
+            out.append("(Nota: ").append(omittedMediaWithoutTranscript)
+                    .append(omittedMediaWithoutTranscript == 1
+                            ? " sorgente multimediale priva di trascrizione omessa dal contesto testuale.)\n"
+                            : " sorgenti multimediali prive di trascrizione omesse dal contesto testuale.)\n");
+        }
+        out.append("\n").append(bodyOut);
 
         String finalAssembled = out.toString().trim();
         int totalWords = AiContextTextSplitter.wordCount(finalAssembled);
@@ -310,7 +459,7 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
         );
     }
 
-    private int appendProjectHighlightsAndNotes(
+    private AnnotationsAppendResult appendProjectHighlightsAndNotesBatch(
             UUID userId,
             UUID projectId,
             List<IndexedSource> sources,
@@ -319,57 +468,85 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
             int maxWordsCap
     ) {
         int words = currentWords;
-        for (IndexedSource src : sources) {
-            List<HighlightRow> hls = jdbcTemplate.query(
+        int blocksAdded = 0;
+        Set<UUID> contributingDocIds = new LinkedHashSet<>();
+
+        List<UUID> docIds = sources.stream().map(IndexedSource::documentId).toList();
+        Map<UUID, List<HighlightRow>> highlightsByDoc = new HashMap<>();
+        Map<UUID, List<String>> notesByDoc = new HashMap<>();
+
+        if (!docIds.isEmpty()) {
+            String placeholders = String.join(",", Collections.nCopies(docIds.size(), "?"));
+            List<Object> args = new ArrayList<>(docIds.size() + 1);
+            args.add(userId);
+            args.addAll(docIds);
+
+            jdbcTemplate.query(
                     """
-                    SELECT locator::text AS locator_json, quote, note
+                    SELECT document_id, locator::text AS locator_json, quote, note
                     FROM highlights
-                    WHERE user_id = ? AND document_id = ? AND deleted_at IS NULL
+                    WHERE user_id = ? AND deleted_at IS NULL AND document_id IN (%s)
                     ORDER BY created_at ASC
-                    LIMIT 40
-                    """,
-                    (rs, rowNum) -> new HighlightRow(
-                            parseJsonMap(rs.getString("locator_json")),
-                            rs.getString("quote"),
-                            rs.getString("note")
-                    ),
-                    userId,
-                    src.documentId()
+                    """.formatted(placeholders),
+                    rs -> {
+                        UUID dId = rs.getObject("document_id", UUID.class);
+                        List<HighlightRow> bucket = highlightsByDoc.computeIfAbsent(dId, k -> new ArrayList<>());
+                        if (bucket.size() < 40) {
+                            bucket.add(new HighlightRow(
+                                    parseJsonMap(rs.getString("locator_json")),
+                                    rs.getString("quote"),
+                                    rs.getString("note")
+                            ));
+                        }
+                    },
+                    args.toArray()
             );
-            for (HighlightRow hl : hls) {
+
+            jdbcTemplate.query(
+                    """
+                    SELECT document_id, body
+                    FROM notes
+                    WHERE user_id = ? AND deleted_at IS NULL AND document_id IN (%s)
+                    ORDER BY created_at DESC
+                    """.formatted(placeholders),
+                    rs -> {
+                        UUID dId = rs.getObject("document_id", UUID.class);
+                        List<String> bucket = notesByDoc.computeIfAbsent(dId, k -> new ArrayList<>());
+                        if (bucket.size() < 20) {
+                            bucket.add(rs.getString("body"));
+                        }
+                    },
+                    args.toArray()
+            );
+        }
+
+        for (IndexedSource src : sources) {
+            for (HighlightRow hl : highlightsByDoc.getOrDefault(src.documentId(), List.of())) {
                 String locLabel = compactUnitLabel(hl.locator(), src.renderKind());
                 String marker = formatSourceMarker(src, locLabel);
                 String text = "Sottolineatura: «" + hl.quote() + "»"
                         + (hl.note() != null && !hl.note().isBlank() ? " — Nota: " + hl.note() : "");
                 int w = AiContextTextSplitter.wordCount(text) + 6;
                 if (words + w > maxWordsCap) {
-                    return words;
+                    return new AnnotationsAppendResult(words, blocksAdded, contributingDocIds);
                 }
                 out.append(marker).append(" ").append(text).append("\n");
                 words += w;
+                blocksAdded++;
+                contributingDocIds.add(src.documentId());
             }
 
-            List<String> docNotes = jdbcTemplate.queryForList(
-                    """
-                    SELECT body
-                    FROM notes
-                    WHERE user_id = ? AND document_id = ? AND deleted_at IS NULL
-                    ORDER BY created_at DESC
-                    LIMIT 20
-                    """,
-                    String.class,
-                    userId,
-                    src.documentId()
-            );
-            for (String body : docNotes) {
+            for (String body : notesByDoc.getOrDefault(src.documentId(), List.of())) {
                 String marker = formatSourceMarker(src, defaultUnitForKind(src.renderKind()));
                 String text = "Nota sul testo: " + body;
                 int w = AiContextTextSplitter.wordCount(text) + 6;
                 if (words + w > maxWordsCap) {
-                    return words;
+                    return new AnnotationsAppendResult(words, blocksAdded, contributingDocIds);
                 }
                 out.append(marker).append(" ").append(text).append("\n");
                 words += w;
+                blocksAdded++;
+                contributingDocIds.add(src.documentId());
             }
         }
 
@@ -391,14 +568,105 @@ public class ProjectRetrievalService implements AiActionStreamService.ProjectTut
                 String text = "[Nota di progetto · " + first.shortTitle() + "] " + body;
                 int w = AiContextTextSplitter.wordCount(text) + 4;
                 if (words + w > maxWordsCap) {
-                    return words;
+                    return new AnnotationsAppendResult(words, blocksAdded, contributingDocIds);
                 }
                 out.append(text).append("\n");
                 words += w;
+                blocksAdded++;
+                contributingDocIds.add(first.documentId());
             }
         }
-        out.append("\n");
-        return words;
+        if (blocksAdded > 0) {
+            out.append("\n");
+        }
+        return new AnnotationsAppendResult(words, blocksAdded, contributingDocIds);
+    }
+
+    private List<CrossSourceChunkRow> selectCrossSourceFtsChunks(
+            UUID userId,
+            List<UUID> documentIds,
+            String query
+    ) {
+        if (documentIds.isEmpty() || query == null || query.isBlank()) {
+            return List.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(documentIds.size(), "?"));
+        int queryWordCount = AiContextTextSplitter.wordCount(query);
+        List<CrossSourceChunkRow> results = new ArrayList<>();
+
+        if (queryWordCount <= 6) {
+            List<Object> args = new ArrayList<>();
+            args.add(userId);
+            args.addAll(documentIds);
+            for (int i = 0; i < 6; i++) {
+                args.add(query);
+            }
+            results.addAll(jdbcTemplate.query(
+                    """
+                    SELECT document_id, ordinal, unit_label, text, word_count
+                    FROM document_chunks
+                    WHERE user_id = ? AND document_id IN (%s)
+                      AND (
+                          tsv @@ websearch_to_tsquery('italian', ?)
+                          OR tsv @@ websearch_to_tsquery('english', ?)
+                          OR tsv @@ websearch_to_tsquery('simple', ?)
+                      )
+                    ORDER BY GREATEST(
+                        ts_rank_cd(tsv, websearch_to_tsquery('italian', ?)),
+                        ts_rank_cd(tsv, websearch_to_tsquery('english', ?)),
+                        ts_rank_cd(tsv, websearch_to_tsquery('simple', ?))
+                    ) DESC, ordinal ASC
+                    LIMIT 24
+                    """.formatted(placeholders),
+                    (rs, rowNum) -> new CrossSourceChunkRow(
+                            rs.getObject("document_id", UUID.class),
+                            rs.getInt("ordinal"),
+                            rs.getString("unit_label"),
+                            rs.getString("text"),
+                            rs.getInt("word_count")
+                    ),
+                    args.toArray()
+            ));
+        }
+
+        if (results.size() < 6) {
+            String orTsQuery = buildOrKeywordTsQuery(query);
+            if (!orTsQuery.isEmpty()) {
+                List<Object> args = new ArrayList<>();
+                args.add(userId);
+                args.addAll(documentIds);
+                for (int i = 0; i < 6; i++) {
+                    args.add(orTsQuery);
+                }
+                results.addAll(jdbcTemplate.query(
+                        """
+                        SELECT document_id, ordinal, unit_label, text, word_count
+                        FROM document_chunks
+                        WHERE user_id = ? AND document_id IN (%s)
+                          AND (
+                              tsv @@ to_tsquery('italian', ?)
+                              OR tsv @@ to_tsquery('english', ?)
+                              OR tsv @@ to_tsquery('simple', ?)
+                          )
+                        ORDER BY GREATEST(
+                            ts_rank_cd(tsv, to_tsquery('italian', ?)),
+                            ts_rank_cd(tsv, to_tsquery('english', ?)),
+                            ts_rank_cd(tsv, to_tsquery('simple', ?))
+                        ) DESC, ordinal ASC
+                        LIMIT 24
+                        """.formatted(placeholders),
+                        (rs, rowNum) -> new CrossSourceChunkRow(
+                                rs.getObject("document_id", UUID.class),
+                                rs.getInt("ordinal"),
+                                rs.getString("unit_label"),
+                                rs.getString("text"),
+                                rs.getInt("word_count")
+                        ),
+                        args.toArray()
+                ));
+            }
+        }
+        return results;
     }
 
     private List<ChunkRow> selectRelevantOrRepresentativeChunks(

@@ -133,6 +133,70 @@ class MediaParsersAndConcurrencyUnitTest {
 
         assertThat(TranscriptParser.parseIso8601DurationMs("PT48M12S")).isEqualTo(2_892_000L);
         assertThat(TranscriptParser.parseIso8601DurationMs("PT1H0M0S")).isEqualTo(3_600_000L);
+        assertThat(TranscriptParser.parseIso8601DurationMs("P0D")).isNull();
+        assertThat(TranscriptParser.parseIso8601DurationMs("PT0S")).isNull();
+    }
+
+    @Test
+    void F_180_extractYouTubeLinkInfoHandlesPlaylistsMixedUrlsShortUrlsAndSpecialDenylist() {
+        var playlistOnly = TranscriptParser.extractYouTubeLinkInfo(
+                "https://www.youtube.com/playlist?list=PL1234567890abcdef"
+        );
+        assertThat(playlistOnly.videoId()).isEmpty();
+        assertThat(playlistOnly.playlistId()).contains("PL1234567890abcdef");
+        assertThat(playlistOnly.specialUnsupportedPlaylist()).isFalse();
+
+        var watchAndList = TranscriptParser.extractYouTubeLinkInfo(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1234567890abcdef&index=3"
+        );
+        assertThat(watchAndList.videoId()).contains("dQw4w9WgXcQ");
+        assertThat(watchAndList.playlistId()).contains("PL1234567890abcdef");
+        assertThat(watchAndList.specialUnsupportedPlaylist()).isFalse();
+
+        var shortAndList = TranscriptParser.extractYouTubeLinkInfo(
+                "https://youtu.be/dQw4w9WgXcQ?list=PLshortList12345678"
+        );
+        assertThat(shortAndList.videoId()).contains("dQw4w9WgXcQ");
+        assertThat(shortAndList.playlistId()).contains("PLshortList12345678");
+        assertThat(shortAndList.specialUnsupportedPlaylist()).isFalse();
+
+        var musicPlaylist = TranscriptParser.extractYouTubeLinkInfo(
+                "https://music.youtube.com/playlist?list=OLAK5uy_k1234567890abcdef"
+        );
+        assertThat(musicPlaylist.videoId()).isEmpty();
+        assertThat(musicPlaylist.playlistId()).contains("OLAK5uy_k1234567890abcdef");
+        assertThat(musicPlaylist.specialUnsupportedPlaylist()).isFalse();
+
+        var embedVideoseries = TranscriptParser.extractYouTubeLinkInfo(
+                "https://www.youtube-nocookie.com/embed/videoseries?list=PLembed1234567890"
+        );
+        assertThat(embedVideoseries.videoId()).isEmpty();
+        assertThat(embedVideoseries.playlistId()).contains("PLembed1234567890");
+        assertThat(embedVideoseries.specialUnsupportedPlaylist()).isFalse();
+
+        // Liste speciali (WL, LL, LM, HL, RD*, FL*, UL*) rifiutate come playlist ma video singolo preservato
+        for (String special : List.of("WL", "LL", "LM", "HL", "RDdQw4w9WgXcQ", "FLxyz12345", "ULabc12345")) {
+            var onlySpecial = TranscriptParser.extractYouTubeLinkInfo(
+                    "https://www.youtube.com/playlist?list=" + special
+            );
+            assertThat(onlySpecial.playlistId()).isEmpty();
+            assertThat(onlySpecial.specialUnsupportedPlaylist()).isTrue();
+
+            var videoWithSpecial = TranscriptParser.extractYouTubeLinkInfo(
+                    "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=" + special
+            );
+            assertThat(videoWithSpecial.videoId()).contains("dQw4w9WgXcQ");
+            assertThat(videoWithSpecial.playlistId()).isEmpty();
+            assertThat(videoWithSpecial.specialUnsupportedPlaylist()).isTrue();
+        }
+
+        // Host non YouTube rifiutato
+        var evilHost = TranscriptParser.extractYouTubeLinkInfo(
+                "https://evil-youtube.com/playlist?list=PL1234567890abcdef"
+        );
+        assertThat(evilHost.videoId()).isEmpty();
+        assertThat(evilHost.playlistId()).isEmpty();
+        assertThat(evilHost.specialUnsupportedPlaylist()).isFalse();
     }
 
     @Test

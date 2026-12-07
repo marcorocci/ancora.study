@@ -1,11 +1,14 @@
 package study.ancora.media;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import study.ancora.library.LibraryDtos;
+import study.ancora.projects.ProjectDtos;
 
 public final class MediaDtos {
 
@@ -27,6 +30,78 @@ public final class MediaDtos {
     public record AddYouTubeRequest(
             @NotBlank @Size(max = 2048) String url,
             @Size(max = 500) String title
+    ) {
+    }
+
+    public record PreviewYouTubePlaylistRequest(
+            @NotBlank @Size(max = 2048) String url
+    ) {
+        @Override
+        public String toString() {
+            return "PreviewYouTubePlaylistRequest[url=[REDACTED]]";
+        }
+    }
+
+    public record PlaylistPreviewItemDto(
+            int position,
+            String videoId,
+            String title,
+            String channelTitle,
+            Long durationMs,
+            boolean alreadyInLibrary,
+            UUID existingDocumentId
+    ) {
+    }
+
+    public record YouTubePlaylistPreviewResponse(
+            String playlistId,
+            String title,
+            String description,
+            String channelTitle,
+            String privacyStatus,
+            int totalReportedItems,
+            int availableCount,
+            int alreadyInLibraryCount,
+            int skippedUnavailableCount,
+            boolean truncated,
+            int maxImportItems,
+            int confirmThreshold,
+            Long totalDurationMs,
+            List<PlaylistPreviewItemDto> items
+    ) {
+    }
+
+    public record ImportYouTubePlaylistRequest(
+            @NotBlank @Size(max = 2048) String url,
+            @NotEmpty @Size(max = 100) List<@NotBlank @Size(max = 32) String> selectedVideoIds,
+            Boolean confirmLargeImport,
+            Boolean createProject,
+            UUID targetProjectId,
+            @Size(max = 200) String projectTitle,
+            @Size(max = 600) String projectDescription,
+            @Size(max = 16) String projectColor,
+            Boolean groupInProject,
+            @Size(max = 80) String autoTagName
+    ) {
+        @Override
+        public String toString() {
+            return "ImportYouTubePlaylistRequest[url=[REDACTED], selectedCount="
+                    + (selectedVideoIds != null ? selectedVideoIds.size() : 0)
+                    + ", createProject=" + createProject
+                    + ", targetProjectId=" + targetProjectId
+                    + ", groupInProject=" + groupInProject
+                    + ", projectTitle=[REDACTED], projectDescription=[REDACTED], autoTagName=[REDACTED]]";
+        }
+    }
+
+    public record YouTubePlaylistImportResponse(
+            String playlistId,
+            ProjectDtos.ProjectResponse project,
+            List<LibraryDtos.DocumentResponse> documents,
+            int createdCount,
+            int reusedCount,
+            int skippedUnavailableCount,
+            LibraryDtos.TagSummary appliedTag
     ) {
     }
 

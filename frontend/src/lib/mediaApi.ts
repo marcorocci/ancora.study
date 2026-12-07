@@ -98,21 +98,93 @@ export function isSubtitleFilename(filename: string): boolean {
   return (SUBTITLE_EXTENSIONS as readonly string[]).includes(ext);
 }
 
-export function isYouTubeUrl(rawUrl: string): boolean {
+const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const YT_PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{2,128}$/;
+
+export type YouTubeUrlClassification =
+  | { kind: 'not_youtube' }
+  | { kind: 'single_video'; videoId: string }
+  | { kind: 'playlist_only'; playlistId: string }
+  | { kind: 'video_and_playlist'; videoId: string; playlistId: string }
+  | { kind: 'unsupported_special_playlist'; listId: string }
+  | { kind: 'invalid_youtube' };
+
+function isUnsupportedSpecialPlaylistId(listId: string): boolean {
+  const upper = listId.trim().toUpperCase();
+  return (
+    upper === 'WL' ||
+    upper === 'LL' ||
+    upper === 'LM' ||
+    upper === 'HL' ||
+    upper.startsWith('RD') ||
+    upper.startsWith('FL') ||
+    upper.startsWith('UL')
+  );
+}
+
+export function classifyYouTubeUrl(rawUrl: string): YouTubeUrlClassification {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { kind: 'not_youtube' };
+  }
   try {
-    const u = new URL(rawUrl.trim());
+    const u = new URL(trimmed);
     const h = u.hostname.toLowerCase();
-    return (
-      h === 'youtu.be' ||
-      h.endsWith('.youtu.be') ||
+    const isShort = h === 'youtu.be' || h.endsWith('.youtu.be');
+    const isMain =
       h === 'youtube.com' ||
       h.endsWith('.youtube.com') ||
       h === 'youtube-nocookie.com' ||
-      h.endsWith('.youtube-nocookie.com')
-    );
+      h.endsWith('.youtube-nocookie.com');
+    if (!isShort && !isMain) {
+      return { kind: 'not_youtube' };
+    }
+
+    let videoId: string | null = null;
+    const vParam = u.searchParams.get('v')?.trim() ?? '';
+    if (YT_VIDEO_ID_RE.test(vParam)) {
+      videoId = vParam;
+    } else if (isShort) {
+      const seg = u.pathname.replace(/^\/+/, '').split('/')[0] ?? '';
+      if (YT_VIDEO_ID_RE.test(seg)) {
+        videoId = seg;
+      }
+    } else {
+      for (const prefix of ['/embed/', '/shorts/', '/live/', '/v/']) {
+        if (u.pathname.startsWith(prefix)) {
+          const seg = u.pathname.slice(prefix.length).split('/')[0] ?? '';
+          if (seg.toLowerCase() !== 'videoseries' && YT_VIDEO_ID_RE.test(seg)) {
+            videoId = seg;
+            break;
+          }
+        }
+      }
+    }
+
+    const listParam = u.searchParams.get('list')?.trim() ?? '';
+    const hasList = YT_PLAYLIST_ID_RE.test(listParam);
+    const specialList = hasList && isUnsupportedSpecialPlaylistId(listParam);
+
+    if (videoId && (!hasList || specialList)) {
+      return { kind: 'single_video', videoId };
+    }
+    if (!videoId && specialList) {
+      return { kind: 'unsupported_special_playlist', listId: listParam };
+    }
+    if (videoId && hasList) {
+      return { kind: 'video_and_playlist', videoId, playlistId: listParam };
+    }
+    if (hasList) {
+      return { kind: 'playlist_only', playlistId: listParam };
+    }
+    return { kind: 'invalid_youtube' };
   } catch {
-    return false;
+    return { kind: 'not_youtube' };
   }
+}
+
+export function isYouTubeUrl(rawUrl: string): boolean {
+  return classifyYouTubeUrl(rawUrl).kind !== 'not_youtube';
 }
 
 export function formatTimestampMs(ms: number): string {

@@ -1,6 +1,6 @@
 # Ancora — Stato del Progetto, Roadmap Post-MVP e Brainstorming Creativo
 
-Ultimo aggiornamento: novembre 2026 · Ramo di riferimento: `master`
+Ultimo aggiornamento: dicembre 2026 · Ramo di riferimento: `master`
 
 Questo documento raccoglie la fotografia aggiornata di **Ancora** (`ancora.study`), le prossime fasi strutturali previste dopo l'MVP (allineate a [SPEC.md](SPEC.md) e alla [Landing Page](../landing/src/i18n/landingCopy.mjs)) e il brainstorming di funzionalità creative distintive, così da valutare e scegliere con calma le priorità future.
 
@@ -31,6 +31,7 @@ Tutte le 9 fasi dell'MVP originario e le successive fasi di evoluzione completat
 | **Fase 15** | **Piano Pro chiavi-in-mano (Paddle Billing v2 + Portafoglio AI incluso)**: Pro Mensile/Annuale e Pass Sessione d'Esame 90 gg, quote `30 GB`/`50 GB`, crediti AI e trascrizioni inclusi in coesistenza con BYOK, grant Admin con audit ([docs/pro.md](pro.md), [ADR 0005](adr/0005-piano-pro-paddle-e-portafoglio-ai.md)) | Completata |
 | **Fase 16** | **Modalità Esame (Pro / Pass Sessione, include Idea C4)**: data d'esame su Progetto di Studio, conto alla rovescia e fasi (`READING`/`REVIEW_ONLY`/`EXAM_DAY`/`PAST`), piano giornaliero deterministico per sorgente, padronanza prevista FSRS a giorni frazionari con termometro sull'Indice PDF/ebook, ripasso anticipato «verso l'esame» con tetto 20/giorno in lettura e zero lock-in al downgrade ([docs/fase-16.md](fase-16.md), [ADR 0007](adr/0007-modalita-esame-pro.md)) | Completata |
 | **Fase 17** | **Metodo Feynman Inverso («Spiegalo tu al libro», Idea C2)**: velo anti-sbirciata opaco sul lettore (con pausa audio/video e toggle gemello su mobile/desktop), valutazione AI a semaforo ancorata al testo (`<= 15.000` parole, singola fonte e Progetti multi-sorgente), citazioni cliccabili con spotlight, persistenza in `study_artifacts` con export GDPR e pulsante «Genera flashcard sulle lacune» ([docs/fase-17.md](fase-17.md), [ADR 0008](adr/0008-metodo-feynman-inverso.md)) | Completata |
+| **Fase 18** | **Importazione Playlist YouTube & Sottotitoli Multipli nei Progetti di Studio**: anteprima e import selettivo di playlist YouTube pubbliche o non in lista (`F-180`, soglia conferma `> 15`, tetto `100` per import / `200` sorgenti per progetto, cache 5 min), raggruppamento `grouped_in_project` nella vista Libreria con foglio rapido episodi (`F-181`), abbinamento multiplo `.srt`/`.vtt` a 3 livelli senza scraping né costi AI (`F-182`), protezione Studio AI/Tutor per lezioni senza trascrizione e retrieval cross-sorgente senza N+1 (`F-183`), rimozione opzionale dei soli video raggruppati senza dati di studio all'eliminazione del progetto (`F-184`, [docs/fase-18.md](fase-18.md), [ADR 0009](adr/0009-import-playlist-youtube-e-sottotitoli.md)) | Completata |
 
 ### 1.2 Salute ingegneristica e architettura live
 
@@ -38,7 +39,7 @@ Tutte le 9 fasi dell'MVP originario e le successive fasi di evoluzione completat
   - `https://ancora.study` → Landing SEO statica IT/EN (zero Service Worker, JS `~2,4 KB` gzip).
   - `https://app.ancora.study` → Web App PWA + API REST + streaming SSE (`ANCORA_SESSION` isolato).
   - `https://files.ancora.study` → Storage S3 Garage con URL firmati brevi e `Range` request.
-- **Suite automatica verde:** `176` test backend (JUnit 5 + Testcontainers, JaCoCo `84,96%`), `101` test unitari frontend (Vitest, copertura `72,86%`), `46` test E2E Playwright (`390 px` e `1280 px`, `Slow 3G`, `0` violazioni `axe-core` WCAG 2.1 AA), bundle iniziale app `193,2 KB` gzip (misurato il 29/11; limite `<= 200 KB`, `NF-20`).
+- **Suite automatica verde:** `183` test backend (`182` eseguiti + `1` skipped opzionale, JUnit 5 + Testcontainers, JaCoCo `85,20%`), `116` test unitari frontend (Vitest, copertura `72,78%`), `50` test E2E Playwright (`390 px` e `1280 px`, `Slow 3G`, `0` violazioni `axe-core` WCAG 2.1 AA), bundle iniziale app `197,2 KB` gzip (misurato il 04/12; limite `<= 200 KB`, `NF-20`).
 
 ### 1.3 Ultimi ritocchi operativi post-avvio sulla VPS
 

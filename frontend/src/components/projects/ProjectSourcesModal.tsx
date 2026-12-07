@@ -1,9 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, FolderKanban, Link2, Loader2, Search, Upload, X } from 'lucide-react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, FolderKanban, Link2, Loader2, Search, Subtitles, Upload, X } from 'lucide-react';
 import {
   type ChangeEvent,
   type FormEvent,
+  lazy,
+  Suspense,
   useEffect,
   useId,
   useMemo,
@@ -15,6 +17,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { ApiError } from '../../lib/api';
 import {
   type DocumentItem,
+  fetchDocument,
   fetchDocuments,
   fetchTags,
   LIBRARY_QUERY_KEY,
@@ -22,10 +25,10 @@ import {
 } from '../../lib/libraryApi';
 import {
   addYouTubeVideoApi,
+  classifyYouTubeUrl,
   importDirectMediaUrlApi,
   isMediaFilename,
   isSubtitleFilename,
-  isYouTubeUrl,
   MAX_MEDIA_DURATION_SECONDS,
   MAX_MEDIA_FILE_BYTES,
   probeClientMediaDurationSeconds,
@@ -33,6 +36,7 @@ import {
 import { type UploadProgressInfo, uploadFileMultipart } from '../../lib/multipartUpload';
 import {
   createProjectApi,
+  fetchProjectApi,
   type ProjectColor,
   type ProjectItem,
   PROJECTS_QUERY_KEY,
@@ -41,6 +45,9 @@ import {
 } from '../../lib/projectsApi';
 import { STUDY_STATS_QUERY_KEY } from '../../lib/studyApi';
 import { Button } from '../ui/Button';
+
+const LazyYouTubePlaylistImportModal = lazy(() => import('./YouTubePlaylistImportModal'));
+const LazyProjectBatchSubtitlesModal = lazy(() => import('./ProjectBatchSubtitlesModal'));
 
 const FILE_ACCEPT =
   '.pdf,.epub,.mobi,.azw3,.fb2,.cbz,.docx,.odt,.rtf,.txt,.md,.markdown,.html,.htm,.mp4,.webm,.mov,.mp3,.m4a,.wav,.ogg,.opus,.srt,.vtt';
@@ -82,6 +89,7 @@ export function ProjectSourcesModal({
   const [color, setColor] = useState<ProjectColor>('ink');
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -92,8 +100,18 @@ export function ProjectSourcesModal({
   const [linkUrl, setLinkUrl] = useState('');
   const [addingLink, setAddingLink] = useState(false);
   const [uploadedDocsInSession, setUploadedDocsInSession] = useState<DocumentItem[]>([]);
+  const [playlistModalState, setPlaylistModalState] = useState<{
+    url: string;
+    hasSingleVideoOption: boolean;
+  } | null>(null);
+  const [batchSubtitlesOpen, setBatchSubtitlesOpen] = useState(false);
 
   const isEmailVerified = user ? user.emailVerified : true;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 200);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     if (!open) {
@@ -101,11 +119,14 @@ export function ProjectSourcesModal({
     }
     setErrorMsg(null);
     setSearchQuery('');
+    setDebouncedSearch('');
     setActiveTagId(null);
     setUploadProgress(null);
     setShowLinkInput(false);
     setLinkUrl('');
     setUploadedDocsInSession([]);
+    setPlaylistModalState(null);
+    setBatchSubtitlesOpen(false);
     if (initialProject) {
       setTitle(initialProject.title);
       setDescription(initialProject.description ?? '');
@@ -119,16 +140,22 @@ export function ProjectSourcesModal({
     }
   }, [initialProject, open]);
 
-  const docsQuery = useQuery({
-    queryKey: ['project-picker-documents', activeTagId ?? 'all'],
-    queryFn: () =>
+  const docsQuery = useInfiniteQuery({
+    queryKey: ['project-picker-documents', activeTagId ?? 'all', debouncedSearch],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
       fetchDocuments({
+        q: debouncedSearch || undefined,
         tagIds: activeTagId ? [activeTagId] : undefined,
+        includeGrouped: true,
+        cursor: pageParam,
         limit: 100,
       }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: open,
     refetchInterval: (query) => {
-      const remotePending = (query.state.data?.items ?? []).some(
+      const remoteItems = query.state.data?.pages.flatMap((p) => p.items) ?? [];
+      const remotePending = remoteItems.some(
         (d) => d.status === 'uploaded' || d.status === 'processing'
       );
       const localPending = uploadedDocsInSession.some(
@@ -145,7 +172,7 @@ export function ProjectSourcesModal({
   });
 
   const visibleDocs = useMemo<DocumentItem[]>(() => {
-    const remoteItems = docsQuery.data?.items ?? [];
+    const remoteItems = docsQuery.data?.pages.flatMap((p) => p.items) ?? [];
     const remoteById = new Map(remoteItems.map((d) => [d.id, d]));
     const merged: DocumentItem[] = [];
     const seen = new Set<string>();
@@ -159,6 +186,35 @@ export function ProjectSourcesModal({
       if (!seen.has(remoteDoc.id)) {
         merged.push(remoteDoc);
         seen.add(remoteDoc.id);
+      }
+    }
+    if (initialProject && !activeTagId) {
+      for (const src of initialProject.sources) {
+        if (!seen.has(src.documentId)) {
+          merged.push({
+            id: src.documentId,
+            title: src.title,
+            author: src.author,
+            language: null,
+            originalFormat: src.originalFormat,
+            renderKind: src.renderKind,
+            category: src.renderKind === 'media' ? 'media' : 'document',
+            status: src.status,
+            error: null,
+            hasCover: src.hasCover,
+            pageCount: src.pageCount,
+            sizeBytes: 0,
+            progress: 0,
+            lastOpenedAt: null,
+            createdAt: src.addedAt,
+            tags: [],
+            mediaSource: src.mediaSource ?? null,
+            youtubeVideoId: src.youtubeVideoId ?? null,
+            transcriptStatus: src.transcriptStatus ?? undefined,
+            transcriptSource: src.transcriptSource ?? null,
+          });
+          seen.add(src.documentId);
+        }
       }
     }
 
@@ -178,7 +234,14 @@ export function ProjectSourcesModal({
         d.title.toLowerCase().includes(q) ||
         (d.author ?? '').toLowerCase().includes(q)
     );
-  }, [docsQuery.data?.items, searchQuery, selectedDocIds, uploadedDocsInSession]);
+  }, [
+    activeTagId,
+    docsQuery.data?.pages,
+    initialProject,
+    searchQuery,
+    selectedDocIds,
+    uploadedDocsInSession,
+  ]);
 
   const registerNewSourceInModal = async (createdDoc: DocumentItem) => {
     setUploadedDocsInSession((prev) => [
@@ -265,12 +328,26 @@ export function ProjectSourcesModal({
     if (!trimmed || !isEmailVerified || addingLink) {
       return;
     }
+    const ytKind = classifyYouTubeUrl(trimmed);
+    if (ytKind.kind === 'unsupported_special_playlist') {
+      setErrorMsg(t('playlist.errorSpecialList'));
+      return;
+    }
+    if (ytKind.kind === 'playlist_only' || ytKind.kind === 'video_and_playlist') {
+      setErrorMsg(null);
+      setPlaylistModalState({
+        url: trimmed,
+        hasSingleVideoOption: ytKind.kind === 'video_and_playlist',
+      });
+      return;
+    }
     setAddingLink(true);
     setErrorMsg(null);
     try {
-      const createdDoc = isYouTubeUrl(trimmed)
-        ? await addYouTubeVideoApi(trimmed)
-        : await importDirectMediaUrlApi({ url: trimmed });
+      const createdDoc =
+        ytKind.kind === 'single_video'
+          ? await addYouTubeVideoApi(trimmed)
+          : await importDirectMediaUrlApi({ url: trimmed });
       setLinkUrl('');
       setShowLinkInput(false);
       await registerNewSourceInModal(createdDoc);
@@ -495,6 +572,19 @@ export function ProjectSourcesModal({
                       <span>{t('projects.pasteLinkInModal')}</span>
                     </button>
 
+                    {initialProject &&
+                      initialProject.sources.some((s) => s.renderKind === 'media') && (
+                        <button
+                          type="button"
+                          data-testid="project-modal-batch-subtitles-btn"
+                          onClick={() => setBatchSubtitlesOpen(true)}
+                          className="min-h-touch min-w-touch px-3 rounded-pill text-xs font-semibold text-ink bg-surface-muted border border-border hover:bg-paper inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Subtitles size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                          <span>{t('playlist.batchSubtitlesButton')}</span>
+                        </button>
+                      )}
+
                     {activeTagId && visibleDocs.length > 0 && (
                       <button
                         type="button"
@@ -675,6 +765,22 @@ export function ProjectSourcesModal({
                       );
                     })
                   )}
+                  {docsQuery.hasNextPage && (
+                    <div className="p-2 border-t border-divider bg-surface flex justify-center">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        data-testid="project-picker-load-more"
+                        disabled={docsQuery.isFetchingNextPage}
+                        onClick={() => void docsQuery.fetchNextPage()}
+                        className="text-xs"
+                      >
+                        {docsQuery.isFetchingNextPage
+                          ? t('states.loading')
+                          : t('playlist.loadMoreDocsButton')}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -700,6 +806,84 @@ export function ProjectSourcesModal({
           </form>
         </Dialog.Content>
       </Dialog.Portal>
+
+      {playlistModalState && (
+        <Suspense fallback={null}>
+          <LazyYouTubePlaylistImportModal
+            open={Boolean(playlistModalState)}
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) {
+                setPlaylistModalState(null);
+              }
+            }}
+            url={playlistModalState.url}
+            hasSingleVideoOption={playlistModalState.hasSingleVideoOption}
+            targetProject={initialProject}
+            defaultCreateProject={!initialProject}
+            onImportedPlaylist={(res) => {
+              setLinkUrl('');
+              setShowLinkInput(false);
+              const importedDocIds = res.documents.map((d) => d.id);
+              void (async () => {
+                await Promise.all([
+                  queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+                  queryClient.invalidateQueries({ queryKey: ['project-picker-documents'] }),
+                  queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY }),
+                  queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
+                  refreshUser(),
+                ]);
+                if (initialProject) {
+                  setSelectedDocIds((prev) => Array.from(new Set([...prev, ...importedDocIds])));
+                  if (res.project) {
+                    onSaved(res.project, false);
+                  } else {
+                    try {
+                      const updated = await fetchProjectApi(initialProject.id);
+                      onSaved(updated, false);
+                    } catch {
+                      // ignore refresh error
+                    }
+                  }
+                } else if (res.project) {
+                  onOpenChange(false);
+                  onSaved(res.project, true);
+                } else {
+                  setSelectedDocIds((prev) => Array.from(new Set([...prev, ...importedDocIds])));
+                  if (!title.trim() && res.appliedTag?.name) {
+                    setTitle(res.appliedTag.name.slice(0, 200));
+                  }
+                }
+              })();
+            }}
+            onImportedSingleVideo={(docId) => {
+              setLinkUrl('');
+              setShowLinkInput(false);
+              void fetchDocument(docId)
+                .then((freshDoc) => registerNewSourceInModal(freshDoc))
+                .catch(() => {});
+            }}
+          />
+        </Suspense>
+      )}
+
+      {initialProject && batchSubtitlesOpen && (
+        <Suspense fallback={null}>
+          <LazyProjectBatchSubtitlesModal
+            open={batchSubtitlesOpen}
+            onOpenChange={setBatchSubtitlesOpen}
+            sources={initialProject.sources}
+            onCompleted={() => {
+              void Promise.all([
+                queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY }),
+                queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+              ]);
+              void fetchProjectApi(initialProject.id)
+                .then((updated) => onSaved(updated, false))
+                .catch(() => {});
+            }}
+          />
+        </Suspense>
+      )}
     </Dialog.Root>
   );
 }

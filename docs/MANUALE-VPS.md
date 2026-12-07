@@ -218,9 +218,10 @@ Dopo il primo avvio (Capitolo 6):
 Ancora rispetta rigorosamente i Termini di Servizio di YouTube (`NF-14`): i video YouTube vengono riprodotti solo tramite il player incorporato ufficiale (senza mai scaricare flussi audio/video dai server YouTube) e le API ufficiali `captions.list` / `captions.download` vengono interrogate **solo** per i video caricati sul canale personale dell'utente che ha collegato il proprio canale.
 
 1. Nello stesso progetto di [Google Cloud Console](https://console.cloud.google.com/), apri **APIs & Services** → **Library**, cerca **YouTube Data API v3** e premi **Enable**.
-2. *(Opzionale ma consigliato per metadati e capitoli nella descrizione dei video pubblici)* Vai in **APIs & Services** → **Credentials** → **Create Credentials** → **API key**:
+2. *(Consigliato per metadati, capitoli nella descrizione e **importazione di playlist YouTube pubbliche o non in lista**, `F-70`, `F-180`)* Vai in **APIs & Services** → **Credentials** → **Create Credentials** → **API key**:
    - In **API restrictions**, seleziona **Restrict key** e limita la chiave esclusivamente a **YouTube Data API v3**.
    - Incolla la chiave in `/opt/ancora/infra/.env` alla voce `YOUTUBE_API_KEY=<chiave-api>`.
+   - *Nota quota:* `YOUTUBE_API_KEY` consuma ~`3–11` unità per playlist da 1–250 video, con cache in memoria da `5 minuti` lato backend (`playlist/preview` + `playlist/import` condividono lo stesso snapshot). Senza `YOUTUBE_API_KEY`, l'importazione di playlist funziona solo per gli utenti che hanno collegato il proprio canale YouTube OAuth (`F-71`).
 3. **Google Auth Platform** → **Clients** → `Ancora Web`: controlla che tra gli **Authorized redirect URIs** ci sia `https://app.ancora.study/api/v1/integrations/youtube/callback` (aggiunto al §3.4, punto 6; con staging anche la variante `https://staging.ancora.study`). `YOUTUBE_OAUTH_REDIRECT_URI` viene ricavato da `APP_PUBLIC_URL` in `docker-compose.yml`, come per il login.
 4. **Google Auth Platform** → **Data Access** → **Add or remove scopes**:
    - Aggiungi `https://www.googleapis.com/auth/youtube.force-ssl` *(necessario per `captions.list` e `captions.download` sui video del proprio canale)*; se non compare nell'elenco, incollalo in **Manually add scopes**. Premi **Update** → **Save**.
@@ -274,7 +275,7 @@ Genera ciascun segreto con i seguenti comandi e incollalo nella relativa riga di
 | `GLITCHTIP_SECRET_KEY` | Chiave segreta Django di GlitchTip | `openssl rand -hex 32` |
 | `UMAMI_APP_SECRET` | Segreto applicativo di Umami | `openssl rand -hex 32` |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Coppia di chiavi P-256 in Base64URL per i promemoria Web Push (`F-56`) | `npx --yes web-push generate-vapid-keys --json` |
-| `YOUTUBE_API_KEY` | Chiave ristretta a *YouTube Data API v3* per metadati e capitoli nella descrizione (`F-70`, `F-79`) | Creata al Capitolo 3.5 |
+| `YOUTUBE_API_KEY` | Chiave ristretta a *YouTube Data API v3* per metadati, capitoli nella descrizione e importazione playlist pubbliche/non in lista (`F-70`, `F-79`, `F-180`) | Creata al Capitolo 3.5 |
 | `MAX_PARALLEL_FFMPEG` | Tetto massimo di lavori `ffmpeg` in parallelo a bassa priorità `nice` (`NF-45`, predefinito `2`) | Già impostata a `2` in `.env.example` |
 | `MAX_PARALLEL_OCR` / `OCR_JOBS_PER_PROCESS` | Tetto massimo di lavori `ocrmypdf` paralleli (`1`, `nice -n 15`, `OMP_THREAD_LIMIT=1`) e thread interni per processo (`1`) per proteggere CPU/RAM (`NF-45`) | Già impostate a `1` in `.env.example` |
 | `OCR_AUTO_MAX_PAGES` / `OCR_MAX_PAGES` | Soglia di pagine scansionate per avvio OCR automatico (`80`) e tetto massimo assoluto per singolo OCR (`600`, oltre richiede suddivisione del PDF) | Già impostate a `80` / `600` in `.env.example` |
@@ -1071,8 +1072,8 @@ sudo -u ancora docker compose --env-file /opt/ancora/infra/.env -f /opt/ancora/i
    ```
 
 ### 12.4 Quota giornaliera YouTube Data API v3 esaurita (`10.000` unità/giorno)
-- **Sintomo:** aggiungendo un nuovo link YouTube o importando sottotitoli del proprio canale compare errore di servizio temporaneo (`quotaExceeded` nei log).
-- **Soluzione immediata:** la quota gratuita Google si azzera ogni giorno a mezzanotte Pacific Time (`09:00` ora italiana). Nel frattempo i video YouTube già salvati continuano a funzionare regolarmente tramite l'embed ufficiale e gli utenti possono sempre incollare la trascrizione dal pannello *«Mostra trascrizione»* di YouTube o caricare un file `.srt`/`.vtt` (`F-71`). Se il volume cresce oltre la beta, richiedi l'aumento quota gratuito nella Google Cloud Console (*IAM & Admin → Quotas → YouTube Data API v3*).
+- **Sintomo:** aggiungendo un nuovo link YouTube, aprendo l'anteprima di una playlist (`F-180`) o importando sottotitoli del proprio canale compare errore di servizio temporaneo (`503 youtube-quota-exceeded`, `quotaExceeded` nei log).
+- **Soluzione immediata:** la quota gratuita Google si azzera ogni giorno a mezzanotte Pacific Time (`09:00` ora italiana). Il backend riduce già i consumi grazie alla cache in memoria di `5 minuti` sugli snapshot playlist (condivisa tra anteprima e importazione) e al limite di `5` download automatici di sottotitoli OAuth per singola importazione playlist (`F-182`). Nel frattempo i video YouTube già salvati continuano a funzionare regolarmente tramite l'embed ufficiale e gli utenti possono sempre incollare la trascrizione dal pannello *«Mostra trascrizione»* di YouTube oppure caricare più file `.srt`/`.vtt` nel Progetto (`F-71`, `F-182`). Se il volume cresce oltre la beta, richiedi l'aumento quota gratuito nella Google Cloud Console (*IAM & Admin → Quotas → YouTube Data API v3*).
 
 ### 12.5 Trascrizione audio/video fallita
 1. Apri `https://app.ancora.study/admin` → **Lavori falliti** per leggere il motivo esatto senza mai esporre i contenuti dell'utente:

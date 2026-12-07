@@ -193,6 +193,10 @@ ancora:
     transcribe-chunk-seconds: ${TRANSCRIBE_CHUNK_SECONDS:900}
     max-parallel-ffmpeg: ${MAX_PARALLEL_FFMPEG:2}
     allow-local-media-urls: ${ALLOW_LOCAL_MEDIA_URLS:false}
+    youtube-playlist-max-scan-items: ${YOUTUBE_PLAYLIST_MAX_SCAN_ITEMS:250}
+    youtube-playlist-max-import-items: ${YOUTUBE_PLAYLIST_MAX_IMPORT_ITEMS:100}
+    youtube-playlist-confirm-threshold: ${YOUTUBE_PLAYLIST_CONFIRM_THRESHOLD:15}
+    youtube-playlist-auto-captions-max: ${YOUTUBE_PLAYLIST_AUTO_CAPTIONS_MAX:5}
   admin:
     alert-email: ${ADMIN_ALERT_EMAIL:admin@ancora.study}
     max-screenshot-bytes: ${ADMIN_MAX_SCREENSHOT_BYTES:5242880}

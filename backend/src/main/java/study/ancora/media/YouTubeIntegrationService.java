@@ -9,10 +9,12 @@ import java.io.InputStream;
 import java.io.Serial;
 import java.io.Serializable;
 import java.net.InetAddress;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,23 +23,40 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import study.ancora.account.AccountService;
 import study.ancora.account.GoogleOAuthProperties;
@@ -49,11 +68,14 @@ import study.ancora.account.UserRepository;
 import study.ancora.billing.BillingEntitlementService;
 import study.ancora.common.crypto.EncryptionService;
 import study.ancora.common.error.ApiProblemException;
+import study.ancora.common.logging.LogSanitizer;
 import study.ancora.library.DocumentEntity;
 import study.ancora.library.DocumentRepository;
 import study.ancora.library.LibraryDtos;
 import study.ancora.library.LibraryProperties;
 import study.ancora.library.pipeline.CoverWebpGenerator;
+import study.ancora.projects.ProjectDtos;
+import study.ancora.projects.ProjectService;
 import study.ancora.storage.StorageProperties;
 
 /**
@@ -67,6 +89,10 @@ public class YouTubeIntegrationService {
     public static final String SESSION_YOUTUBE_FLOW = "ANCORA_YOUTUBE_OAUTH_FLOW";
     private static final String YOUTUBE_SCOPES =
             "openid email profile https://www.googleapis.com/auth/youtube.force-ssl";
+    private static final int MAX_PROJECT_SOURCES = 200;
+    private static final int PLAYLIST_CACHE_MAX_ENTRIES = 200;
+    private static final Duration PLAYLIST_CACHE_TTL = Duration.ofMinutes(5);
+    private static final Set<String> VALID_PROJECT_COLORS = Set.of("ink", "amber", "green", "blue", "pink");
     private static final Logger log = LoggerFactory.getLogger(YouTubeIntegrationService.class);
 
     private final BillingEntitlementService entitlementService;
@@ -80,15 +106,18 @@ public class YouTubeIntegrationService {
     private final DocumentRepository documentRepository;
     private final MediaTranscriptService transcriptService;
     private final MediaChapterService chapterService;
+    private final ProjectService projectService;
     private final CoverWebpGenerator coverGenerator;
     private final TokenHasher tokenHasher;
     private final EncryptionService encryptionService;
     private final S3Client s3Client;
     private final JdbcTemplate jdbcTemplate;
+    private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
     private final HttpClient httpClient;
     private final Clock clock;
+    private final Map<String, CachedPlaylistSnapshot> playlistCache = new ConcurrentHashMap<>();
 
     public YouTubeIntegrationService(
             BillingEntitlementService entitlementService,
@@ -102,11 +131,13 @@ public class YouTubeIntegrationService {
             DocumentRepository documentRepository,
             MediaTranscriptService transcriptService,
             MediaChapterService chapterService,
+            ProjectService projectService,
             CoverWebpGenerator coverGenerator,
             TokenHasher tokenHasher,
             EncryptionService encryptionService,
             S3Client s3Client,
             JdbcTemplate jdbcTemplate,
+            PlatformTransactionManager transactionManager,
             ObjectMapper objectMapper,
             RestClient.Builder restClientBuilder,
             Clock clock
@@ -122,18 +153,30 @@ public class YouTubeIntegrationService {
         this.documentRepository = documentRepository;
         this.transcriptService = transcriptService;
         this.chapterService = chapterService;
+        this.projectService = projectService;
         this.coverGenerator = coverGenerator;
         this.tokenHasher = tokenHasher;
         this.encryptionService = encryptionService;
         this.s3Client = s3Client;
         this.jdbcTemplate = jdbcTemplate;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.objectMapper = objectMapper;
-        this.restClient = restClientBuilder.build();
+        HttpClient restHttpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(restHttpClient);
+        requestFactory.setReadTimeout(Duration.ofSeconds(10));
+        this.restClient = restClientBuilder.clone().requestFactory(requestFactory).build();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(12))
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
         this.clock = clock;
+    }
+
+    void clearPlaylistCache() {
+        playlistCache.clear();
     }
 
     @Transactional(readOnly = true)
@@ -342,6 +385,517 @@ public class YouTubeIntegrationService {
 
         DocumentEntity saved = documentRepository.findById(docId).orElse(doc);
         return LibraryDtos.DocumentResponse.fromEntity(saved, List.of());
+    }
+
+    /**
+     * Anteprima senza scritture su DB o S3 di una playlist YouTube pubblica o non in lista (F-180, F-184).
+     */
+    public MediaDtos.YouTubePlaylistPreviewResponse previewYouTubePlaylist(
+            UUID userId,
+            MediaDtos.PreviewYouTubePlaylistRequest request
+    ) {
+        accountService.requireVerifiedEmail(userId);
+        String playlistId = requireSupportedPlaylistId(request.url());
+
+        OAuthAccountEntity oauth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
+        String userAccessToken = hasYouTubeApiKey() ? null : refreshYouTubeAccessTokenIfConnected(oauth);
+        Instant deadline = Instant.now(clock).plusSeconds(25);
+        PlaylistSnapshot snapshot = fetchPlaylistSnapshot(playlistId, userAccessToken, deadline);
+
+        List<String> availableIds = snapshot.orderedVideos().stream().map(PlaylistVideoInfo::videoId).toList();
+        ExistingVideoLookup existingLookup = loadExistingUserYouTubeVideos(userId, availableIds);
+
+        List<MediaDtos.PlaylistPreviewItemDto> items = new ArrayList<>();
+        int alreadyInLibraryCount = 0;
+        int skippedCount = snapshot.skippedUnavailableCount();
+        long sumDurationMs = 0L;
+        boolean anyDuration = false;
+        int displayPos = 1;
+
+        for (PlaylistVideoInfo video : snapshot.orderedVideos()) {
+            if (existingLookup.hiddenVideoIds().contains(video.videoId())) {
+                skippedCount++;
+                continue;
+            }
+            UUID existingDocId = existingLookup.activeDocIdByVideoId().get(video.videoId());
+            boolean already = existingDocId != null;
+            if (already) {
+                alreadyInLibraryCount++;
+            }
+            if (video.durationMs() != null && video.durationMs() > 0L) {
+                sumDurationMs += video.durationMs();
+                anyDuration = true;
+            }
+            items.add(new MediaDtos.PlaylistPreviewItemDto(
+                    displayPos++,
+                    video.videoId(),
+                    video.title(),
+                    video.channelTitle(),
+                    video.durationMs(),
+                    already,
+                    existingDocId
+            ));
+        }
+
+        if (items.isEmpty()) {
+            throw playlistNoAvailableVideos();
+        }
+
+        return new MediaDtos.YouTubePlaylistPreviewResponse(
+                snapshot.playlistId(),
+                snapshot.title(),
+                snapshot.description(),
+                snapshot.channelTitle(),
+                snapshot.privacyStatus(),
+                snapshot.totalReportedItems(),
+                items.size(),
+                alreadyInLibraryCount,
+                skippedCount,
+                snapshot.truncated(),
+                mediaProperties.youtubePlaylistMaxImportItems(),
+                mediaProperties.youtubePlaylistConfirmThreshold(),
+                anyDuration ? sumDurationMs : null,
+                items
+        );
+    }
+
+    /**
+     * Importazione selettiva (1..100 episodi) di una playlist YouTube pubblica o non in lista in un Progetto
+     * nuovo/esistente o nella sola Libreria con deduplicazione concorrente e pulizia S3 garantita (F-181, F-182, F-184).
+     */
+    public MediaDtos.YouTubePlaylistImportResponse importYouTubePlaylist(
+            UUID userId,
+            MediaDtos.ImportYouTubePlaylistRequest request
+    ) {
+        accountService.requireVerifiedEmail(userId);
+        String playlistId = requireSupportedPlaylistId(request.url());
+
+        List<String> selectedIds = deduplicateAndValidateVideoIds(request.selectedVideoIds());
+        int maxImport = mediaProperties.youtubePlaylistMaxImportItems();
+        if (selectedIds.isEmpty() || selectedIds.size() > maxImport) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "playlist-selection-out-of-bounds",
+                    "Selezione playlist non valida",
+                    "Puoi importare tra 1 e " + maxImport + " video per singola richiesta."
+            );
+        }
+
+        int confirmThreshold = mediaProperties.youtubePlaylistConfirmThreshold();
+        if (selectedIds.size() > confirmThreshold && !Boolean.TRUE.equals(request.confirmLargeImport())) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "playlist-confirmation-required",
+                    "Conferma richiesta per importazione numerosa",
+                    "Stai importando più di " + confirmThreshold + " video: conferma esplicitamente prima di procedere."
+            );
+        }
+
+        UUID targetProjectId = request.targetProjectId();
+        boolean createNewProject = targetProjectId == null && (request.createProject() == null || request.createProject());
+        boolean groupInProject = (targetProjectId != null || createNewProject)
+                && (request.groupInProject() == null || request.groupInProject());
+
+        String normalizedProjectColor = normalizeProjectColor(request.projectColor());
+        Set<UUID> preExistingTargetProjectDocIds = Set.of();
+        if (targetProjectId != null) {
+            ProjectDtos.ProjectResponse existingProj = projectService.getProject(userId, targetProjectId);
+            Set<UUID> existingIds = new LinkedHashSet<>();
+            for (ProjectDtos.ProjectSourceDto s : existingProj.sources()) {
+                existingIds.add(s.documentId());
+            }
+            preExistingTargetProjectDocIds = existingIds;
+            if (preExistingTargetProjectDocIds.size() > MAX_PROJECT_SOURCES) {
+                throw projectSourcesLimitExceeded();
+            }
+        }
+
+        OAuthAccountEntity oauth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
+        String apiAccessToken = hasYouTubeApiKey() ? null : refreshYouTubeAccessTokenIfConnected(oauth);
+        Instant deadline = Instant.now(clock).plusSeconds(45);
+        PlaylistSnapshot snapshot = fetchPlaylistSnapshot(playlistId, apiAccessToken, deadline);
+
+        Map<String, PlaylistVideoInfo> availableById = new LinkedHashMap<>();
+        for (PlaylistVideoInfo v : snapshot.orderedVideos()) {
+            availableById.put(v.videoId(), v);
+        }
+
+        List<PlaylistVideoInfo> orderedCandidates = new ArrayList<>();
+        int skippedCount = 0;
+        for (String vid : selectedIds) {
+            if (!snapshot.allScannedVideoIds().contains(vid)) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "video-not-in-playlist",
+                        "Video non appartenente alla playlist",
+                        "Uno o più video selezionati non appartengono a questa playlist."
+                );
+            }
+            PlaylistVideoInfo resolved = availableById.get(vid);
+            if (resolved == null) {
+                skippedCount++;
+                continue;
+            }
+            orderedCandidates.add(resolved);
+        }
+
+        List<String> candidateVideoIds = orderedCandidates.stream().map(PlaylistVideoInfo::videoId).toList();
+        ExistingVideoLookup preExisting = loadExistingUserYouTubeVideos(userId, candidateVideoIds);
+
+        List<PlaylistVideoInfo> validVideos = new ArrayList<>();
+        for (PlaylistVideoInfo video : orderedCandidates) {
+            if (preExisting.hiddenVideoIds().contains(video.videoId())) {
+                skippedCount++;
+                continue;
+            }
+            validVideos.add(video);
+        }
+        if (validVideos.isEmpty()) {
+            throw playlistNoAvailableVideos();
+        }
+
+        if (targetProjectId != null) {
+            int projectedUniqueCount = preExistingTargetProjectDocIds.size();
+            for (PlaylistVideoInfo v : validVideos) {
+                UUID existingDocId = preExisting.activeDocIdByVideoId().get(v.videoId());
+                if (existingDocId == null || !preExistingTargetProjectDocIds.contains(existingDocId)) {
+                    projectedUniqueCount++;
+                }
+            }
+            if (projectedUniqueCount > MAX_PROJECT_SOURCES) {
+                throw projectSourcesLimitExceeded();
+            }
+        }
+
+        // Prepara copertine WebP su Garage S3 e sottotitoli OAuth canale proprio FUORI transazione DB (CLAUDE.md, F-181)
+        List<PlaylistVideoInfo> videosNeedingCreation = validVideos.stream()
+                .filter(v -> !preExisting.activeDocIdByVideoId().containsKey(v.videoId()))
+                .toList();
+
+        boolean allowAutoOwnCaptions = oauth != null
+                && oauth.getYoutubeChannelId() != null
+                && !videosNeedingCreation.isEmpty()
+                && videosNeedingCreation.size() <= mediaProperties.youtubePlaylistAutoCaptionsMax();
+        String ownCaptionsAccessToken = allowAutoOwnCaptions
+                ? (apiAccessToken != null ? apiAccessToken : refreshYouTubeAccessTokenIfConnected(oauth))
+                : null;
+
+        Set<String> uploadedCoverKeys = new LinkedHashSet<>();
+        Set<String> committedCoverKeys = new HashSet<>();
+        Map<String, PreparedNewVideo> preparedByVideoId = new HashMap<>();
+
+        try {
+            for (PlaylistVideoInfo video : videosNeedingCreation) {
+                UUID candidateDocId = UUID.randomUUID();
+                String coverKey = "users/" + userId + "/documents/" + candidateDocId + "/cover.webp";
+                byte[] coverWebp = coverGenerator.toWebpCover(null, video.title(), video.channelTitle(), "youtube");
+                s3Client.putObject(
+                        PutObjectRequest.builder()
+                                .bucket(storageProperties.bucket())
+                                .key(coverKey)
+                                .contentType("image/webp")
+                                .build(),
+                        RequestBody.fromBytes(coverWebp)
+                );
+                uploadedCoverKeys.add(coverKey);
+
+                List<TranscriptParser.ParsedSegment> ownCaptionSegments = List.of();
+                if (ownCaptionsAccessToken != null
+                        && oauth != null
+                        && oauth.getYoutubeChannelId() != null
+                        && oauth.getYoutubeChannelId().equals(video.channelId())) {
+                    String captionVtt = downloadOwnVideoCaptionsOrNull(video.videoId(), ownCaptionsAccessToken);
+                    if (captionVtt != null && !captionVtt.isBlank()) {
+                        try {
+                            ownCaptionSegments = TranscriptParser.parse("auto", captionVtt, video.durationMs());
+                        } catch (Exception ignored) {
+                            ownCaptionSegments = List.of();
+                        }
+                    }
+                }
+                preparedByVideoId.put(
+                        video.videoId(),
+                        new PreparedNewVideo(candidateDocId, coverKey, ownCaptionSegments)
+                );
+            }
+
+            final int finalSkipped = skippedCount;
+            TxImportOutcome outcome = transactionTemplate.execute(status -> persistPlaylistImportInTransaction(
+                    userId,
+                    snapshot,
+                    validVideos,
+                    preparedByVideoId,
+                    createNewProject,
+                    targetProjectId,
+                    groupInProject,
+                    request.projectTitle(),
+                    request.projectDescription(),
+                    normalizedProjectColor,
+                    request.autoTagName(),
+                    finalSkipped
+            ));
+            if (outcome == null) {
+                throw new IllegalStateException("Transazione importazione playlist terminata senza risultato");
+            }
+            committedCoverKeys.addAll(outcome.usedCoverKeys());
+            return outcome.response();
+        } finally {
+            Set<String> unusedKeys = new LinkedHashSet<>(uploadedCoverKeys);
+            unusedKeys.removeAll(committedCoverKeys);
+            deleteCoverKeysBestEffort(unusedKeys);
+        }
+    }
+
+    private TxImportOutcome persistPlaylistImportInTransaction(
+            UUID userId,
+            PlaylistSnapshot snapshot,
+            List<PlaylistVideoInfo> validVideos,
+            Map<String, PreparedNewVideo> preparedByVideoId,
+            boolean createNewProject,
+            UUID targetProjectId,
+            boolean groupInProject,
+            String requestedProjectTitle,
+            String requestedProjectDescription,
+            String projectColor,
+            String requestedAutoTagName,
+            int initialSkippedCount
+    ) {
+        // Serializza per utente richieste parallele evitando duplicati in documents (F-181)
+        jdbcTemplate.queryForObject(
+                "SELECT pg_advisory_xact_lock(hashtext('yt_playlist_import'), hashtext(?))",
+                Object.class,
+                userId.toString()
+        );
+
+        Instant now = Instant.now(clock);
+        Timestamp nowTs = Timestamp.from(now);
+
+        List<String> validVideoIds = validVideos.stream().map(PlaylistVideoInfo::videoId).toList();
+        ExistingVideoLookup lockedExisting = loadExistingUserYouTubeVideos(userId, validVideoIds);
+        Set<UUID> alreadyGroupedDocIds = loadGroupedDocumentIdsForUser(
+                userId,
+                new ArrayList<>(lockedExisting.activeDocIdByVideoId().values())
+        );
+
+        List<UUID> orderedDocIds = new ArrayList<>();
+        Map<UUID, Boolean> shouldGroupByDocId = new LinkedHashMap<>();
+        List<DocumentEntity> orderedDocs = new ArrayList<>();
+        List<String> usedCoverKeys = new ArrayList<>();
+        int createdCount = 0;
+        int reusedCount = 0;
+        int skippedCount = initialSkippedCount;
+
+        for (PlaylistVideoInfo video : validVideos) {
+            if (lockedExisting.hiddenVideoIds().contains(video.videoId())) {
+                skippedCount++;
+                continue;
+            }
+            UUID existingDocId = lockedExisting.activeDocIdByVideoId().get(video.videoId());
+            if (existingDocId != null) {
+                DocumentEntity existingEntity = documentRepository.findByIdAndUserId(existingDocId, userId).orElse(null);
+                if (existingEntity != null) {
+                    orderedDocIds.add(existingEntity.getId());
+                    orderedDocs.add(existingEntity);
+                    // Video già autonomi in Libreria NON spariscono a sorpresa dalla vista principale (F-182)
+                    shouldGroupByDocId.put(
+                            existingEntity.getId(),
+                            groupInProject && alreadyGroupedDocIds.contains(existingEntity.getId())
+                    );
+                    reusedCount++;
+                    continue;
+                }
+            }
+
+            PreparedNewVideo prepared = preparedByVideoId.get(video.videoId());
+            UUID docId = prepared != null ? prepared.docId() : UUID.randomUUID();
+            String coverKey = prepared != null ? prepared.coverKey() : null;
+
+            DocumentEntity doc = new DocumentEntity();
+            doc.setId(docId);
+            doc.setUserId(userId);
+            doc.setTitle(truncate(video.title(), 500));
+            doc.setAuthor(video.channelTitle() != null ? truncate(video.channelTitle(), 300) : "YouTube");
+            doc.setOriginalFormat("youtube");
+            doc.setRenderKind("media");
+            doc.setMediaSource("youtube");
+            doc.setYoutubeVideoId(video.videoId());
+            doc.setSourceUrl("https://www.youtube.com/watch?v=" + video.videoId());
+            doc.setCoverKey(coverKey);
+            doc.setDurationMs(video.durationMs());
+            doc.setSizeBytes(0L);
+            doc.setStatus("ready");
+            doc.setTranscriptStatus("none");
+            doc.setCreatedAt(now);
+            doc.setUpdatedAt(now);
+            documentRepository.saveAndFlush(doc);
+
+            if (coverKey != null) {
+                usedCoverKeys.add(coverKey);
+            }
+
+            List<TranscriptParser.ParsedChapter> chapters =
+                    TranscriptParser.parseDescriptionChapters(video.description());
+            if (!chapters.isEmpty()) {
+                chapterService.saveYouTubeChapters(userId, docId, chapters, video.durationMs());
+            }
+            if (prepared != null && !prepared.ownCaptionSegments().isEmpty()) {
+                transcriptService.saveParsedSegments(doc, prepared.ownCaptionSegments(), "youtube_oauth");
+            }
+
+            DocumentEntity fresh = documentRepository.findById(docId).orElse(doc);
+            orderedDocIds.add(fresh.getId());
+            orderedDocs.add(fresh);
+            shouldGroupByDocId.put(fresh.getId(), groupInProject);
+            createdCount++;
+        }
+
+        if (orderedDocIds.isEmpty()) {
+            throw playlistNoAvailableVideos();
+        }
+
+        // Tag automatico nell'import in sola Libreria oppure esplicito su richiesta (senza cancellare tag esistenti)
+        LibraryDtos.TagSummary appliedTag = null;
+        boolean standaloneImport = !createNewProject && targetProjectId == null;
+        String effectiveTagRaw = (requestedAutoTagName != null && !requestedAutoTagName.isBlank())
+                ? requestedAutoTagName
+                : (standaloneImport ? snapshot.title() : null);
+        if (effectiveTagRaw != null) {
+            appliedTag = findOrCreatePlaylistTagAndAttach(userId, effectiveTagRaw, orderedDocIds, nowTs);
+        }
+
+        ProjectDtos.ProjectResponse projectResponse = null;
+        if (createNewProject) {
+            UUID projectId = UUID.randomUUID();
+            String finalProjectTitle = (requestedProjectTitle != null && !requestedProjectTitle.isBlank())
+                    ? truncate(requestedProjectTitle.trim(), 200)
+                    : truncate(snapshot.title(), 200);
+            if (finalProjectTitle.isBlank()) {
+                finalProjectTitle = "Playlist YouTube";
+            }
+            String finalDesc = normalizeOptionalText(requestedProjectDescription, 600);
+
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO study_projects (
+                        id, user_id, title, description, color, last_active_document_id, youtube_playlist_id, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    projectId,
+                    userId,
+                    finalProjectTitle,
+                    finalDesc,
+                    projectColor,
+                    orderedDocIds.getFirst(),
+                    truncate(snapshot.playlistId(), 64),
+                    nowTs,
+                    nowTs
+            );
+
+            for (int pos = 0; pos < orderedDocIds.size(); pos++) {
+                UUID docId = orderedDocIds.get(pos);
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO study_project_sources (project_id, document_id, position, ai_enabled, grouped_in_project, added_at)
+                        VALUES (?, ?, ?, TRUE, ?, ?)
+                        ON CONFLICT (project_id, document_id) DO NOTHING
+                        """,
+                        projectId,
+                        docId,
+                        pos,
+                        Boolean.TRUE.equals(shouldGroupByDocId.get(docId)),
+                        nowTs
+                );
+            }
+            projectResponse = projectService.getProject(userId, projectId);
+        } else if (targetProjectId != null) {
+            List<UUID> lockedProj = jdbcTemplate.queryForList(
+                    "SELECT id FROM study_projects WHERE id = ? AND user_id = ? FOR UPDATE",
+                    UUID.class,
+                    targetProjectId,
+                    userId
+            );
+            if (lockedProj.isEmpty()) {
+                throw new ApiProblemException(
+                        HttpStatus.NOT_FOUND,
+                        "project-not-found",
+                        "Progetto non trovato",
+                        "Il progetto richiesto non esiste nel tuo account."
+                );
+            }
+
+            List<UUID> existingSourceIds = jdbcTemplate.queryForList(
+                    "SELECT document_id FROM study_project_sources WHERE project_id = ?",
+                    UUID.class,
+                    targetProjectId
+            );
+            Set<UUID> unionIds = new LinkedHashSet<>(existingSourceIds);
+            unionIds.addAll(orderedDocIds);
+            if (unionIds.size() > MAX_PROJECT_SOURCES) {
+                throw projectSourcesLimitExceeded();
+            }
+
+            Integer maxPosObj = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(MAX(position), -1) FROM study_project_sources WHERE project_id = ?",
+                    Integer.class,
+                    targetProjectId
+            );
+            int nextPos = (maxPosObj != null ? maxPosObj : -1) + 1;
+            Set<UUID> existingSet = new HashSet<>(existingSourceIds);
+            for (UUID docId : orderedDocIds) {
+                if (existingSet.contains(docId)) {
+                    continue;
+                }
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO study_project_sources (project_id, document_id, position, ai_enabled, grouped_in_project, added_at)
+                        VALUES (?, ?, ?, TRUE, ?, ?)
+                        ON CONFLICT (project_id, document_id) DO NOTHING
+                        """,
+                        targetProjectId,
+                        docId,
+                        nextPos++,
+                        Boolean.TRUE.equals(shouldGroupByDocId.get(docId)),
+                        nowTs
+                );
+                existingSet.add(docId);
+            }
+
+            jdbcTemplate.update(
+                    """
+                    UPDATE study_projects
+                    SET last_active_document_id = COALESCE(last_active_document_id, ?),
+                        youtube_playlist_id = COALESCE(youtube_playlist_id, ?),
+                        updated_at = ?
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    orderedDocIds.getFirst(),
+                    truncate(snapshot.playlistId(), 64),
+                    nowTs,
+                    targetProjectId,
+                    userId
+            );
+            projectResponse = projectService.getProject(userId, targetProjectId);
+        }
+
+        List<LibraryDtos.TagSummary> appliedTagList = appliedTag != null ? List.of(appliedTag) : List.of();
+        List<LibraryDtos.DocumentResponse> docResponses = orderedDocs.stream()
+                .map(d -> LibraryDtos.DocumentResponse.fromEntity(d, appliedTagList))
+                .toList();
+
+        log.info("Imported YouTube playlist userId={} playlistId={} created={} reused={} skipped={} projectCreated={}",
+                userId, snapshot.playlistId(), createdCount, reusedCount, skippedCount, createNewProject);
+
+        MediaDtos.YouTubePlaylistImportResponse response = new MediaDtos.YouTubePlaylistImportResponse(
+                snapshot.playlistId(),
+                projectResponse,
+                docResponses,
+                createdCount,
+                reusedCount,
+                skippedCount,
+                appliedTag
+        );
+        return new TxImportOutcome(response, usedCoverKeys);
     }
 
     @Transactional
@@ -797,5 +1351,561 @@ public class YouTubeIntegrationService {
             String description,
             Long durationMs
     ) {
+    }
+
+    private record PlaylistVideoInfo(
+            String videoId,
+            String title,
+            String channelId,
+            String channelTitle,
+            String description,
+            Long durationMs
+    ) {
+    }
+
+    private record PlaylistSnapshot(
+            String playlistId,
+            String title,
+            String description,
+            String channelTitle,
+            String privacyStatus,
+            int totalReportedItems,
+            boolean truncated,
+            int skippedUnavailableCount,
+            Set<String> allScannedVideoIds,
+            List<PlaylistVideoInfo> orderedVideos
+    ) {
+    }
+
+    private record CachedPlaylistSnapshot(PlaylistSnapshot snapshot, Instant expiresAt) {
+    }
+
+    private record ExistingVideoLookup(
+            Map<String, UUID> activeDocIdByVideoId,
+            Set<String> hiddenVideoIds
+    ) {
+    }
+
+    private record PreparedNewVideo(
+            UUID docId,
+            String coverKey,
+            List<TranscriptParser.ParsedSegment> ownCaptionSegments
+    ) {
+    }
+
+    private record TxImportOutcome(
+            MediaDtos.YouTubePlaylistImportResponse response,
+            List<String> usedCoverKeys
+    ) {
+    }
+
+    private boolean hasYouTubeApiKey() {
+        return mediaProperties.youtubeApiKey() != null && !mediaProperties.youtubeApiKey().isBlank();
+    }
+
+    private static String requireSupportedPlaylistId(String rawUrl) {
+        TranscriptParser.YouTubeLinkInfo info = TranscriptParser.extractYouTubeLinkInfo(rawUrl);
+        if (info.specialUnsupportedPlaylist()) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "unsupported-youtube-playlist",
+                    "Playlist YouTube non supportata",
+                    "Le raccolte personali («Guarda più tardi», «Video piaciuti») e i Mix automatici di YouTube non possono essere importati come playlist."
+            );
+        }
+        return info.playlistId().orElseThrow(() -> new ApiProblemException(
+                HttpStatus.BAD_REQUEST,
+                "invalid-youtube-playlist-url",
+                "Link playlist YouTube non valido",
+                "Incolla l'indirizzo valido di una playlist YouTube pubblica o non in lista (es. https://www.youtube.com/playlist?list=...)."
+        ));
+    }
+
+    private static List<String> deduplicateAndValidateVideoIds(List<String> rawIds) {
+        if (rawIds == null || rawIds.isEmpty()) {
+            return List.of();
+        }
+        Set<String> dedup = new LinkedHashSet<>();
+        for (String raw : rawIds) {
+            String trimmed = raw == null ? "" : raw.trim();
+            if (!TranscriptParser.isValidYouTubeVideoId(trimmed)) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "invalid-youtube-video-id",
+                        "ID video YouTube non valido",
+                        "Uno degli identificativi video selezionati non è valido."
+                );
+            }
+            dedup.add(trimmed);
+        }
+        return new ArrayList<>(dedup);
+    }
+
+    private PlaylistSnapshot fetchPlaylistSnapshot(String playlistId, String userAccessToken, Instant deadline) {
+        boolean useApiKey = hasYouTubeApiKey();
+        if (!useApiKey && (userAccessToken == null || userAccessToken.isBlank())) {
+            throw new ApiProblemException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "youtube-api-not-configured",
+                    "Importazione playlist non configurata",
+                    "Per importare playlist YouTube configura YOUTUBE_API_KEY sull'istanza oppure collega il tuo canale YouTube in Profilo."
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        String cacheKey = playlistId + "|" + trimSlash(mediaProperties.youtubeApiBaseUrl());
+        if (useApiKey) {
+            CachedPlaylistSnapshot cached = playlistCache.get(cacheKey);
+            if (cached != null && cached.expiresAt().isAfter(now)) {
+                return cached.snapshot();
+            }
+        }
+
+        String bearer = useApiKey ? null : userAccessToken;
+        String base = trimSlash(mediaProperties.youtubeApiBaseUrl());
+
+        // 1. Metadati playlist + privacyStatus (1 unità)
+        UriComponentsBuilder plBuilder = UriComponentsBuilder.fromUriString(base + "/playlists")
+                .queryParam("part", "snippet,contentDetails,status")
+                .queryParam("id", playlistId);
+        if (useApiKey) {
+            plBuilder.queryParam("key", mediaProperties.youtubeApiKey());
+        }
+        JsonNode plRoot = readYouTubeJson(plBuilder.build().encode().toUri(), bearer, deadline);
+        JsonNode plItems = plRoot.path("items");
+        if (!plItems.isArray() || plItems.isEmpty()) {
+            throw playlistPrivateOrNotFound();
+        }
+        JsonNode plNode = plItems.get(0);
+        String privacyStatus = plNode.path("status").path("privacyStatus").asText("").trim().toLowerCase(Locale.ROOT);
+        if ("private".equals(privacyStatus)) {
+            throw playlistPrivateOrNotFound();
+        }
+        if (privacyStatus.isEmpty()) {
+            privacyStatus = "public";
+        }
+
+        JsonNode plSnippet = plNode.path("snippet");
+        String playlistTitle = plSnippet.path("title").asText("").trim();
+        if (playlistTitle.isEmpty()) {
+            playlistTitle = "Playlist YouTube";
+        }
+        String playlistDescription = normalizeOptionalText(plSnippet.path("description").asText(null), 600);
+        String playlistChannelTitle = plSnippet.path("channelTitle").asText("YouTube").trim();
+        if (playlistChannelTitle.isEmpty()) {
+            playlistChannelTitle = "YouTube";
+        }
+        int totalReportedItems = Math.max(0, plNode.path("contentDetails").path("itemCount").asInt(0));
+
+        // 2. Scansione paginata playlistItems (50 per pagina, max youtubePlaylistMaxScanItems = 250)
+        int maxScan = Math.max(1, mediaProperties.youtubePlaylistMaxScanItems());
+        Set<String> scannedVideoIds = new LinkedHashSet<>();
+        int rawScannedCount = 0;
+        String nextPageToken = null;
+        boolean truncated = false;
+
+        do {
+            int pageLimit = Math.min(50, maxScan - rawScannedCount);
+            if (pageLimit <= 0) {
+                break;
+            }
+            UriComponentsBuilder itemsBuilder = UriComponentsBuilder.fromUriString(base + "/playlistItems")
+                    .queryParam("part", "snippet,contentDetails")
+                    .queryParam("playlistId", playlistId)
+                    .queryParam("maxResults", pageLimit);
+            if (nextPageToken != null && !nextPageToken.isBlank()) {
+                itemsBuilder.queryParam("pageToken", nextPageToken);
+            }
+            if (useApiKey) {
+                itemsBuilder.queryParam("key", mediaProperties.youtubeApiKey());
+            }
+
+            JsonNode pageRoot = readYouTubeJson(itemsBuilder.build().encode().toUri(), bearer, deadline);
+            JsonNode pageItems = pageRoot.path("items");
+            if (!pageItems.isArray() || pageItems.isEmpty()) {
+                nextPageToken = null;
+                break;
+            }
+            for (JsonNode item : pageItems) {
+                rawScannedCount++;
+                String vid = item.path("contentDetails").path("videoId").asText("").trim();
+                if (vid.isEmpty()) {
+                    vid = item.path("snippet").path("resourceId").path("videoId").asText("").trim();
+                }
+                if (TranscriptParser.isValidYouTubeVideoId(vid)) {
+                    scannedVideoIds.add(vid);
+                }
+                if (rawScannedCount >= maxScan) {
+                    break;
+                }
+            }
+            nextPageToken = pageRoot.path("nextPageToken").asText(null);
+            if (rawScannedCount >= maxScan && nextPageToken != null && !nextPageToken.isBlank()) {
+                truncated = true;
+                break;
+            }
+        } while (nextPageToken != null && !nextPageToken.isBlank());
+
+        if (totalReportedItems > rawScannedCount && rawScannedCount >= maxScan) {
+            truncated = true;
+        }
+
+        // 3. Risoluzione metadati e stato reale via videos.list a blocchi da 50 (1 unità per 50 video)
+        List<String> uniqueScannedList = new ArrayList<>(scannedVideoIds);
+        Map<String, PlaylistVideoInfo> resolvedByVideoId = new HashMap<>();
+
+        for (int start = 0; start < uniqueScannedList.size(); start += 50) {
+            List<String> batch = uniqueScannedList.subList(start, Math.min(start + 50, uniqueScannedList.size()));
+            UriComponentsBuilder vidBuilder = UriComponentsBuilder.fromUriString(base + "/videos")
+                    .queryParam("part", "snippet,contentDetails,status")
+                    .queryParam("id", String.join(",", batch));
+            if (useApiKey) {
+                vidBuilder.queryParam("key", mediaProperties.youtubeApiKey());
+            }
+
+            JsonNode vidRoot = readYouTubeJson(vidBuilder.build().encode().toUri(), bearer, deadline);
+            JsonNode vidItems = vidRoot.path("items");
+            if (!vidItems.isArray()) {
+                continue;
+            }
+            for (JsonNode v : vidItems) {
+                String vid = v.path("id").asText("").trim();
+                if (!TranscriptParser.isValidYouTubeVideoId(vid)) {
+                    continue;
+                }
+                String vPrivacy = v.path("status").path("privacyStatus").asText("").trim().toLowerCase(Locale.ROOT);
+                if ("private".equals(vPrivacy)) {
+                    continue;
+                }
+                JsonNode snippet = v.path("snippet");
+                String vTitle = snippet.path("title").asText("").trim();
+                if (vTitle.isEmpty()) {
+                    vTitle = "Video YouTube (" + vid + ")";
+                }
+                String vChannelId = snippet.path("channelId").asText(null);
+                String vChannelTitle = snippet.path("channelTitle").asText("YouTube").trim();
+                if (vChannelTitle.isEmpty()) {
+                    vChannelTitle = "YouTube";
+                }
+                String vDescription = snippet.path("description").asText(null);
+                Long vDurationMs = TranscriptParser.parseIso8601DurationMs(
+                        v.path("contentDetails").path("duration").asText(null)
+                );
+                resolvedByVideoId.put(
+                        vid,
+                        new PlaylistVideoInfo(vid, vTitle, vChannelId, vChannelTitle, vDescription, vDurationMs)
+                );
+            }
+        }
+
+        List<PlaylistVideoInfo> orderedAvailable = new ArrayList<>();
+        int skippedUnavailable = 0;
+        for (String vid : uniqueScannedList) {
+            PlaylistVideoInfo resolved = resolvedByVideoId.get(vid);
+            if (resolved == null) {
+                skippedUnavailable++;
+            } else {
+                orderedAvailable.add(resolved);
+            }
+        }
+
+        PlaylistSnapshot snapshot = new PlaylistSnapshot(
+                playlistId,
+                playlistTitle,
+                playlistDescription,
+                playlistChannelTitle,
+                privacyStatus,
+                Math.max(totalReportedItems, uniqueScannedList.size()),
+                truncated,
+                skippedUnavailable,
+                Collections.unmodifiableSet(scannedVideoIds),
+                Collections.unmodifiableList(orderedAvailable)
+        );
+
+        if (useApiKey) {
+            putPlaylistCacheEntry(cacheKey, snapshot, now);
+        }
+        return snapshot;
+    }
+
+    private void putPlaylistCacheEntry(String cacheKey, PlaylistSnapshot snapshot, Instant now) {
+        playlistCache.entrySet().removeIf(e -> !e.getValue().expiresAt().isAfter(now));
+        if (playlistCache.size() >= PLAYLIST_CACHE_MAX_ENTRIES) {
+            String oldestKey = null;
+            Instant oldestExpiry = null;
+            for (Map.Entry<String, CachedPlaylistSnapshot> entry : playlistCache.entrySet()) {
+                if (oldestExpiry == null || entry.getValue().expiresAt().isBefore(oldestExpiry)) {
+                    oldestExpiry = entry.getValue().expiresAt();
+                    oldestKey = entry.getKey();
+                }
+            }
+            if (oldestKey != null) {
+                playlistCache.remove(oldestKey);
+            }
+        }
+        playlistCache.put(cacheKey, new CachedPlaylistSnapshot(snapshot, now.plus(PLAYLIST_CACHE_TTL)));
+    }
+
+    private JsonNode readYouTubeJson(URI uri, String bearerToken, Instant deadline) {
+        if (Instant.now(clock).isAfter(deadline)) {
+            throw youtubeUpstreamTimeout();
+        }
+        try {
+            RestClient.RequestHeadersSpec<?> spec = restClient.get().uri(uri);
+            if (bearerToken != null && !bearerToken.isBlank()) {
+                spec = spec.headers(h -> h.setBearerAuth(bearerToken));
+            }
+            String body = spec.retrieve().body(String.class);
+            return objectMapper.readTree(body != null && !body.isBlank() ? body : "{}");
+        } catch (RestClientResponseException ex) {
+            int code = ex.getStatusCode().value();
+            String respBody = ex.getResponseBodyAsString();
+            if (code == 403 && respBody != null
+                    && (respBody.contains("quotaExceeded") || respBody.contains("dailyLimitExceeded"))) {
+                log.warn("YouTube Data API daily quota exceeded");
+                throw new ApiProblemException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "youtube-quota-exceeded",
+                        "Quota YouTube momentaneamente esaurita",
+                        "La quota giornaliera di YouTube Data API è stata raggiunta. Riprova più tardi."
+                );
+            }
+            if (code == 404) {
+                return objectMapper.createObjectNode();
+            }
+            if ((code == 401 || code == 403) && bearerToken != null && !bearerToken.isBlank() && hasYouTubeApiKey()) {
+                // Fallback automatico da OAuth scaduto/ristretto a YOUTUBE_API_KEY su playlist pubbliche/unlisted
+                URI withKey = UriComponentsBuilder.fromUri(uri)
+                        .replaceQueryParam("key", mediaProperties.youtubeApiKey())
+                        .build(true)
+                        .toUri();
+                return readYouTubeJson(withKey, null, deadline);
+            }
+            log.warn("YouTube Data API error status={} type={}",
+                    code, LogSanitizer.sanitizeText(ex.getClass().getSimpleName()));
+            throw new ApiProblemException(
+                    HttpStatus.BAD_GATEWAY,
+                    "youtube-upstream-error",
+                    "Errore comunicazione con YouTube",
+                    "YouTube ha risposto con un errore temporaneo (HTTP " + code + "). Riprova tra poco."
+            );
+        } catch (ResourceAccessException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+                throw youtubeUpstreamTimeout();
+            }
+            log.warn("YouTube Data API unreachable reason={}",
+                    LogSanitizer.sanitizeText(ex.getClass().getSimpleName()));
+            throw new ApiProblemException(
+                    HttpStatus.BAD_GATEWAY,
+                    "youtube-upstream-unreachable",
+                    "YouTube non raggiungibile",
+                    "Impossibile contattare YouTube Data API in questo momento. Riprova."
+            );
+        } catch (ApiProblemException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("Unexpected YouTube Data API parsing error reason={}",
+                    LogSanitizer.sanitizeText(ex.getClass().getSimpleName()));
+            throw new ApiProblemException(
+                    HttpStatus.BAD_GATEWAY,
+                    "youtube-upstream-error",
+                    "Risposta YouTube non valida",
+                    "Impossibile leggere i dati della playlist da YouTube."
+            );
+        }
+    }
+
+    private ExistingVideoLookup loadExistingUserYouTubeVideos(UUID userId, List<String> videoIds) {
+        if (videoIds == null || videoIds.isEmpty()) {
+            return new ExistingVideoLookup(Map.of(), Set.of());
+        }
+        String placeholders = String.join(",", Collections.nCopies(videoIds.size(), "?"));
+        List<Object> args = new ArrayList<>(videoIds.size() + 1);
+        args.add(userId);
+        args.addAll(videoIds);
+
+        Map<String, UUID> activeByVid = new LinkedHashMap<>();
+        Set<String> hiddenVids = new HashSet<>();
+        jdbcTemplate.query(
+                """
+                SELECT id, youtube_video_id, hidden_at
+                FROM documents
+                WHERE user_id = ? AND youtube_video_id IN (%s)
+                ORDER BY created_at ASC, id ASC
+                """.formatted(placeholders),
+                rs -> {
+                    String vid = rs.getString("youtube_video_id");
+                    if (vid == null) {
+                        return;
+                    }
+                    if (rs.getTimestamp("hidden_at") != null) {
+                        hiddenVids.add(vid);
+                        activeByVid.remove(vid);
+                    } else if (!hiddenVids.contains(vid)) {
+                        activeByVid.putIfAbsent(vid, rs.getObject("id", UUID.class));
+                    }
+                },
+                args.toArray()
+        );
+        return new ExistingVideoLookup(activeByVid, hiddenVids);
+    }
+
+    private Set<UUID> loadGroupedDocumentIdsForUser(UUID userId, List<UUID> docIds) {
+        if (docIds == null || docIds.isEmpty()) {
+            return Set.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(docIds.size(), "?"));
+        List<Object> args = new ArrayList<>(docIds.size() + 1);
+        args.add(userId);
+        args.addAll(docIds);
+        Set<UUID> grouped = new HashSet<>();
+        jdbcTemplate.query(
+                """
+                SELECT DISTINCT sps.document_id
+                FROM study_project_sources sps
+                JOIN study_projects sp ON sp.id = sps.project_id AND sp.user_id = ?
+                WHERE sps.grouped_in_project = TRUE AND sps.document_id IN (%s)
+                """.formatted(placeholders),
+                rs -> {
+                    grouped.add(rs.getObject("document_id", UUID.class));
+                },
+                args.toArray()
+        );
+        return grouped;
+    }
+
+    private LibraryDtos.TagSummary findOrCreatePlaylistTagAndAttach(
+            UUID userId,
+            String rawTagName,
+            List<UUID> documentIds,
+            Timestamp nowTs
+    ) {
+        String cleanName = normalizePlaylistTagName(rawTagName);
+        List<LibraryDtos.TagSummary> found = jdbcTemplate.query(
+                "SELECT id, name FROM tags WHERE user_id = ? AND LOWER(name) = LOWER(?) LIMIT 1",
+                (rs, rowNum) -> new LibraryDtos.TagSummary(rs.getObject("id", UUID.class), rs.getString("name")),
+                userId,
+                cleanName
+        );
+        LibraryDtos.TagSummary tag;
+        if (!found.isEmpty()) {
+            tag = found.getFirst();
+        } else {
+            UUID tagId = UUID.randomUUID();
+            jdbcTemplate.update(
+                    "INSERT INTO tags (id, user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    tagId,
+                    userId,
+                    cleanName,
+                    nowTs,
+                    nowTs
+            );
+            tag = new LibraryDtos.TagSummary(tagId, cleanName);
+        }
+
+        for (UUID docId : documentIds) {
+            jdbcTemplate.update(
+                    "INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    docId,
+                    tag.id()
+            );
+        }
+        return tag;
+    }
+
+    private void deleteCoverKeysBestEffort(Set<String> keys) {
+        if (keys == null || keys.isEmpty()) {
+            return;
+        }
+        List<String> list = new ArrayList<>(keys);
+        for (int start = 0; start < list.size(); start += 1000) {
+            List<ObjectIdentifier> batch = list.subList(start, Math.min(start + 1000, list.size())).stream()
+                    .map(k -> ObjectIdentifier.builder().key(k).build())
+                    .toList();
+            try {
+                s3Client.deleteObjects(DeleteObjectsRequest.builder()
+                        .bucket(storageProperties.bucket())
+                        .delete(Delete.builder().objects(batch).quiet(true).build())
+                        .build());
+            } catch (Exception ex) {
+                log.warn("S3 playlist cover cleanup warning count={} reason={}",
+                        batch.size(), ex.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private static String normalizePlaylistTagName(String raw) {
+        if (raw == null) {
+            return "Playlist YouTube";
+        }
+        String cleaned = raw.trim()
+                .replaceAll("^#+\\s*", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (cleaned.isEmpty()) {
+            return "Playlist YouTube";
+        }
+        return truncate(cleaned, 80);
+    }
+
+    private static String normalizeOptionalText(String raw, int maxLen) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : truncate(trimmed, maxLen);
+    }
+
+    private static String normalizeProjectColor(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "ink";
+        }
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_PROJECT_COLORS.contains(norm)) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-project-color",
+                    "Colore non valido",
+                    "Scegli un colore valido: ink, amber, green, blue oppure pink."
+            );
+        }
+        return norm;
+    }
+
+    private static ApiProblemException playlistPrivateOrNotFound() {
+        return new ApiProblemException(
+                HttpStatus.NOT_FOUND,
+                "playlist-private-or-not-found",
+                "Playlist non trovata o privata",
+                "Playlist non trovata oppure impostata come privata su YouTube. Sono supportate le playlist pubbliche e non in lista."
+        );
+    }
+
+    private static ApiProblemException playlistNoAvailableVideos() {
+        return new ApiProblemException(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "playlist-no-available-videos",
+                "Nessun video disponibile nella playlist",
+                "Questa playlist non contiene video pubblici o non in lista disponibili per l'importazione."
+        );
+    }
+
+    private static ApiProblemException projectSourcesLimitExceeded() {
+        return new ApiProblemException(
+                HttpStatus.BAD_REQUEST,
+                "project-sources-limit-exceeded",
+                "Limite sorgenti progetto superato",
+                "Un progetto può contenere al massimo " + MAX_PROJECT_SOURCES + " sorgenti."
+        );
+    }
+
+    private static ApiProblemException youtubeUpstreamTimeout() {
+        return new ApiProblemException(
+                HttpStatus.GATEWAY_TIMEOUT,
+                "youtube-upstream-timeout",
+                "Timeout comunicazione con YouTube",
+                "YouTube non ha risposto entro il tempo massimo. Riprova tra qualche istante."
+        );
     }
 }

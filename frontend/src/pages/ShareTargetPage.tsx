@@ -6,7 +6,11 @@ import { Button } from '../components/ui/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { ApiError } from '../lib/api';
 import { LIBRARY_QUERY_KEY } from '../lib/libraryApi';
-import { addYouTubeVideoApi, importDirectMediaUrlApi, isYouTubeUrl } from '../lib/mediaApi';
+import {
+  addYouTubeVideoApi,
+  classifyYouTubeUrl,
+  importDirectMediaUrlApi,
+} from '../lib/mediaApi';
 import { uploadFileMultipart } from '../lib/multipartUpload';
 
 interface StoredShareItem {
@@ -118,12 +122,22 @@ export default function ShareTargetPage() {
 
         if (candidateUrl) {
           setSharedFilename(candidateUrl);
-          const doc = isYouTubeUrl(candidateUrl)
-            ? await addYouTubeVideoApi(candidateUrl)
-            : await importDirectMediaUrlApi({
-                url: candidateUrl,
-                title: stored?.title || searchParams.get('title') || undefined,
-              });
+          const ytKind = classifyYouTubeUrl(candidateUrl);
+          if (ytKind.kind === 'playlist_only' || ytKind.kind === 'video_and_playlist') {
+            navigate(`/library?playlistUrl=${encodeURIComponent(candidateUrl)}`, { replace: true });
+            return;
+          }
+          if (ytKind.kind === 'unsupported_special_playlist') {
+            setErrorMessage(t('playlist.errorSpecialList'));
+            return;
+          }
+          const doc =
+            ytKind.kind === 'single_video'
+              ? await addYouTubeVideoApi(candidateUrl)
+              : await importDirectMediaUrlApi({
+                  url: candidateUrl,
+                  title: stored?.title || searchParams.get('title') || undefined,
+                });
           await queryClient.invalidateQueries({ queryKey: [LIBRARY_QUERY_KEY] });
           setCompletedDocId(doc.id);
           navigate(`/documents/${encodeURIComponent(doc.id)}`, { replace: true });

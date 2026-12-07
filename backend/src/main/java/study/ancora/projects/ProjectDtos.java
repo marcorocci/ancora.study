@@ -32,8 +32,51 @@ public final class ProjectDtos {
             int position,
             boolean aiEnabled,
             Double readingProgress,
-            Instant addedAt
+            Instant addedAt,
+            String mediaSource,
+            String youtubeVideoId,
+            String transcriptStatus,
+            String transcriptSource,
+            boolean groupedInProject
     ) {
+        public ProjectSourceDto(
+                UUID documentId,
+                String title,
+                String author,
+                String language,
+                String originalFormat,
+                String renderKind,
+                String status,
+                Integer pageCount,
+                Long durationMs,
+                boolean hasCover,
+                int position,
+                boolean aiEnabled,
+                Double readingProgress,
+                Instant addedAt
+        ) {
+            this(
+                    documentId,
+                    title,
+                    author,
+                    language,
+                    originalFormat,
+                    renderKind,
+                    status,
+                    pageCount,
+                    durationMs,
+                    hasCover,
+                    position,
+                    aiEnabled,
+                    readingProgress,
+                    addedAt,
+                    null,
+                    null,
+                    null,
+                    null,
+                    false
+            );
+        }
     }
 
     public record ProjectResponse(
@@ -46,15 +89,44 @@ public final class ProjectDtos {
             int aiEnabledCount,
             List<ProjectSourceDto> sources,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String youtubePlaylistId,
+            int groupedSourceCount
     ) {
+        public ProjectResponse(
+                UUID id,
+                String title,
+                String description,
+                String color,
+                UUID lastActiveDocumentId,
+                int sourceCount,
+                int aiEnabledCount,
+                List<ProjectSourceDto> sources,
+                Instant createdAt,
+                Instant updatedAt
+        ) {
+            this(
+                    id,
+                    title,
+                    description,
+                    color,
+                    lastActiveDocumentId,
+                    sourceCount,
+                    aiEnabledCount,
+                    sources,
+                    createdAt,
+                    updatedAt,
+                    null,
+                    0
+            );
+        }
     }
 
     public record CreateProjectRequest(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 600) String description,
             @Size(max = 16) String color,
-            @Size(max = 100) List<UUID> documentIds
+            @Size(max = 200) List<UUID> documentIds
     ) {
         @Override
         public String toString() {
@@ -78,7 +150,7 @@ public final class ProjectDtos {
     }
 
     public record UpdateProjectSourcesRequest(
-            @NotNull @Size(max = 100) List<UUID> documentIds
+            @NotNull @Size(max = 200) List<UUID> documentIds
     ) {
     }
 
@@ -142,7 +214,32 @@ public final class ProjectDtos {
             List<UUID> sourceDocumentIds,
             List<ProjectNoteDto> projectNotes,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String youtubePlaylistId,
+            List<UUID> groupedDocumentIds
     ) {
+        public ProjectExportDto(
+                UUID id,
+                String title,
+                String description,
+                String color,
+                List<UUID> sourceDocumentIds,
+                List<ProjectNoteDto> projectNotes,
+                Instant createdAt,
+                Instant updatedAt
+        ) {
+            this(
+                    id,
+                    title,
+                    description,
+                    color,
+                    sourceDocumentIds,
+                    projectNotes,
+                    createdAt,
+                    updatedAt,
+                    null,
+                    List.of()
+            );
+        }
     }
 }

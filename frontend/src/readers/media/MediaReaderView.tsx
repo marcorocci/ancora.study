@@ -49,6 +49,7 @@ import {
   type TranscribeEstimateOrStartDto,
   type TranscriptSegmentDto,
 } from '../../lib/mediaApi';
+import type { SelectionAnchorRect } from '../SelectionToolbar';
 import { type MediaPlaybackHandle, YouTubeEmbeddedPlayer } from './YouTubeEmbeddedPlayer';
 
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
@@ -72,6 +73,7 @@ export interface LocalOfflineTranscriptData {
 export interface MediaReaderViewProps {
   doc: DocumentItem;
   initialTimeMs: number;
+  embedded?: boolean;
   hasOpenAiKey: boolean;
   hasAnyAiKey: boolean;
   aiKeysLoaded?: boolean;
@@ -87,12 +89,18 @@ export interface MediaReaderViewProps {
   onOpenAnnotations: () => void;
   onOpenStudio?: () => void;
   onContentReady?: () => void;
+  onChaptersReady?: (chapters: MediaChapterDto[]) => void;
+  onDurationChange?: (durationMs: number) => void;
   onPositionChange: (locator: MediaHighlightLocator, progress: number) => void;
   onSelectPassage: (selection: {
     quote: string;
     locator: MediaHighlightLocator;
+    anchorRect?: SelectionAnchorRect;
   }) => void;
-  onSelectExistingHighlight: (highlight: HighlightItem) => void;
+  onSelectExistingHighlight: (
+    highlight: HighlightItem,
+    anchorRect?: SelectionAnchorRect
+  ) => void;
   onSummarizeChapter: (chapterTitle: string, chapterTranscript: string) => void;
   onDocumentTranscriptReady?: () => void;
 }
@@ -106,6 +114,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   {
     doc,
     initialTimeMs,
+    embedded = false,
     hasOpenAiKey,
     hasAnyAiKey,
     aiKeysLoaded = true,
@@ -121,6 +130,8 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     onOpenAnnotations,
     onOpenStudio,
     onContentReady,
+    onChaptersReady,
+    onDurationChange,
     onPositionChange,
     onSelectPassage,
     onSelectExistingHighlight,
@@ -134,7 +145,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaElRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const ytRef = useRef<MediaPlaybackHandle | null>(null);
-  const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
+  const transcriptContainerRef = useRef<HTMLElement | null>(null);
   const initialSeekAppliedRef = useRef(false);
   const lastSavedSecRef = useRef(-1);
 
@@ -325,10 +336,12 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       setTranscriptSource(localTranscript.transcriptSource);
       if (localTranscript.durationMs && localTranscript.durationMs > 0) {
         setDurationMs(localTranscript.durationMs);
+        onDurationChange?.(localTranscript.durationMs);
       }
       setSegments(localTranscript.segments);
       setNextFromMs(null);
       setChapters(localTranscript.chapters);
+      onChaptersReady?.(localTranscript.chapters);
       if (localTranscript.segments.length > 0) {
         onContentReady?.();
       }
@@ -348,17 +361,19 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       setTranscriptSource(win.transcriptSource);
       if (win.durationMs && win.durationMs > 0) {
         setDurationMs(win.durationMs);
+        onDurationChange?.(win.durationMs);
       }
       setSegments(win.segments);
       setNextFromMs(win.nextFromMs);
       setChapters(chList);
+      onChaptersReady?.(chList);
       if (win.segments.length > 0) {
         onContentReady?.();
       }
     } catch {
       // Mantiene stato locale/documento iniziale
     }
-  }, [doc.id, isOffline, localTranscript, onContentReady]);
+  }, [doc.id, isOffline, localTranscript, onChaptersReady, onContentReady, onDurationChange]);
 
   useEffect(() => {
     void loadInitialTranscriptAndChapters();
@@ -562,6 +577,19 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     const startMs = Math.max(0, Math.min(s1, s2));
     const endMs = Math.max(startMs + 500, Math.max(e1, e2));
 
+    const rawRect = sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
+    const anchorRect: SelectionAnchorRect | undefined =
+      rawRect && (rawRect.width > 0 || rawRect.height > 0)
+        ? {
+            top: rawRect.top,
+            bottom: rawRect.bottom,
+            left: rawRect.left,
+            right: rawRect.right,
+            width: rawRect.width,
+            height: rawRect.height,
+          }
+        : undefined;
+
     onSelectPassage({
       quote: text,
       locator: {
@@ -570,6 +598,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
         end_ms: endMs,
         quote: text,
       },
+      anchorRect,
     });
   };
 
@@ -589,6 +618,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       setTranscriptSource(win.transcriptSource);
       setSegments(win.segments);
       setNextFromMs(win.nextFromMs);
+      onDocumentTranscriptReady?.();
     } catch (err) {
       setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
     } finally {
@@ -610,6 +640,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       setNextFromMs(win.nextFromMs);
       setPastedText('');
       setPasteSheetOpen(false);
+      onDocumentTranscriptReady?.();
     } catch (err) {
       setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
     } finally {
@@ -657,6 +688,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     try {
       const generated = await suggestMediaChaptersApi(doc.id);
       setChapters(generated);
+      onChaptersReady?.(generated);
     } catch {
       // Mantiene capitoli attuali
     } finally {
@@ -707,103 +739,309 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       ? Math.min(100, Math.round((currentTimeMs / effectiveDurationMs) * 100))
       : 0;
 
+  const transcriptContent = (
+    <>
+      {transcriptError && (
+        <div
+          role="alert"
+          className="m-2 p-3 rounded-lg bg-danger/10 border border-danger text-danger text-sm"
+        >
+          {transcriptError}
+        </div>
+      )}
+
+      {transcriptStatus === 'pending' ? (
+        <div
+          data-testid="media-transcribing-state"
+          className="m-3 p-5 rounded-xl bg-surface border border-border flex flex-col items-center text-center gap-2.5"
+        >
+          <Loader2 size={24} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
+          <strong className="text-base font-semibold text-text">
+            {t('media.transcribingTitle')}
+          </strong>
+          <p className="m-0 text-sm text-text-muted leading-relaxed">
+            {t('media.transcribingDescription')}
+          </p>
+        </div>
+      ) : segments.length === 0 ? (
+        <section
+          data-testid="media-empty-transcript"
+          className="m-3 p-5 rounded-xl bg-surface border border-border flex flex-col gap-3.5"
+        >
+          <div className="flex flex-col gap-1">
+            <h2 className="m-0 text-lg font-semibold text-text">
+              {t('media.emptyTranscriptTitle')}
+            </h2>
+            <p className="m-0 text-sm text-text-muted leading-relaxed">
+              {isYouTube
+                ? t('media.emptyTranscriptYoutubeHint')
+                : t('media.emptyTranscriptUploadHint')}
+            </p>
+          </div>
+
+          <input
+            ref={subtitleFileInputRef}
+            type="file"
+            accept=".srt,.vtt,text/vtt,application/x-subrip"
+            aria-label={t('media.uploadSubtitleFile')}
+            onChange={(e) => void handleSubtitleFileUpload(e)}
+            className="sr-only"
+            tabIndex={-1}
+          />
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="media-upload-subtitles-btn"
+              disabled={savingTranscript}
+              onClick={() => subtitleFileInputRef.current?.click()}
+            >
+              <FileUp size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('media.uploadSubtitleFile')}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="media-paste-transcript-btn"
+              onClick={() => setPasteSheetOpen(true)}
+            >
+              <span>{t('media.pasteTranscriptButton')}</span>
+            </Button>
+
+            {!isYouTube && (
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="media-auto-transcribe-btn"
+                disabled={!hasOpenAiKey}
+                onClick={() => void openTranscribeEstimateSheet()}
+              >
+                <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+                <span>{t('media.transcribeWithAiButton')}</span>
+              </Button>
+            )}
+          </div>
+
+          {!isYouTube && aiKeysLoaded && !hasOpenAiKey && (
+            <p
+              data-testid="media-missing-openai-hint"
+              className="m-0 p-3 rounded-lg bg-surface-muted text-xs text-text leading-relaxed"
+            >
+              {t('media.missingOpenAiKeyHint')}{' '}
+              <Link to="/profile" className="text-ink font-semibold underline">
+                {t('ai.noKeyAction')}
+              </Link>
+            </p>
+          )}
+        </section>
+      ) : (
+        <>
+          {segments.map((seg) => {
+            const isActive = seg.id === activeSegmentId;
+            const matchedHighlight = highlightsBySegmentId.get(seg.id);
+            const hlBg = matchedHighlight
+              ? HIGHLIGHT_SWATCHES[matchedHighlight.color]?.lightBg ??
+                HIGHLIGHT_SWATCHES.yellow.lightBg
+              : undefined;
+
+            return (
+              <div
+                key={seg.id}
+                data-testid={`transcript-segment-${seg.idx}`}
+                data-segment-start-ms={seg.startMs}
+                data-segment-end-ms={seg.endMs}
+                aria-current={isActive ? 'true' : undefined}
+                className={`flex items-start gap-2.5 px-2.5 py-2 rounded-md transition-colors ${
+                  isActive ? 'bg-ink-tint text-text' : 'text-text hover:bg-surface-muted/60'
+                }`}
+              >
+                <button
+                  type="button"
+                  data-testid={`transcript-jump-${seg.idx}`}
+                  onClick={() => seekToMs(seg.startMs)}
+                  aria-label={t('media.jumpToTimestampAria', {
+                    time: formatTimestampMs(seg.startMs),
+                  })}
+                  className={`min-h-touch min-w-[52px] px-1.5 rounded-md bg-transparent border-0 text-left text-xs tabular-nums cursor-pointer shrink-0 flex items-center ${
+                    isActive ? 'font-bold text-ink' : 'font-medium text-text-muted'
+                  }`}
+                >
+                  {formatTimestampMs(seg.startMs)}
+                </button>
+
+                <p
+                  onClick={(e) => {
+                    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+                    if (sel && !sel.isCollapsed) {
+                      return;
+                    }
+                    if (matchedHighlight) {
+                      const rawRect = e.currentTarget.getBoundingClientRect();
+                      const anchorRect: SelectionAnchorRect | undefined =
+                        rawRect.width > 0 || rawRect.height > 0
+                          ? {
+                              top: rawRect.top,
+                              bottom: rawRect.bottom,
+                              left: rawRect.left,
+                              right: rawRect.right,
+                              width: rawRect.width,
+                              height: rawRect.height,
+                            }
+                          : undefined;
+                      onSelectExistingHighlight(matchedHighlight, anchorRect);
+                    } else {
+                      seekToMs(seg.startMs);
+                    }
+                  }}
+                  className="m-0 py-2 font-reading text-lg leading-relaxed flex-grow cursor-pointer"
+                >
+                  {matchedHighlight ? (
+                    <span className="rounded-xs px-0.5" style={{ backgroundColor: hlBg }}>
+                      {seg.text}
+                    </span>
+                  ) : (
+                    seg.text
+                  )}
+                </p>
+              </div>
+            );
+          })}
+
+          {nextFromMs !== null && (
+            <div className="p-3 flex justify-center">
+              <Button
+                type="button"
+                variant="secondary"
+                data-testid="media-load-more-transcript"
+                disabled={loadingMoreTranscript}
+                onClick={() => void loadNextTranscriptBlock(nextFromMs)}
+              >
+                {loadingMoreTranscript ? t('states.loading') : t('media.loadMoreTranscript')}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+
   return (
     <div
       data-testid="media-reader-root"
-      className="min-h-screen flex flex-col bg-paper text-text"
+      className={
+        embedded
+          ? 'h-full flex-1 min-h-0 overflow-hidden flex flex-col bg-paper text-text'
+          : 'min-h-screen flex flex-col bg-paper text-text'
+      }
     >
-      {/* Intestazione superiore 56px (Video.dc.html righe 21-32) */}
-      <header className="h-[56px] shrink-0 flex items-center gap-1 px-2 bg-surface-muted border-b border-border">
-        <Link
-          to={`/documents/${encodeURIComponent(doc.id)}`}
-          aria-label={t('reader.backToLibrary')}
-          className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text hover:bg-surface no-underline shrink-0"
-        >
-          <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
-        </Link>
+      {/* Intestazione superiore 56px solo in modalità standalone /read/:id (nel Progetto usa l'header unificato) */}
+      {!embedded && (
+        <header className="h-[56px] shrink-0 flex items-center gap-1 px-2 bg-surface-muted border-b border-border">
+          <Link
+            to={`/documents/${encodeURIComponent(doc.id)}`}
+            aria-label={t('reader.backToLibrary')}
+            className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text hover:bg-surface no-underline shrink-0"
+          >
+            <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
+          </Link>
 
-        <div className="flex-grow min-w-0 flex flex-col">
-          <span className="text-base-sm font-semibold truncate">{doc.title}</span>
-          <span className="text-xs text-text-muted truncate">{sourceSubtitle}</span>
-        </div>
+          <div className="flex-grow min-w-0 flex flex-col">
+            <span className="text-base-sm font-semibold truncate">{doc.title}</span>
+            <span className="text-xs text-text-muted truncate">{sourceSubtitle}</span>
+          </div>
 
-        {offlineStatus && onOfflineAction && (
-          offlineStatus === 'ready' ? (
-            <span
-              data-testid="reader-offline-btn"
-              title={t('offline.readerReadyAria', { size: offlineSizeLabel })}
-              className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-success shrink-0"
-            >
-              <CheckCircle2 size={20} strokeWidth={2} aria-hidden="true" />
-              <span className="sr-only">
-                {t('offline.readerReadyAria', { size: offlineSizeLabel })}
+          {offlineStatus && onOfflineAction && (
+            offlineStatus === 'ready' ? (
+              <span
+                data-testid="reader-offline-btn"
+                title={t('offline.readerReadyAria', { size: offlineSizeLabel })}
+                className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-success shrink-0"
+              >
+                <CheckCircle2 size={20} strokeWidth={2} aria-hidden="true" />
+                <span className="sr-only">
+                  {t('offline.readerReadyAria', { size: offlineSizeLabel })}
+                </span>
               </span>
-            </span>
-          ) : (
-            <button
-              type="button"
-              data-testid="reader-offline-btn"
-              onClick={onOfflineAction}
-              aria-label={
-                offlineStatus === 'downloading'
-                  ? t('offline.quickCancelAria', {
-                      title: doc.title,
-                      percent: String(offlinePercent ?? 0),
-                    })
-                  : t('offline.quickDownloadAria', { title: doc.title })
-              }
-              title={
-                offlineStatus === 'downloading'
-                  ? t('offline.quickCancelAria', {
-                      title: doc.title,
-                      percent: String(offlinePercent ?? 0),
-                    })
-                  : t('offline.quickDownloadAria', { title: doc.title })
-              }
-              className="w-touch h-touch inline-flex items-center justify-center rounded-lg bg-transparent border-0 text-text hover:bg-surface cursor-pointer shrink-0"
-            >
-              {offlineStatus === 'downloading' ? (
-                <Loader2 size={20} strokeWidth={2} className="animate-spin text-ink" aria-hidden="true" />
-              ) : (
-                <Download size={20} strokeWidth={2} aria-hidden="true" />
-              )}
-            </button>
-          )
-        )}
+            ) : (
+              <button
+                type="button"
+                data-testid="reader-offline-btn"
+                onClick={onOfflineAction}
+                aria-label={
+                  offlineStatus === 'downloading'
+                    ? t('offline.quickCancelAria', {
+                        title: doc.title,
+                        percent: String(offlinePercent ?? 0),
+                      })
+                    : t('offline.quickDownloadAria', { title: doc.title })
+                }
+                title={
+                  offlineStatus === 'downloading'
+                    ? t('offline.quickCancelAria', {
+                        title: doc.title,
+                        percent: String(offlinePercent ?? 0),
+                      })
+                    : t('offline.quickDownloadAria', { title: doc.title })
+                }
+                className="w-touch h-touch inline-flex items-center justify-center rounded-lg bg-transparent border-0 text-text hover:bg-surface cursor-pointer shrink-0"
+              >
+                {offlineStatus === 'downloading' ? (
+                  <Loader2 size={20} strokeWidth={2} className="animate-spin text-ink" aria-hidden="true" />
+                ) : (
+                  <Download size={20} strokeWidth={2} aria-hidden="true" />
+                )}
+              </button>
+            )
+          )}
 
-        <button
-          type="button"
-          onClick={onOpenAnnotations}
-          aria-label={t('reader.annotationsAria')}
-          className="w-touch h-touch inline-flex items-center justify-center rounded-lg bg-transparent border-0 text-text hover:bg-surface cursor-pointer shrink-0"
-        >
-          <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
-        </button>
-
-        {onOpenStudio && (
           <button
             type="button"
-            data-testid="reader-ai-button"
-            onClick={onOpenStudio}
-            className="min-h-touch px-3 inline-flex items-center justify-center gap-1.5 rounded-md border-0 text-sm font-medium cursor-pointer shrink-0"
-            style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
+            onClick={onOpenAnnotations}
+            aria-label={t('reader.annotationsAria')}
+            className="w-touch h-touch inline-flex items-center justify-center rounded-lg bg-transparent border-0 text-text hover:bg-surface cursor-pointer shrink-0"
           >
-            <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
-            <span>{t('ai.headerButton')}</span>
+            <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
           </button>
-        )}
-      </header>
 
-      {/* Corpo principale: colonna singola su telefono, player a sinistra + trascrizione a destra su desktop (SPEC riga 267) */}
-      <div className="flex-grow min-h-0 flex flex-col sidebar:grid sidebar:grid-cols-[minmax(340px,460px)_1fr]">
+          {onOpenStudio && (
+            <button
+              type="button"
+              data-testid="reader-ai-button"
+              onClick={onOpenStudio}
+              className="min-h-touch px-3 inline-flex items-center justify-center gap-1.5 rounded-md border-0 text-sm font-medium cursor-pointer shrink-0"
+              style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
+            >
+              <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+              <span>{t('ai.headerButton')}</span>
+            </button>
+          )}
+        </header>
+      )}
+
+      {/* Corpo principale: nel Progetto stack verticale compatto; in standalone affiancato su desktop */}
+      <div
+        className={
+          embedded
+            ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
+            : 'flex-grow min-h-0 flex flex-col sidebar:grid sidebar:grid-cols-[minmax(340px,460px)_1fr]'
+        }
+      >
         {/* Colonna Player + Barra controlli */}
-        <div className="shrink-0 flex flex-col sidebar:border-r sidebar:border-border bg-paper">
+        <div
+          className={
+            embedded
+              ? 'shrink-0 flex flex-col bg-paper'
+              : 'shrink-0 flex flex-col sidebar:border-r sidebar:border-border bg-paper'
+          }
+        >
           <section aria-label={t('media.playerRegionAria')} className="bg-[#121417]">
             {isYouTube && doc.youtubeVideoId ? (
               isOffline ? (
                 <div
                   data-testid="media-youtube-offline-notice"
-                  className="h-[219px] px-6 flex flex-col items-center justify-center text-center gap-2 bg-[#121417] text-on-ink"
+                  className={`${embedded ? 'h-[184px]' : 'h-[219px]'} px-6 flex flex-col items-center justify-center text-center gap-2 bg-[#121417] text-on-ink`}
                 >
                   <p className="m-0 text-base font-semibold">{t('offline.youtubeUnavailableTitle')}</p>
                   <p className="m-0 text-sm text-on-ink-muted max-w-[360px]">
@@ -819,6 +1057,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   durationMs={effectiveDurationMs}
                   playbackRate={playbackRate}
                   audioOnly={audioOnly}
+                  embedded={embedded}
                   playAriaLabel={t('media.playAria')}
                   pauseAriaLabel={t('media.pauseAria')}
                   audioOnlyBadgeLabel={t('media.audioOnly')}
@@ -831,13 +1070,18 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                       onPositionChange({ kind: 'media', start_ms: ms }, prog);
                     }
                   }}
-                  onDurationMs={(d) => setDurationMs(d)}
+                  onDurationMs={(d) => {
+                    setDurationMs(d);
+                    if (d > 0) {
+                      onDurationChange?.(d);
+                    }
+                  }}
                 />
               )
             ) : audioOnly || nativeAudioFile ? (
               <div
                 data-testid="media-audio-only-stage"
-                className="relative h-[219px] bg-gradient-to-b from-[#1F3A5F]/45 to-[#121417] flex items-center justify-center p-4"
+                className={`relative ${embedded ? 'h-[184px]' : 'h-[219px]'} bg-gradient-to-b from-[#1F3A5F]/45 to-[#121417] flex items-center justify-center p-4`}
               >
                 <audio
                   ref={(el) => {
@@ -849,7 +1093,9 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   onLoadedMetadata={(e) => {
                     const dur = e.currentTarget.duration;
                     if (Number.isFinite(dur) && dur > 0) {
-                      setDurationMs((prev) => Math.max(prev, Math.round(dur * 1000)));
+                      const durMs = Math.round(dur * 1000);
+                      setDurationMs((prev) => Math.max(prev, durMs));
+                      onDurationChange?.(durMs);
                     }
                     const targetSec = currentTimeMs / 1000;
                     if (
@@ -915,11 +1161,13 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   controls
                   playsInline
                   preload="metadata"
-                  className="w-full max-h-[240px] sidebar:max-h-[340px] bg-[#121417] block"
+                  className={`${embedded ? 'w-full max-w-[560px] mx-auto max-h-[208px] desktop:max-h-[248px]' : 'w-full max-h-[240px] sidebar:max-h-[340px]'} bg-[#121417] block`}
                   onLoadedMetadata={(e) => {
                     const dur = e.currentTarget.duration;
                     if (Number.isFinite(dur) && dur > 0) {
-                      setDurationMs((prev) => Math.max(prev, Math.round(dur * 1000)));
+                      const durMs = Math.round(dur * 1000);
+                      setDurationMs((prev) => Math.max(prev, durMs));
+                      onDurationChange?.(durMs);
                     }
                     const targetSec = currentTimeMs / 1000;
                     if (
@@ -1010,189 +1258,50 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
         </div>
 
         {/* Colonna Trascrizione sincronizzata + Barra inferiore Riassumi */}
-        <div className="flex-grow min-h-0 flex flex-col justify-between">
-          <main
-            ref={transcriptContainerRef}
-            aria-label={t('media.transcriptAria')}
-            onMouseUp={handleTranscriptMouseUp}
-            onTouchEnd={handleTranscriptMouseUp}
-            className="flex-grow overflow-y-auto px-2.5 py-2 pb-20 flex flex-col gap-0.5"
-          >
-            {transcriptError && (
-              <div
-                role="alert"
-                className="m-2 p-3 rounded-lg bg-danger/10 border border-danger text-danger text-sm"
-              >
-                {transcriptError}
+        <div
+          className={
+            embedded
+              ? 'flex-1 min-h-0 flex flex-col justify-between overflow-hidden'
+              : 'flex-grow min-h-0 flex flex-col justify-between'
+          }
+        >
+          {embedded ? (
+            <div
+              ref={(el) => {
+                transcriptContainerRef.current = el;
+              }}
+              role="region"
+              aria-label={t('media.transcriptAria')}
+              onMouseUp={handleTranscriptMouseUp}
+              onTouchEnd={handleTranscriptMouseUp}
+              className="flex-1 min-h-0 overflow-y-auto px-3 desktop:px-5 py-3 flex flex-col gap-0.5"
+            >
+              <div className="w-full max-w-[760px] mx-auto flex flex-col gap-0.5">
+                {transcriptContent}
               </div>
-            )}
-
-            {transcriptStatus === 'pending' ? (
-              <div
-                data-testid="media-transcribing-state"
-                className="m-3 p-5 rounded-xl bg-surface border border-border flex flex-col items-center text-center gap-2.5"
-              >
-                <Loader2 size={24} strokeWidth={2} className="text-ink animate-spin" aria-hidden="true" />
-                <strong className="text-base font-semibold text-text">
-                  {t('media.transcribingTitle')}
-                </strong>
-                <p className="m-0 text-sm text-text-muted leading-relaxed">
-                  {t('media.transcribingDescription')}
-                </p>
-              </div>
-            ) : segments.length === 0 ? (
-              <section
-                data-testid="media-empty-transcript"
-                className="m-3 p-5 rounded-xl bg-surface border border-border flex flex-col gap-3.5"
-              >
-                <div className="flex flex-col gap-1">
-                  <h2 className="m-0 text-lg font-semibold text-text">
-                    {t('media.emptyTranscriptTitle')}
-                  </h2>
-                  <p className="m-0 text-sm text-text-muted leading-relaxed">
-                    {isYouTube
-                      ? t('media.emptyTranscriptYoutubeHint')
-                      : t('media.emptyTranscriptUploadHint')}
-                  </p>
-                </div>
-
-                <input
-                  ref={subtitleFileInputRef}
-                  type="file"
-                  accept=".srt,.vtt,text/vtt,application/x-subrip"
-                  aria-label={t('media.uploadSubtitleFile')}
-                  onChange={(e) => void handleSubtitleFileUpload(e)}
-                  className="sr-only"
-                  tabIndex={-1}
-                />
-
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    data-testid="media-upload-subtitles-btn"
-                    disabled={savingTranscript}
-                    onClick={() => subtitleFileInputRef.current?.click()}
-                  >
-                    <FileUp size={16} strokeWidth={2} aria-hidden="true" />
-                    <span>{t('media.uploadSubtitleFile')}</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    data-testid="media-paste-transcript-btn"
-                    onClick={() => setPasteSheetOpen(true)}
-                  >
-                    <span>{t('media.pasteTranscriptButton')}</span>
-                  </Button>
-
-                  {!isYouTube && (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      data-testid="media-auto-transcribe-btn"
-                      disabled={!hasOpenAiKey}
-                      onClick={() => void openTranscribeEstimateSheet()}
-                    >
-                      <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
-                      <span>{t('media.transcribeWithAiButton')}</span>
-                    </Button>
-                  )}
-                </div>
-
-                {!isYouTube && aiKeysLoaded && !hasOpenAiKey && (
-                  <p
-                    data-testid="media-missing-openai-hint"
-                    className="m-0 p-3 rounded-lg bg-surface-muted text-xs text-text leading-relaxed"
-                  >
-                    {t('media.missingOpenAiKeyHint')}{' '}
-                    <Link to="/profile" className="text-ink font-semibold underline">
-                      {t('ai.noKeyAction')}
-                    </Link>
-                  </p>
-                )}
-              </section>
-            ) : (
-              <>
-                {segments.map((seg) => {
-                  const isActive = seg.id === activeSegmentId;
-                  const matchedHighlight = highlightsBySegmentId.get(seg.id);
-                  const hlBg = matchedHighlight
-                    ? HIGHLIGHT_SWATCHES[matchedHighlight.color]?.lightBg ??
-                      HIGHLIGHT_SWATCHES.yellow.lightBg
-                    : undefined;
-
-                  return (
-                    <div
-                      key={seg.id}
-                      data-testid={`transcript-segment-${seg.idx}`}
-                      data-segment-start-ms={seg.startMs}
-                      data-segment-end-ms={seg.endMs}
-                      aria-current={isActive ? 'true' : undefined}
-                      className={`flex items-start gap-2.5 px-2.5 py-2 rounded-md transition-colors ${
-                        isActive ? 'bg-ink-tint text-text' : 'text-text hover:bg-surface-muted/60'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        data-testid={`transcript-jump-${seg.idx}`}
-                        onClick={() => seekToMs(seg.startMs)}
-                        aria-label={t('media.jumpToTimestampAria', {
-                          time: formatTimestampMs(seg.startMs),
-                        })}
-                        className={`min-h-touch min-w-[52px] px-1.5 rounded-md bg-transparent border-0 text-left text-xs tabular-nums cursor-pointer shrink-0 flex items-center ${
-                          isActive ? 'font-bold text-ink' : 'font-medium text-text-muted'
-                        }`}
-                      >
-                        {formatTimestampMs(seg.startMs)}
-                      </button>
-
-                      <p
-                        onClick={() => {
-                          const sel = typeof window !== 'undefined' ? window.getSelection() : null;
-                          if (sel && !sel.isCollapsed) {
-                            return;
-                          }
-                          if (matchedHighlight) {
-                            onSelectExistingHighlight(matchedHighlight);
-                          } else {
-                            seekToMs(seg.startMs);
-                          }
-                        }}
-                        className="m-0 py-2 font-reading text-lg leading-relaxed flex-grow cursor-pointer"
-                      >
-                        {matchedHighlight ? (
-                          <span className="rounded-xs px-0.5" style={{ backgroundColor: hlBg }}>
-                            {seg.text}
-                          </span>
-                        ) : (
-                          seg.text
-                        )}
-                      </p>
-                    </div>
-                  );
-                })}
-
-                {nextFromMs !== null && (
-                  <div className="p-3 flex justify-center">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      data-testid="media-load-more-transcript"
-                      disabled={loadingMoreTranscript}
-                      onClick={() => void loadNextTranscriptBlock(nextFromMs)}
-                    >
-                      {loadingMoreTranscript ? t('states.loading') : t('media.loadMoreTranscript')}
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </main>
+            </div>
+          ) : (
+            <main
+              ref={(el) => {
+                transcriptContainerRef.current = el;
+              }}
+              aria-label={t('media.transcriptAria')}
+              onMouseUp={handleTranscriptMouseUp}
+              onTouchEnd={handleTranscriptMouseUp}
+              className="flex-grow overflow-y-auto px-2.5 py-2 pb-20 flex flex-col gap-0.5"
+            >
+              {transcriptContent}
+            </main>
+          )}
 
           {/* Barra inferiore: suggerimento selezione + pulsante Riassumi capitolo (Video.dc.html righe 81-85, F-79) */}
-          <footer className="sticky bottom-0 px-4 py-2.5 bg-surface-muted border-t border-border flex items-center gap-3">
+          <footer
+            className={
+              embedded
+                ? 'shrink-0 px-3 desktop:px-4 py-2 bg-surface-muted border-t border-border flex items-center gap-3'
+                : 'sticky bottom-0 px-4 py-2.5 bg-surface-muted border-t border-border flex items-center gap-3'
+            }
+          >
             <span className="flex-grow text-xs text-text-muted leading-snug">
               {t('media.selectionFooterHint')}
             </span>

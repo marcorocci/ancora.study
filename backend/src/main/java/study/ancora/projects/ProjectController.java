@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import study.ancora.ai.StudioDtos;
@@ -77,9 +78,13 @@ public class ProjectController {
 
     @DeleteMapping("/{projectId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Elimina un progetto lasciando intatti libri, sottolineature e carte in Libreria (F-110)")
-    public void deleteProject(@PathVariable UUID projectId) {
-        projectService.deleteProject(CurrentUser.requireUserId(), projectId);
+    @Operation(summary = "Elimina un progetto; opzionalmente rimuove i soli video YouTube raggruppati privi di dati di studio (F-110, F-182)")
+    public void deleteProject(
+            @PathVariable UUID projectId,
+            @RequestParam(name = "deleteGroupedVideosWithoutStudyData", defaultValue = "false")
+            boolean deleteGroupedVideosWithoutStudyData
+    ) {
+        projectService.deleteProject(CurrentUser.requireUserId(), projectId, deleteGroupedVideosWithoutStudyData);
     }
 
     @PutMapping("/{projectId}/sources")

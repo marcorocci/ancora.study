@@ -88,6 +88,12 @@ export function describeAiError(
   if (err.code === 'pro-ai-concurrency-limit') {
     return t('ai.proConcurrencyLimit');
   }
+  if (err.code === 'range-empty') {
+    return t('ai.rangeEmptyProjectHint');
+  }
+  if (err.code === 'project-sources-empty') {
+    return t('ai.projectSourcesEmptyHint');
+  }
   return err.message;
 }
 

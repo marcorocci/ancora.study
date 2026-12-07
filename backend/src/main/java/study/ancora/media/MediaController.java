@@ -50,6 +50,23 @@ public class MediaController {
         return youtubeService.addYouTubeVideo(CurrentUser.requireUserId(), request);
     }
 
+    @PostMapping("/youtube/playlist/preview")
+    @Operation(summary = "Anteprima senza scritture di una playlist YouTube pubblica o non in lista (F-180, F-184)")
+    public MediaDtos.YouTubePlaylistPreviewResponse previewYouTubePlaylist(
+            @Valid @RequestBody MediaDtos.PreviewYouTubePlaylistRequest request
+    ) {
+        return youtubeService.previewYouTubePlaylist(CurrentUser.requireUserId(), request);
+    }
+
+    @PostMapping("/youtube/playlist/import")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Importa selettivamente fino a 100 video da una playlist YouTube in un Progetto o in Libreria (F-181, F-182, F-184)")
+    public MediaDtos.YouTubePlaylistImportResponse importYouTubePlaylist(
+            @Valid @RequestBody MediaDtos.ImportYouTubePlaylistRequest request
+    ) {
+        return youtubeService.importYouTubePlaylist(CurrentUser.requireUserId(), request);
+    }
+
     @PostMapping("/url")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Importa un file video o audio da link diretto verificando i limiti (F-72)")
