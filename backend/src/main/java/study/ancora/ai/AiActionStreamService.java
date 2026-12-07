@@ -65,6 +65,16 @@ public class AiActionStreamService {
                 String scopeMode,
                 String query
         );
+
+        default ProjectTutorContext resolveProjectTutorContext(
+                UUID userId,
+                UUID projectId,
+                String scopeMode,
+                String query,
+                boolean allowEmptyForImageSnip
+        ) {
+            return resolveProjectTutorContext(userId, projectId, scopeMode, query);
+        }
     }
 
     private final AiKeyAndUsageService keyService;
@@ -160,26 +170,6 @@ public class AiActionStreamService {
             );
         }
 
-        ProjectTutorContext projCtx = null;
-        if (projectMultiSource) {
-            ProjectTutorContextProvider provider = projectTutorProvider.orElseThrow(() ->
-                    new ApiProblemException(
-                            HttpStatus.BAD_REQUEST,
-                            "project-ai-unavailable",
-                            "Contesto progetto non disponibile",
-                            "Il servizio multi-sorgente non è disponibile."
-                    ));
-            projCtx = provider.resolveProjectTutorContext(
-                    userId,
-                    request.projectId(),
-                    request.projectScopeMode(),
-                    request.question()
-            );
-        }
-
-        UserEntity user = userRepository.findById(userId).orElseThrow();
-        UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
-
         String normalizedImageDataUrl = normalizeImageDataUrl(request.imageDataUrl());
         boolean hasImageSnip = normalizedImageDataUrl != null;
 
@@ -204,6 +194,27 @@ public class AiActionStreamService {
                     "Inserisci la domanda da porre sul passaggio o sul ritaglio."
             );
         }
+
+        ProjectTutorContext projCtx = null;
+        if (projectMultiSource) {
+            ProjectTutorContextProvider provider = projectTutorProvider.orElseThrow(() ->
+                    new ApiProblemException(
+                            HttpStatus.BAD_REQUEST,
+                            "project-ai-unavailable",
+                            "Contesto progetto non disponibile",
+                            "Il servizio multi-sorgente non è disponibile."
+                    ));
+            projCtx = provider.resolveProjectTutorContext(
+                    userId,
+                    request.projectId(),
+                    request.projectScopeMode(),
+                    request.question(),
+                    hasImageSnip
+            );
+        }
+
+        UserEntity user = userRepository.findById(userId).orElseThrow();
+        UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
 
         String contentLanguage = projectMultiSource && projCtx != null
                 ? projCtx.primaryLanguage()

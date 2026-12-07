@@ -34,12 +34,13 @@ public class DocumentController {
     }
 
     @GetMapping
-    @Operation(summary = "Elenco paginato a cursore della libreria con ricerca full-text e filtri (F-13, F-23, NF-24, NF-34)")
+    @Operation(summary = "Elenco paginato a cursore della libreria con ricerca full-text e filtri (F-13, F-23, F-182, NF-24, NF-34)")
     public LibraryDtos.DocumentPageResponse listLibrary(
             @RequestParam(name = "q", required = false) String q,
             @RequestParam(name = "tag", required = false) List<UUID> tagIds,
             @RequestParam(name = "format", required = false) String format,
             @RequestParam(name = "category", required = false) String category,
+            @RequestParam(name = "includeGrouped", defaultValue = "false") boolean includeGrouped,
             @RequestParam(name = "sort", required = false) String sort,
             @RequestParam(name = "cursor", required = false) String cursor,
             @RequestParam(name = "limit", required = false) Integer limit
@@ -50,6 +51,7 @@ public class DocumentController {
                 tagIds,
                 format,
                 category,
+                includeGrouped,
                 sort,
                 cursor,
                 limit

@@ -28,6 +28,7 @@ public final class TranscriptParser {
     );
     private static final Pattern TAG_CLEANER = Pattern.compile("<[^>]+>|\\{\\\\[^}]+\\}");
     private static final Pattern YT_ID_VALID = Pattern.compile("^[A-Za-z0-9_-]{11}$");
+    private static final Pattern YT_PLAYLIST_ID_VALID = Pattern.compile("^[A-Za-z0-9_-]{2,128}$");
 
     private TranscriptParser() {
     }
@@ -39,6 +40,13 @@ public final class TranscriptParser {
     }
 
     public record ChunkSegment(long chunkOffsetMs, long localStartMs, long localEndMs, String text) {
+    }
+
+    public record YouTubeLinkInfo(
+            Optional<String> videoId,
+            Optional<String> playlistId,
+            boolean specialUnsupportedPlaylist
+    ) {
     }
 
     public static List<ParsedSegment> parse(String formatHint, String rawContent, Long mediaDurationMs) {
@@ -247,57 +255,103 @@ public final class TranscriptParser {
         return chapters;
     }
 
+    public static boolean isValidYouTubeVideoId(String candidate) {
+        return candidate != null && YT_ID_VALID.matcher(candidate.trim()).matches();
+    }
+
     public static Optional<String> extractYouTubeVideoId(String rawUrl) {
+        return extractYouTubeLinkInfo(rawUrl).videoId();
+    }
+
+    public static YouTubeLinkInfo extractYouTubeLinkInfo(String rawUrl) {
         if (rawUrl == null || rawUrl.isBlank()) {
-            return Optional.empty();
+            return new YouTubeLinkInfo(Optional.empty(), Optional.empty(), false);
         }
         String trimmed = rawUrl.trim();
         if (YT_ID_VALID.matcher(trimmed).matches()) {
-            return Optional.of(trimmed);
+            return new YouTubeLinkInfo(Optional.of(trimmed), Optional.empty(), false);
         }
         try {
             URI uri = URI.create(trimmed);
             String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
             String path = uri.getPath() != null ? uri.getPath() : "";
+            boolean isShortHost = host.equals("youtu.be") || host.endsWith(".youtu.be");
+            boolean isMainHost = host.equals("youtube.com") || host.endsWith(".youtube.com")
+                    || host.equals("youtube-nocookie.com") || host.endsWith(".youtube-nocookie.com");
+            if (!isShortHost && !isMainHost) {
+                return new YouTubeLinkInfo(Optional.empty(), Optional.empty(), false);
+            }
 
-            if (host.equals("youtu.be") || host.endsWith(".youtu.be")) {
+            String videoId = null;
+            String rawListId = null;
+            String query = uri.getRawQuery();
+            if (query != null) {
+                for (String pair : query.split("&")) {
+                    int eq = pair.indexOf('=');
+                    if (eq <= 0) {
+                        continue;
+                    }
+                    String key = pair.substring(0, eq);
+                    String val = pair.substring(eq + 1);
+                    if ("v".equals(key) && videoId == null && YT_ID_VALID.matcher(val).matches()) {
+                        videoId = val;
+                    } else if ("list".equals(key) && rawListId == null && YT_PLAYLIST_ID_VALID.matcher(val).matches()) {
+                        rawListId = val;
+                    }
+                }
+            }
+
+            if (isShortHost && videoId == null) {
                 String candidate = path.startsWith("/") ? path.substring(1) : path;
                 int slash = candidate.indexOf('/');
                 if (slash >= 0) {
                     candidate = candidate.substring(0, slash);
                 }
-                return YT_ID_VALID.matcher(candidate).matches() ? Optional.of(candidate) : Optional.empty();
-            }
-
-            if (host.equals("youtube.com") || host.endsWith(".youtube.com") || host.equals("youtube-nocookie.com")
-                    || host.endsWith(".youtube-nocookie.com")) {
-                String query = uri.getRawQuery();
-                if (query != null) {
-                    for (String pair : query.split("&")) {
-                        int eq = pair.indexOf('=');
-                        if (eq > 0 && "v".equals(pair.substring(0, eq))) {
-                            String v = pair.substring(eq + 1);
-                            if (YT_ID_VALID.matcher(v).matches()) {
-                                return Optional.of(v);
-                            }
-                        }
-                    }
+                if (YT_ID_VALID.matcher(candidate).matches()) {
+                    videoId = candidate;
                 }
+            } else if (isMainHost && videoId == null) {
                 for (String prefix : List.of("/embed/", "/shorts/", "/live/", "/v/")) {
                     if (path.startsWith(prefix)) {
                         String rest = path.substring(prefix.length());
                         int slash = rest.indexOf('/');
                         String candidate = slash >= 0 ? rest.substring(0, slash) : rest;
-                        if (YT_ID_VALID.matcher(candidate).matches()) {
-                            return Optional.of(candidate);
+                        if (!"videoseries".equalsIgnoreCase(candidate) && YT_ID_VALID.matcher(candidate).matches()) {
+                            videoId = candidate;
+                            break;
                         }
                     }
                 }
             }
+
+            boolean specialUnsupported = false;
+            Optional<String> playlistOpt = Optional.empty();
+            if (rawListId != null) {
+                if (isUnsupportedSpecialYouTubePlaylist(rawListId)) {
+                    specialUnsupported = true;
+                } else {
+                    playlistOpt = Optional.of(rawListId);
+                }
+            }
+
+            return new YouTubeLinkInfo(Optional.ofNullable(videoId), playlistOpt, specialUnsupported);
         } catch (Exception ignored) {
-            return Optional.empty();
+            return new YouTubeLinkInfo(Optional.empty(), Optional.empty(), false);
         }
-        return Optional.empty();
+    }
+
+    public static boolean isUnsupportedSpecialYouTubePlaylist(String listId) {
+        if (listId == null || listId.isBlank()) {
+            return false;
+        }
+        String upper = listId.trim().toUpperCase(Locale.ROOT);
+        return upper.equals("WL")
+                || upper.equals("LL")
+                || upper.equals("LM")
+                || upper.equals("HL")
+                || upper.startsWith("RD")
+                || upper.startsWith("FL")
+                || upper.startsWith("UL");
     }
 
     public static Long parseIso8601DurationMs(String isoDuration) {
@@ -305,7 +359,8 @@ public final class TranscriptParser {
             return null;
         }
         try {
-            return Duration.parse(isoDuration.trim()).toMillis();
+            long ms = Duration.parse(isoDuration.trim()).toMillis();
+            return ms > 0L ? ms : null;
         } catch (Exception ex) {
             return null;
         }

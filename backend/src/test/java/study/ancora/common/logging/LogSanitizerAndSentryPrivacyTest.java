@@ -34,8 +34,26 @@ class LogSanitizerAndSentryPrivacyTest {
         assertThat(LogSanitizer.isSensitiveFieldName("quote")).isTrue();
         assertThat(LogSanitizer.isSensitiveFieldName("selection")).isTrue();
         assertThat(LogSanitizer.isSensitiveFieldName("transcript")).isTrue();
+        assertThat(LogSanitizer.isSensitiveFieldName("playlistUrl")).isTrue();
+        assertThat(LogSanitizer.isSensitiveFieldName("auto_tag_name")).isTrue();
         assertThat(LogSanitizer.isSensitiveFieldName("User-Agent")).isFalse();
         assertThat(LogSanitizer.isSensitiveFieldName(null)).isFalse();
+    }
+
+    @Test
+    void NF_12_F_180_redactsGoogleApiKeysAndSensitiveQueryParams() {
+        String raw = "GET https://www.googleapis.com/youtube/v3/playlists?part=snippet&id=PL123"
+                + "&key=AIzaSyDummyGoogleApiKey1234567890abcd&access_token=secretTok999 "
+                + "fallback api_key=RawKey42 standalone AIzaSyAnotherKey9876543210xyzAB";
+
+        String sanitized = LogSanitizer.sanitizeText(raw);
+
+        assertThat(sanitized)
+                .doesNotContain("AIzaSyDummyGoogleApiKey1234567890abcd")
+                .doesNotContain("AIzaSyAnotherKey9876543210xyzAB")
+                .doesNotContain("secretTok999")
+                .doesNotContain("RawKey42")
+                .contains("[REDACTED]");
     }
 
     @Test

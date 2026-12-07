@@ -120,24 +120,34 @@ public class MediaTranscriptService {
         );
 
         Timestamp createdTs = Timestamp.from(now);
-        for (int i = 0; i < segments.size(); i++) {
-            TranscriptParser.ParsedSegment s = segments.get(i);
-            jdbcTemplate.update(
+        if (!segments.isEmpty()) {
+            jdbcTemplate.batchUpdate(
                     """
                     INSERT INTO transcript_segments (
                         id, user_id, document_id, idx, start_ms, end_ms, text, search_config, created_at
                     )
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    UUID.randomUUID(),
-                    userId,
-                    documentId,
-                    i,
-                    s.startMs(),
-                    s.endMs(),
-                    s.text(),
-                    searchConfig,
-                    createdTs
+                    new org.springframework.jdbc.core.BatchPreparedStatementSetter() {
+                        @Override
+                        public void setValues(java.sql.PreparedStatement ps, int i) throws java.sql.SQLException {
+                            TranscriptParser.ParsedSegment s = segments.get(i);
+                            ps.setObject(1, UUID.randomUUID());
+                            ps.setObject(2, userId);
+                            ps.setObject(3, documentId);
+                            ps.setInt(4, i);
+                            ps.setLong(5, s.startMs());
+                            ps.setLong(6, s.endMs());
+                            ps.setString(7, s.text());
+                            ps.setString(8, searchConfig);
+                            ps.setTimestamp(9, createdTs);
+                        }
+
+                        @Override
+                        public int getBatchSize() {
+                            return segments.size();
+                        }
+                    }
             );
         }
 

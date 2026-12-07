@@ -44,6 +44,7 @@ interface YouTubeEmbeddedPlayerProps {
   durationMs: number | null;
   playbackRate: number;
   audioOnly: boolean;
+  embedded?: boolean;
   playAriaLabel: string;
   pauseAriaLabel: string;
   audioOnlyBadgeLabel: string;
@@ -99,6 +100,7 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
       durationMs,
       playbackRate,
       audioOnly,
+      embedded = false,
       playAriaLabel,
       pauseAriaLabel,
       audioOnlyBadgeLabel,
@@ -225,7 +227,13 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
       effectiveDuration > 0 ? Math.min(100, Math.round((localTimeMs / effectiveDuration) * 100)) : 0;
 
     return (
-      <div className="relative w-full aspect-video max-h-[260px] sidebar:max-h-[360px] bg-[#121417] overflow-hidden flex items-center justify-center">
+      <div
+        className={
+          embedded
+            ? 'relative w-full max-w-[560px] mx-auto aspect-video max-h-[208px] desktop:max-h-[248px] bg-[#121417] overflow-hidden flex items-center justify-center'
+            : 'relative w-full aspect-video max-h-[260px] sidebar:max-h-[360px] bg-[#121417] overflow-hidden flex items-center justify-center'
+        }
+      >
         <div
           id={containerId}
           title={title}

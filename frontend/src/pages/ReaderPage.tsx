@@ -28,6 +28,7 @@ import {
   ScanText,
   Search,
   Sparkles,
+  Subtitles,
   Trash2,
   Video,
   X,
@@ -80,6 +81,7 @@ import {
   LIBRARY_QUERY_KEY,
   requestDocumentOcr,
 } from '../lib/libraryApi';
+import { formatTimestampMs, type MediaChapterDto } from '../lib/mediaApi';
 import {
   deleteCardOfflineFirst,
   deleteHighlightOfflineFirst,
@@ -157,6 +159,9 @@ const LazyProjectSourcesModal = lazy(() =>
   import('../components/projects/ProjectSourcesModal').then((m) => ({
     default: m.ProjectSourcesModal,
   }))
+);
+const LazyProjectBatchSubtitlesModal = lazy(
+  () => import('../components/projects/ProjectBatchSubtitlesModal')
 );
 
 const PROJECT_DOT_HEX: Record<ProjectColor, string> = {
@@ -297,6 +302,7 @@ export function ReaderPage() {
   const [sourceLoading, setSourceLoading] = useState<boolean>(false);
   const [leftColumnTab, setLeftColumnTab] = useState<'sources' | 'toc'>('sources');
   const [sourcesModalOpen, setSourcesModalOpen] = useState<boolean>(false);
+  const [batchSubtitlesOpen, setBatchSubtitlesOpen] = useState<boolean>(false);
   const [editingProjectTitle, setEditingProjectTitle] = useState<boolean>(false);
   const [projectTitleDraft, setProjectTitleDraft] = useState<string>('');
   const [projectMetaOpen, setProjectMetaOpen] = useState<boolean>(false);
@@ -319,6 +325,7 @@ export function ReaderPage() {
   const [currentEbookSection, setCurrentEbookSection] = useState(0);
   const [currentEbookCfi, setCurrentEbookCfi] = useState('');
   const [currentMediaSeconds, setCurrentMediaSeconds] = useState(0);
+  const [resolvedMediaDurationMs, setResolvedMediaDurationMs] = useState(0);
   const [readerReadyTick, setReaderReadyTick] = useState(0);
   const [pageJumpValue, setPageJumpValue] = useState('1');
   const [zoomScale, setZoomScale] = useState(1);
@@ -330,6 +337,7 @@ export function ReaderPage() {
   const [mobileZoomPillVisible, setMobileZoomPillVisible] = useState(false);
 
   const [toc, setToc] = useState<TocItem[]>([]);
+  const [mediaChapters, setMediaChapters] = useState<MediaChapterDto[]>([]);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [ocrBannerDismissedForDocId, setOcrBannerDismissedForDocId] = useState<string | null>(null);
   const [ocrStarting, setOcrStarting] = useState(false);
@@ -1108,6 +1116,8 @@ export function ReaderPage() {
       setLocationLabel('');
       setPdfTotalPages(0);
       setToc([]);
+      setMediaChapters([]);
+      setResolvedMediaDurationMs(docData.durationMs ?? 0);
       if (effectiveLocator?.kind === 'pdf') {
         setCurrentPdfPage(effectiveLocator.page);
         setPageJumpValue(String(effectiveLocator.page));
@@ -2120,6 +2130,16 @@ export function ReaderPage() {
 
   const bumpReaderReady = useCallback(() => {
     setReaderReadyTick((n) => n + 1);
+  }, []);
+
+  const handleMediaChaptersReady = useCallback((chapters: MediaChapterDto[]) => {
+    setMediaChapters(chapters);
+  }, []);
+
+  const handleMediaDurationChange = useCallback((nextDurationMs: number) => {
+    if (nextDurationMs > 0) {
+      setResolvedMediaDurationMs(nextDurationMs);
+    }
   }, []);
 
   const handlePdfLocation = useCallback(
@@ -3224,10 +3244,12 @@ export function ReaderPage() {
       : isPdf
         ? currentPdfPage
         : currentEbookSection + 1;
+  const effectiveMediaDurationMs =
+    isMedia && doc ? Math.max(0, resolvedMediaDurationMs || (doc.durationMs ?? 0)) : 0;
   const totalStudioUnits = !doc
     ? 0
     : isMedia
-      ? Math.max(0, Math.floor((doc.durationMs ?? 0) / 1000))
+      ? Math.max(0, Math.floor(effectiveMediaDurationMs / 1000))
       : isPdf
         ? pdfTotalPages || (doc.pageCount ?? 0)
         : ebookRef.current?.getSectionCount() ?? Math.max(1, toc.length);
@@ -3294,6 +3316,12 @@ export function ReaderPage() {
                   void fetchDocument(id)
                     .then((fresh) => setDoc(fresh))
                     .catch(() => {});
+                  if (isProjectMode && projectId) {
+                    void fetchProjectApi(projectId)
+                      .then((freshProject) => setProject(freshProject))
+                      .catch(() => {});
+                    void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+                  }
                 }}
               />
             </Suspense>
@@ -3506,6 +3534,13 @@ export function ReaderPage() {
 
   const palette = CHROME_PALETTES[prefs.theme];
   const percentInt = Math.min(100, Math.max(0, Math.round(progress * 100)));
+  const projectSourceProgressLabel = isMedia
+    ? effectiveMediaDurationMs > 0
+      ? `${formatTimestampMs(currentMediaSeconds * 1000)} / ${formatTimestampMs(effectiveMediaDurationMs)}`
+      : currentMediaSeconds > 0
+        ? formatTimestampMs(currentMediaSeconds * 1000)
+        : null
+    : t('reader.percentOfBook', { percent: percentInt });
   const activeLayout: ReaderLayout = isPdf ? prefs.pdfLayout : prefs.layout;
   const readerViewControl: ReaderViewSettingsControl | null =
     doc && !isMedia
@@ -3786,6 +3821,23 @@ export function ReaderPage() {
           <span>{t('projects.manageSourcesButton')}</span>
         </Button>
 
+        {project.sources.some((s) => s.renderKind === 'media') && (
+          <Button
+            variant="secondary"
+            data-testid="project-batch-subtitles-btn"
+            onClick={() => {
+              if (closeMobileSheetOnSelect) {
+                setTocOpen(false);
+              }
+              setBatchSubtitlesOpen(true);
+            }}
+            className="w-full justify-center text-xs"
+          >
+            <Subtitles size={15} strokeWidth={2} aria-hidden="true" />
+            <span>{t('playlist.batchSubtitlesButton')}</span>
+          </Button>
+        )}
+
         {project.sources.length === 0 ? (
           <p className="m-0 text-xs text-text-muted py-2">
             {t('projects.emptyProjectDeskDescription')}
@@ -3849,12 +3901,28 @@ export function ReaderPage() {
                         aria-hidden="true"
                         className={isActive ? 'text-ink shrink-0' : 'text-text-muted shrink-0'}
                       />
-                      <span
-                        className={`text-xs truncate ${
-                          isActive ? 'font-semibold text-ink' : 'font-medium text-text'
-                        }`}
-                      >
-                        {src.title}
+                      <span className="min-w-0 flex flex-col">
+                        <span
+                          className={`text-xs truncate ${
+                            isActive ? 'font-semibold text-ink' : 'font-medium text-text'
+                          }`}
+                        >
+                          {src.title}
+                        </span>
+                        {src.renderKind === 'media' && src.status === 'ready' && (
+                          <span
+                            data-testid={`project-source-transcript-badge-${src.documentId}`}
+                            className={`text-[10px] truncate ${
+                              src.transcriptStatus === 'ready'
+                                ? 'text-success font-medium'
+                                : 'text-text-muted'
+                            }`}
+                          >
+                            {src.transcriptStatus === 'ready'
+                              ? t('playlist.transcriptReadyShort')
+                              : t('playlist.transcriptMissingShort')}
+                          </span>
+                        )}
                       </span>
                     </span>
 
@@ -4025,11 +4093,7 @@ export function ReaderPage() {
                       style={{ color: palette.quiet }}
                     >
                       {doc
-                        ? [
-                            doc.title,
-                            locationLabel,
-                            t('reader.percentOfBook', { percent: percentInt }),
-                          ]
+                        ? [doc.title, locationLabel, projectSourceProgressLabel]
                             .filter(Boolean)
                             .join(' · ')
                         : t('projects.sourcesCountBadge', { count: project.sources.length })}
@@ -4049,13 +4113,13 @@ export function ReaderPage() {
                     />
                     <span className="truncate">{project.title}</span>
                   </h1>
-                  <span className="text-xs truncate" style={{ color: palette.quiet }}>
+                  <span
+                    data-testid="project-header-subtitle"
+                    className="text-xs truncate"
+                    style={{ color: palette.quiet }}
+                  >
                     {doc
-                      ? [
-                          doc.title,
-                          locationLabel,
-                          t('reader.percentOfBook', { percent: percentInt }),
-                        ]
+                      ? [doc.title, locationLabel, projectSourceProgressLabel]
                           .filter(Boolean)
                           .join(' · ')
                       : t('projects.sourcesCountBadge', { count: project.sources.length })}
@@ -4319,37 +4383,48 @@ export function ReaderPage() {
           )}
 
           {isThreeColumnDesktop && (
-            <>
-              <button
-                type="button"
-                data-testid="reader-focus-mode-btn"
-                aria-label={t('reader.focusModeEnterAria')}
-                title={t('reader.focusModeEnterAria')}
-                onClick={() => setFocusMode(true)}
-                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
-                style={{ color: palette.text }}
-              >
-                <Maximize2 size={18} strokeWidth={2} aria-hidden="true" />
-              </button>
+            <button
+              type="button"
+              data-testid="reader-focus-mode-btn"
+              aria-label={t('reader.focusModeEnterAria')}
+              title={t('reader.focusModeEnterAria')}
+              onClick={() => setFocusMode(true)}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+              style={{ color: palette.text }}
+            >
+              <Maximize2 size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
 
-              <button
-                type="button"
-                aria-label={t('reader.annotationsAria')}
-                aria-expanded={rightPanelOpen && rightPanelTab === 'notebook'}
-                onClick={() => {
+          {(isThreeColumnDesktop || isMedia) && (
+            <button
+              type="button"
+              aria-label={t('reader.annotationsAria')}
+              aria-expanded={
+                isThreeColumnDesktop
+                  ? rightPanelOpen && rightPanelTab === 'notebook'
+                  : mobileAiSheetOpen && rightPanelTab === 'notebook'
+              }
+              onClick={() => {
+                if (isThreeColumnDesktop) {
                   if (rightPanelOpen && rightPanelTab === 'notebook') {
                     setRightPanelOpen(false);
                   } else {
                     setRightPanelTab('notebook');
                     setRightPanelOpen(true);
                   }
-                }}
-                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
-                style={{ color: palette.text }}
-              >
-                <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
-              </button>
-            </>
+                } else if (mobileAiSheetOpen && rightPanelTab === 'notebook') {
+                  setMobileAiSheetOpen(false);
+                } else {
+                  setRightPanelTab('notebook');
+                  setMobileAiSheetOpen(true);
+                }
+              }}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+              style={{ color: palette.text }}
+            >
+              <Highlighter size={20} strokeWidth={2} aria-hidden="true" />
+            </button>
           )}
 
           <button
@@ -4508,7 +4583,26 @@ export function ReaderPage() {
 
                 {/* Indice dei capitoli con pre-impostazione range Studio AI a 1 clic */}
                 <div className="flex flex-col gap-1">
-                  {toc.length === 0 ? (
+                  {isMedia ? (
+                    mediaChapters.length === 0 ? (
+                      <p className="m-0 text-xs text-text-muted py-2">{t('media.noChaptersYet')}</p>
+                    ) : (
+                      mediaChapters.map((ch) => (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          data-testid={`project-media-chapter-${ch.idx}`}
+                          onClick={() => mediaRef.current?.seekToMs(ch.startMs)}
+                          className="min-h-touch px-2.5 py-1.5 rounded-lg border border-border bg-surface hover:bg-surface-muted text-left text-xs text-text flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="truncate font-medium">{ch.title}</span>
+                          <span className="text-[11px] text-ink font-semibold shrink-0 tabular-nums">
+                            {formatTimestampMs(ch.startMs)}
+                          </span>
+                        </button>
+                      ))
+                    )
+                  ) : toc.length === 0 ? (
                     <p className="m-0 text-xs text-text-muted py-2">{t('reader.tocEmpty')}</p>
                   ) : (
                     toc.map((item, tocIdx) => {
@@ -4650,11 +4744,7 @@ export function ReaderPage() {
               />
             </div>
           ) : (
-            <div
-              className={`flex-grow min-h-0 flex flex-col relative ${
-                isMedia ? 'overflow-y-auto' : 'overflow-hidden'
-              }`}
-            >
+            <div className="flex-grow min-h-0 flex flex-col relative overflow-hidden">
               {renderCitationSpotlight('top-3')}
               {renderFeynmanVeil('inset-0')}
               {isPdf && doc.status === 'ready' && ocrRefreshReady && (
@@ -4759,6 +4849,7 @@ export function ReaderPage() {
                     ref={mediaRef}
                     doc={doc}
                     initialTimeMs={initialMediaTimeMs}
+                    embedded={true}
                     hasOpenAiKey={hasOpenAiKey}
                     hasAnyAiKey={hasAnyAiKey}
                     aiKeysLoaded={aiKeys !== null}
@@ -4773,6 +4864,8 @@ export function ReaderPage() {
                       toggleStudioTab('ai');
                     }}
                     onContentReady={bumpReaderReady}
+                    onChaptersReady={handleMediaChaptersReady}
+                    onDurationChange={handleMediaDurationChange}
                     onPositionChange={(loc, nextProg) => {
                       setProgress(nextProg);
                       setCurrentMediaSeconds(Math.floor(loc.start_ms / 1000));
@@ -4792,6 +4885,12 @@ export function ReaderPage() {
                       void fetchDocument(id)
                         .then((fresh) => setDoc(fresh))
                         .catch(() => {});
+                      if (isProjectMode && projectId) {
+                        void fetchProjectApi(projectId)
+                          .then((freshProject) => setProject(freshProject))
+                          .catch(() => {});
+                        void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+                      }
                     }}
                   />
                 ) : isPdf ? (
@@ -5523,7 +5622,33 @@ export function ReaderPage() {
                     </div>
                   )}
 
-                  {toc.length === 0 ? (
+                  {isMedia ? (
+                    mediaChapters.length === 0 ? (
+                      <p className="m-0 text-base-sm text-text-muted py-3">
+                        {t('media.noChaptersYet')}
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        {mediaChapters.map((ch) => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            data-testid={`mobile-project-media-chapter-${ch.idx}`}
+                            onClick={() => {
+                              mediaRef.current?.seekToMs(ch.startMs);
+                              setTocOpen(false);
+                            }}
+                            className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="truncate">{ch.title}</span>
+                            <span className="text-sm font-semibold text-ink shrink-0 tabular-nums">
+                              {formatTimestampMs(ch.startMs)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  ) : toc.length === 0 ? (
                     <p className="m-0 text-base-sm text-text-muted py-3">{t('reader.tocEmpty')}</p>
                   ) : (
                     <div className="flex flex-col gap-1">
@@ -5618,6 +5743,31 @@ export function ReaderPage() {
                   updatedProject.lastActiveDocumentId ?? updatedProject.sources[0]!.documentId;
                 handleSelectProjectSource(nextId);
               }
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Modale abbinamento sottotitoli multipli .srt / .vtt (lazy, F-182) */}
+      {isProjectMode && project && batchSubtitlesOpen && (
+        <Suspense fallback={null}>
+          <LazyProjectBatchSubtitlesModal
+            open={batchSubtitlesOpen}
+            onOpenChange={setBatchSubtitlesOpen}
+            sources={project.sources}
+            onCompleted={() => {
+              if (projectId) {
+                void fetchProjectApi(projectId)
+                  .then((freshProject) => setProject(freshProject))
+                  .catch(() => {});
+              }
+              if (id) {
+                void fetchDocument(id)
+                  .then((fresh) => setDoc(fresh))
+                  .catch(() => {});
+              }
+              void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+              void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
             }}
           />
         </Suspense>

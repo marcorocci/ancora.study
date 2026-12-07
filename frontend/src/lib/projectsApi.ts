@@ -29,6 +29,11 @@ export interface ProjectSourceItem {
   aiEnabled: boolean;
   readingProgress: number | null;
   addedAt: string;
+  mediaSource?: 'youtube' | 'upload' | 'url' | string | null;
+  youtubeVideoId?: string | null;
+  transcriptStatus?: 'none' | 'pending' | 'ready' | 'failed' | string | null;
+  transcriptSource?: string | null;
+  groupedInProject?: boolean;
 }
 
 export interface ProjectItem {
@@ -42,6 +47,8 @@ export interface ProjectItem {
   sources: ProjectSourceItem[];
   createdAt: string;
   updatedAt: string;
+  youtubePlaylistId?: string | null;
+  groupedSourceCount?: number;
 }
 
 export interface ProjectHighlightItem {
@@ -113,8 +120,14 @@ export function patchProjectApi(
   });
 }
 
-export function deleteProjectApi(projectId: string): Promise<void> {
-  return apiFetch<void>(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+export function deleteProjectApi(
+  projectId: string,
+  options?: { deleteGroupedVideosWithoutStudyData?: boolean }
+): Promise<void> {
+  const qs = options?.deleteGroupedVideosWithoutStudyData
+    ? '?deleteGroupedVideosWithoutStudyData=true'
+    : '';
+  return apiFetch<void>(`/api/v1/projects/${encodeURIComponent(projectId)}${qs}`, {
     method: 'DELETE',
   });
 }

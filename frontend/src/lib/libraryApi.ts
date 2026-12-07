@@ -63,6 +63,7 @@ export interface ListDocumentsParams {
   tagIds?: string[];
   format?: string;
   category?: LibraryCategoryFilter;
+  includeGrouped?: boolean;
   sort?: LibrarySort;
   cursor?: string;
   limit?: number;
@@ -108,6 +109,9 @@ export async function fetchDocuments(params: ListDocumentsParams = {}): Promise<
   }
   if (params.category && params.category !== 'all') {
     search.set('category', params.category);
+  }
+  if (params.includeGrouped) {
+    search.set('includeGrouped', 'true');
   }
   if (params.sort) {
     search.set('sort', params.sort);

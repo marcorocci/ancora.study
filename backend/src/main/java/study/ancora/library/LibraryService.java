@@ -99,6 +99,21 @@ public class LibraryService {
             String cursor,
             Integer limit
     ) {
+        return listDocuments(userId, q, tagIds, format, category, false, sort, cursor, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public LibraryDtos.DocumentPageResponse listDocuments(
+            UUID userId,
+            String q,
+            List<UUID> tagIds,
+            String format,
+            String category,
+            boolean includeGrouped,
+            String sort,
+            String cursor,
+            Integer limit
+    ) {
         int effectiveLimit = limit == null ? DEFAULT_PAGE_LIMIT : Math.clamp(limit, 1, MAX_PAGE_LIMIT);
         String normalizedSort = normalizeSort(sort);
 
@@ -148,6 +163,22 @@ public class LibraryService {
                 default -> {
                 }
             }
+        }
+
+        boolean hasExplicitSearchOrFilter = (q != null && !q.isBlank())
+                || (tagIds != null && !tagIds.isEmpty())
+                || (format != null && !format.isBlank() && !"all".equalsIgnoreCase(format))
+                || (category != null && !category.isBlank() && !"all".equalsIgnoreCase(category));
+
+        // F-182: nella vista predefinita senza filtri, nasconde i singoli episodi YouTube raggruppati nei Progetti
+        if (!includeGrouped && !hasExplicitSearchOrFilter) {
+            where.append("""
+                     AND NOT EXISTS (
+                         SELECT 1 FROM study_project_sources sps
+                         JOIN study_projects sp ON sp.id = sps.project_id AND sp.user_id = d.user_id
+                         WHERE sps.document_id = d.id AND sps.grouped_in_project = TRUE
+                     )
+                    """);
         }
 
         Long totalCountObj = jdbcTemplate.queryForObject(

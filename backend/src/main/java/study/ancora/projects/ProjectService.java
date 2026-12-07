@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -23,7 +24,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
 import study.ancora.ai.StudioAiService;
@@ -33,6 +40,7 @@ import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.DocumentEntity;
 import study.ancora.library.DocumentRepository;
 import study.ancora.library.pipeline.LanguageAndSearchConfigResolver;
+import study.ancora.storage.StorageProperties;
 import study.ancora.study.CardService;
 import study.ancora.study.StudyDtos;
 
@@ -56,12 +64,16 @@ public class ProjectService {
             String description,
             String color,
             UUID lastActiveDocumentId,
+            String youtubePlaylistId,
             Instant createdAt,
             Instant updatedAt
     ) {
     }
 
-    private record ExistingSourceState(boolean aiEnabled, Instant addedAt) {
+    private record ExistingSourceState(boolean aiEnabled, boolean groupedInProject, Instant addedAt) {
+    }
+
+    private record DeletableGroupedVideo(UUID id, String coverKey) {
     }
 
     private final JdbcTemplate jdbcTemplate;
@@ -70,6 +82,9 @@ public class ProjectService {
     private final CardService cardService;
     private final StudioAiService studioAiService;
     private final ProjectRetrievalService retrievalService;
+    private final S3Client s3Client;
+    private final StorageProperties storageProperties;
+    private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -80,6 +95,9 @@ public class ProjectService {
             CardService cardService,
             StudioAiService studioAiService,
             ProjectRetrievalService retrievalService,
+            S3Client s3Client,
+            StorageProperties storageProperties,
+            PlatformTransactionManager transactionManager,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -89,6 +107,9 @@ public class ProjectService {
         this.cardService = cardService;
         this.studioAiService = studioAiService;
         this.retrievalService = retrievalService;
+        this.s3Client = s3Client;
+        this.storageProperties = storageProperties;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -97,7 +118,7 @@ public class ProjectService {
     public List<ProjectDtos.ProjectResponse> listProjects(UUID userId) {
         List<ProjectRow> rows = jdbcTemplate.query(
                 """
-                SELECT id, title, description, color, last_active_document_id, created_at, updated_at
+                SELECT id, title, description, color, last_active_document_id, youtube_playlist_id, created_at, updated_at
                 FROM study_projects
                 WHERE user_id = ?
                 ORDER BY updated_at DESC, created_at DESC, id ASC
@@ -216,17 +237,125 @@ public class ProjectService {
         return getProject(userId, projectId);
     }
 
-    @Transactional
     public void deleteProject(UUID userId, UUID projectId) {
-        int deleted = jdbcTemplate.update(
-                "DELETE FROM study_projects WHERE id = ? AND user_id = ?",
-                projectId,
-                userId
-        );
-        if (deleted == 0) {
-            throw projectNotFound();
+        deleteProject(userId, projectId, false);
+    }
+
+    /**
+     * Elimina il progetto; quando {@code deleteGroupedVideosWithoutStudyData} è true, rimuove nella stessa
+     * transazione DB (e poi da Garage S3 dopo il commit) i soli video YouTube raggruppati nel progetto che
+     * non appartengono ad altri progetti, non sono oscurati (F-93) e non possiedono sottolineature, note,
+     * carte FSRS attive né artefatti Studio singoli (F-110, F-182).
+     */
+    public void deleteProject(UUID userId, UUID projectId, boolean deleteGroupedVideosWithoutStudyData) {
+        List<String> coverKeysToPurge = transactionTemplate.execute(status -> {
+            List<UUID> owned = jdbcTemplate.queryForList(
+                    "SELECT id FROM study_projects WHERE id = ? AND user_id = ? FOR UPDATE",
+                    UUID.class,
+                    projectId,
+                    userId
+            );
+            if (owned.isEmpty()) {
+                throw projectNotFound();
+            }
+
+            List<DeletableGroupedVideo> candidates = List.of();
+            if (deleteGroupedVideosWithoutStudyData) {
+                // Selezione e lock PRIMA di DELETE FROM study_projects (ON DELETE CASCADE su study_project_sources)
+                candidates = jdbcTemplate.query(
+                        """
+                        SELECT d.id, d.cover_key
+                        FROM documents d
+                        JOIN study_project_sources sps ON sps.document_id = d.id AND sps.project_id = ?
+                        WHERE d.user_id = ?
+                          AND sps.grouped_in_project = TRUE
+                          AND d.render_kind = 'media'
+                          AND d.media_source = 'youtube'
+                          AND d.hidden_at IS NULL
+                          AND NOT EXISTS (
+                              SELECT 1 FROM study_project_sources other
+                              WHERE other.document_id = d.id AND other.project_id <> ?
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1 FROM highlights h
+                              WHERE h.document_id = d.id AND h.deleted_at IS NULL
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1 FROM notes n
+                              WHERE n.document_id = d.id AND n.deleted_at IS NULL
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1 FROM cards c
+                              WHERE c.document_id = d.id AND c.deleted_at IS NULL
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1 FROM study_artifacts sa
+                              WHERE sa.document_id = d.id AND sa.project_id IS NULL
+                          )
+                        FOR UPDATE OF d
+                        """,
+                        (rs, rowNum) -> new DeletableGroupedVideo(
+                                rs.getObject("id", UUID.class),
+                                rs.getString("cover_key")
+                        ),
+                        projectId,
+                        userId,
+                        projectId
+                );
+            }
+
+            int deleted = jdbcTemplate.update(
+                    "DELETE FROM study_projects WHERE id = ? AND user_id = ?",
+                    projectId,
+                    userId
+            );
+            if (deleted == 0) {
+                throw projectNotFound();
+            }
+
+            List<String> coverKeys = new ArrayList<>();
+            if (!candidates.isEmpty()) {
+                List<UUID> docIds = candidates.stream().map(DeletableGroupedVideo::id).toList();
+                String placeholders = String.join(",", Collections.nCopies(docIds.size(), "?"));
+                List<Object> args = new ArrayList<>(docIds.size() + 1);
+                args.add(userId);
+                args.addAll(docIds);
+                jdbcTemplate.update(
+                        "DELETE FROM documents WHERE user_id = ? AND id IN (" + placeholders + ")",
+                        args.toArray()
+                );
+                for (DeletableGroupedVideo c : candidates) {
+                    if (c.coverKey() != null && !c.coverKey().isBlank()) {
+                        coverKeys.add(c.coverKey());
+                    }
+                }
+            }
+
+            log.info("Deleted study project userId={} projectId={} purgedGroupedVideos={}",
+                    userId, projectId, candidates.size());
+            return coverKeys;
+        });
+
+        if (coverKeysToPurge != null && !coverKeysToPurge.isEmpty()) {
+            deleteS3KeysInBatches(coverKeysToPurge, projectId);
         }
-        log.info("Deleted study project userId={} projectId={}", userId, projectId);
+    }
+
+    private void deleteS3KeysInBatches(List<String> keys, UUID projectId) {
+        for (int start = 0; start < keys.size(); start += 1000) {
+            List<ObjectIdentifier> batch = keys.subList(start, Math.min(start + 1000, keys.size())).stream()
+                    .map(k -> ObjectIdentifier.builder().key(k).build())
+                    .toList();
+            try {
+                s3Client.deleteObjects(DeleteObjectsRequest.builder()
+                        .bucket(storageProperties.bucket())
+                        .delete(Delete.builder().objects(batch).quiet(true).build())
+                        .build());
+            } catch (Exception ex) {
+                log.warn("S3 cover cleanup warning on project delete projectId={} count={} reason={}",
+                        projectId, batch.size(), ex.getClass().getSimpleName());
+            }
+        }
     }
 
     @Transactional
@@ -240,12 +369,13 @@ public class ProjectService {
 
         Map<UUID, ExistingSourceState> prevStates = new HashMap<>();
         jdbcTemplate.query(
-                "SELECT document_id, ai_enabled, added_at FROM study_project_sources WHERE project_id = ?",
+                "SELECT document_id, ai_enabled, grouped_in_project, added_at FROM study_project_sources WHERE project_id = ?",
                 rs -> {
                     prevStates.put(
                             rs.getObject("document_id", UUID.class),
                             new ExistingSourceState(
                                     rs.getBoolean("ai_enabled"),
+                                    rs.getBoolean("grouped_in_project"),
                                     rs.getTimestamp("added_at").toInstant()
                             )
                     );
@@ -260,16 +390,18 @@ public class ProjectService {
             UUID docId = orderedDocIds.get(pos);
             ExistingSourceState prev = prevStates.get(docId);
             boolean aiEnabled = prev == null || prev.aiEnabled();
+            boolean groupedInProject = prev != null && prev.groupedInProject();
             Instant addedAt = prev != null ? prev.addedAt() : now;
             jdbcTemplate.update(
                     """
-                    INSERT INTO study_project_sources (project_id, document_id, position, ai_enabled, added_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO study_project_sources (project_id, document_id, position, ai_enabled, grouped_in_project, added_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     projectId,
                     docId,
                     pos,
                     aiEnabled,
+                    groupedInProject,
                     Timestamp.from(addedAt)
             );
         }
@@ -572,7 +704,12 @@ public class ProjectService {
                     p.sources().stream().map(ProjectDtos.ProjectSourceDto::documentId).toList(),
                     projOnlyNotes,
                     p.createdAt(),
-                    p.updatedAt()
+                    p.updatedAt(),
+                    p.youtubePlaylistId(),
+                    p.sources().stream()
+                            .filter(ProjectDtos.ProjectSourceDto::groupedInProject)
+                            .map(ProjectDtos.ProjectSourceDto::documentId)
+                            .toList()
             ));
         }
         return out;
@@ -642,9 +779,10 @@ public class ProjectService {
             UUID singleProjectId
     ) {
         String sql = """
-                SELECT sps.project_id, sps.document_id, sps.position, sps.ai_enabled, sps.added_at,
+                SELECT sps.project_id, sps.document_id, sps.position, sps.ai_enabled, sps.grouped_in_project, sps.added_at,
                        d.title, d.author, d.language, d.original_format, d.render_kind, d.status,
                        d.page_count, d.duration_ms,
+                       d.media_source, d.youtube_video_id, d.transcript_status, d.transcript_source,
                        (d.cover_key IS NOT NULL AND d.cover_key <> '') AS has_cover,
                        rp.progress AS reading_progress
                 FROM study_project_sources sps
@@ -683,7 +821,12 @@ public class ProjectService {
                     rs.getInt("position"),
                     rs.getBoolean("ai_enabled"),
                     progress,
-                    rs.getTimestamp("added_at").toInstant()
+                    rs.getTimestamp("added_at").toInstant(),
+                    rs.getString("media_source"),
+                    rs.getString("youtube_video_id"),
+                    rs.getString("transcript_status"),
+                    rs.getString("transcript_source"),
+                    rs.getBoolean("grouped_in_project")
             );
             grouped.computeIfAbsent(projId, k -> new ArrayList<>()).add(dto);
         }, args);
@@ -695,6 +838,7 @@ public class ProjectService {
             List<ProjectDtos.ProjectSourceDto> sources
     ) {
         int aiCount = (int) sources.stream().filter(ProjectDtos.ProjectSourceDto::aiEnabled).count();
+        int groupedCount = (int) sources.stream().filter(ProjectDtos.ProjectSourceDto::groupedInProject).count();
         UUID effectiveActive = row.lastActiveDocumentId();
         boolean activePresent = effectiveActive != null
                 && sources.stream().anyMatch(s -> effectiveActive.equals(s.documentId()));
@@ -712,14 +856,16 @@ public class ProjectService {
                 aiCount,
                 sources,
                 row.createdAt(),
-                row.updatedAt()
+                row.updatedAt(),
+                row.youtubePlaylistId(),
+                groupedCount
         );
     }
 
     private ProjectRow requireOwnedProjectRow(UUID userId, UUID projectId) {
         List<ProjectRow> rows = jdbcTemplate.query(
                 """
-                SELECT id, title, description, color, last_active_document_id, created_at, updated_at
+                SELECT id, title, description, color, last_active_document_id, youtube_playlist_id, created_at, updated_at
                 FROM study_projects
                 WHERE id = ? AND user_id = ?
                 """,
@@ -740,6 +886,7 @@ public class ProjectService {
                 rs.getString("description"),
                 rs.getString("color"),
                 rs.getObject("last_active_document_id", UUID.class),
+                rs.getString("youtube_playlist_id"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant()
         );

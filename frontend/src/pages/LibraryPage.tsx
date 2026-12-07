@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   Link2,
   List,
+  ListVideo,
   Loader2,
   MailWarning,
   Pencil,
@@ -55,10 +56,10 @@ import {
 } from '../lib/libraryApi';
 import {
   addYouTubeVideoApi,
+  classifyYouTubeUrl,
   importDirectMediaUrlApi,
   isMediaFilename,
   isSubtitleFilename,
-  isYouTubeUrl,
   MAX_MEDIA_DURATION_SECONDS,
   MAX_MEDIA_FILE_BYTES,
   probeClientMediaDurationSeconds,
@@ -76,6 +77,15 @@ import { STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
 
 const LazyProjectSourcesModal = lazy(
   () => import('../components/projects/ProjectSourcesModal')
+);
+const LazyYouTubePlaylistImportModal = lazy(
+  () => import('../components/projects/YouTubePlaylistImportModal')
+);
+const LazyDeleteProjectConfirmDialog = lazy(
+  () => import('../components/projects/DeleteProjectConfirmDialog')
+);
+const LazyProjectQuickEpisodesSheet = lazy(
+  () => import('../components/projects/ProjectQuickEpisodesSheet')
 );
 
 const PROJECT_COLOR_HEX: Record<ProjectColor, string> = {
@@ -292,15 +302,37 @@ export function LibraryPage() {
     () => searchParams.get('newProject') === '1'
   );
   const [editingProject, setEditingProject] = useState<ProjectItem | null>(null);
+  const [includeGrouped, setIncludeGrouped] = useState<boolean>(false);
+  const [playlistModalState, setPlaylistModalState] = useState<{
+    url: string;
+    hasSingleVideoOption: boolean;
+  } | null>(null);
+  const [deletingProject, setDeletingProject] = useState<ProjectItem | null>(null);
+  const [quickEpisodesProject, setQuickEpisodesProject] = useState<ProjectItem | null>(null);
 
   useEffect(() => {
-    if (searchParams.get('newProject') === '1') {
+    const incomingNewProject = searchParams.get('newProject') === '1';
+    const incomingPlaylist = searchParams.get('playlistUrl');
+    if (!incomingNewProject && !incomingPlaylist) {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    if (incomingNewProject) {
       setEditingProject(null);
       setProjectModalOpen(true);
-      const next = new URLSearchParams(searchParams);
       next.delete('newProject');
-      setSearchParams(next, { replace: true });
     }
+    if (incomingPlaylist) {
+      const ytKind = classifyYouTubeUrl(incomingPlaylist);
+      if (ytKind.kind === 'playlist_only' || ytKind.kind === 'video_and_playlist') {
+        setPlaylistModalState({
+          url: incomingPlaylist,
+          hasSingleVideoOption: ytKind.kind === 'video_and_playlist',
+        });
+      }
+      next.delete('playlistUrl');
+    }
+    setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
   const projectsQuery = useQuery({
@@ -310,11 +342,18 @@ export function LibraryPage() {
   });
 
   const deleteProjectMut = useMutation({
-    mutationFn: (id: string) => deleteProjectApi(id),
+    mutationFn: (vars: { id: string; deleteGroupedVideosWithoutStudyData: boolean }) =>
+      deleteProjectApi(vars.id, {
+        deleteGroupedVideosWithoutStudyData: vars.deleteGroupedVideosWithoutStudyData,
+      }),
     onSuccess: async () => {
+      setDeletingProject(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: [...STUDY_STATS_QUERY_KEY] }),
+        queryClient.invalidateQueries({ queryKey: ['study-exams'] }),
       ]);
     },
   });
@@ -365,6 +404,7 @@ export function LibraryPage() {
         format: selectedFormat,
         category,
         sort: sortBy,
+        includeGrouped,
       },
     ],
     initialPageParam: undefined as string | undefined,
@@ -376,6 +416,7 @@ export function LibraryPage() {
         format: selectedFormat,
         category,
         sort: sortBy,
+        includeGrouped,
         cursor: pageParam,
         limit: 30,
       }),
@@ -549,10 +590,24 @@ export function LibraryPage() {
     if (!trimmed || !isEmailVerified || addingLink) {
       return;
     }
+    const ytKind = classifyYouTubeUrl(trimmed);
+    if (ytKind.kind === 'unsupported_special_playlist') {
+      setLinkError(t('playlist.errorSpecialList'));
+      return;
+    }
+    if (ytKind.kind === 'playlist_only' || ytKind.kind === 'video_and_playlist') {
+      setLinkError(null);
+      setAddSheetOpen(false);
+      setPlaylistModalState({
+        url: trimmed,
+        hasSingleVideoOption: ytKind.kind === 'video_and_playlist',
+      });
+      return;
+    }
     setAddingLink(true);
     setLinkError(null);
     try {
-      if (isYouTubeUrl(trimmed)) {
+      if (ytKind.kind === 'single_video') {
         await addYouTubeVideoApi(trimmed);
       } else {
         await importDirectMediaUrlApi({ url: trimmed });
@@ -624,6 +679,133 @@ export function LibraryPage() {
   const docsQuotaGb = formatBytesGb(user?.storageQuotaBytes ?? 2 * 1024 * 1024 * 1024);
   const mediaUsedGb = formatBytesGb(user?.videoUsedBytes ?? 0);
   const mediaQuotaGb = formatBytesGb(user?.videoQuotaBytes ?? 5 * 1024 * 1024 * 1024);
+  const projectsList = projectsQuery.data ?? [];
+
+  const renderHomeProjectsSection = () => {
+    if (hasActiveFilters || isOffline) {
+      return null;
+    }
+    return (
+      <section
+        data-testid="home-projects-section"
+        aria-label={t('projects.sidebarHeading')}
+        className="flex flex-col gap-3"
+      >
+        {projectsList.length === 0 ? (
+          <div className="p-4 rounded-xl bg-surface border border-border shadow-raised flex flex-col sidebar:flex-row sidebar:items-center justify-between gap-3.5">
+            <div className="flex items-start gap-3 min-w-0">
+              <span
+                aria-hidden="true"
+                className="w-touch h-touch shrink-0 rounded-lg bg-ink-tint text-ink inline-flex items-center justify-center"
+              >
+                <FolderKanban size={20} strokeWidth={2} />
+              </span>
+              <div className="min-w-0 flex flex-col gap-0.5">
+                <h2 className="m-0 text-base font-semibold text-text">
+                  {t('projects.homeSectionEmptyTitle')}
+                </h2>
+                <p className="m-0 text-base-sm text-text-muted leading-snug">
+                  {t('projects.homeSectionEmptyDesc')}
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              data-testid="library-new-project"
+              onClick={() => {
+                setEditingProject(null);
+                setProjectModalOpen(true);
+              }}
+              className="shrink-0 self-start sidebar:self-center"
+            >
+              <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
+              <span>{t('projects.newProjectButton')}</span>
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="m-0 text-base-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
+                {t('projects.homeSectionTitle', {
+                  count: String(projectsList.length),
+                })}
+              </h2>
+              <div className="flex items-center gap-2">
+                {projectsList.length > 3 && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => setProjectsViewActive(true)}
+                    className="text-base-sm px-3"
+                  >
+                    {t('projects.homeSeeAll')}
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  data-testid="library-new-project"
+                  onClick={() => {
+                    setEditingProject(null);
+                    setProjectModalOpen(true);
+                  }}
+                  className="text-base-sm px-3.5"
+                >
+                  <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+                  <span>{t('projects.newProjectButton')}</span>
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sidebar:grid-cols-3 gap-3">
+              {projectsList.slice(0, 3).map((proj) => (
+                <article
+                  key={proj.id}
+                  className="min-h-touch rounded-xl bg-surface border border-border hover:border-border-strong shadow-raised flex items-center justify-between gap-1 transition-colors overflow-hidden"
+                >
+                  <Link
+                    to={`/projects/${encodeURIComponent(proj.id)}`}
+                    data-testid={`home-project-card-${proj.id}`}
+                    className="min-h-touch flex-1 min-w-0 p-3.5 no-underline text-text flex items-center gap-2.5"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-3 h-3 rounded-full shrink-0"
+                      style={{
+                        borderRadius: '9999px',
+                        backgroundColor: PROJECT_COLOR_HEX[proj.color] ?? '#1F3A5F',
+                      }}
+                    />
+                    <span className="min-w-0 flex flex-col">
+                      <span className="text-base font-semibold truncate">{proj.title}</span>
+                      <span className="text-xs text-text-muted truncate">
+                        {t('projects.sourcesCountBadge', {
+                          count: String(proj.sourceCount),
+                        })}
+                      </span>
+                    </span>
+                  </Link>
+                  {proj.sourceCount > 0 ? (
+                    <button
+                      type="button"
+                      data-testid={`project-episodes-btn-${proj.id}`}
+                      aria-label={t('playlist.quickEpisodesAria', { title: proj.title })}
+                      onClick={() => setQuickEpisodesProject(proj)}
+                      className="min-w-touch min-h-touch px-2.5 mr-1 rounded-lg bg-transparent hover:bg-surface-muted border-0 text-text-muted hover:text-ink inline-flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <ListVideo size={17} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <span className="pr-3.5 text-text-muted shrink-0" aria-hidden="true">
+                      <FolderKanban size={17} strokeWidth={2} />
+                    </span>
+                  )}
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+    );
+  };
 
   return (
     <main className="px-5 pt-5 pb-6 sidebar:px-10 sidebar:py-8 flex flex-col gap-5 max-w-[1200px]">
@@ -771,8 +953,18 @@ export function LibraryPage() {
             onClick={() => setProjectsViewActive((prev) => !prev)}
           >
             {t('projects.categoryFilter', {
-              count: String(projectsQuery.data?.length ?? 0),
+              count: String(projectsList.length),
             })}
+          </Chip>
+        )}
+
+        {!isOffline && !projectsViewActive && (
+          <Chip
+            data-testid="library-toggle-grouped"
+            active={includeGrouped}
+            onClick={() => setIncludeGrouped((prev) => !prev)}
+          >
+            {t('playlist.showGroupedToggle')}
           </Chip>
         )}
 
@@ -907,7 +1099,7 @@ export function LibraryPage() {
                 )}
 
                 <div className="mt-auto pt-2 border-t border-divider flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 flex-wrap">
                     <Button
                       variant="secondary"
                       data-testid={`project-edit-${proj.id}`}
@@ -920,18 +1112,26 @@ export function LibraryPage() {
                       <Pencil size={15} strokeWidth={2} aria-hidden="true" />
                       <span>{t('projects.manageSourcesButton')}</span>
                     </Button>
+                    {proj.sourceCount > 0 && (
+                      <Button
+                        variant="secondary"
+                        data-testid={`project-episodes-btn-${proj.id}`}
+                        aria-label={t('playlist.quickEpisodesAria', { title: proj.title })}
+                        onClick={() => setQuickEpisodesProject(proj)}
+                        className="text-sm px-3"
+                      >
+                        <ListVideo size={15} strokeWidth={2} aria-hidden="true" />
+                        <span>
+                          {t('playlist.quickEpisodesButton', { count: String(proj.sourceCount) })}
+                        </span>
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       iconOnly
                       data-testid={`project-delete-${proj.id}`}
                       aria-label={`${t('projects.deleteProjectButton')} ${proj.title}`}
-                      onClick={() => {
-                        if (
-                          window.confirm(t('projects.deleteConfirm', { title: proj.title }))
-                        ) {
-                          deleteProjectMut.mutate(proj.id);
-                        }
-                      }}
+                      onClick={() => setDeletingProject(proj)}
                     >
                       <Trash2 size={17} strokeWidth={2} className="text-danger" aria-hidden="true" />
                     </Button>
@@ -979,6 +1179,33 @@ export function LibraryPage() {
               </Button>
             }
           />
+        ) : projectsList.length > 0 && !includeGrouped ? (
+          <div className="flex flex-col gap-6">
+            {renderHomeProjectsSection()}
+            <div data-testid="library-only-grouped-state">
+              <EmptyState
+                icon={<FolderKanban size={22} strokeWidth={2} aria-hidden="true" />}
+                title={t('playlist.onlyGroupedTitle')}
+                description={t('playlist.onlyGroupedDescription')}
+                action={
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button
+                      variant="secondary"
+                      data-testid="library-show-grouped-empty-cta"
+                      onClick={() => setIncludeGrouped(true)}
+                    >
+                      <ListVideo size={17} strokeWidth={2} aria-hidden="true" />
+                      <span>{t('playlist.showGroupedToggle')}</span>
+                    </Button>
+                    <Button variant="primary" onClick={() => setAddSheetOpen(true)}>
+                      <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('library.emptyAction')}</span>
+                    </Button>
+                  </div>
+                }
+              />
+            </div>
+          </div>
         ) : (
           <EmptyState
             icon={<BookOpen size={22} strokeWidth={2} aria-hidden="true" />}
@@ -1051,115 +1278,7 @@ export function LibraryPage() {
           })()}
 
           {/* Sezione dedicata Progetti di studio direttamente nella Home (scopribilità Web + Mobile) */}
-          {!hasActiveFilters && !isOffline && (
-            <section
-              data-testid="home-projects-section"
-              aria-label={t('projects.sidebarHeading')}
-              className="flex flex-col gap-3"
-            >
-              {(projectsQuery.data ?? []).length === 0 ? (
-                <div className="p-4 rounded-xl bg-surface border border-border shadow-raised flex flex-col sidebar:flex-row sidebar:items-center justify-between gap-3.5">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <span
-                      aria-hidden="true"
-                      className="w-touch h-touch shrink-0 rounded-lg bg-ink-tint text-ink inline-flex items-center justify-center"
-                    >
-                      <FolderKanban size={20} strokeWidth={2} />
-                    </span>
-                    <div className="min-w-0 flex flex-col gap-0.5">
-                      <h2 className="m-0 text-base font-semibold text-text">
-                        {t('projects.homeSectionEmptyTitle')}
-                      </h2>
-                      <p className="m-0 text-base-sm text-text-muted leading-snug">
-                        {t('projects.homeSectionEmptyDesc')}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    data-testid="library-new-project"
-                    onClick={() => {
-                      setEditingProject(null);
-                      setProjectModalOpen(true);
-                    }}
-                    className="shrink-0 self-start sidebar:self-center"
-                  >
-                    <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
-                    <span>{t('projects.newProjectButton')}</span>
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="m-0 text-base-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
-                      {t('projects.homeSectionTitle', {
-                        count: String((projectsQuery.data ?? []).length),
-                      })}
-                    </h2>
-                    <div className="flex items-center gap-2">
-                      {(projectsQuery.data ?? []).length > 3 && (
-                        <Button
-                          variant="ghost"
-                          onClick={() => setProjectsViewActive(true)}
-                          className="text-base-sm px-3"
-                        >
-                          {t('projects.homeSeeAll')}
-                        </Button>
-                      )}
-                      <Button
-                        variant="secondary"
-                        data-testid="library-new-project"
-                        onClick={() => {
-                          setEditingProject(null);
-                          setProjectModalOpen(true);
-                        }}
-                        className="text-base-sm px-3.5"
-                      >
-                        <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
-                        <span>{t('projects.newProjectButton')}</span>
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sidebar:grid-cols-3 gap-3">
-                    {(projectsQuery.data ?? []).slice(0, 3).map((proj) => (
-                      <Link
-                        key={proj.id}
-                        to={`/projects/${encodeURIComponent(proj.id)}`}
-                        data-testid={`home-project-card-${proj.id}`}
-                        className="min-h-touch p-3.5 rounded-xl bg-surface border border-border hover:border-border-strong shadow-raised no-underline text-text flex items-center justify-between gap-2.5 transition-colors"
-                      >
-                        <span className="min-w-0 flex items-center gap-2.5">
-                          <span
-                            aria-hidden="true"
-                            className="w-3 h-3 rounded-full shrink-0"
-                            style={{
-                              borderRadius: '9999px',
-                              backgroundColor: PROJECT_COLOR_HEX[proj.color] ?? '#1F3A5F',
-                            }}
-                          />
-                          <span className="min-w-0 flex flex-col">
-                            <span className="text-base font-semibold truncate">{proj.title}</span>
-                            <span className="text-xs text-text-muted truncate">
-                              {t('projects.sourcesCountBadge', {
-                                count: String(proj.sourceCount),
-                              })}
-                            </span>
-                          </span>
-                        </span>
-                        <FolderKanban
-                          size={17}
-                          strokeWidth={2}
-                          className="text-text-muted shrink-0"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    ))}
-                  </div>
-                </>
-              )}
-            </section>
-          )}
+          {renderHomeProjectsSection()}
 
           <section aria-label={t('library.title')} className="flex flex-col gap-4">
           <h2 className="m-0 text-base-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
@@ -1466,6 +1585,29 @@ export function LibraryPage() {
               ))}
             </select>
           </div>
+
+          {!isOffline && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includeGrouped}
+              data-testid="mobile-filter-toggle-grouped"
+              onClick={() => setIncludeGrouped((prev) => !prev)}
+              className="min-h-touch w-full px-3.5 py-2.5 rounded-lg bg-surface border border-border-strong flex items-center justify-between gap-3 text-left cursor-pointer"
+            >
+              <span className="text-base-sm font-semibold text-text">
+                {t('playlist.showGroupedToggle')}
+              </span>
+              <span
+                aria-hidden="true"
+                className={`w-10 h-6 rounded-pill p-0.5 transition-colors flex items-center shrink-0 ${
+                  includeGrouped ? 'bg-ink-solid justify-end' : 'bg-border-strong justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-surface shadow-sm" />
+              </span>
+            </button>
+          )}
         </div>
       </BottomSheet>
 
@@ -1580,6 +1722,73 @@ export function LibraryPage() {
             onSaved={(saved, isNew) => {
               if (isNew) {
                 navigate(`/projects/${encodeURIComponent(saved.id)}`);
+              }
+            }}
+          />
+        </Suspense>
+      )}
+
+      {playlistModalState && (
+        <Suspense fallback={null}>
+          <LazyYouTubePlaylistImportModal
+            open={Boolean(playlistModalState)}
+            onOpenChange={(open) => {
+              if (!open) {
+                setPlaylistModalState(null);
+              }
+            }}
+            url={playlistModalState.url}
+            hasSingleVideoOption={playlistModalState.hasSingleVideoOption}
+            onImportedPlaylist={(res) => {
+              setLinkUrl('');
+              void Promise.all([
+                queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+                queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY }),
+                queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
+                refreshUser(),
+              ]);
+              if (res.project) {
+                navigate(`/projects/${encodeURIComponent(res.project.id)}`);
+              }
+            }}
+            onImportedSingleVideo={() => {
+              setLinkUrl('');
+              void Promise.all([
+                queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+                refreshUser(),
+              ]);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {deletingProject && (
+        <Suspense fallback={null}>
+          <LazyDeleteProjectConfirmDialog
+            project={deletingProject}
+            deleting={deleteProjectMut.isPending}
+            onOpenChange={(open) => {
+              if (!open && !deleteProjectMut.isPending) {
+                setDeletingProject(null);
+              }
+            }}
+            onConfirm={(projectId, cleanupGrouped) => {
+              deleteProjectMut.mutate({
+                id: projectId,
+                deleteGroupedVideosWithoutStudyData: cleanupGrouped,
+              });
+            }}
+          />
+        </Suspense>
+      )}
+
+      {quickEpisodesProject && (
+        <Suspense fallback={null}>
+          <LazyProjectQuickEpisodesSheet
+            project={quickEpisodesProject}
+            onOpenChange={(open) => {
+              if (!open) {
+                setQuickEpisodesProject(null);
               }
             }}
           />
