@@ -174,7 +174,7 @@ Dopo il primo avvio (Capitolo 6):
 
 1. Apri [Google Cloud Console](https://console.cloud.google.com/) e crea un progetto dedicato (es. `Ancora Study`).
 2. Apri **Google Auth Platform** (menu ☰ → *APIs & Services* → *OAuth consent screen*, oppure cerca «Google Auth Platform»). Se è la prima volta premi **Get started** e compila la procedura guidata:
-   - **App information:** App name `Ancora` · User support email: la tua email.
+   - **App information:** App name `Ancora Study` *(deve coincidere esattamente con il nome esposto sulla landing `https://ancora.study` e in `https://ancora.study/privacy`)* · User support email: la tua email.
    - **Audience:** *External*.
    - **Contact information:** la tua email.
    - Accetta le norme sui dati utente e premi **Create**.

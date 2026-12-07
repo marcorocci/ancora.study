@@ -1,6 +1,6 @@
 export const GUIDES_COPY = {
   it: {
-    backHome: 'Torna alla home di Ancora',
+    backHome: 'Torna alla home di Ancora Study',
     homeLabel: 'Home',
     guidesLabel: 'Guide e confronti',
     summaryHeading: 'In sintesi',
@@ -8,18 +8,18 @@ export const GUIDES_COPY = {
     relatedHeading: 'Altre guide utili',
     ctaPrimary: 'Crea account gratuito',
     ctaSecondary: 'Prova la demo del workspace',
-    authorByline: 'A cura di Marco Rocci · Aggiornato il 1° dicembre 2026',
-    finalCtaTitle: 'Prova Ancora sui tuoi veri PDF e appunti.',
+    authorByline: 'A cura di Marco Rocci · Aggiornato il 7 dicembre 2026',
+    finalCtaTitle: 'Prova Ancora Study sui tuoi veri PDF, appunti e videolezioni.',
     finalCtaSubtitle:
-      'Piano Free incluso (2 GB documenti + 5 GB media, OCR e offline), server nell’Unione Europea, esportazione Markdown e Anki .apkg sempre aperta.',
-    finalCtaButton: 'Inizia gratis su Ancora',
+      'Piano Free incluso (2 GB documenti + 5 GB media, OCR, playlist YouTube e offline), server nell’Unione Europea, esportazione Markdown e Anki .apkg sempre aperta.',
+    finalCtaButton: 'Inizia gratis su Ancora Study',
     pages: {
       notebooklm: {
         filePath: 'alternativa-notebooklm.html',
         path: '/alternativa-notebooklm',
         altPath: '/en/notebooklm-alternative',
         datePublished: '2026-11-24',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-07',
         visualImage: '/guides/notebooklm-it.png',
         visualAlt:
           'Anteprima del workspace a 3 colonne di Ancora: sorgenti PDF/OCR/YouTube a sinistra, pagina del manuale aperta al centro con evidenziatore e Tutor AI citato con FSRS a destra',
@@ -45,12 +45,17 @@ export const GUIDES_COPY = {
           title: 'Ancora vs NotebookLM: confronto diretto e trasparente',
           subtitle:
             'Due approcci diversi allo studio con l’intelligenza artificiale: chat documentale vs postazione completa di lettura, studio attivo e preparazione d’esame.',
-          columns: ['Aspetto dello studio', 'Ancora (ancora.study)', 'NotebookLM'],
+          columns: ['Aspetto dello studio', 'Ancora Study (ancora.study)', 'NotebookLM'],
           rows: [
             [
               'Lettura di PDF / EPUB originali e scansioni',
               'Lettore integrato fino a 200 MB per file, OCR multilingua per PDF scansionati e download offline completo sul dispositivo',
               'Anteprima testo estratto in pannello laterale; richiede rete e non è un lettore pensato per manuali completi',
+            ],
+            [
+              'Videocorsi e playlist YouTube',
+              'Importazione di intere playlist YouTube in 1 clic dentro un Progetto ordinato, abbinamento multiplo .srt/.vtt e player video integrato al centro del Workspace',
+              'Inserimento manuale dei singoli link YouTube uno alla volta senza un lettore video sincronizzato nel workspace',
             ],
             [
               'Sottolineature e Quaderno condiviso',
@@ -98,7 +103,7 @@ export const GUIDES_COPY = {
             title: 'Progetti Multi-Sorgente + Modalità Esame: il tavolo completo dell’appello',
             body: 'Come nei notebook multi-fonte, in Ancora raccogli tutto il materiale di un esame in un unico Progetto. In più cambi libro a sinistra senza mai chiudere il Tutor o il Quaderno a destra, decidi con una spunta [✓] cosa legge l’AI e — con la Modalità Esame — hai un piano giornaliero deterministico e un termometro di padronanza FSRS direttamente sull’Indice dei capitoli.',
             bullets: [
-              'Supporta PDF pesanti (fino a 200 MB), PDF scansionati con OCR, EPUB, DOCX, audio/video locali e link YouTube con trascrizione sincronizzata.',
+              'Supporta PDF pesanti (fino a 200 MB), PDF scansionati con OCR, EPUB, DOCX, audio/video locali e intere playlist YouTube con sottotitoli .srt/.vtt abbinabili in blocco.',
               'Scarichi sul dispositivo i testi e le lezioni del Progetto per continuare a studiare in treno o in biblioteca senza Wi-Fi.',
               'Ogni nota, ritaglio matematico e verifica Feynman finisce nel Quaderno, esportabile in Markdown per Obsidian o Notion.',
             ],
@@ -119,15 +124,15 @@ export const GUIDES_COPY = {
             a: 'Sì. Il piano Free include 2 GB per documenti (fino a 200 MB/file), 5 GB per audio e video, OCR per PDF scansionati, download offline dei contenuti, Progetti multi-sorgente, FSRS ed export Markdown/Anki (.apkg). Per le funzioni AI puoi collegare gratis la tua chiave BYOK oppure attivare il Piano Pro o il Pass Sessione d’Esame.',
           },
           {
-            q: 'Posso importare in Ancora sia PDF scansionati sia link YouTube nello stesso progetto?',
-            a: 'Sì. Dentro un Progetto di studio puoi unire PDF nativi, dispense scansionate rese selezionabili con l’OCR integrato, EPUB, DOCX, file audio/video e lezioni YouTube con trascrizione cliccabile, e fare domande al Tutor con citazioni incrociate.',
+            q: 'Posso importare in Ancora Study sia PDF scansionati sia intere playlist YouTube nello stesso progetto?',
+            a: 'Sì. Dentro un Progetto di studio puoi unire PDF nativi, dispense scansionate rese selezionabili con l’OCR integrato, EPUB, DOCX, file audio/video e intere playlist YouTube importate in blocco (con abbinamento multiplo di sottotitoli .srt/.vtt), e fare domande al Tutor con citazioni incrociate alla pagina o al secondo.',
           },
           {
             q: 'Posso usare Ancora su iPad, Android e PC anche senza connessione Internet?',
             a: 'Sì. Ancora è una PWA installabile su Windows, macOS, Linux, iPadOS, iOS e Android: puoi scaricare sul dispositivo interi libri e lezioni audio/video oltre alla coda FSRS, studiare offline e sincronizzare automaticamente appena torni online.',
           },
         ],
-        relatedKeys: ['examFeynman', 'pdf'],
+        relatedKeys: ['youtubePlaylists', 'examFeynman'],
       },
 
       pdf: {
@@ -548,11 +553,117 @@ export const GUIDES_COPY = {
         ],
         relatedKeys: ['pdf', 'fsrs'],
       },
+
+      youtubePlaylists: {
+        filePath: 'studiare-playlist-youtube.html',
+        path: '/studiare-playlist-youtube',
+        altPath: '/en/study-youtube-playlists',
+        datePublished: '2026-12-07',
+        dateModified: '2026-12-07',
+        visualImage: '/guides/youtube-playlist-it.png',
+        visualAlt:
+          'Workspace a 3 colonne di Ancora Study con una playlist YouTube universitaria importata come Progetto ordinato, player 16:9 integrato, trascrizione .srt/.vtt cliccabile e Tutor AI citato al secondo',
+        visualCaption:
+          'Una playlist YouTube intera importata in un solo Progetto: episodi ordinati a sinistra, player integrato e trascrizione cliccabile al centro, Tutor citato e FSRS a destra.',
+        breadcrumbLabel: 'Studiare playlist YouTube',
+        cardTag: 'Guida Videocorsi',
+        cardTitle: 'Come studiare intere playlist e corsi YouTube con PDF, AI e FSRS',
+        cardDesc:
+          'Trasforma una playlist YouTube in un Progetto ordinato senza intasare la Libreria, abbina sottotitoli .srt/.vtt in blocco e crea carte FSRS al secondo esatto.',
+        metaTitle: 'Studiare playlist YouTube con appunti AI e FSRS — Ancora',
+        metaDescription:
+          'Importa intere playlist YouTube in un Progetto di studio su Ancora Study: sottotitoli .srt/.vtt in blocco, PDF affiancati, Tutor citato, FSRS e Anki.',
+        eyebrow: 'Guida pratica · Videocorsi YouTube, Sottotitoli & FSRS',
+        h1: 'Come trasformare una playlist YouTube in un Progetto di studio con PDF, appunti e flashcard FSRS',
+        lead: 'Seguire un intero corso universitario su YouTube — dalle lezioni registrate del docente ai corsi open come MIT OpenCourseWare o CS50 — finisce spesso in decine di schede aperte, appunti scollegati e video visti passivamente. Con Ancora Study incolli un solo link di playlist e trasformi il corso intero in un Progetto ordinato accanto a PDF, slide, sottotitoli cliccabili e flashcard FSRS.',
+        summaryPoints: [
+          'Importi fino a 100 episodi per volta da qualsiasi playlist YouTube pubblica o non in lista in un Progetto ordinato, senza intasare la griglia della tua Libreria.',
+          'Il player ufficiale YouTube resta integrato al centro del Workspace a 3 colonne con trascrizione sincronizzata, abbinamento automatico multiplo di file .srt/.vtt e libri/slide PDF nello stesso progetto.',
+          'Ogni sottolineatura, risposta AI, verifica Feynman e carta FSRS resta ancorata al secondo esatto [Lezione 04 · 18:42 ↗] ed è esportabile in Markdown (.md) e Anki (.apkg).',
+        ],
+        comparison: {
+          title: 'Ancora Study vs guardare playlist YouTube in schede separate e chatbot generici',
+          subtitle:
+            'Cosa cambia quando un intero videocorso entra nello stesso tavolo di lavoro di dispense, quaderno e ripasso programmato.',
+          columns: ['Attività sul videocorso', 'Ancora Study (ancora.study)', 'YouTube + app note / chat separate'],
+          rows: [
+            [
+              'Importazione di un corso da 20–60 lezioni',
+              'Incolli 1 link di playlist pubblica o non in lista: anteprima selettiva, creazione Progetto ordinato e raggruppamento pulito fuori dalla griglia libri',
+              'Apri decine di tab nel browser o incolli manualmente i singoli link YouTube uno alla volta',
+            ],
+            [
+              'Visione insieme a slide, PDF e Quaderno',
+              'Player 16:9 integrato nella colonna centrale del Workspace con trascrizione cliccabile, sorgenti PDF/slide a sinistra e Tutor/Quaderno a destra',
+              'Doppie finestre affiancate a mano, perdita del minuto esatto e nessuna citazione incrociata verso le pagine del manuale',
+            ],
+            [
+              'Sottotitoli .srt / .vtt su più episodi',
+              'Caricamento multiplo in blocco nel Progetto con abbinamento automatico per ID video, titolo o numero lezione (a costo API zero) + OAuth canale proprio',
+              'Copia-incolla manuale o strumenti esterni frammentati senza sincronizzazione col player',
+            ],
+            [
+              'Studio attivo, Feynman e memoria FSRS',
+              'Sottolinei la trascrizione, crei carte FSRS ancorate al minuto [18:42 ↗], metti in pausa il video nel Metodo Feynman ed esporti in Anki .apkg e Markdown',
+              'Visione passiva e riassunti generici che si dimenticano pochi giorni prima dell’appello',
+            ],
+            [
+              'Rispetto dei Termini YouTube e privacy UE',
+              'Solo player incorporato ufficiale YouTube e metadati via YouTube API Services (nessun download di stream video/audio); dati di studio su server UE',
+              'Estensioni non ufficiali o downloader di terze parti poco trasparenti e spesso bloccati',
+            ],
+          ],
+        },
+        sections: [
+          {
+            title: '1. Da link di playlist a Progetto di studio ordinato (senza disordine in Libreria)',
+            body: 'Quando incolli l’indirizzo di una playlist YouTube pubblica o non in lista, Ancora Study mostra subito l’anteprima completa degli episodi con durata e duplicati già presenti. Puoi selezionare tutto il corso o solo un intervallo di lezioni: di default crea un Progetto dedicato dalla prima all’ultima lezione, raggruppando gli episodi così la tua Libreria principale resta ordinata e pulita.',
+            bullets: [
+              'Scelta immediata se incolli un link con video + playlist: «Solo questo video» oppure «Intera playlist».',
+              'Deduplicazione automatica: i video già studiati vengono riutilizzati senza perdere note, sottolineature o flashcard esistenti.',
+              'Se elimini un Progetto importato per errore, una spunta opzionale rimuove solo i video privi di appunti, sottolineature o carte FSRS.',
+            ],
+          },
+          {
+            title: '2. Player integrato nel Workspace + abbinamento multiplo .srt/.vtt a costo zero',
+            body: 'Apri il Progetto e scorri tra lezioni video, dispense PDF e slide del docente dalla colonna sinistra senza mai chiudere il Quaderno o lo Studio AI a destra. Il player 16:9 integrato scorre sincronizzato con la trascrizione e, per aggiungere sottotitoli a decine di episodi in un solo passaggio, puoi selezionare più file .srt o .vtt insieme.',
+            bullets: [
+              'Abbinamento automatico intelligente dei file .srt/.vtt agli episodi del progetto tramite ID YouTube, titolo o numero lezione, con correzione manuale prima dell’invio.',
+              'Se carichi le tue lezioni sul tuo canale YouTube personale, puoi collegare il canale (consenso incrementale in sola lettura) per importare i sottotitoli ufficiali.',
+              'Protezione intelligente del contesto Studio AI: gli episodi senza trascrizione non consumano mai crediti AI a vuoto e il sistema avvisa chiaramente prima di inviare richieste.',
+            ],
+          },
+          {
+            title: '3. Citazioni al secondo [18:42 ↗], Metodo Feynman e flashcard FSRS / Anki',
+            body: 'Ogni volta che sottolinei una frase nella trascrizione, fai una domanda al Tutor incrociando videolezione e manuale PDF, o provi il Metodo Feynman Inverso (che mette automaticamente in pausa il video mentre spieghi a parole tue), ogni riferimento resta ancorato al secondo preciso e torna lì con un clic.',
+            bullets: [
+              'Citazioni incrociate verificabili sia su pagina PDF [Manuale · p. 658 ↗] sia su timestamp video [Lezione 04 · 18:42 ↗].',
+              'Generazione di flashcard D/R e Cloze programmate con FSRS ed esportabili in Anki (.apkg / .tsv) e Markdown (.md) per Obsidian o Notion.',
+              'Compatibile con la Modalità Esame: il piano giornaliero conteggia anche i minuti di videolezione da completare ogni giorno verso l’appello.',
+            ],
+          },
+        ],
+        faq: [
+          {
+            q: 'Ancora Study scarica i file video o audio dai server di YouTube?',
+            a: 'No, mai. Ancora Study rispetta rigorosamente i Termini di Servizio di YouTube: legge solo i metadati pubblici o non in lista tramite YouTube API Services e riproduce i video esclusivamente attraverso il player incorporato ufficiale di YouTube.',
+          },
+          {
+            q: 'Come aggiungo le trascrizioni alle lezioni di una playlist YouTube altrui?',
+            a: 'Puoi incollare la trascrizione con minutaggi su ogni singola lezione oppure usare la finestra «Carica sottotitoli» dentro il Progetto per selezionare più file .srt o .vtt in blocco: Ancora Study li abbina automaticamente agli episodi corrispondenti a costo API zero.',
+          },
+          {
+            q: 'L’importazione delle playlist YouTube è inclusa nel Piano Free?',
+            a: 'Sì. Importazione di playlist YouTube pubbliche o non in lista, Progetti multi-sorgente, player integrato, abbinamento multiplo .srt/.vtt, sottolineature, flashcard FSRS ed export Anki/Markdown sono tutti inclusi già nel Piano Free.',
+          },
+        ],
+        relatedKeys: ['notebooklm', 'fsrs'],
+      },
     },
   },
 
   en: {
-    backHome: 'Back to Ancora home',
+    backHome: 'Back to Ancora Study home',
     homeLabel: 'Home',
     guidesLabel: 'Guides & comparisons',
     summaryHeading: 'At a glance',
@@ -560,18 +671,18 @@ export const GUIDES_COPY = {
     relatedHeading: 'Related guides',
     ctaPrimary: 'Create free account',
     ctaSecondary: 'Try the live workspace demo',
-    authorByline: 'By Marco Rocci · Updated December 1, 2026',
-    finalCtaTitle: 'Try Ancora on your real PDFs and study notes.',
+    authorByline: 'By Marco Rocci · Updated December 7, 2026',
+    finalCtaTitle: 'Try Ancora Study on your real PDFs, notes, and video lectures.',
     finalCtaSubtitle:
-      'Free Plan included (2 GB documents + 5 GB media, OCR & offline downloads), EU-hosted infrastructure, and open Markdown & Anki .apkg export.',
-    finalCtaButton: 'Start free on Ancora',
+      'Free Plan included (2 GB documents + 5 GB media, OCR, YouTube playlists & offline downloads), EU-hosted infrastructure, and open Markdown & Anki .apkg export.',
+    finalCtaButton: 'Start free on Ancora Study',
     pages: {
       notebooklm: {
         filePath: 'en/notebooklm-alternative.html',
         path: '/en/notebooklm-alternative',
         altPath: '/alternativa-notebooklm',
         datePublished: '2026-11-24',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-07',
         visualImage: '/guides/notebooklm-en.png',
         visualAlt:
           'Ancora 3-column workspace preview: PDF, OCR slides, and YouTube sources on the left, open textbook with highlights in the center, and cited AI Tutor with FSRS on the right',
@@ -597,12 +708,17 @@ export const GUIDES_COPY = {
           title: 'Ancora vs NotebookLM: transparent feature comparison',
           subtitle:
             'Two distinct philosophies: document chat & audio summaries vs an end-to-end active reading, recall, and exam preparation desk.',
-          columns: ['Study capability', 'Ancora (ancora.study)', 'NotebookLM'],
+          columns: ['Study capability', 'Ancora Study (ancora.study)', 'NotebookLM'],
           rows: [
             [
               'Reading full PDFs, EPUBs & scans',
               'Dedicated fast reader up to 200 MB/file, multilingual OCR for scanned PDFs, and full offline downloads to your device',
               'Extracted source viewer in a side drawer; requires internet and is not built as a primary textbook reader',
+            ],
+            [
+              'YouTube courses & full playlists',
+              'One-click import of entire YouTube playlists into an ordered Study Project, batch .srt/.vtt matching, and embedded workspace player',
+              'Manual pasting of individual YouTube links one by one without a synced workspace player',
             ],
             [
               'Persistent highlights & shared Notebook',
@@ -650,7 +766,7 @@ export const GUIDES_COPY = {
             title: 'Multi-Source Projects + Exam Mode: your complete exam desk',
             body: 'Just like multi-source notebooks, Ancora groups every exam source into one Project. You switch active books in the left column without unmounting your Tutor or Notebook on the right, toggle [✓] checkboxes per prompt, and—with Exam Mode—track a deterministic daily quota plus an FSRS mastery thermometer right on your chapter outline.',
             bullets: [
-              'Combines large PDFs (up to 200 MB), OCR-processed scans, EPUBs, DOCX files, MP4/MP3 lectures, and YouTube links with synced transcripts.',
+              'Combines large PDFs (up to 200 MB), OCR-processed scans, EPUBs, DOCX files, MP4/MP3 lectures, and entire YouTube course playlists with batch .srt/.vtt subtitle matching.',
               'Download textbooks and lectures locally to study offline on planes, trains, or spotty campus Wi-Fi.',
               'Every highlight, math snip, and Feynman check lands in your unified Notebook ready for Obsidian or Notion.',
             ],
@@ -671,15 +787,15 @@ export const GUIDES_COPY = {
             a: 'Yes. The Free plan includes 2 GB for documents (up to 200 MB/file), 5 GB for video/audio lectures, OCR for scanned PDFs, full offline device downloads, Multi-Source Projects, FSRS reviews, and Markdown/Anki (.apkg) export. Connect your own BYOK key for free AI usage, or choose Pro / Exam Session Pass for included credits.',
           },
           {
-            q: 'Can I combine scanned PDF handouts and YouTube lectures in the same project?',
-            a: 'Yes. Inside any Study Project you can mix native PDFs, scanned handouts converted via built-in OCR, EPUBs, DOCX files, uploaded media, and YouTube links with clickable transcripts, then ask cross-source questions with clickable citations.',
+            q: 'Can I combine scanned PDF handouts and full YouTube playlists in the same project?',
+            a: 'Yes. Inside any Study Project you can mix native PDFs, scanned handouts converted via built-in OCR, EPUBs, DOCX files, uploaded media, and entire YouTube course playlists imported in one step (with batch .srt/.vtt subtitle matching), then ask cross-source questions with page and timestamp citations.',
           },
           {
             q: 'Does Ancora work across desktop, iPad, Android, and iPhone without internet?',
             a: 'Yes. Ancora is an installable PWA for Windows, macOS, Linux, iPadOS, iOS, and Android: download entire books and uploaded media locally alongside your FSRS queue, study offline, and sync automatically once back online.',
           },
         ],
-        relatedKeys: ['examFeynman', 'pdf'],
+        relatedKeys: ['youtubePlaylists', 'examFeynman'],
       },
 
       pdf: {
@@ -1099,6 +1215,112 @@ export const GUIDES_COPY = {
           },
         ],
         relatedKeys: ['pdf', 'fsrs'],
+      },
+
+      youtubePlaylists: {
+        filePath: 'en/study-youtube-playlists.html',
+        path: '/en/study-youtube-playlists',
+        altPath: '/studiare-playlist-youtube',
+        datePublished: '2026-12-07',
+        dateModified: '2026-12-07',
+        visualImage: '/guides/youtube-playlist-en.png',
+        visualAlt:
+          'Ancora Study 3-column workspace showing an imported university YouTube playlist as an ordered Project, embedded 16:9 player, clickable .srt/.vtt transcript, and timestamp-cited AI Tutor',
+        visualCaption:
+          'An entire YouTube course playlist inside one Study Project: ordered episodes on the left, embedded player and clickable transcript in the center, cited Tutor and FSRS on the right.',
+        breadcrumbLabel: 'Study YouTube Playlists',
+        cardTag: 'Video courses guide',
+        cardTitle: 'How to Study Full YouTube Course Playlists with PDFs, Cited AI & FSRS',
+        cardDesc:
+          'Turn any YouTube playlist into an ordered Study Project without cluttering your Library, batch-match .srt/.vtt subtitles, and anchor FSRS cards to timestamps.',
+        metaTitle: 'Study YouTube Playlists with AI Notes & FSRS — Ancora',
+        metaDescription:
+          'Turn full YouTube course playlists into an ordered Study Project in Ancora Study: batch .srt/.vtt subtitles, side-by-side PDFs, cited AI, FSRS & Anki.',
+        eyebrow: 'Practical guide · YouTube Course Playlists, Subtitles & FSRS',
+        h1: 'How to Turn Any YouTube Course Playlist into an Active Study Project with PDFs, Cited Notes & FSRS',
+        lead: 'Studying a full university course on YouTube—whether MIT OpenCourseWare, Stanford CS, or your professor’s recorded lectures—usually means dozens of browser tabs, disconnected notes, and passive binge-watching. With Ancora Study you paste a single playlist URL and turn the entire course into an ordered Study Project alongside your PDF textbooks, slides, clickable transcripts, and FSRS flashcards.',
+        summaryPoints: [
+          'Import up to 100 episodes per batch from any public or unlisted YouTube playlist into an ordered Study Project without cluttering your main Library grid.',
+          'Watch via the official YouTube embedded player right in the center of the 3-column Workspace with synced transcripts, zero-cost batch .srt/.vtt subtitle matching, and PDFs side by side.',
+          'Every highlight, AI answer, Reverse Feynman check, and FSRS flashcard stays anchored to the exact timestamp [Lecture 04 · 18:42 ↗] and exports freely to Markdown (.md) and Anki (.apkg).',
+        ],
+        comparison: {
+          title: 'Ancora Study vs watching YouTube playlists across browser tabs & generic chats',
+          subtitle:
+            'What changes when an entire video course lives on the same study desk as your textbooks, notes, and spaced repetition.',
+          columns: ['Course workflow', 'Ancora Study (ancora.study)', 'YouTube + separate note/chat tools'],
+          rows: [
+            [
+              'Importing a 20–60 lecture course',
+              'Paste 1 public or unlisted playlist URL: selective preview, ordered Study Project creation, and clean Library grouping out of the box',
+              'Juggling dozens of tabs or manually pasting YouTube video URLs one by one',
+            ],
+            [
+              'Studying videos beside PDFs & Notebook',
+              'Embedded 16:9 cinema player in the center column with synced clickable transcript, PDFs/slides on the left, and Tutor/Notebook on the right',
+              'Manually resizing split windows with lost timestamps and zero cross-citations to textbook pages',
+            ],
+            [
+              'Adding .srt / .vtt subtitles across episodes',
+              'Batch upload modal inside the Project with automatic matching by video ID, title, or episode number (zero API cost) + own-channel OAuth captions',
+              'Manual copy-pasting or brittle one-off scripts disconnected from your player',
+            ],
+            [
+              'Active recall, Feynman & FSRS retention',
+              'Highlight transcript lines, create timestamp-linked FSRS cards [18:42 ↗], auto-pause media in Reverse Feynman, and export to Anki .apkg & Markdown',
+              'Passive watching and generic AI summaries forgotten days before the exam',
+            ],
+            [
+              'YouTube Terms compliance & EU privacy',
+              'Strictly official embedded YouTube player and metadata via YouTube API Services (zero stream downloading); study data hosted in the EU',
+              'Unofficial scrapers or third-party downloaders that break terms and leak tracking data',
+            ],
+          ],
+        },
+        sections: [
+          {
+            title: '1. From one playlist link to an ordered Study Project (zero Library clutter)',
+            body: 'Paste any public or unlisted YouTube playlist URL and Ancora Study previews every available episode with duration and duplicate detection before writing anything. Pick the entire course or a specific lecture range: by default it creates an ordered Study Project while grouping episodes cleanly so your book Library stays calm.',
+            bullets: [
+              'Smart prompt when pasting a video + playlist link: choose “Just this video” or “Entire playlist”.',
+              'Automatic deduplication reuses videos you already studied without ever touching existing highlights, notes, or flashcards.',
+              'When deleting a mistakenly imported Project, an optional checkbox cleans up only grouped videos that have zero study data.',
+            ],
+          },
+          {
+            title: '2. Embedded Workspace player + zero-cost batch .srt/.vtt subtitle matching',
+            body: 'Inside the Project Workspace you switch seamlessly between video lectures, PDF textbooks, and course slides from the left column without unmounting your Notebook or AI Studio on the right. Need transcripts for twenty lectures at once? Drop all your .srt or .vtt files into the batch matcher in one step.',
+            bullets: [
+              'Deterministic automatic matching pairs each .srt/.vtt file to its lecture by YouTube video ID, normalized title, or episode number, with manual overrides before upload.',
+              'Instructors and creators hosting lectures on their own YouTube channel can connect it via incremental read-only OAuth to fetch official captions.',
+              'Zero wasted AI credits: episodes without transcripts are excluded from AI context automatically, and the system warns clearly before any call is charged.',
+            ],
+          },
+          {
+            title: '3. Timestamp citations [18:42 ↗], Reverse Feynman & FSRS / Anki export',
+            body: 'Whenever you highlight a spoken line in the transcript, ask the cross-source Tutor to compare a lecture against your textbook PDF, or run Reverse Feynman (which automatically pauses the video while you explain in your own words), every note stays pinned to the exact second.',
+            bullets: [
+              'Clickable cross-source citations jump straight to both PDF pages [Textbook · p. 658 ↗] and video timestamps [Lecture 04 · 18:42 ↗].',
+              'Turn transcript highlights into Q&A or Cloze flashcards scheduled by FSRS and export anytime to Anki (.apkg / .tsv) and Markdown (.md).',
+              'Integrates with Exam Mode: your deterministic daily plan paces video lecture minutes right alongside PDF pages and FSRS cards.',
+            ],
+          },
+        ],
+        faq: [
+          {
+            q: 'Does Ancora Study ever download video or audio streams from YouTube?',
+            a: 'Never. Ancora Study strictly complies with the YouTube Terms of Service: it retrieves only public or unlisted metadata via YouTube API Services and plays videos exclusively inside the official YouTube embedded player.',
+          },
+          {
+            q: 'How do I add transcripts for third-party YouTube course playlists?',
+            a: 'You can paste timestamped transcripts on individual lectures or open “Upload subtitles” inside the Project to select multiple .srt or .vtt files at once: Ancora Study matches them automatically to your episodes at zero API cost.',
+          },
+          {
+            q: 'Is YouTube playlist import included on the Free Plan?',
+            a: 'Yes. Public and unlisted YouTube playlist import, Multi-Source Study Projects, the embedded workspace player, batch .srt/.vtt matching, highlights, FSRS flashcards, and Anki/Markdown export are all included on the Free Plan.',
+          },
+        ],
+        relatedKeys: ['notebooklm', 'fsrs'],
       },
     },
   },

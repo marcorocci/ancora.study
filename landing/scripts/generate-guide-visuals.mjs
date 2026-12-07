@@ -168,6 +168,38 @@ const CARDS = [
     rightCites: ['📦 Export Anki (.apkg / .tsv)', '📝 Export Markdown (.md) & ZIP'],
     rightBadge: '✓ All included on the Free Plan (€0)',
   },
+  {
+    file: 'youtube-playlist-it.png',
+    lang: 'it',
+    tag: 'PLAYLIST YOUTUBE · SOTTOTITOLI .SRT/.VTT & FSRS',
+    title: 'Un intero videocorso YouTube in 1 Progetto',
+    subtitle: 'Import selettivo fino a 100 lezioni, abbinamento multiplo .srt/.vtt e player integrato accanto a PDF e AI.',
+    leftTitle: 'PROGETTO CORSO (24 LEZ.)',
+    leftItems: ['▶ Lez. 04 — Cammini minimi · .vtt ✓', '✓ Lez. 05 — Bellman-Ford · .vtt ✓', '✓ Slide Corso Grafi · PDF 38 pag.'],
+    midTitle: 'Player 16:9 integrato + Trascrizione cliccabile',
+    midBody: '[18:42] «Attenzione: con un solo arco negativo l’invariante golosa cade e serve Bellman-Ford.»',
+    midChip: 'Batch .srt/.vtt a costo 0 · Player ufficiale YouTube',
+    rightTitle: 'TUTOR CITATO & CARTE FSRS',
+    rightBody: 'La lezione conferma il vincolo w(u,v) ≥ 0 dimostrato nel manuale e lo collega alle slide d’esame.',
+    rightCites: ['🎬 Lezione 04 · 18:42 ↗', '📘 Manuale · p. 658 ↗'],
+    rightBadge: '✓ Incluso nel Piano Free · Zero disordine in Libreria',
+  },
+  {
+    file: 'youtube-playlist-en.png',
+    lang: 'en',
+    tag: 'YOUTUBE PLAYLISTS · BATCH .SRT/.VTT & FSRS',
+    title: 'Turn a full YouTube course into 1 Study Project',
+    subtitle: 'Import up to 100 lectures in order, batch-match .srt/.vtt subtitles, and watch beside PDFs & cited AI.',
+    leftTitle: 'COURSE PROJECT (24 EP.)',
+    leftItems: ['▶ Lec. 04 — Shortest Paths · .vtt ✓', '✓ Lec. 05 — Bellman-Ford · .vtt ✓', '✓ Graph Course Slides · 38 pp. PDF'],
+    midTitle: 'Embedded 16:9 Player + Clickable Transcript',
+    midBody: '[18:42] “Watch out: a single negative-weight edge breaks the greedy invariant; switch to Bellman-Ford.”',
+    midChip: 'Zero-cost batch .srt/.vtt · Official YouTube player',
+    rightTitle: 'CITED TUTOR & FSRS CARDS',
+    rightBody: 'The lecture matches the w(u,v) ≥ 0 proof in your textbook and links directly to your exam slides.',
+    rightCites: ['🎬 Lecture 04 · 18:42 ↗', '📘 Textbook · p. 658 ↗'],
+    rightBadge: '✓ Included on Free Plan · Zero Library clutter',
+  },
 ];
 
 function escapeHtml(s) {
@@ -247,13 +279,15 @@ function buildHtml(c) {
       border-radius: 14px;
       border: 1.5px solid #E4DED3;
       background: #FFFFFF;
-      shrink: 0;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     .brand span {
       font-family: Georgia, serif;
-      font-size: 24px;
+      font-size: 22px;
       font-weight: 700;
       color: #1F3A5F;
+      white-space: nowrap;
     }
     .board {
       flex: 1;
@@ -386,7 +420,7 @@ function buildHtml(c) {
           <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="#1F3A5F" stroke-width="3.5" stroke-linecap="round" />
           <path d="M8 50h40" stroke="#F2B544" stroke-width="6" stroke-linecap="round" />
         </svg>
-        <span>ancora</span>
+        <span>Ancora Study</span>
       </div>
     </div>
 

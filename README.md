@@ -50,11 +50,11 @@ Most study workflows are split across four disconnected tools: a PDF reader, an 
 - **Multi-Format Library & Fast Readers**
   - **PDFs up to 200 MB** (`PDF.js` with virtualized scrolling, HTTP `Range` requests, and background `qpdf` linearization).
   - **Ebooks & Documents:** EPUB, DOCX, MOBI, AZW3, FB2, CBZ, HTML, and plain text (sandboxed `Pandoc` conversion + `foliate-js` reader).
-  - **Video & Audio Lectures:** Upload your own recordings (`ffmpeg` extracts lightweight Opus audio + 480p video) or embed YouTube videos via the official player with synchronized, clickable transcripts (`.srt`, `.vtt`, pasted, or AI-transcribed).
+  - **Video, Audio & YouTube Course Playlists:** Upload your own recordings (`ffmpeg` extracts lightweight Opus audio + 480p video) or import individual videos and entire public/unlisted **YouTube playlists** into ordered Study Projects (keeping your main library uncluttered) with the official embedded workspace player, batch `.srt`/`.vtt` subtitle auto-matching, and synchronized, clickable transcripts.
 - **OCR for Scanned PDFs**
   - Detects image-only scans and runs `ocrmypdf` + Tesseract (`eng`, `ita`, `fra`, `deu`, `spa`) in a resource-throttled background worker, automatically rebuilding full-text search chunks.
 - **3-Column Workspace & Multi-Source Study Projects**
-  - NotebookLM-style **Study Projects** combining textbooks, slides, and video lectures in one shared workspace.
+  - NotebookLM-style **Study Projects** combining textbooks, slides, and YouTube / uploaded video courses in one shared workspace (with an embedded media reader and zero duplicate chrome).
   - 4-color highlights (W3C `TextQuoteSelector` / EPUB CFI), Markdown notes, `#tags`, and full-text search across your library.
 - **AI Tutor, Studio, Reverse Feynman & Visual Math Snipping (`BYOK` + Optional Pro)**
   - **Bring Your Own Key (BYOK):** connect OpenRouter, OpenAI, or Anthropic (keys encrypted at rest with `AES-256-GCM`) for streaming SSE Tutor Q&A, structured summaries, concept maps, quizzes, and card generation.

@@ -6,36 +6,38 @@ export const LANDING_COPY = {
     localeSwitchHref: '/en/',
     paths: {
       home: '/',
-      privacy: '/privacy.html',
-      cookies: '/cookie-policy.html',
-      terms: '/terms.html',
+      privacy: '/privacy',
+      cookies: '/cookie-policy',
+      terms: '/terms',
       guideNotebooklm: '/alternativa-notebooklm',
       guidePdf: '/studiare-pdf-universitari',
       guideFsrs: '/flashcard-fsrs-da-pdf',
       guideExamFeynman: '/metodo-feynman-e-modalita-esame',
       guideOcrAnkiOffline: '/ocr-pdf-scansionati-e-anki',
+      guideYoutubePlaylists: '/studiare-playlist-youtube',
     },
     altPaths: {
       home: '/en/',
-      privacy: '/en/privacy.html',
-      cookies: '/en/cookie-policy.html',
-      terms: '/en/terms.html',
+      privacy: '/en/privacy',
+      cookies: '/en/cookie-policy',
+      terms: '/en/terms',
       guideNotebooklm: '/en/notebooklm-alternative',
       guidePdf: '/en/study-pdf-textbooks',
       guideFsrs: '/en/pdf-to-fsrs-flashcards',
       guideExamFeynman: '/en/feynman-technique-exam-mode',
       guideOcrAnkiOffline: '/en/ocr-scanned-pdf-anki-offline',
+      guideYoutubePlaylists: '/en/study-youtube-playlists',
     },
     meta: {
-      title: 'Ancora — Studia PDF, EPUB e video con AI, Feynman e FSRS',
+      title: 'Ancora Study — PDF, EPUB e video con AI, Feynman e FSRS',
       description:
-        'Studia PDF fino a 200 MB (anche OCR), EPUB e video: workspace a 3 colonne, Metodo Feynman, Modalità Esame, offline, FSRS ed export Anki. Gratis, UE.',
+        'Ancora Study: app per studiare PDF fino a 200 MB (anche OCR), EPUB e video con workspace a 3 colonne, Feynman, Modalità Esame, FSRS, offline e Anki.',
       canonical: 'https://ancora.study/',
       ogLocale: 'it_IT',
       ogLocaleAlternate: 'en_US',
       ogImage: 'https://ancora.study/og-cover.png',
       ogImageAlt:
-        'Ancora — Workspace a 3 colonne per studiare PDF con OCR, EPUB e videolezioni con Metodo Feynman, Modalità Esame e flashcard FSRS',
+        'Ancora Study — Workspace a 3 colonne per studiare PDF con OCR, EPUB e videolezioni con Metodo Feynman, Modalità Esame e flashcard FSRS',
     },
     schemaFeatures: [
       'Lettore PDF ed EPUB ad alte prestazioni fino a 200 MB per file con streaming HTTP Range',
@@ -46,6 +48,7 @@ export const LANDING_COPY = {
       'Ritaglio matematico visivo per equazioni, grafici e dimostrazioni in LaTeX/KaTeX',
       'Download completo dei contenuti offline sul dispositivo (PDF, EPUB, audio/video e FSRS)',
       'Ripasso a ripetizione spaziata FSRS ed esportazione aperta in Markdown (.md) e Anki (.apkg / .tsv)',
+      'Importazione di intere playlist YouTube in Progetti di studio ordinati con abbinamento multiplo di sottotitoli .srt/.vtt e player integrato nel workspace',
     ],
     nav: {
       ariaLabel: 'Navigazione principale',
@@ -62,11 +65,11 @@ export const LANDING_COPY = {
       mobileMenuAria: 'Apri o chiudi il menu di navigazione',
     },
     hero: {
-      eyebrow: 'App di studio gratuita · Server in UE · PDF con OCR, EPUB, Video, Feynman & FSRS',
+      eyebrow: 'Ancora Study · App di studio gratuita · Server in UE · PDF, OCR, Video & FSRS',
       titleLine1: 'Il libro resta al centro.',
       titleLine2: 'Tutto il tuo studio vive intorno.',
       subtitle:
-        'L’app per studiare PDF universitari fino a 200 MB (anche fotocopie scansionate con OCR), EPUB e videolezioni senza nascondere i testi dietro una chat opaca: leggi anche offline in un Workspace a 3 colonne, mettiti alla prova con il Metodo Feynman, pianifica gli appelli con la Modalità Esame ed esporta in Markdown e Anki.',
+        'Ancora Study è l’applicazione web per studiare PDF universitari fino a 200 MB (anche fotocopie scansionate con OCR), EPUB e videolezioni senza nascondere i testi dietro una chat opaca: leggi anche offline in un Workspace a 3 colonne, mettiti alla prova con il Metodo Feynman, pianifica gli appelli con la Modalità Esame ed esporta in Markdown e Anki.',
       ctaPrimary: 'Crea account gratuito',
       ctaSecondary: 'Prova il workspace qui sotto',
       trustNote:
@@ -277,9 +280,11 @@ export const LANDING_COPY = {
           body: 'Scarichi i tuoi libri, audio e video direttamente nella PWA (OPFS/IndexedDB) con avvio a freddo anche in treno o in aereo: leggi, sottolinei e ripassi con FSRS, poi tutto si sincronizza al ritorno online.',
         },
         {
-          tag: 'Video & Audio sincronizzati',
-          title: 'Trascrizioni cliccabili parola per parola e modalità solo-audio leggera',
-          body: 'Importa lezioni MP4/MP3 o link YouTube, salta al secondo esatto dalla trascrizione, sottolinea il parlato come fosse un libro e ascolta in Opus 48 kbps anche con rete mobile debole.',
+          tag: 'Playlist YouTube & Video',
+          title: 'Importa intere playlist YouTube in un Progetto ordinato, con sottotitoli in blocco',
+          body: 'Incolla una playlist YouTube (o carica lezioni MP4/MP3) per trasformare un corso intero in un Progetto senza intasare la Libreria: abbina più file .srt/.vtt in un colpo, salta al secondo esatto dalla trascrizione nel Workspace e ascolta in Opus 48 kbps.',
+          guideHref: '/studiare-playlist-youtube',
+          guideLinkLabel: 'Guida playlist YouTube & corsi',
         },
         {
           tag: 'FSRS & Export Anki .apkg',
@@ -297,7 +302,7 @@ export const LANDING_COPY = {
         {
           num: '01',
           title: 'Raccogli le fonti (anche scansionate)',
-          body: 'Carica PDF (con OCR integrato per le scansioni), EPUB, DOCX, audio, video o link YouTube dentro un Progetto d’esame, e scaricali sul dispositivo se studi offline.',
+          body: 'Carica PDF (con OCR integrato per le scansioni), EPUB, DOCX, audio, video oppure intere playlist YouTube dentro un Progetto d’esame, abbinando in blocco anche più sottotitoli .srt/.vtt e scaricando i file sul dispositivo per studiare offline.',
         },
         {
           num: '02',
@@ -319,7 +324,7 @@ export const LANDING_COPY = {
     trust: {
       eyebrow: 'Privacy europea & trasparenza totale',
       title: 'I tuoi libri, i tuoi appunti e le tue chiavi restano sotto il tuo controllo',
-      lead: 'Ancora nasce in Italia con un principio semplice: nessun lock-in sui tuoi appunti, nessuna profilazione pubblicitaria e costi AI trasparenti.',
+      lead: 'Ancora Study nasce in Italia con un principio semplice: nessun lock-in sui tuoi appunti, nessuna profilazione pubblicitaria e costi AI trasparenti.',
       pillars: [
         {
           title: 'Infrastruttura nell’Unione Europea e conformità GDPR',
@@ -334,6 +339,12 @@ export const LANDING_COPY = {
           body: 'Scarichi in qualsiasi istante sottolineature e Quaderno in Markdown (per Obsidian e Notion), mazzi nativi per Anki Desktop/AnkiDroid (.apkg / .tsv) e l’intero archivio GDPR ZIP.',
         },
       ],
+      googleCompliance: {
+        title: 'Finalità educativa, conformità alle API Google e sicurezza dei contenuti',
+        body: 'Ancora Study è un’applicazione web di studio e ricerca personale progettata esclusivamente per leggere libri, dispense e videolezioni, prendere appunti e ripassare con flashcard FSRS. Le API Google sono utilizzate solo su richiesta dell’utente per l’autenticazione dell’account (Google Sign-In) e per l’accesso in sola lettura ai metadati e ai sottotitoli YouTube tramite YouTube API Services, in conformità ai Google APIs Terms of Service e alla Google API Services User Data Policy (inclusi i requisiti Limited Use). Ancora Study non genera né manipola immagini o video di persone, vieta qualsiasi contenuto intimo non consensuale e non utilizza mai le API Google o funzioni AI per AI NCII (AI-generated Non-Consensual Intimate Imagery).',
+        privacyBtn: 'Leggi l’Informativa Privacy',
+        termsBtn: 'Leggi i Termini d’uso',
+      },
     },
     pricing: {
       eyebrow: 'Semplice e onesto',
@@ -348,7 +359,7 @@ export const LANDING_COPY = {
         description: 'Workspace a 3 colonne, Progetti multi-sorgente, OCR, offline completo, FSRS e AI con chiave propria (BYOK).',
         features: [
           '2 GB per libri e documenti (fino a 200 MB per singolo file PDF/EPUB/DOCX)',
-          '5 GB per videolezioni e audio (fino a 2 ore per file) + link YouTube',
+          '5 GB per videolezioni e audio (fino a 2 ore per file) + link e intere playlist YouTube con sottotitoli .srt/.vtt in blocco',
           'OCR integrato per PDF scansionati (ita, eng, fra, deu, spa) e download offline sul dispositivo',
           'Progetti multi-sorgente, sottolineature, Quaderno e ripasso FSRS offline illimitati',
           'Studio AI, Metodo Feynman Inverso, Tutor matematico ✂️ e trascrizioni con chiave BYOK',
@@ -412,6 +423,10 @@ export const LANDING_COPY = {
           q: 'Dove vengono ospitati i miei libri e come tutelate la privacy in Italia e UE?',
           a: 'Tutti i database, i file caricati e i backup cifrati risiedono su server nell’Unione Europea nel pieno rispetto del GDPR (Reg. UE 2016/679) e del Codice Privacy italiano. Non vendiamo dati a terzi, non usiamo cookie pubblicitari e nessun altro utente può accedere alla tua libreria.',
         },
+        {
+          q: 'Posso importare un’intera playlist YouTube di un corso universitario in un colpo solo?',
+          a: 'Sì, già nel Piano Free. Incollando il link di una playlist YouTube pubblica o non in lista (letta tramite YouTube API Services e riprodotta nel player incorporato ufficiale di YouTube, senza mai scaricare stream dai server YouTube), Ancora Study crea un Progetto ordinato dalla prima all’ultima lezione senza affollare la Libreria, con player integrato nel Workspace a 3 colonne e abbinamento automatico in blocco di più file sottotitoli .srt/.vtt.',
+        },
       ],
     },
     guidesSection: {
@@ -425,7 +440,7 @@ export const LANDING_COPY = {
       title: 'Metti ordine tra libri, dispense OCR, slide e lezioni già da oggi.',
       subtitle:
         'Apri il tuo primo progetto di studio in meno di un minuto su app.ancora.study — gratuito, privato ed europeo.',
-      primary: 'Inizia gratis su Ancora',
+      primary: 'Inizia gratis su Ancora Study',
       secondary: 'Hai già un account? Accedi',
     },
     footer: {
@@ -440,13 +455,13 @@ export const LANDING_COPY = {
       cookiePrefsBtn: 'Preferenze cookie',
       githubLink: 'GitHub (Open Source AGPL-3.0)',
       youtubeLink: 'YouTube (@ancora_study)',
-      copyright: '© 2026 Ancora (ancora.study) · Marco Rocci · Server nell’Unione Europea.',
+      copyright: '© 2026 Ancora Study (ancora.study) · Marco Rocci · Server nell’Unione Europea.',
     },
     cookieBanner: {
       regionAria: 'Informativa sui cookie e preferenze privacy',
       title: 'Informativa sull’uso dei cookie e scelte di privacy',
       bodyHtml:
-        'Sul sito pubblico <strong>ancora.study</strong> utilizziamo strumenti tecnici strettamente necessari per memorizzare la tua scelta e il tema grafico, e — <strong>solo previo tuo consenso</strong> — statistiche aggregate anonime ospitate in UE (Umami, senza cookie pubblicitari né profilazione). Chiudendo questo banner con la <strong>✕</strong> o scegliendo <strong>«Rifiuta»</strong> continuerai la navigazione esclusivamente con gli strumenti tecnici necessari. Per tutti i dettagli consulta l’<a href="/privacy.html" data-inline-link="true" class="underline font-semibold text-ink">Informativa Privacy</a> e la <a href="/cookie-policy.html" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.',
+        'Sul sito pubblico <strong>ancora.study</strong> utilizziamo strumenti tecnici strettamente necessari per memorizzare la tua scelta e il tema grafico, e — <strong>solo previo tuo consenso</strong> — statistiche aggregate anonime ospitate in UE (Umami, senza cookie pubblicitari né profilazione). Chiudendo questo banner con la <strong>✕</strong> o scegliendo <strong>«Rifiuta»</strong> continuerai la navigazione esclusivamente con gli strumenti tecnici necessari. Per tutti i dettagli consulta l’<a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Informativa Privacy</a> e la <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.',
       closeAria: 'Chiudi e continua solo con i cookie tecnici strettamente necessari',
       rejectBtn: 'Rifiuta',
       acceptBtn: 'Accetta tutti',
@@ -470,36 +485,38 @@ export const LANDING_COPY = {
     localeSwitchHref: '/',
     paths: {
       home: '/en/',
-      privacy: '/en/privacy.html',
-      cookies: '/en/cookie-policy.html',
-      terms: '/en/terms.html',
+      privacy: '/en/privacy',
+      cookies: '/en/cookie-policy',
+      terms: '/en/terms',
       guideNotebooklm: '/en/notebooklm-alternative',
       guidePdf: '/en/study-pdf-textbooks',
       guideFsrs: '/en/pdf-to-fsrs-flashcards',
       guideExamFeynman: '/en/feynman-technique-exam-mode',
       guideOcrAnkiOffline: '/en/ocr-scanned-pdf-anki-offline',
+      guideYoutubePlaylists: '/en/study-youtube-playlists',
     },
     altPaths: {
       home: '/',
-      privacy: '/privacy.html',
-      cookies: '/cookie-policy.html',
-      terms: '/terms.html',
+      privacy: '/privacy',
+      cookies: '/cookie-policy',
+      terms: '/terms',
       guideNotebooklm: '/alternativa-notebooklm',
       guidePdf: '/studiare-pdf-universitari',
       guideFsrs: '/flashcard-fsrs-da-pdf',
       guideExamFeynman: '/metodo-feynman-e-modalita-esame',
       guideOcrAnkiOffline: '/ocr-pdf-scansionati-e-anki',
+      guideYoutubePlaylists: '/studiare-playlist-youtube',
     },
     meta: {
-      title: 'Ancora — PDF, EPUB & Video Study App with Feynman & FSRS',
+      title: 'Ancora Study — PDF, EPUB & Video App with Feynman & FSRS',
       description:
-        'Study 200 MB PDFs (with OCR), EPUBs & lectures in a 3-column workspace: Reverse Feynman, Exam Mode, offline reading, FSRS & Anki export. EU-hosted.',
+        'Ancora Study: study 200 MB PDFs (with OCR), EPUBs & lectures in a 3-column workspace with Reverse Feynman, Exam Mode, offline reading, FSRS & Anki.',
       canonical: 'https://ancora.study/en/',
       ogLocale: 'en_US',
       ogLocaleAlternate: 'it_IT',
       ogImage: 'https://ancora.study/og-cover-en.png',
       ogImageAlt:
-        'Ancora — 3-column study workspace for OCR PDFs, EPUBs, and video lectures with Reverse Feynman, Exam Mode, and FSRS flashcards',
+        'Ancora Study — 3-column study workspace for OCR PDFs, EPUBs, and video lectures with Reverse Feynman, Exam Mode, and FSRS flashcards',
     },
     schemaFeatures: [
       'High-speed PDF and EPUB reader up to 200 MB per file with HTTP Range streaming',
@@ -510,6 +527,7 @@ export const LANDING_COPY = {
       'Visual math snipping for equations, proofs, and diagrams rendered in LaTeX/KaTeX',
       'Full offline content downloads on device (PDFs, EPUBs, uploaded audio/video, and FSRS reviews)',
       'Native FSRS spaced repetition plus open Markdown (.md) and Anki (.apkg / .tsv) export',
+      'One-click YouTube course playlist import into ordered Study Projects with batch .srt/.vtt subtitle matching and embedded workspace player',
     ],
     nav: {
       ariaLabel: 'Main navigation',
@@ -526,11 +544,11 @@ export const LANDING_COPY = {
       mobileMenuAria: 'Open or close navigation menu',
     },
     hero: {
-      eyebrow: 'Free Study App · Hosted in the EU · OCR PDF, EPUB, Video, Feynman & FSRS',
+      eyebrow: 'Ancora Study · Free Study App · Hosted in the EU · OCR PDF, EPUB, Video & FSRS',
       titleLine1: 'Your book stays at the center.',
       titleLine2: 'Your entire study workflow lives around it.',
       subtitle:
-        'The study app built for 200 MB PDF textbooks (including scanned handouts via built-in OCR), slides, EPUBs, and lectures—not another black-box chat: read offline in a 3-column Workspace, test recall with Reverse Feynman, plan deadlines with Exam Mode, and export freely to Markdown and Anki.',
+        'Ancora Study is the web application built for studying 200 MB PDF textbooks (including scanned handouts via built-in OCR), slides, EPUBs, and lectures—not another black-box chat: read offline in a 3-column Workspace, test recall with Reverse Feynman, plan deadlines with Exam Mode, and export freely to Markdown and Anki.',
       ctaPrimary: 'Create free account',
       ctaSecondary: 'Try the live workspace below',
       trustNote:
@@ -741,9 +759,11 @@ export const LANDING_COPY = {
           body: 'Save full textbooks, EPUBs, and uploaded audio/video locally in the PWA (OPFS/IndexedDB) with cold-start offline launch on planes or trains—everything syncs automatically once back online.',
         },
         {
-          tag: 'Synced Video & Audio',
-          title: 'Word-level clickable transcripts and low-bandwidth Opus audio mode',
-          body: 'Import MP4/MP3 lectures or YouTube links, jump to the exact second from the transcript, highlight spoken lines like book text, and listen smoothly on weak mobile connections.',
+          tag: 'YouTube Playlists & Video',
+          title: 'Import full YouTube course playlists into an ordered Project with batch subtitles',
+          body: 'Paste a YouTube playlist URL (or upload MP4/MP3 lectures) to turn a full course into a clean Study Project without cluttering your Library: batch-match .srt/.vtt subtitles, jump to exact timestamps inside the 3-column Workspace, and stream 48 kbps Opus audio.',
+          guideHref: '/en/study-youtube-playlists',
+          guideLinkLabel: 'YouTube playlists study guide',
         },
         {
           tag: 'FSRS & Anki .apkg Export',
@@ -761,7 +781,7 @@ export const LANDING_COPY = {
         {
           num: '01',
           title: 'Gather sources (even scans)',
-          body: 'Upload PDFs (with built-in OCR for scans), EPUBs, DOCX, audio, video, or YouTube links into an exam Project—and download them to your device for offline study.',
+          body: 'Upload PDFs (with built-in OCR for scans), EPUBs, DOCX, audio, video, or entire YouTube course playlists into an exam Project—batch-matching .srt/.vtt subtitles and downloading uploaded files to your device for offline study.',
         },
         {
           num: '02',
@@ -783,7 +803,7 @@ export const LANDING_COPY = {
     trust: {
       eyebrow: 'European privacy & full transparency',
       title: 'Your books, your notes, and your API keys remain strictly yours',
-      lead: 'Built in Italy and hosted in the European Union: zero note lock-in, zero advertising trackers, and transparent AI usage.',
+      lead: 'Ancora Study is built in Italy and hosted in the European Union: zero note lock-in, zero advertising trackers, and transparent AI usage.',
       pillars: [
         {
           title: 'European Union infrastructure & GDPR compliance',
@@ -798,6 +818,12 @@ export const LANDING_COPY = {
           body: 'Download chapter-ordered Markdown for Obsidian and Notion, native Anki packages (.apkg / .tsv) for Anki Desktop/AnkiDroid, and your full GDPR ZIP archive anytime.',
         },
       ],
+      googleCompliance: {
+        title: 'Educational purpose, Google APIs compliance & content safety',
+        body: 'Ancora Study is a personal study and academic research web application built exclusively for reading textbooks, handouts, and video lectures, taking notes, and reviewing FSRS flashcards. Google APIs are used strictly at the user’s request for account authentication (Google Sign-In) and read-only access to YouTube metadata and captions via YouTube API Services, in compliance with the Google APIs Terms of Service and the Google API Services User Data Policy (including the Limited Use requirements). Ancora Study does not generate or manipulate images or videos of people, prohibits any non-consensual intimate content, and never uses Google APIs or AI features for AI NCII (AI-generated Non-Consensual Intimate Imagery).',
+        privacyBtn: 'Read Privacy Policy',
+        termsBtn: 'Read Terms of Use',
+      },
     },
     pricing: {
       eyebrow: 'Simple & honest',
@@ -812,7 +838,7 @@ export const LANDING_COPY = {
         description: 'Full 3-column workspace, Multi-Source Projects, OCR, offline downloads, FSRS, and BYOK AI.',
         features: [
           '2 GB for books & documents (up to 200 MB per PDF/EPUB/DOCX file)',
-          '5 GB for video & audio lectures (up to 2 hours per file) + YouTube links',
+          '5 GB for video & audio lectures (up to 2 hours per file) + YouTube links & full playlist import with batch .srt/.vtt subtitles',
           'Built-in OCR for scanned PDFs (EN, IT, FR, DE, ES) & full offline device downloads',
           'Unlimited Multi-Source Projects, highlights, Notebooks, and offline FSRS reviews',
           'AI Studio, Reverse Feynman, Math Snip Tutor ✂️, and transcriptions using your BYOK key',
@@ -876,6 +902,10 @@ export const LANDING_COPY = {
           q: 'Where are my files hosted and how is my privacy protected?',
           a: 'All databases, uploaded study materials, and encrypted backups live on servers in the European Union under GDPR (EU Reg. 2016/679) and Italian data protection law. We never sell data, never use ad trackers, and keep every library strictly private.',
         },
+        {
+          q: 'Can I import an entire university YouTube course playlist in one step?',
+          a: 'Yes, even on the Free Plan. Paste any public or unlisted YouTube playlist URL (fetched via YouTube API Services and played inside the official YouTube embedded player without ever downloading YouTube streams): Ancora Study creates an ordered Study Project from lecture 1 onward without cluttering your main Library, with an embedded 3-column Workspace player and automatic batch matching for multiple .srt/.vtt subtitle files.',
+        },
       ],
     },
     guidesSection: {
@@ -889,7 +919,7 @@ export const LANDING_COPY = {
       title: 'Bring your textbooks, OCR scans, slides, and lectures together today.',
       subtitle:
         'Open your first study project in under a minute on app.ancora.study — free, private, and EU-hosted.',
-      primary: 'Start free on Ancora',
+      primary: 'Start free on Ancora Study',
       secondary: 'Already have an account? Sign in',
     },
     footer: {
@@ -904,13 +934,13 @@ export const LANDING_COPY = {
       cookiePrefsBtn: 'Cookie preferences',
       githubLink: 'GitHub (Open Source AGPL-3.0)',
       youtubeLink: 'YouTube (@ancora_study)',
-      copyright: '© 2026 Ancora (ancora.study) · Marco Rocci · Hosted in the European Union.',
+      copyright: '© 2026 Ancora Study (ancora.study) · Marco Rocci · Hosted in the European Union.',
     },
     cookieBanner: {
       regionAria: 'Cookie notice and privacy preferences',
       title: 'Cookie Policy & Privacy Preferences',
       bodyHtml:
-        'On <strong>ancora.study</strong> we use strictly necessary technical storage to remember your privacy choice and visual theme, and—<strong>only with your explicit consent</strong>—anonymous aggregate EU-hosted analytics (Umami, with zero advertising or cross-site tracking cookies). Closing this banner with <strong>✕</strong> or clicking <strong>“Reject”</strong> continues with strictly necessary technical storage only. Read our <a href="/en/privacy.html" data-inline-link="true" class="underline font-semibold text-ink">Privacy Policy</a> and <a href="/en/cookie-policy.html" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.',
+        'On <strong>ancora.study</strong> we use strictly necessary technical storage to remember your privacy choice and visual theme, and—<strong>only with your explicit consent</strong>—anonymous aggregate EU-hosted analytics (Umami, with zero advertising or cross-site tracking cookies). Closing this banner with <strong>✕</strong> or clicking <strong>“Reject”</strong> continues with strictly necessary technical storage only. Read our <a href="/en/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy Policy</a> and <a href="/en/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.',
       closeAria: 'Close and continue with strictly necessary technical storage only',
       rejectBtn: 'Reject',
       acceptBtn: 'Accept all',

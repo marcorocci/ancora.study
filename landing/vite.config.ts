@@ -12,8 +12,11 @@ function cleanStaticRoutesPlugin(): Plugin {
     if (!pathname) return url;
     const map: Record<string, string> = {
       '/privacy': '/privacy.html',
+      '/privacy/': '/privacy.html',
       '/cookie-policy': '/cookie-policy.html',
+      '/cookie-policy/': '/cookie-policy.html',
       '/terms': '/terms.html',
+      '/terms/': '/terms.html',
       '/alternativa-notebooklm': '/alternativa-notebooklm.html',
       '/alternativa-notebooklm/': '/alternativa-notebooklm.html',
       '/studiare-pdf-universitari': '/studiare-pdf-universitari.html',
@@ -24,11 +27,16 @@ function cleanStaticRoutesPlugin(): Plugin {
       '/metodo-feynman-e-modalita-esame/': '/metodo-feynman-e-modalita-esame.html',
       '/ocr-pdf-scansionati-e-anki': '/ocr-pdf-scansionati-e-anki.html',
       '/ocr-pdf-scansionati-e-anki/': '/ocr-pdf-scansionati-e-anki.html',
+      '/studiare-playlist-youtube': '/studiare-playlist-youtube.html',
+      '/studiare-playlist-youtube/': '/studiare-playlist-youtube.html',
       '/en': '/en/index.html',
       '/en/': '/en/index.html',
       '/en/privacy': '/en/privacy.html',
+      '/en/privacy/': '/en/privacy.html',
       '/en/cookie-policy': '/en/cookie-policy.html',
+      '/en/cookie-policy/': '/en/cookie-policy.html',
       '/en/terms': '/en/terms.html',
+      '/en/terms/': '/en/terms.html',
       '/en/notebooklm-alternative': '/en/notebooklm-alternative.html',
       '/en/notebooklm-alternative/': '/en/notebooklm-alternative.html',
       '/en/study-pdf-textbooks': '/en/study-pdf-textbooks.html',
@@ -39,6 +47,8 @@ function cleanStaticRoutesPlugin(): Plugin {
       '/en/feynman-technique-exam-mode/': '/en/feynman-technique-exam-mode.html',
       '/en/ocr-scanned-pdf-anki-offline': '/en/ocr-scanned-pdf-anki-offline.html',
       '/en/ocr-scanned-pdf-anki-offline/': '/en/ocr-scanned-pdf-anki-offline.html',
+      '/en/study-youtube-playlists': '/en/study-youtube-playlists.html',
+      '/en/study-youtube-playlists/': '/en/study-youtube-playlists.html',
     };
     const mapped = map[pathname];
     if (!mapped) return url;
@@ -95,6 +105,8 @@ export default defineConfig({
         enGuideExamFeynman: resolve(__dirname, 'en/feynman-technique-exam-mode.html'),
         guideOcrAnkiOffline: resolve(__dirname, 'ocr-pdf-scansionati-e-anki.html'),
         enGuideOcrAnkiOffline: resolve(__dirname, 'en/ocr-scanned-pdf-anki-offline.html'),
+        guideYoutubePlaylists: resolve(__dirname, 'studiare-playlist-youtube.html'),
+        enGuideYoutubePlaylists: resolve(__dirname, 'en/study-youtube-playlists.html'),
       },
     },
   },

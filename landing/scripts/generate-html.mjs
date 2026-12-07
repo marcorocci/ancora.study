@@ -34,7 +34,8 @@ function assertSeoMetaBounds({ canonical, title, description }) {
 const ORGANIZATION_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
-  name: 'Ancora',
+  name: 'Ancora Study',
+  alternateName: 'Ancora',
   url: 'https://ancora.study/',
   logo: 'https://ancora.study/logo.svg',
   email: 'info@ancora.study',
@@ -106,7 +107,7 @@ function renderHead({
   <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
   <meta property="og:type" content="${ogType}" />
-  <meta property="og:site_name" content="Ancora" />
+  <meta property="og:site_name" content="Ancora Study" />
   <meta property="og:locale" content="${ogLocale}" />
   <meta property="og:locale:alternate" content="${ogLocaleAlternate}" />
   <meta property="og:title" content="${escapeHtml(title)}" />
@@ -135,10 +136,10 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
     ${escapeHtml(c.nav.skipToContent)}
   </a>
   <header class="sticky top-0 z-30 border-b border-border bg-paper">
-    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-3">
-      <a href="${c.paths.home}" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-2.5 no-underline" aria-label="Ancora — Home">
-        ${renderLogoSvg(28)}
-        <span class="font-reading text-2xl font-semibold text-ink tracking-tight">ancora</span>
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-2 sidebar:gap-3">
+      <a href="${c.paths.home}" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-1.5 sidebar:gap-2.5 no-underline" aria-label="Ancora Study — Home">
+        ${renderLogoSvg(24)}
+        <span class="font-reading text-[15px] sidebar:text-2xl font-semibold text-ink tracking-tight whitespace-nowrap">Ancora Study</span>
       </a>
 
       <nav aria-label="${escapeHtml(c.nav.ariaLabel)}" class="hidden desktop:flex items-center gap-1">
@@ -150,7 +151,7 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
         <a href="${prefix}#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">${escapeHtml(c.nav.faq)}</a>
       </nav>
 
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1 sidebar:gap-1.5">
         <a
           href="${localeSwitchHref}"
           data-testid="locale-switch"
@@ -185,7 +186,7 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
           href="${defaultAppUrl}/register"
           data-app-path="/register"
           data-testid="nav-register-cta"
-          class="min-h-touch px-4 inline-flex items-center justify-center rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline transition-colors"
+          class="min-h-touch px-3 sidebar:px-4 inline-flex items-center justify-center rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline transition-colors"
         >${escapeHtml(c.nav.startFree)}</a>
 
         <button
@@ -682,7 +683,7 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
       <div class="desktop:col-span-3 flex flex-col gap-3">
         <a href="${c.paths.home}" class="min-h-touch self-start inline-flex items-center gap-2.5 no-underline">
           ${renderLogoSvg(26)}
-          <span class="font-reading text-2xl font-semibold text-ink">ancora</span>
+          <span class="font-reading text-2xl font-semibold text-ink">Ancora Study</span>
         </a>
         <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">${escapeHtml(c.footer.tagline)}</p>
         <p class="m-0 text-xs text-text-muted">${escapeHtml(c.footer.copyright)}</p>
@@ -838,14 +839,16 @@ function renderHomePage(locale) {
     {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
-      name: 'Ancora',
+      name: 'Ancora Study',
+      alternateName: 'Ancora',
       url: 'https://ancora.study/',
       inLanguage: ['it', 'en'],
     },
     {
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
-      name: 'Ancora',
+      name: 'Ancora Study',
+      alternateName: 'Ancora',
       applicationCategory: 'EducationalApplication',
       operatingSystem: 'Web, iOS, Android, Windows, macOS, Linux',
       inLanguage: ['it', 'en'],
@@ -1017,6 +1020,23 @@ function renderHomePage(locale) {
             </div>`
             )
             .join('')}
+        </div>
+
+        <div data-testid="home-google-compliance" class="rounded-2xl border border-border-strong bg-paper p-6 flex flex-col gap-3">
+          <h3 class="m-0 font-reading text-lg font-semibold text-text">${escapeHtml(c.trust.googleCompliance.title)}</h3>
+          <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(c.trust.googleCompliance.body)}</p>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <a
+              href="${c.paths.privacy}"
+              data-testid="home-compliance-privacy-link"
+              class="min-h-touch px-4 py-2 rounded-lg border border-border-strong bg-surface hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center transition-colors"
+            >${escapeHtml(c.trust.googleCompliance.privacyBtn)}</a>
+            <a
+              href="${c.paths.terms}"
+              data-testid="home-compliance-terms-link"
+              class="min-h-touch px-4 py-2 rounded-lg border border-border-strong bg-surface hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center transition-colors"
+            >${escapeHtml(c.trust.googleCompliance.termsBtn)}</a>
+          </div>
         </div>
       </div>
     </section>
@@ -1280,7 +1300,19 @@ function renderLegalPage(locale, kind) {
           (sec) => `
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">${escapeHtml(sec.title)}</h2>
-          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">${escapeHtml(sec.body)}</p>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">${escapeHtml(sec.body)}</p>${
+            Array.isArray(sec.links) && sec.links.length > 0
+              ? `
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            ${sec.links
+              .map(
+                (link) =>
+                  `<a href="${escapeHtml(link.href)}" target="_blank" rel="noopener noreferrer" class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors">${escapeHtml(link.label)} <span aria-hidden="true">↗</span></a>`
+              )
+              .join('\n            ')}
+          </div>`
+              : ''
+          }
         </section>`
         )
         .join('')}
@@ -1329,7 +1361,8 @@ function renderGuidePage(locale, guideKey) {
     {
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
-      name: 'Ancora',
+      name: 'Ancora Study',
+      alternateName: 'Ancora',
       applicationCategory: 'EducationalApplication',
       operatingSystem: 'Web, iOS, Android, Windows, macOS, Linux',
       inLanguage: c.lang,
@@ -1578,10 +1611,10 @@ function renderGuidePage(locale, guideKey) {
 }
 
 function renderSitemapXml() {
-  // Concentra il crawl budget iniziale sulle 12 pagine editoriali principali (Home IT/EN + 10 guide verticali);
+  // Concentra il crawl budget iniziale sulle 14 pagine editoriali principali (Home IT/EN + 12 guide verticali);
   // le pagine legali restano raggiungibili e indicizzabili dal footer senza diluire la sitemap.
   const entries = [
-    { it: '/', en: '/en/', lastMod: '2026-12-01' },
+    { it: '/', en: '/en/', lastMod: '2026-12-07' },
     ...Object.keys(GUIDES_COPY.it.pages).map((key) => ({
       it: GUIDES_COPY.it.pages[key].path,
       en: GUIDES_COPY.en.pages[key].path,
