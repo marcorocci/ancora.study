@@ -100,19 +100,55 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
 
     const homeJsonLd = await page.evaluate(() => {
       const raw = document.querySelector('script[type="application/ld+json"]')?.textContent ?? '[]';
-      return JSON.parse(raw) as Array<{ '@type'?: string; sameAs?: string[] }>;
+      return JSON.parse(raw) as Array<{
+        '@type'?: string;
+        name?: string;
+        alternateName?: string;
+        sameAs?: string[];
+      }>;
     });
     const homeJsonLdTypes = homeJsonLd.map((entry) => entry['@type']);
     expect(homeJsonLdTypes).toEqual(
       expect.arrayContaining(['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage'])
     );
     const orgSchema = homeJsonLd.find((entry) => entry['@type'] === 'Organization');
+    expect(orgSchema?.name).toBe('Ancora Study');
+    expect(orgSchema?.alternateName).toBe('Ancora');
     expect(orgSchema?.sameAs).toEqual(
       expect.arrayContaining([
         'https://github.com/marcorocci/ancora.study',
         'https://www.youtube.com/@ancora_study',
       ])
     );
+    const appSchema = homeJsonLd.find((entry) => entry['@type'] === 'SoftwareApplication');
+    expect(appSchema?.name).toBe('Ancora Study');
+    expect(appSchema?.alternateName).toBe('Ancora');
+
+    // Branding «Ancora Study» coerente con Google OAuth, zero overflow orizzontale, link legali puliti e clausola Google/AI NCII
+    await expect(page.locator('header')).toContainText('Ancora Study');
+    await expect(page.locator('main')).toContainText('Ancora Study');
+    await expect(page.locator('footer')).toContainText('Ancora Study');
+    await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute(
+      'content',
+      'Ancora Study'
+    );
+    await expect(page.getByTestId('footer-privacy-link')).toHaveAttribute('href', '/privacy');
+    await expect(page.getByTestId('footer-terms-link')).toHaveAttribute('href', '/terms');
+    await expect(page.getByTestId('home-compliance-privacy-link')).toHaveAttribute(
+      'href',
+      '/privacy'
+    );
+    await expect(page.getByTestId('home-compliance-terms-link')).toHaveAttribute('href', '/terms');
+    await expect(page.getByTestId('home-google-compliance')).toContainText('YouTube API Services');
+    await expect(page.getByTestId('home-google-compliance')).toContainText(
+      'Google API Services User Data Policy'
+    );
+    await expect(page.getByTestId('home-google-compliance')).toContainText('AI NCII');
+    const hasHomeOverflowIt = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasHomeOverflowIt).toBe(false);
+
     await expect(banner).toHaveAttribute('data-nosnippet', '');
     await expect(page.getByTestId('footer-github-link')).toHaveAttribute(
       'href',
@@ -164,25 +200,71 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await page.getByTestId('theme-toggle').click();
     await assertLandingAccessibilityAndTouchTargets(page);
 
-    // 6. Switch in Inglese (/en/) + verifica localizzazione mappa Tab 3 e accessibilità
+    // 6. Switch in Inglese (/en/) + verifica branding, conformità Google, localizzazione mappa Tab 3 e accessibilità
     await page.getByTestId('locale-switch').click();
     await expect(page).toHaveURL(/\/en\/$/);
     await expect(page.locator('h1')).toContainText('Your book stays at the center.');
+    await expect(page.locator('header')).toContainText('Ancora Study');
+    await expect(page.getByTestId('footer-privacy-link')).toHaveAttribute('href', '/en/privacy');
+    await expect(page.getByTestId('footer-terms-link')).toHaveAttribute('href', '/en/terms');
+    await expect(page.getByTestId('home-google-compliance')).toContainText('YouTube API Services');
+    await expect(page.getByTestId('home-google-compliance')).toContainText('AI NCII');
+    const hasHomeOverflowEn = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasHomeOverflowEn).toBe(false);
     await page.getByTestId('demo-tab-studio').click();
     await expect(page.locator('#demo-panel-studio')).toContainText('Single-Source Shortest Paths');
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
 
-    // 7. Pagine legali: Privacy (Titolare Marco Rocci + info@ancora.study), Cookie Policy e Termini
+    // 7. Pagine legali IT + EN: Privacy (Marco Rocci, Google Limited Use, YouTube API, link revoca), Cookie Policy e Termini (anti-AI NCII)
     await page.goto('/privacy');
     await expect(page.locator('h1')).toContainText('Informativa sulla Privacy');
+    await expect(page.locator('h1')).toContainText('Ancora Study');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/privacy'
+    );
     await expect(page.locator('main')).toContainText('Marco Rocci');
     await expect(page.locator('main')).toContainText('info@ancora.study');
+    await expect(page.locator('main')).toContainText('YouTube API Services');
+    await expect(page.locator('main')).toContainText('Google API Services User Data Policy');
+    await expect(page.locator('main')).toContainText('Limited Use');
+    await expect(
+      page.locator('main a[href="https://policies.google.com/privacy"]')
+    ).toBeVisible();
+    await expect(
+      page.locator('main a[href="https://security.google.com/settings/security/permissions"]')
+    ).toBeVisible();
+    await assertSeoMetaLengths(page);
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    await page.goto('/en/privacy');
+    await expect(page.locator('h1')).toContainText('Privacy Policy');
+    await expect(page.locator('h1')).toContainText('Ancora Study');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/privacy'
+    );
+    await expect(page.locator('main')).toContainText('YouTube API Services');
+    await expect(page.locator('main')).toContainText('Google API Services User Data Policy');
+    await expect(page.locator('main')).toContainText('Limited Use');
+    await expect(
+      page.locator('main a[href="https://policies.google.com/privacy"]')
+    ).toBeVisible();
+    await expect(
+      page.locator('main a[href="https://security.google.com/settings/security/permissions"]')
+    ).toBeVisible();
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
 
     await page.goto('/cookie-policy');
     await expect(page.locator('h1')).toContainText('Cookie Policy');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/cookie-policy'
+    );
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
     await page.getByTestId('cookie-page-open-prefs').click();
@@ -190,7 +272,26 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
 
     await page.goto('/terms');
     await expect(page.locator('h1')).toContainText('Termini');
+    await expect(page.locator('h1')).toContainText('Ancora Study');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/terms'
+    );
     await expect(page.locator('main')).toContainText('Marco Rocci');
+    await expect(page.locator('main')).toContainText('AI NCII');
+    await expect(page.locator('main a[href="https://www.youtube.com/t/terms"]')).toBeVisible();
+    await assertSeoMetaLengths(page);
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    await page.goto('/en/terms');
+    await expect(page.locator('h1')).toContainText('Terms of Use');
+    await expect(page.locator('h1')).toContainText('Ancora Study');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/terms'
+    );
+    await expect(page.locator('main')).toContainText('AI NCII');
+    await expect(page.locator('main a[href="https://www.youtube.com/t/terms"]')).toBeVisible();
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
   });
@@ -277,6 +378,14 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
         itImg: '/guides/ocr-anki-it.png',
         enImg: '/guides/ocr-anki-en.png',
       },
+      {
+        itPath: '/studiare-playlist-youtube',
+        enPath: '/en/study-youtube-playlists',
+        itH1: 'playlist YouTube',
+        enH1: 'YouTube Course Playlist',
+        itImg: '/guides/youtube-playlist-it.png',
+        enImg: '/guides/youtube-playlist-en.png',
+      },
     ];
 
     for (const pair of guidePairs) {
@@ -345,7 +454,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       await assertLandingAccessibilityAndTouchTargets(page);
     }
 
-    // 3. Verifica sitemap.xml (12 pagine editoriali IT + EN) e file chiave IndexNow
+    // 3. Verifica sitemap.xml (14 pagine editoriali IT + EN) e file chiave IndexNow
     const sitemapRes = await request.get('/sitemap.xml');
     expect(sitemapRes.status()).toBe(200);
     const sitemapBody = await sitemapRes.text();
@@ -354,7 +463,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       expect(sitemapBody).toContain(`https://ancora.study${pair.enPath}`);
     }
     const locMatches = sitemapBody.match(/<loc>https:\/\/ancora\.study[^<]+<\/loc>/g) ?? [];
-    expect(locMatches).toHaveLength(12);
+    expect(locMatches).toHaveLength(14);
 
     const indexNowRes = await request.get('/8f3c2a91e4b7d605a2c8f19e3b74d5a0.txt');
     expect(indexNowRes.status()).toBe(200);

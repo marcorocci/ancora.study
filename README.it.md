@@ -1,8 +1,8 @@
 <p><strong><a href="README.md">English</a></strong> · <strong>Italiano</strong></p>
 
-# Ancora (`ancora.study`)
+# Ancora Study (`ancora.study`)
 
-App web e mobile per studiare sui propri libri, documenti e video: leggi, sottolinei, chiedi all'AI e ripassi con ripetizione dilazionata (FSRS).
+App web e mobile per studiare sui propri libri, documenti, videolezioni e intere playlist YouTube (con sottotitoli `.srt`/`.vtt` in blocco): leggi, sottolinei, chiedi all'AI e ripassi con ripetizione dilazionata (FSRS).
 
 - **Specifica e piano d'azione:** [docs/SPEC.md](docs/SPEC.md)
 - **Riferimento visivo e token:** [docs/design/README.md](docs/design/README.md) · [docs/design/tokens.md](docs/design/tokens.md)

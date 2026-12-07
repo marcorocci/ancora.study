@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Study YouTube Playlists with AI Notes &amp; FSRS — Ancora</title>
+  <meta name="description" content="Turn full YouTube course playlists into an ordered Study Project in Ancora Study: batch .srt/.vtt subtitles, side-by-side PDFs, cited AI, FSRS &amp; Anki." />
+  <link rel="canonical" href="https://ancora.study/en/study-youtube-playlists" />
+  <link rel="alternate" hreflang="it" href="https://ancora.study/studiare-playlist-youtube" />
+  <link rel="alternate" hreflang="en" href="https://ancora.study/en/study-youtube-playlists" />
+  <link rel="alternate" hreflang="x-default" href="https://ancora.study/studiare-playlist-youtube" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Ancora Study" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="it_IT" />
+  <meta property="og:title" content="Study YouTube Playlists with AI Notes &amp; FSRS — Ancora" />
+  <meta property="og:description" content="Turn full YouTube course playlists into an ordered Study Project in Ancora Study: batch .srt/.vtt subtitles, side-by-side PDFs, cited AI, FSRS &amp; Anki." />
+  <meta property="og:url" content="https://ancora.study/en/study-youtube-playlists" />
+  <meta property="og:image" content="https://ancora.study/guides/youtube-playlist-en.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Ancora Study 3-column workspace showing an imported university YouTube playlist as an ordered Project, embedded 16:9 player, clickable .srt/.vtt transcript, and timestamp-cited AI Tutor" />
+  <meta property="article:published_time" content="2026-12-07" />
+  <meta property="article:modified_time" content="2026-12-07" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Study YouTube Playlists with AI Notes &amp; FSRS — Ancora" />
+  <meta name="twitter:description" content="Turn full YouTube course playlists into an ordered Study Project in Ancora Study: batch .srt/.vtt subtitles, side-by-side PDFs, cited AI, FSRS &amp; Anki." />
+  <meta name="twitter:image" content="https://ancora.study/guides/youtube-playlist-en.png" />
+  <meta name="twitter:image:alt" content="Ancora Study 3-column workspace showing an imported university YouTube playlist as an ordered Project, embedded 16:9 player, clickable .srt/.vtt transcript, and timestamp-cited AI Tutor" />
+  <script>(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"Article","headline":"How to Turn Any YouTube Course Playlist into an Active Study Project with PDFs, Cited Notes & FSRS","description":"Turn full YouTube course playlists into an ordered Study Project in Ancora Study: batch .srt/.vtt subtitles, side-by-side PDFs, cited AI, FSRS & Anki.","inLanguage":"en","mainEntityOfPage":{"@type":"WebPage","@id":"https://ancora.study/en/study-youtube-playlists"},"image":["https://ancora.study/guides/youtube-playlist-en.png"],"datePublished":"2026-12-07","dateModified":"2026-12-07","author":{"@type":"Person","name":"Marco Rocci","url":"https://github.com/marcorocci"},"publisher":{"@context":"https://schema.org","@type":"Organization","name":"Ancora Study","alternateName":"Ancora","url":"https://ancora.study/","logo":"https://ancora.study/logo.svg","email":"info@ancora.study","founder":{"@type":"Person","name":"Marco Rocci","url":"https://github.com/marcorocci"},"sameAs":["https://github.com/marcorocci/ancora.study","https://www.youtube.com/@ancora_study"]}},{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Ancora Study","alternateName":"Ancora","applicationCategory":"EducationalApplication","operatingSystem":"Web, iOS, Android, Windows, macOS, Linux","inLanguage":"en","url":"https://ancora.study/en/","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"description":"Turn full YouTube course playlists into an ordered Study Project in Ancora Study: batch .srt/.vtt subtitles, side-by-side PDFs, cited AI, FSRS & Anki."},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://ancora.study/en/"},{"@type":"ListItem","position":2,"name":"Study YouTube Playlists","item":"https://ancora.study/en/study-youtube-playlists"}]},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does Ancora Study ever download video or audio streams from YouTube?","acceptedAnswer":{"@type":"Answer","text":"Never. Ancora Study strictly complies with the YouTube Terms of Service: it retrieves only public or unlisted metadata via YouTube API Services and plays videos exclusively inside the official YouTube embedded player."}},{"@type":"Question","name":"How do I add transcripts for third-party YouTube course playlists?","acceptedAnswer":{"@type":"Answer","text":"You can paste timestamped transcripts on individual lectures or open “Upload subtitles” inside the Project to select multiple .srt or .vtt files at once: Ancora Study matches them automatically to your episodes at zero API cost."}},{"@type":"Question","name":"Is YouTube playlist import included on the Free Plan?","acceptedAnswer":{"@type":"Answer","text":"Yes. Public and unlisted YouTube playlist import, Multi-Source Study Projects, the embedded workspace player, batch .srt/.vtt matching, highlights, FSRS flashcards, and Anki/Markdown export are all included on the Free Plan."}}]}]</script>
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  
+  <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
+    Skip to main content
+  </a>
+  <header class="sticky top-0 z-30 border-b border-border bg-paper">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-2 sidebar:gap-3">
+      <a href="/en/" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-1.5 sidebar:gap-2.5 no-underline" aria-label="Ancora Study — Home">
+        <svg width="24" height="24" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+        <span class="font-reading text-[15px] sidebar:text-2xl font-semibold text-ink tracking-tight whitespace-nowrap">Ancora Study</span>
+      </a>
+
+      <nav aria-label="Main navigation" class="hidden desktop:flex items-center gap-1">
+        <a href="/en/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Why Ancora</a>
+        <a href="/en/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Live Demo</a>
+        <a href="/en/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">How it works</a>
+        <a href="/en/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Pricing</a>
+        <a href="/en/#guide" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Guides</a>
+        <a href="/en/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">FAQ</a>
+      </nav>
+
+      <div class="flex items-center gap-1 sidebar:gap-1.5">
+        <a
+          href="/studiare-playlist-youtube"
+          data-testid="locale-switch"
+          title="Passa all’Italiano"
+          aria-label="IT — Passa all’Italiano"
+          class="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >IT</a>
+
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          aria-label="Toggle light or dark theme"
+          title="Toggle light or dark theme"
+          class="min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text hover:bg-surface-muted cursor-pointer transition-colors"
+        >
+          <svg class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+        </button>
+
+        <a
+          href="https://app.ancora.study/login"
+          data-app-path="/login"
+          data-testid="nav-signin-cta"
+          class="hidden sidebar:inline-flex min-h-touch px-3.5 items-center justify-center rounded-lg border border-border-strong bg-surface text-sm font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >Sign in</a>
+
+        <a
+          href="https://app.ancora.study/register"
+          data-app-path="/register"
+          data-testid="nav-register-cta"
+          class="min-h-touch px-3 sidebar:px-4 inline-flex items-center justify-center rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline transition-colors"
+        >Start free</a>
+
+        <button
+          type="button"
+          data-testid="mobile-menu-toggle"
+          aria-expanded="false"
+          aria-controls="mobile-nav-drawer"
+          aria-label="Open or close navigation menu"
+          class="desktop:hidden min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text cursor-pointer"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-nav-drawer" hidden class="desktop:hidden border-t border-border bg-surface px-4 py-3">
+      <div class="flex flex-col gap-1">
+        <a href="/en/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Why Ancora</a>
+        <a href="/en/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Live Demo</a>
+        <a href="/en/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">How it works</a>
+        <a href="/en/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Pricing</a>
+        <a href="/en/#guide" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Guides</a>
+        <a href="/en/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">FAQ</a>
+        <a href="https://app.ancora.study/login" data-app-path="/login" class="sidebar:hidden min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">Sign in →</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="flex-grow">
+    <!-- BREADCRUMB & HERO VERTICALE -->
+    <section class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-8 pb-12 sidebar:pt-12 sidebar:pb-16 flex flex-col gap-6">
+      <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-xs sidebar:text-sm text-text-muted">
+        <a href="/en/" class="min-h-touch px-2 -ml-2 inline-flex items-center rounded-lg font-semibold text-ink hover:bg-surface-muted no-underline">Home</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" class="text-text font-medium">Study YouTube Playlists</span>
+      </nav>
+
+      <div class="flex flex-col gap-4 max-w-4xl">
+        <span class="self-start px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
+          Practical guide · YouTube Course Playlists, Subtitles &amp; FSRS
+        </span>
+
+        <h1 class="m-0 font-reading text-3xl sidebar:text-5xl font-semibold leading-[1.15] tracking-tight text-text">
+          How to Turn Any YouTube Course Playlist into an Active Study Project with PDFs, Cited Notes &amp; FSRS
+        </h1>
+
+        <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted">
+          Studying a full university course on YouTube—whether MIT OpenCourseWare, Stanford CS, or your professor’s recorded lectures—usually means dozens of browser tabs, disconnected notes, and passive binge-watching. With Ancora Study you paste a single playlist URL and turn the entire course into an ordered Study Project alongside your PDF textbooks, slides, clickable transcripts, and FSRS flashcards.
+        </p>
+
+        <p class="m-0 text-xs font-medium text-text-muted">
+          By Marco Rocci · Updated December 7, 2026
+        </p>
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <a
+            href="https://app.ancora.study/register"
+            data-app-path="/register"
+            data-testid="guide-register-cta"
+            class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline shadow-raised transition-colors inline-flex items-center gap-2"
+          >Create free account <span aria-hidden="true">→</span></a>
+
+          <a
+            href="/en/#workspace-demo"
+            class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-sm sidebar:text-base font-semibold text-text no-underline transition-colors inline-flex items-center gap-2"
+          >Try the live workspace demo</a>
+        </div>
+      </div>
+
+      <!-- SCHEMA VISIVO DEDICATO ALLA GUIDA -->
+      <figure class="m-0 flex flex-col gap-2.5">
+        <img
+          src="/guides/youtube-playlist-en.png"
+          alt="Ancora Study 3-column workspace showing an imported university YouTube playlist as an ordered Project, embedded 16:9 player, clickable .srt/.vtt transcript, and timestamp-cited AI Tutor"
+          width="1200"
+          height="630"
+          loading="eager"
+          decoding="async"
+          data-testid="guide-hero-visual"
+          class="w-full h-auto rounded-2xl border border-border shadow-card"
+        />
+        <figcaption class="text-xs sidebar:text-sm text-text-muted leading-relaxed">
+          An entire YouTube course playlist inside one Study Project: ordered episodes on the left, embedded player and clickable transcript in the center, cited Tutor and FSRS on the right.
+        </figcaption>
+      </figure>
+
+      <!-- BOX IN SINTESI -->
+      <div class="rounded-2xl border border-border bg-surface p-5 sidebar:p-6 shadow-card flex flex-col gap-3">
+        <h2 class="m-0 text-xs font-semibold uppercase tracking-wider text-ink">At a glance</h2>
+        <ul class="m-0 pl-0 list-none grid grid-cols-1 desktop:grid-cols-3 gap-4">
+          <li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Import up to 100 episodes per batch from any public or unlisted YouTube playlist into an ordered Study Project without cluttering your main Library grid.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Watch via the official YouTube embedded player right in the center of the 3-column Workspace with synced transcripts, zero-cost batch .srt/.vtt subtitle matching, and PDFs side by side.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Every highlight, AI answer, Reverse Feynman check, and FSRS flashcard stays anchored to the exact timestamp [Lecture 04 · 18:42 ↗] and exports freely to Markdown (.md) and Anki (.apkg).</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- TABELLA COMPARATIVA TRASPARENTE -->
+    <section class="border-t border-divider bg-surface py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
+        <div class="max-w-3xl flex flex-col gap-2">
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text leading-tight">Ancora Study vs watching YouTube playlists across browser tabs &amp; generic chats</h2>
+          <p class="m-0 text-sm sidebar:text-base text-text-muted leading-relaxed">What changes when an entire video course lives on the same study desk as your textbooks, notes, and spaced repetition.</p>
+        </div>
+
+        
+  <div class="border border-border rounded-xl overflow-hidden">
+    <table class="w-full table-fixed border-collapse text-xs sidebar:text-sm break-words">
+      <thead>
+        <tr class="border-b border-divider bg-surface-muted text-[11px] sidebar:text-xs uppercase text-text-muted">
+          <th class="p-2.5 sidebar:p-3 text-left font-semibold">Course workflow</th><th class="p-2.5 sidebar:p-3 text-left font-semibold">Ancora Study (ancora.study)</th><th class="p-2.5 sidebar:p-3 text-left font-semibold">YouTube + separate note/chat tools</th>
+        </tr>
+      </thead>
+      <tbody>
+        
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Importing a 20–60 lecture course</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Paste 1 public or unlisted playlist URL: selective preview, ordered Study Project creation, and clean Library grouping out of the box</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Juggling dozens of tabs or manually pasting YouTube video URLs one by one</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Studying videos beside PDFs &amp; Notebook</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Embedded 16:9 cinema player in the center column with synced clickable transcript, PDFs/slides on the left, and Tutor/Notebook on the right</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Manually resizing split windows with lost timestamps and zero cross-citations to textbook pages</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Adding .srt / .vtt subtitles across episodes</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Batch upload modal inside the Project with automatic matching by video ID, title, or episode number (zero API cost) + own-channel OAuth captions</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Manual copy-pasting or brittle one-off scripts disconnected from your player</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Active recall, Feynman &amp; FSRS retention</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Highlight transcript lines, create timestamp-linked FSRS cards [18:42 ↗], auto-pause media in Reverse Feynman, and export to Anki .apkg &amp; Markdown</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Passive watching and generic AI summaries forgotten days before the exam</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">YouTube Terms compliance &amp; EU privacy</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Strictly official embedded YouTube player and metadata via YouTube API Services (zero stream downloading); study data hosted in the EU</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Unofficial scrapers or third-party downloaders that break terms and leak tracking data</td>
+          </tr>
+      </tbody>
+    </table>
+  </div>
+      </div>
+    </section>
+
+    <!-- SEZIONI DI APPROFONDIMENTO -->
+    <section class="border-t border-divider bg-paper py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
+        
+        <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">1. From one playlist link to an ordered Study Project (zero Library clutter)</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Paste any public or unlisted YouTube playlist URL and Ancora Study previews every available episode with duration and duplicate detection before writing anything. Pick the entire course or a specific lecture range: by default it creates an ordered Study Project while grouping episodes cleanly so your book Library stays calm.</p>
+          <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Smart prompt when pasting a video + playlist link: choose “Just this video” or “Entire playlist”.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Automatic deduplication reuses videos you already studied without ever touching existing highlights, notes, or flashcards.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>When deleting a mistakenly imported Project, an optional checkbox cleans up only grouped videos that have zero study data.</span></li>
+          </ul>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">2. Embedded Workspace player + zero-cost batch .srt/.vtt subtitle matching</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Inside the Project Workspace you switch seamlessly between video lectures, PDF textbooks, and course slides from the left column without unmounting your Notebook or AI Studio on the right. Need transcripts for twenty lectures at once? Drop all your .srt or .vtt files into the batch matcher in one step.</p>
+          <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Deterministic automatic matching pairs each .srt/.vtt file to its lecture by YouTube video ID, normalized title, or episode number, with manual overrides before upload.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Instructors and creators hosting lectures on their own YouTube channel can connect it via incremental read-only OAuth to fetch official captions.</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Zero wasted AI credits: episodes without transcripts are excluded from AI context automatically, and the system warns clearly before any call is charged.</span></li>
+          </ul>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-8 shadow-card flex flex-col gap-4">
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">3. Timestamp citations [18:42 ↗], Reverse Feynman &amp; FSRS / Anki export</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Whenever you highlight a spoken line in the transcript, ask the cross-source Tutor to compare a lecture against your textbook PDF, or run Reverse Feynman (which automatically pauses the video while you explain in your own words), every note stays pinned to the exact second.</p>
+          <ul class="m-0 pl-0 list-none flex flex-col gap-2.5 pt-1">
+            <li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Clickable cross-source citations jump straight to both PDF pages [Textbook · p. 658 ↗] and video timestamps [Lecture 04 · 18:42 ↗].</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Turn transcript highlights into Q&amp;A or Cloze flashcards scheduled by FSRS and export anytime to Anki (.apkg / .tsv) and Markdown (.md).</span></li><li class="text-sm text-text leading-relaxed flex items-start gap-2.5"><span class="text-success font-bold shrink-0" aria-hidden="true">✓</span><span>Integrates with Exam Mode: your deterministic daily plan paces video lecture minutes right alongside PDF pages and FSRS cards.</span></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <!-- FAQ VERTICALE -->
+    <section class="border-t border-divider bg-surface py-14 sidebar:py-20">
+      <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Frequently asked questions</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text">Study YouTube Playlists</h2>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          
+          <details class="rounded-xl border border-border bg-paper overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Does Ancora Study ever download video or audio streams from YouTube?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Never. Ancora Study strictly complies with the YouTube Terms of Service: it retrieves only public or unlisted metadata via YouTube API Services and plays videos exclusively inside the official YouTube embedded player.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-paper overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>How do I add transcripts for third-party YouTube course playlists?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              You can paste timestamped transcripts on individual lectures or open “Upload subtitles” inside the Project to select multiple .srt or .vtt files at once: Ancora Study matches them automatically to your episodes at zero API cost.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-paper overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Is YouTube playlist import included on the Free Plan?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Yes. Public and unlisted YouTube playlist import, Multi-Source Study Projects, the embedded workspace player, batch .srt/.vtt matching, highlights, FSRS flashcards, and Anki/Markdown export are all included on the Free Plan.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- GUIDE CORRELATE + CTA FINALE -->
+    <section class="border-t border-divider bg-paper py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+        <div class="flex flex-col gap-5">
+          <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text">Related guides</h2>
+          <div class="grid grid-cols-1 sidebar:grid-cols-2 gap-5">
+            
+            <article class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col justify-between gap-3">
+              <div class="flex flex-col gap-2">
+                <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Honest comparison</span>
+                <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">NotebookLM Alternative for Studying PDFs &amp; Textbooks</h3>
+                <p class="m-0 text-sm text-text-muted leading-relaxed">Side-by-side comparison: reading at the center, OCR for scans, Reverse Feynman, Exam Mode, offline downloads, and FSRS flashcards.</p>
+              </div>
+              <a
+                href="/en/notebooklm-alternative"
+                class="min-h-touch self-start inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:underline no-underline"
+              >Read guide <span aria-hidden="true">→</span></a>
+            </article>
+            <article class="rounded-2xl border border-border bg-surface p-6 shadow-card flex flex-col justify-between gap-3">
+              <div class="flex flex-col gap-2">
+                <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Memory, Anki &amp; Obsidian</span>
+                <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">Turn PDF Highlights into FSRS Flashcards, Anki .apkg &amp; Obsidian</h3>
+                <p class="m-0 text-sm text-text-muted leading-relaxed">Convert book passages, slides, and Feynman gaps into page-anchored FSRS cards you can review offline and export natively to Anki .apkg and Markdown.</p>
+              </div>
+              <a
+                href="/en/pdf-to-fsrs-flashcards"
+                class="min-h-touch self-start inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:underline no-underline"
+              >Read guide <span aria-hidden="true">→</span></a>
+            </article>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-border-strong bg-surface p-7 sidebar:p-10 text-center flex flex-col items-center gap-4 shadow-card">
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text max-w-2xl">Try Ancora Study on your real PDFs, notes, and video lectures.</h2>
+          <p class="m-0 text-sm sidebar:text-base text-text-muted max-w-xl">Free Plan included (2 GB documents + 5 GB media, OCR, YouTube playlists &amp; offline downloads), EU-hosted infrastructure, and open Markdown &amp; Anki .apkg export.</p>
+          <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <a
+              href="https://app.ancora.study/register"
+              data-app-path="/register"
+              class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline inline-flex items-center"
+            >Start free on Ancora Study →</a>
+            <a
+              href="/en/"
+              class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text no-underline inline-flex items-center"
+            >← Back to Ancora Study home</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  
+  <footer class="border-t border-border bg-surface-muted">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-12 grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-12 gap-8">
+      <div class="desktop:col-span-3 flex flex-col gap-3">
+        <a href="/en/" class="min-h-touch self-start inline-flex items-center gap-2.5 no-underline">
+          <svg width="26" height="26" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+          <span class="font-reading text-2xl font-semibold text-ink">Ancora Study</span>
+        </a>
+        <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">Keep the book at the center. Read, test yourself, connect sources, and remember.</p>
+        <p class="m-0 text-xs text-text-muted">© 2026 Ancora Study (ancora.study) · Marco Rocci · Hosted in the European Union.</p>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Guides &amp; comparisons</div>
+        <a href="/en/notebooklm-alternative" data-testid="footer-guide-notebooklm" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">NotebookLM Alternative</a>
+        <a href="/en/study-pdf-textbooks" data-testid="footer-guide-pdf" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Study Large PDF Textbooks</a>
+        <a href="/en/pdf-to-fsrs-flashcards" data-testid="footer-guide-fsrs" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">PDF to FSRS &amp; Anki Export</a>
+        <a href="/en/feynman-technique-exam-mode" data-testid="footer-guide-examFeynman" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Reverse Feynman &amp; Exam Mode</a>
+        <a href="/en/ocr-scanned-pdf-anki-offline" data-testid="footer-guide-ocrAnkiOffline" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Scanned PDF OCR, Offline &amp; Anki</a>
+        <a href="/en/study-youtube-playlists" data-testid="footer-guide-youtubePlaylists" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Study YouTube Playlists</a>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Privacy &amp; Legal (Italy / EU)</div>
+        <a href="/en/privacy" data-testid="footer-privacy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Privacy Policy (GDPR)</a>
+        <a href="/en/cookie-policy" data-testid="footer-cookie-policy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Cookie Policy</a>
+        <a href="/en/terms" data-testid="footer-terms-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Terms of Use</a>
+        <button
+          type="button"
+          data-open-cookie-prefs="true"
+          data-testid="footer-cookie-preferences"
+          class="min-h-touch self-start inline-flex items-center bg-transparent border-0 p-0 text-sm font-semibold text-ink hover:underline cursor-pointer"
+        >Cookie preferences</button>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Contact</div>
+        <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">info@ancora.study</a>
+        <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
+        <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
+        <a href="https://github.com/marcorocci/ancora.study" target="_blank" rel="noopener noreferrer" data-testid="footer-github-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">GitHub (Open Source AGPL-3.0)</a>
+        <a href="https://www.youtube.com/@ancora_study" target="_blank" rel="noopener noreferrer" data-testid="footer-youtube-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">YouTube (@ancora_study)</a>
+        <a href="/studiare-playlist-youtube" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Passa all’Italiano (IT)</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Banner Cookie & Privacy conforme alle Linee Guida del Garante Privacy italiano (10 giugno 2021):
+       - Pari evidenza grafica tra «Rifiuta» e «Accetta tutti»
+       - Pulsante ✕ in alto a destra che mantiene le impostazioni di default (= solo tecnici necessari)
+       - Pannello granulare «Personalizza» e blocco preventivo di qualsiasi script statistico
+       - data-nosnippet evita che il testo legale del banner entri negli snippet Google -->
+  <aside
+    id="cookie-banner"
+    data-testid="cookie-banner"
+    data-nosnippet
+    aria-label="Cookie notice and privacy preferences"
+    hidden
+    class="fixed bottom-0 inset-x-0 z-50 p-2.5 sidebar:p-4 pointer-events-none"
+  >
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1.25rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-3.5 sidebar:p-5 pointer-events-auto flex flex-col gap-3">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex flex-col gap-1">
+          <h2 class="m-0 font-reading text-base sidebar:text-lg font-semibold text-text">Cookie Policy &amp; Privacy Preferences</h2>
+          <p class="m-0 text-xs sidebar:text-sm leading-relaxed text-text-muted">
+            On <strong>ancora.study</strong> we use strictly necessary technical storage to remember your privacy choice and visual theme, and—<strong>only with your explicit consent</strong>—anonymous aggregate EU-hosted analytics (Umami, with zero advertising or cross-site tracking cookies). Closing this banner with <strong>✕</strong> or clicking <strong>“Reject”</strong> continues with strictly necessary technical storage only. Read our <a href="/en/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy Policy</a> and <a href="/en/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          id="cookie-close-x"
+          data-testid="cookie-close-x"
+          aria-label="Close and continue with strictly necessary technical storage only"
+          title="Close and continue with strictly necessary technical storage only"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-surface-muted text-text hover:bg-paper cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+
+      <!-- Pannello granulare espandibile «Personalizza» -->
+      <div id="cookie-customize-panel" data-testid="cookie-customize-panel" hidden class="rounded-xl border border-border bg-paper p-4 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 pb-3 border-b border-divider">
+          <div class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Strictly necessary technical storage</span>
+            <span class="text-xs text-text-muted leading-relaxed">Required to store this cookie choice, your theme preference, and—on app.ancora.study—maintain secure authentication and CSRF protection. Exempt from prior consent under EU ePrivacy / Italian Garante guidelines.</span>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-surface-muted border border-border text-xs font-semibold text-text shrink-0">
+            Always active
+          </span>
+        </div>
+
+        <label for="cookie-analytics-checkbox" class="flex items-start justify-between gap-3 cursor-pointer">
+          <span class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Anonymous aggregate analytics (EU self-hosted Umami)</span>
+            <span class="text-xs text-text-muted leading-relaxed">Helps us understand aggregate page visits without third-party cookies and without tracking you across websites.</span>
+          </span>
+          <span class="min-h-touch min-w-touch inline-flex items-center justify-center shrink-0">
+            <input
+              id="cookie-analytics-checkbox"
+              data-testid="cookie-analytics-checkbox"
+              type="checkbox"
+              class="w-5 h-5 accent-[#1F3A5F] cursor-pointer"
+            />
+          </span>
+        </label>
+      </div>
+
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti -->
+      <div class="flex flex-wrap items-center justify-end gap-2.5">
+        <button
+          type="button"
+          id="cookie-customize-btn"
+          data-testid="cookie-customize-btn"
+          aria-expanded="false"
+          aria-controls="cookie-customize-panel"
+          class="min-h-touch px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors mr-auto"
+        >Customize</button>
+
+        <button
+          type="button"
+          id="cookie-save-prefs-btn"
+          data-testid="cookie-save-prefs-btn"
+          hidden
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+        >Save my preferences</button>
+
+        <button
+          type="button"
+          id="cookie-reject-btn"
+          data-testid="cookie-reject-btn"
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+        >Reject</button>
+
+        <button
+          type="button"
+          id="cookie-accept-btn"
+          data-testid="cookie-accept-btn"
+          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors"
+        >Accept all</button>
+      </div>
+    </div>
+  </aside>
+
+  <div
+    id="cookie-toast"
+    data-testid="cookie-toast"
+    data-nosnippet
+    role="status"
+    aria-live="polite"
+    hidden
+    data-saved-msg="Privacy preferences saved."
+    class="fixed bottom-4 right-4 z-40 px-4 py-2.5 rounded-xl bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold shadow-raised"
+  >Privacy preferences saved.</div>
+</body>
+</html>

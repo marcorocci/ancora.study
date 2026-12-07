@@ -3,28 +3,28 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://ancora.study/</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-07</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study/en/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/" />
   </url>
   <url>
     <loc>https://ancora.study/en/</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-07</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study/en/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/" />
   </url>
   <url>
     <loc>https://ancora.study/alternativa-notebooklm</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-07</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study/alternativa-notebooklm" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study/en/notebooklm-alternative" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/alternativa-notebooklm" />
   </url>
   <url>
     <loc>https://ancora.study/en/notebooklm-alternative</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-07</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study/alternativa-notebooklm" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study/en/notebooklm-alternative" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/alternativa-notebooklm" />
@@ -84,5 +84,19 @@
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study/ocr-pdf-scansionati-e-anki" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study/en/ocr-scanned-pdf-anki-offline" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/ocr-pdf-scansionati-e-anki" />
+  </url>
+  <url>
+    <loc>https://ancora.study/studiare-playlist-youtube</loc>
+    <lastmod>2026-12-07</lastmod>
+    <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study/studiare-playlist-youtube" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study/en/study-youtube-playlists" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/studiare-playlist-youtube" />
+  </url>
+  <url>
+    <loc>https://ancora.study/en/study-youtube-playlists</loc>
+    <lastmod>2026-12-07</lastmod>
+    <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study/studiare-playlist-youtube" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study/en/study-youtube-playlists" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/studiare-playlist-youtube" />
   </url>
 </urlset>
