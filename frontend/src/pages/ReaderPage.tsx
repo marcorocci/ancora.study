@@ -958,6 +958,17 @@ export function ReaderPage() {
     return () => document.removeEventListener('pointerdown', onPointerDownOutside);
   }, [isThreeColumnDesktop, projectMetaOpen]);
 
+  const refreshAiKeys = useCallback(() => {
+    if (!userId || isOffline) {
+      return;
+    }
+    void fetchAiKeys()
+      .then((res) => {
+        setAiKeys(res);
+      })
+      .catch(() => {});
+  }, [isOffline, userId]);
+
   useEffect(() => {
     if (!userId || isOffline) {
       return;
@@ -3293,7 +3304,8 @@ export function ReaderPage() {
     (Boolean(aiKeys?.proTranscriptionAvailable) && proModeAllowsIncluded);
   const hasAnyAiKey =
     Boolean(aiKeys?.keys && aiKeys.keys.length > 0) ||
-    (Boolean(aiKeys?.proIncludedAvailable) && proModeAllowsIncluded);
+    (Boolean(aiKeys?.proIncludedAvailable) && proModeAllowsIncluded) ||
+    Boolean(aiKeys?.trialAiAvailable);
   const isPdf = Boolean(doc) && !isMedia && (doc!.renderKind === 'pdf' || doc!.originalFormat === 'pdf');
   const activeRenderKind: 'pdf' | 'ebook' | 'media' = isMedia
     ? 'media'
@@ -4661,6 +4673,7 @@ export function ReaderPage() {
                     hasOpenAiKey={hasOpenAiKey}
                     hasAnyAiKey={hasAnyAiKey}
                     aiKeysLoaded={aiKeys !== null}
+                    onRefreshAiKeys={refreshAiKeys}
                     highlights={highlights}
                     localBlob={localBlob}
                     localMediaVariant={localMediaVariant}
@@ -5034,6 +5047,7 @@ export function ReaderPage() {
                 initialAction={aiInitialAction}
                 actionTriggerId={aiActionTriggerId}
                 aiKeys={aiKeys}
+                onRefreshAiKeys={refreshAiKeys}
                 defaultResponseLanguage={userAiResponseLang}
                 highlights={highlights}
                 notes={notes}
@@ -5293,6 +5307,7 @@ export function ReaderPage() {
                     initialAction={aiInitialAction}
                     actionTriggerId={aiActionTriggerId}
                     aiKeys={aiKeys}
+                    onRefreshAiKeys={refreshAiKeys}
                     defaultResponseLanguage={userAiResponseLang}
                     highlights={highlights}
                     notes={notes}

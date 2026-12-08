@@ -309,6 +309,9 @@ public class AiActionStreamService {
                 ));
 
                 AiProvider.AiPromptSpec promptSpec;
+                int maxOutputTokens = resolved.freeTrial()
+                        ? Math.min(4096, keyService.trialMaxOutputTokens())
+                        : 4096;
                 if (chapterAction && slices.size() > 1) {
                     List<String> summaries = new ArrayList<>(slices.size());
                     for (int idx = 0; idx < slices.size(); idx++) {
@@ -341,7 +344,8 @@ public class AiActionStreamService {
                             String.join("\n\n---\n\n", summaries),
                             AiContextTextSplitter.firstPresent(request.chapterTitle(), contextTitle),
                             replyLang,
-                            resolved.model()
+                            resolved.model(),
+                            maxOutputTokens
                     );
                 } else if (chapterAction) {
                     promptSpec = buildChapterPrompt(
@@ -349,7 +353,8 @@ public class AiActionStreamService {
                             slices.isEmpty() ? contextTitle : slices.getFirst(),
                             AiContextTextSplitter.firstPresent(request.chapterTitle(), contextTitle),
                             replyLang,
-                            resolved.model()
+                            resolved.model(),
+                            maxOutputTokens
                     );
                 } else {
                     promptSpec = buildSelectionPrompt(
@@ -362,7 +367,8 @@ public class AiActionStreamService {
                             replyLang,
                             contextTitle,
                             resolved.model(),
-                            multiSourceFlag
+                            multiSourceFlag,
+                            maxOutputTokens
                     );
                 }
 
@@ -518,6 +524,7 @@ public class AiActionStreamService {
                 userId, request.provider(), request.model(), "suggest_cards",
                 OpenAiCompatibleSupport.estimateTokens(sysPrompt.length() + userPrompt.length()), 700);
         UUID reqId = UUID.randomUUID();
+        boolean recorded = false;
         try {
             AiProvider.AiCompletionResult out = resolved.provider().completeSync(
                     resolved.decryptedKey(),
@@ -529,6 +536,7 @@ public class AiActionStreamService {
                     resolved,
                     out.inputTokens(), out.outputTokens(), null, "succeeded"
             );
+            recorded = true;
             return new AiDtos.SuggestCardsResponse(
                     resolved.publicProviderId(),
                     resolved.model(),
@@ -536,11 +544,13 @@ public class AiActionStreamService {
                     proposals
             );
         } catch (RuntimeException ex) {
-            keyService.recordRequest(
-                    reqId, userId, doc.getId(), "suggest_cards",
-                    resolved,
-                    0, 0, null, "failed"
-            );
+            if (!recorded) {
+                keyService.recordRequest(
+                        reqId, userId, doc.getId(), "suggest_cards",
+                        resolved,
+                        0, 0, null, "failed"
+                );
+            }
             throw ex;
         }
     }
@@ -616,7 +626,8 @@ public class AiActionStreamService {
             String replyLang,
             String docTitle,
             String model,
-            boolean multiSource
+            boolean multiSource,
+            int maxOutputTokens
     ) {
         String langName = AiContextTextSplitter.langLabel("translate".equals(action) ? targetLang : replyLang);
         boolean hasImage = imageDataUrl != null && !imageDataUrl.isBlank();
@@ -641,7 +652,7 @@ public class AiActionStreamService {
                     + (!boundedCtx.isBlank() && !boundedCtx.equals(selection)
                     ? "\nContesto testuale (utile per la notazione dei simboli e il confronto tra fonti):\n" + boundedCtx
                     : "");
-            return new AiProvider.AiPromptSpec(model, sys, usr, imageDataUrl, 4096, 0.25);
+            return new AiProvider.AiPromptSpec(model, sys, usr, imageDataUrl, maxOutputTokens, 0.25);
         }
 
         String verb = switch (action) {
@@ -653,7 +664,7 @@ public class AiActionStreamService {
         };
         String usr = verb + "\n\nFonte / Progetto: " + docTitle + "\nAmbito:\n«" + selection + "»"
                 + (!boundedCtx.isBlank() && !boundedCtx.equals(selection) ? "\n\nPassaggi delle sorgenti:\n" + boundedCtx : "");
-        return new AiProvider.AiPromptSpec(model, sys, usr, null, 4096, 0.3);
+        return new AiProvider.AiPromptSpec(model, sys, usr, null, maxOutputTokens, 0.3);
     }
 
     private static AiProvider.AiPromptSpec buildChapterPrompt(
@@ -661,14 +672,15 @@ public class AiActionStreamService {
             String content,
             String chapterHeading,
             String replyLang,
-            String model
+            String model,
+            int maxOutputTokens
     ) {
         String langName = AiContextTextSplitter.langLabel(replyLang);
         String sys = "Tutor di studio Ancora: dai del tu, stile limpido, usa LaTeX ($...$, $$...$$) per eventuali formule. Rispondi solo in " + langName + ".";
         String verb = "chapter_questions".equals(action)
                 ? "Scrivi 5 domande di verifica con sintetica risposta per «" + chapterHeading + "»:"
                 : "Scrivi un riassunto ordinato dei punti chiave di «" + chapterHeading + "»:";
-        return new AiProvider.AiPromptSpec(model, sys, verb + "\n\n" + content, null, 4096, 0.3);
+        return new AiProvider.AiPromptSpec(model, sys, verb + "\n\n" + content, null, maxOutputTokens, 0.3);
     }
 
     private List<AiDtos.ProposedCardDto> parseCardList(String content, String quote) {

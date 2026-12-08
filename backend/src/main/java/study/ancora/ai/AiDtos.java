@@ -44,7 +44,12 @@ public final class AiDtos {
             String aiBillingMode,
             String proDefaultModel,
             List<AiModelOption> proModels,
-            study.ancora.billing.BillingDtos.ProAiBudgetDto proBudget
+            study.ancora.billing.BillingDtos.ProAiBudgetDto proBudget,
+            boolean trialAiAvailable,
+            String trialDefaultModel,
+            List<AiModelOption> trialModels,
+            study.ancora.billing.BillingDtos.TrialAiBudgetDto trialBudget,
+            boolean proCheckoutEnabled
     ) {
     }
 

@@ -136,8 +136,8 @@
           "where": "United Kingdom and EU, under Paddle terms"
         },
         "proAi": {
-          "name": "OpenRouter and OpenAI (Pro plan)",
-          "data": "Text passages, snips and audio sent only on your request with Ancora's server keys; no training on your data and no text in Ancora logs",
+          "name": "OpenRouter and OpenAI (Pro plan & free trial)",
+          "data": "Text passages, snips (including free trial credits) and audio (Pro only) sent only on request with Ancora server keys; no training on your data and no text in logs",
           "where": "Under the provider terms, possibly outside the EU"
         }
       },
@@ -177,6 +177,10 @@
         "tokens": {
           "item": "Verification and reset tokens",
           "duration": "Deleted upon expiration"
+        },
+        "trialHmac": {
+          "item": "Anti-abuse trial email digest (HMAC, no plaintext email)",
+          "duration": "Up to 12 months after account deletion (legitimate interest, Art. 6(1)(f) GDPR)"
         }
       }
     },
@@ -639,6 +643,18 @@
     "proBudgetExceeded": "You have used up the AI credits included in Pro for this cycle: they renew on {date}. Meanwhile you can connect your own API key.",
     "proBudgetExceededAction": "Connect a key in Profile",
     "proConcurrencyLimit": "You already have two AI requests running: wait for one to finish and try again.",
+    "trialBarLabel": "Free AI trial · {pct}% left",
+    "trialVerifyTitle": "Verify your email to unlock the AI trial",
+    "trialVerifyDesc": "Once you confirm your email you get free AI trial credits, or you can add your own API key in Profile.",
+    "trialExhaustedTitle": "Free AI trial completed",
+    "trialExhaustedDesc": "You have used up your free AI trial credits. Connect your own API key in Profile or upgrade to Pro.",
+    "trialDailyLimitTitle": "Daily trial limit reached",
+    "trialDailyLimitDesc": "You reached today's free AI trial limit. Try again tomorrow or connect your own API key in Profile.",
+    "trialPausedTitle": "Free AI trial paused for today",
+    "trialPausedDesc": "Free trial credits reached today's platform cap. Try again tomorrow or connect your own API key in Profile.",
+    "trialConcurrencyLimit": "Please wait for the current AI request to finish before starting another.",
+    "trialModelNotAllowed": "This model is not included in the free trial.",
+    "trialUpgradeCta": "Upgrade to Pro",
     "rangeEmptyProjectHint": "No text, transcript, or notes available in the selected sources: upload .srt/.vtt subtitles or paste a transcript on at least one lesson.",
     "projectSourcesEmptyHint": "Select at least one source in the project to use AI Studio or Tutor."
   },
@@ -822,7 +838,10 @@
       "aria": "Aggregated Pro plan metrics",
       "proUsers": "Active Pro users",
       "sessionPassUsers": "Active Session Passes",
-      "aiSpend": "Estimated Pro AI spend (30 days)"
+      "aiSpend": "Estimated Pro AI spend (30 days)",
+      "trialUsers": "AI trial users",
+      "trialSpendToday": "AI trial spend today (UTC)",
+      "trialSpendMonth": "AI trial spend (30 days)"
     },
     "grantPro": "Grant Pro",
     "revokePro": "Revoke Pro",
@@ -1164,6 +1183,9 @@
     "freePitch": "Pro gives you 30 GB for documents, 50 GB for media, and AI and transcriptions included.",
     "upgradeCta": "Upgrade to Pro or activate the Session Pass (90 days)",
     "aiCreditsLabel": "Monthly AI credits included",
+    "trialCreditsLabel": "Free AI trial credits",
+    "trialCreditsExhausted": "Free AI trial used up",
+    "trialCreditsVerify": "Verify your email to unlock",
     "aiCreditsValue": "{remaining} left of {total}",
     "renewsOn": "Renews on {date}",
     "transcribeMinutesLabel": "Included transcription minutes",

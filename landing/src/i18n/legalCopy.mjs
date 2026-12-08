@@ -41,7 +41,7 @@ export const LEGAL_COPY = {
         },
         {
           title: '5. Chiavi AI personali (BYOK), funzioni AI su richiesta e sicurezza dei contenuti',
-          body: 'Con la modalità BYOK (Bring Your Own Key), eventuali chiavi OpenRouter, OpenAI o Anthropic inserite dall’utente sono custodite cifrate AES-256-GCM e usate esclusivamente quando l’utente avvia esplicitamente un’azione AI o una trascrizione audio (previo consenso dedicato). Anche nel Piano Pro i soli estratti selezionati vengono inviati su richiesta esplicita, senza addestramento sui dati dell’utente e senza registrare il testo dei passaggi o delle trascrizioni nei log applicativi. Ancora Study è uno strumento testuale ed educativo: non genera né manipola immagini o video di persone e non consente alcun uso delle API Google o dell’AI per AI NCII (AI-generated Non-Consensual Intimate Imagery).',
+          body: 'Con la modalità BYOK (Bring Your Own Key), eventuali chiavi OpenRouter, OpenAI o Anthropic inserite dall’utente sono custodite cifrate AES-256-GCM e usate esclusivamente quando l’utente avvia esplicitamente un’azione AI o una trascrizione audio (previo consenso dedicato). Anche nel Piano Pro e con i crediti AI di prova gratuiti i soli estratti selezionati vengono inviati su richiesta esplicita, senza addestramento sui dati dell’utente e senza registrare il testo dei passaggi o delle trascrizioni nei log applicativi. Ancora Study è uno strumento testuale ed educativo: non genera né manipola immagini o video di persone e non consente alcun uso delle API Google o dell’AI per AI NCII (AI-generated Non-Consensual Intimate Imagery).',
         },
         {
           title: '6. Cookie e strumenti di tracciamento',
@@ -49,7 +49,7 @@ export const LEGAL_COPY = {
         },
         {
           title: '7. Conservazione dei dati, contenuti offline e account gratuiti inattivi',
-          body: 'I dati restano attivi finché mantieni l’account. Quando elimini l’account dal Profilo, righe del database, eventuali token OAuth e file nello storage vengono cancellati immediatamente (e decadono dai backup cifrati entro 30 giorni). Se scegli di rendere disponibili offline singoli libri o audio su un dispositivo, la copia locale resta salvata nello storage del browser (OPFS o IndexedDB), separata per account all’interno dell’app ma non cifrata sul disco locale, finché non la rimuovi dal Profilo o elimini l’account. Per gli account Free senza accessi per 12 mesi inviamo un preavviso via email; dopo 13 mesi di inattività i file caricati vengono rimossi, mentre un singolo accesso azzera il conteggio.',
+          body: 'I dati restano attivi finché mantieni l’account. Quando elimini l’account dal Profilo, righe del database, eventuali token OAuth e file nello storage vengono cancellati immediatamente (e decadono dai backup cifrati entro 30 giorni); la sola impronta pseudonimizzata dell’email (HMAC-SHA256, irreversibile e priva dell’indirizzo in chiaro) per prevenire abusi sui crediti AI di prova può essere conservata fino a 12 mesi (legittimo interesse, art. 6, par. 1, lett. f GDPR). Se scegli di rendere disponibili offline singoli libri o audio su un dispositivo, la copia locale resta salvata nello storage del browser (OPFS o IndexedDB), separata per account all’interno dell’app ma non cifrata sul disco locale, finché non la rimuovi dal Profilo o elimini l’account. Per gli account Free senza accessi per 12 mesi inviamo un preavviso via email; dopo 13 mesi di inattività i file caricati vengono rimossi, mentre un singolo accesso azzera il conteggio.',
         },
         {
           title: '8. Diritti dell’interessato (artt. 15–22 GDPR) e reclamo al Garante',
@@ -73,8 +73,8 @@ export const LEGAL_COPY = {
           'Secondo l’informativa del provider scelto (anche extra-UE con garanzie SCC)',
         ],
         [
-          'OpenRouter e OpenAI (Piano Pro, AI inclusa)',
-          'Passaggi di testo/immagini/audio inviati solo su richiesta con le chiavi server di Ancora Study: nessun addestramento sui dati dell’utente e nessun testo nei log',
+          'OpenRouter e OpenAI (Piano Pro e crediti AI di prova)',
+          'Passaggi di testo/immagini (anche in prova gratuita) e audio (solo Pro) inviati solo su richiesta con le chiavi server di Ancora Study: nessun addestramento sui dati dell’utente e nessun testo nei log',
           'Secondo l’informativa del provider (anche extra-UE con garanzie SCC)',
         ],
         [
@@ -88,6 +88,10 @@ export const LEGAL_COPY = {
       retentions: [
         ['Account attivo', 'Finché l’account resta attivo'],
         ['Account eliminato dall’utente', 'Cancellazione immediata da DB e S3; rimozione dai backup cifrati entro 30 giorni'],
+        [
+          'Impronta email anti-abuso prova AI (HMAC, senza email in chiaro)',
+          'Fino a 12 mesi dopo l’eliminazione dell’account (legittimo interesse, art. 6.1.f GDPR)',
+        ],
         [
           'Token OAuth Google / YouTube',
           'Cancellazione e revoca immediata alla disconnessione dal Profilo o all’eliminazione dell’account',
@@ -243,7 +247,7 @@ export const LEGAL_COPY = {
         },
         {
           title: '5. Personal AI Keys (BYOK), On-Demand AI & Content Safety',
-          body: 'With Bring Your Own Key (BYOK), any OpenRouter, OpenAI, or Anthropic key you configure is encrypted with AES-256-GCM and used exclusively when you trigger an AI action or audio transcription (after dedicated consent). On the Pro plan, only user-selected excerpts are processed on demand, with zero AI model training on user data and zero passage text or transcripts written to application logs. Ancora Study is an educational text-and-study workspace: it does not generate or manipulate images or videos of people and prohibits any use of Google APIs or AI features for AI NCII (AI-generated Non-Consensual Intimate Imagery).',
+          body: 'With Bring Your Own Key (BYOK), any OpenRouter, OpenAI, or Anthropic key you configure is encrypted with AES-256-GCM and used exclusively when you trigger an AI action or audio transcription (after dedicated consent). On the Pro plan and with free starter AI trial credits, only user-selected excerpts are processed on demand, with zero AI model training on user data and zero passage text or transcripts written to application logs. Ancora Study is an educational text-and-study workspace: it does not generate or manipulate images or videos of people and prohibits any use of Google APIs or AI features for AI NCII (AI-generated Non-Consensual Intimate Imagery).',
         },
         {
           title: '6. Cookies & Tracking Technologies',
@@ -251,7 +255,7 @@ export const LEGAL_COPY = {
         },
         {
           title: '7. Data Retention, Offline Contents & Inactive Free Accounts',
-          body: 'Your data stays active while you keep your account. Deleting your account from Profile immediately erases database rows, any OAuth tokens, and storage files (with encrypted backup copies expiring within 30 days). If you explicitly download books or audio for offline use on a device, that local copy stays in browser storage (OPFS or IndexedDB), separated per account inside the app but unencrypted on local disk, until you remove it from Profile or delete your account. Free accounts without a sign-in for 12 months receive an advance email notice; after 13 months of inactivity uploaded files are removed, while signing in once resets the timer.',
+          body: 'Your data stays active while you keep your account. Deleting your account from Profile immediately erases database rows, any OAuth tokens, and storage files (with encrypted backup copies expiring within 30 days); only an irreversible pseudonymized email digest (HMAC-SHA256, with no plaintext email) used solely to prevent free-trial AI abuse may be retained for up to 12 months (legitimate interest, Art. 6(1)(f) GDPR). If you explicitly download books or audio for offline use on a device, that local copy stays in browser storage (OPFS or IndexedDB), separated per account inside the app but unencrypted on local disk, until you remove it from Profile or delete your account. Free accounts without a sign-in for 12 months receive an advance email notice; after 13 months of inactivity uploaded files are removed, while signing in once resets the timer.',
         },
         {
           title: '8. Your GDPR Rights (Arts. 15–22) & Supervisory Authority',
@@ -275,8 +279,8 @@ export const LEGAL_COPY = {
           'Under chosen provider terms (including outside EU under SCC safeguards)',
         ],
         [
-          'OpenRouter and OpenAI (Pro plan, AI included)',
-          'Text/image/audio excerpts sent only on demand with Ancora Study server keys: no training on user data and no text in logs',
+          'OpenRouter and OpenAI (Pro plan & free AI trial)',
+          'Text/image excerpts (including free trial) and audio (Pro only) sent only on demand with Ancora Study server keys: no training on user data and no text in logs',
           'Under provider terms (including outside EU under SCC safeguards)',
         ],
         [
@@ -290,6 +294,10 @@ export const LEGAL_COPY = {
       retentions: [
         ['Active account', 'As long as your account remains active'],
         ['Deleted account', 'Immediate deletion from DB & S3; encrypted backups expire within 30 days'],
+        [
+          'Anti-abuse AI trial email digest (HMAC, no plaintext email)',
+          'Up to 12 months after account deletion (legitimate interest, Art. 6(1)(f) GDPR)',
+        ],
         [
           'Google / YouTube OAuth tokens',
           'Immediately revoked with Google and deleted upon disconnect in Profile or account deletion',

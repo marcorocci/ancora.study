@@ -246,6 +246,9 @@ public class StudioAiService {
 
         boolean settled = false;
         try {
+            int maxOutputTokens = resolved.freeTrial()
+                    ? Math.min(4096, keyService.trialMaxOutputTokens())
+                    : 4096;
             AiProvider.AiPromptSpec promptSpec = buildStudioPrompt(
                     kind,
                     doc.getTitle(),
@@ -256,7 +259,8 @@ public class StudioAiService {
                     defaultCitation,
                     request.options(),
                     cleanExplanation,
-                    false
+                    false,
+                    maxOutputTokens
             );
 
             UUID reqId = UUID.randomUUID();
@@ -492,6 +496,9 @@ public class StudioAiService {
                     ? request.rangeLabel().trim()
                     : (sourceDocumentIds.size() + " sorgenti del progetto");
 
+            int maxOutputTokens = resolved.freeTrial()
+                    ? Math.min(4096, keyService.trialMaxOutputTokens())
+                    : 4096;
             AiProvider.AiPromptSpec promptSpec = buildStudioPrompt(
                     kind,
                     projectTitle + " (Progetto multi-sorgente)",
@@ -502,7 +509,8 @@ public class StudioAiService {
                     defaultCitation,
                     request.options(),
                     cleanExplanation,
-                    true
+                    true,
+                    maxOutputTokens
             );
 
             UUID reqId = UUID.randomUUID();
@@ -799,7 +807,8 @@ public class StudioAiService {
             String exampleCitation,
             StudioDtos.StudioToolOptionsDto opts,
             String cleanStudentExplanation,
-            boolean projectMultiSourceScope
+            boolean projectMultiSourceScope,
+            int maxOutputTokens
     ) {
         String langName = AiContextTextSplitter.langLabel(replyLang);
         String baseRules = "Sei l'assistente di studio di Ancora. Dai del tu, sii rigoroso e fedele ESCLUSIVAMENTE "
@@ -972,7 +981,7 @@ public class StudioAiService {
                     + focusLine
                     + "\n\nTesto dell'intervallo:\n" + rangeText;
         }
-        return new AiProvider.AiPromptSpec(model, baseRules + "\n\n" + schemaInstruction, userPrompt, 4096, 0.2);
+        return new AiProvider.AiPromptSpec(model, baseRules + "\n\n" + schemaInstruction, userPrompt, maxOutputTokens, 0.2);
     }
 
     private StudioDtos.SummaryPayloadDto parseSummaryPayload(

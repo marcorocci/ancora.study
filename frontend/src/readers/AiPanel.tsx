@@ -36,6 +36,7 @@ import {
   estimateChapterAi,
   fetchAiModels,
   PRO_BUDGET_EXCEEDED_CODE,
+  TRIAL_BUDGET_EXCEEDED_CODE,
   resolveAiRequestProvider,
   type ProposedCardDto,
   streamAiAction,
@@ -105,6 +106,7 @@ interface AiPanelProps {
   initialAction?: 'explain' | 'suggest_cards' | 'chapter_summary' | null;
   actionTriggerId?: number;
   aiKeys: AiKeysListDto | null;
+  onRefreshAiKeys?: () => void;
   defaultResponseLanguage: string;
   getActiveSectionText: () => string;
   onSaveAsNote: (noteBody: string, attachToSelection: boolean) => Promise<void>;
@@ -123,6 +125,7 @@ const PROVIDER_NAMES: Record<AiRequestProvider, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
   pro: 'AI Pro',
+  trial: 'AI Prova',
 };
 
 /**
@@ -147,6 +150,7 @@ export function AiPanelContent({
   initialAction,
   actionTriggerId = 0,
   aiKeys,
+  onRefreshAiKeys,
   defaultResponseLanguage,
   getActiveSectionText,
   onSaveAsNote,
@@ -176,11 +180,18 @@ export function AiPanelContent({
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
   const aiKeysLoaded = aiKeys !== null;
-  // Fase 15: con il Piano Pro l'AI funziona anche senza chiavi BYOK (crediti inclusi lato server)
+  // Fase 15 / 19: con Piano Pro o crediti di prova l'AI funziona anche senza chiavi BYOK
   const activeProvider: AiRequestProvider | null = resolveAiRequestProvider(aiKeys);
-  const hasAnyKey = keyList.length > 0 || activeProvider === 'pro';
+  const hasAnyKey = keyList.length > 0 || activeProvider === 'pro' || activeProvider === 'trial';
   const providerDefaultModel =
-    activeProvider === 'pro' ? (aiKeys?.proDefaultModel ?? undefined) : (aiKeys?.defaultModel ?? undefined);
+    activeProvider === 'pro'
+      ? (aiKeys?.proDefaultModel ?? undefined)
+      : activeProvider === 'trial'
+        ? (aiKeys?.trialDefaultModel ?? undefined)
+        : (aiKeys?.defaultModel ?? undefined);
+  const trialBudget = aiKeys?.trialBudget ?? null;
+  const trialStatus = trialBudget?.status ?? null;
+  const trialRemainingPct = trialBudget ? Math.max(0, 100 - trialBudget.usedPercent) : 0;
 
   const [models, setModels] = useState<AiModelOption[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>(providerDefaultModel ?? '');
@@ -262,6 +273,10 @@ export function AiPanelContent({
   }, [externalModel]);
 
   useEffect(() => {
+    setSelectedModel(providerDefaultModel ?? '');
+  }, [activeProvider, providerDefaultModel]);
+
+  useEffect(() => {
     if (compactStudioMode || !hasAnyKey || !activeProvider) {
       setModels([]);
       return;
@@ -272,18 +287,21 @@ export function AiPanelContent({
         if (cancelled) {
           return;
         }
-        setModels(res.models);
-        const firstModel = res.models[0];
-        if (!selectedModel && firstModel) {
-          const next = providerDefaultModel ?? firstModel.id;
-          setSelectedModel(next);
-        }
+        const list = Array.isArray(res?.models) ? res.models : [];
+        setModels(list);
+        const firstModel = list[0];
+        setSelectedModel((prev) => {
+          if (prev && list.some((m) => m.id === prev)) {
+            return prev;
+          }
+          return providerDefaultModel ?? firstModel?.id ?? '';
+        });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [activeProvider, providerDefaultModel, compactStudioMode, hasAnyKey, selectedModel]);
+  }, [activeProvider, providerDefaultModel, compactStudioMode, hasAnyKey]);
 
   useEffect(() => {
     return () => {
@@ -388,9 +406,15 @@ export function AiPanelContent({
               if (done.status === 'stopped') {
                 setWasStopped(true);
               }
+              if (activeProvider === 'trial') {
+                onRefreshAiKeys?.();
+              }
             },
             onError: (_code, msg) => {
               setErrorText(msg);
+              if (activeProvider === 'trial') {
+                onRefreshAiKeys?.();
+              }
             },
           },
           controller.signal
@@ -401,6 +425,9 @@ export function AiPanelContent({
         } else if (err instanceof ApiError) {
           setErrorCode(err.code);
           setErrorText(describeAiError(err, t, locale));
+          if (activeProvider === 'trial' || err.code.startsWith('trial-')) {
+            onRefreshAiKeys?.();
+          }
         } else {
           setErrorCode(null);
           setErrorText(t('states.errorDefault'));
@@ -425,6 +452,7 @@ export function AiPanelContent({
       hasAnyKey,
       locale,
       noteSavedFeedback,
+      onRefreshAiKeys,
       promptBubble,
       replyLangMode,
       responseText,
@@ -496,9 +524,15 @@ export function AiPanelContent({
           model: selectedModel || undefined,
         });
         setProposedCards(res.cards);
+        if (activeProvider === 'trial') {
+          onRefreshAiKeys?.();
+        }
       } catch (err) {
         setErrorCode(err instanceof ApiError ? err.code : null);
         setErrorText(err instanceof ApiError ? describeAiError(err, t, locale) : t('states.errorDefault'));
+        if (activeProvider === 'trial' || (err instanceof ApiError && err.code.startsWith('trial-'))) {
+          onRefreshAiKeys?.();
+        }
       } finally {
         setSuggestingCards(false);
       }
@@ -509,6 +543,7 @@ export function AiPanelContent({
       getActiveSectionText,
       hasAnyKey,
       locale,
+      onRefreshAiKeys,
       replyLangMode,
       responseText,
       selectedModel,
@@ -1034,21 +1069,89 @@ export function AiPanelContent({
             </div>
           )}
 
-          {/* Stato senza chiave BYOK (F-48) */}
+          {/* Barra discreta residuo prova AI gratuita (F-192) */}
+          {!isOffline && activeProvider === 'trial' && trialBudget?.enabled && (
+            <div
+              data-testid={!isModalView && isTabActive ? 'ai-trial-bar' : undefined}
+              className="px-3 py-2 rounded-lg bg-surface-muted border border-border flex flex-col gap-1 shrink-0"
+            >
+              <span className="text-xs font-medium text-text">
+                {t('ai.trialBarLabel', { pct: trialRemainingPct })}
+              </span>
+              <div
+                className="h-1 rounded-pill bg-divider overflow-hidden"
+                role="progressbar"
+                aria-label={t('ai.trialBarLabel', { pct: trialRemainingPct })}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.min(100, Math.max(0, trialBudget.usedPercent))}
+              >
+                <div
+                  className="h-1 rounded-pill bg-ink-solid"
+                  style={{ width: `${Math.min(100, Math.max(0, trialBudget.usedPercent))}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Stato senza chiave BYOK né crediti attivi (F-48, F-192) */}
           {!isOffline && aiKeysLoaded && !hasAnyKey && (
             <div
               data-testid={!isModalView && isTabActive ? 'ai-no-key-banner' : undefined}
               className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
             >
-              <strong className="text-sm font-semibold text-text">{t('ai.noKeyTitle')}</strong>
+              <strong className="text-sm font-semibold text-text">
+                {trialStatus === 'email_unverified'
+                  ? t('ai.trialVerifyTitle')
+                  : trialStatus === 'exhausted' || trialStatus === 'already_claimed'
+                    ? t('ai.trialExhaustedTitle')
+                    : trialStatus === 'daily_limit_reached'
+                      ? t('ai.trialDailyLimitTitle')
+                      : trialStatus === 'global_cap_reached'
+                        ? t('ai.trialPausedTitle')
+                        : t('ai.noKeyTitle')}
+              </strong>
               <p className="m-0 text-xs leading-relaxed text-text-muted">
-                {t('ai.noKeyDescription')}
+                {trialStatus === 'email_unverified'
+                  ? t('ai.trialVerifyDesc')
+                  : trialStatus === 'exhausted' || trialStatus === 'already_claimed'
+                    ? t('ai.trialExhaustedDesc')
+                    : trialStatus === 'daily_limit_reached'
+                      ? t('ai.trialDailyLimitDesc')
+                      : trialStatus === 'global_cap_reached'
+                        ? t('ai.trialPausedDesc')
+                        : t('ai.noKeyDescription')}
               </p>
-              <Button variant="primary" asChild className="self-start text-sm">
-                <Link to="/profile" className="no-underline">
-                  {t('ai.noKeyAction')}
-                </Link>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {aiKeys?.proCheckoutEnabled &&
+                  (trialStatus === 'exhausted' ||
+                    trialStatus === 'already_claimed' ||
+                    trialStatus === 'daily_limit_reached' ||
+                    trialStatus === 'global_cap_reached') && (
+                    <Button variant="primary" asChild className="self-start text-sm">
+                      <Link to="/billing" className="no-underline">
+                        {t('ai.trialUpgradeCta')}
+                      </Link>
+                    </Button>
+                  )}
+                <Button
+                  variant={
+                    aiKeys?.proCheckoutEnabled &&
+                    (trialStatus === 'exhausted' ||
+                      trialStatus === 'already_claimed' ||
+                      trialStatus === 'daily_limit_reached' ||
+                      trialStatus === 'global_cap_reached')
+                      ? 'secondary'
+                      : 'primary'
+                  }
+                  asChild
+                  className="self-start text-sm"
+                >
+                  <Link to="/profile" className="no-underline">
+                    {t('ai.noKeyAction')}
+                  </Link>
+                </Button>
+              </div>
             </div>
           )}
 
@@ -1258,10 +1361,17 @@ export function AiPanelContent({
                   className="p-3 rounded-md border border-danger-border bg-surface text-danger text-xs flex flex-col gap-2"
                 >
                   <span>{errorText}</span>
-                  {errorCode === PRO_BUDGET_EXCEEDED_CODE && (
-                    <Link to="/profile" className="self-start text-ink font-semibold underline">
-                      {t('ai.proBudgetExceededAction')}
-                    </Link>
+                  {(errorCode === PRO_BUDGET_EXCEEDED_CODE || errorCode === TRIAL_BUDGET_EXCEEDED_CODE) && (
+                    <div className="flex flex-wrap gap-3">
+                      {errorCode === TRIAL_BUDGET_EXCEEDED_CODE && aiKeys?.proCheckoutEnabled && (
+                        <Link to="/billing" className="self-start text-ink font-semibold underline">
+                          {t('ai.trialUpgradeCta')}
+                        </Link>
+                      )}
+                      <Link to="/profile" className="self-start text-ink font-semibold underline">
+                        {t('ai.proBudgetExceededAction')}
+                      </Link>
+                    </div>
                   )}
                 </div>
               )}

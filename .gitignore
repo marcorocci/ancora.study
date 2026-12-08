@@ -45,4 +45,7 @@ infra/.garage-dev/
 
 # Private business & marketing assets (kept local, excluded from public repo)
 docs/RICERCA-DI-MERCATO.md
+docs/REVIEW-CRITICA.md
+docs/review-critica/
+docs/COMUNICAZIONE-FONDATORE.md
 marketing/

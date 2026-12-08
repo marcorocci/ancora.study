@@ -28,6 +28,7 @@ import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
 import study.ancora.billing.BillingDtos;
 import study.ancora.billing.BillingEntitlementService;
+import study.ancora.billing.TrialAiBudgetService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.DocumentEntity;
 import study.ancora.library.DocumentRepository;
@@ -69,6 +70,7 @@ public class AdminService {
     private final SessionManager sessionManager;
     private final EmailService emailService;
     private final BillingEntitlementService entitlementService;
+    private final TrialAiBudgetService trialAiBudgetService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -83,6 +85,7 @@ public class AdminService {
             SessionManager sessionManager,
             EmailService emailService,
             BillingEntitlementService entitlementService,
+            TrialAiBudgetService trialAiBudgetService,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -96,6 +99,7 @@ public class AdminService {
         this.sessionManager = sessionManager;
         this.emailService = emailService;
         this.entitlementService = entitlementService;
+        this.trialAiBudgetService = trialAiBudgetService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -857,6 +861,11 @@ public class AdminService {
         );
         double monthlyProAiSpendUsd = Math.round(proAiSpendMicros / 10_000.0) / 100.0;
 
+        // Fase 19: metriche aggregate crediti AI di prova (separate dal Pro, zero contenuti privati F-94/F-193)
+        long trialUsersCount = trialAiBudgetService.trialUsersCount();
+        double todayTrialAiSpendUsd = Math.round(trialAiBudgetService.todayTrialAiSpendMicros() / 10_000.0) / 100.0;
+        double monthlyTrialAiSpendUsd = Math.round(trialAiBudgetService.monthlyTrialAiSpendMicros() / 10_000.0) / 100.0;
+
         return new AdminDtos.BetaMetricsResponse(
                 totalUsers,
                 activeLast7d,
@@ -871,7 +880,10 @@ public class AdminService {
                 openTakedowns,
                 proUsers,
                 sessionPassUsers,
-                monthlyProAiSpendUsd
+                monthlyProAiSpendUsd,
+                trialUsersCount,
+                todayTrialAiSpendUsd,
+                monthlyTrialAiSpendUsd
         );
     }
 

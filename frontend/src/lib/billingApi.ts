@@ -35,6 +35,30 @@ export interface ProAiBudgetDto {
   exhausted: boolean;
 }
 
+export type TrialAiStatus =
+  | 'available'
+  | 'email_unverified'
+  | 'exhausted'
+  | 'daily_limit_reached'
+  | 'global_cap_reached'
+  | 'already_claimed'
+  | 'disabled'
+  | 'not_applicable';
+
+export interface TrialAiBudgetDto {
+  enabled: boolean;
+  status: TrialAiStatus;
+  budgetMicros: number;
+  spentMicros: number;
+  reservedMicros: number;
+  remainingMicros: number;
+  usedPercent: number;
+  actionsUsed: number;
+  dailyActionsLimit: number;
+  dailyActionsUsed: number;
+  exhausted: boolean;
+}
+
 export interface BillingStatusDto {
   effectivePro: boolean;
   plan: 'free' | 'pro';
@@ -54,6 +78,7 @@ export interface BillingStatusDto {
   aiBudget: ProAiBudgetDto;
   storageDocsQuotaBytes: number;
   storageVideoQuotaBytes: number;
+  trialBudget?: TrialAiBudgetDto | null;
 }
 
 export interface CheckoutSessionDto {

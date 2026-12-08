@@ -356,13 +356,13 @@ export const LANDING_COPY = {
         name: 'Piano Free',
         price: '0 €',
         period: 'per sempre · nessuna carta richiesta',
-        description: 'Workspace a 3 colonne, Progetti multi-sorgente, OCR, offline completo, FSRS e AI con chiave propria (BYOK).',
+        description: 'Workspace a 3 colonne, Progetti multi-sorgente, OCR, offline completo, FSRS, crediti AI di prova inclusi e AI con chiave propria (BYOK).',
         features: [
           '2 GB per libri e documenti (fino a 200 MB per singolo file PDF/EPUB/DOCX)',
           '5 GB per videolezioni e audio (fino a 2 ore per file) + link e intere playlist YouTube con sottotitoli .srt/.vtt in blocco',
           'OCR integrato per PDF scansionati (ita, eng, fra, deu, spa) e download offline sul dispositivo',
           'Progetti multi-sorgente, sottolineature, Quaderno e ripasso FSRS offline illimitati',
-          'Studio AI, Metodo Feynman Inverso, Tutor matematico ✂️ e trascrizioni con chiave BYOK',
+          'Studio AI, Metodo Feynman Inverso e Tutor matematico ✂️ con crediti di prova gratuiti all’iscrizione, poi BYOK (e trascrizioni BYOK)',
           'Esportazione libera Markdown (.md), Anki (.apkg / .tsv) e archivio GDPR ZIP sempre inclusi',
         ],
         cta: 'Crea il tuo account gratis',
@@ -397,7 +397,7 @@ export const LANDING_COPY = {
         },
         {
           q: 'Posso usare Ancora gratis anche senza collegare una chiave AI?',
-          a: 'Assolutamente sì. Lettori PDF/EPUB/DOCX, OCR per PDF scansionati, download offline sul dispositivo, player video/audio con sottotitoli .srt/.vtt, Progetti multi-sorgente, ricerca full-text, sottolineature, note, flashcard FSRS manuali ed export Markdown/Anki (.apkg) funzionano al 100% gratuitamente senza alcuna chiave API.',
+          a: 'Assolutamente sì. Lettori PDF/EPUB/DOCX, OCR per PDF scansionati, download offline sul dispositivo, player video/audio con sottotitoli .srt/.vtt, Progetti multi-sorgente, ricerca full-text, sottolineature, note, flashcard FSRS manuali ed export Markdown/Anki (.apkg) funzionano al 100% gratuitamente senza alcuna chiave API. In più, dopo la verifica dell’email ricevi una piccola quota una tantum di crediti AI di prova per testare subito Studio, Feynman e Tutor senza configurare nulla.',
         },
         {
           q: 'Come funziona l’OCR per i PDF scansionati e le dispense fotocopiate?',
@@ -835,13 +835,13 @@ export const LANDING_COPY = {
         name: 'Free Plan',
         price: '€0',
         period: 'forever · no credit card required',
-        description: 'Full 3-column workspace, Multi-Source Projects, OCR, offline downloads, FSRS, and BYOK AI.',
+        description: 'Full 3-column workspace, Multi-Source Projects, OCR, offline downloads, FSRS, starter free AI trial credits, and BYOK AI.',
         features: [
           '2 GB for books & documents (up to 200 MB per PDF/EPUB/DOCX file)',
           '5 GB for video & audio lectures (up to 2 hours per file) + YouTube links & full playlist import with batch .srt/.vtt subtitles',
           'Built-in OCR for scanned PDFs (EN, IT, FR, DE, ES) & full offline device downloads',
           'Unlimited Multi-Source Projects, highlights, Notebooks, and offline FSRS reviews',
-          'AI Studio, Reverse Feynman, Math Snip Tutor ✂️, and transcriptions using your BYOK key',
+          'AI Studio, Reverse Feynman, and Math Snip Tutor ✂️ with starter free trial credits on sign-up, then BYOK (plus BYOK transcriptions)',
           'Open Markdown (.md), native Anki (.apkg / .tsv), and full GDPR ZIP export always included',
         ],
         cta: 'Create your free account',
@@ -876,7 +876,7 @@ export const LANDING_COPY = {
         },
         {
           q: 'Can I use Ancora for free without connecting an AI API key?',
-          a: 'Yes, 100%. PDF/EPUB/DOCX readers, OCR for scanned PDFs, full offline device downloads, video/audio players with .srt/.vtt captions, Multi-Source Projects, full-text search, highlights, notes, manual FSRS flashcards, and Markdown/Anki (.apkg) export all work completely free without any API key.',
+          a: 'Yes, 100%. PDF/EPUB/DOCX readers, OCR for scanned PDFs, full offline device downloads, video/audio players with .srt/.vtt captions, Multi-Source Projects, full-text search, highlights, notes, manual FSRS flashcards, and Markdown/Anki (.apkg) export all work completely free without any API key. Plus, once you verify your email you receive a one-time starter allowance of free AI trial credits to test Studio, Feynman, and Tutor right away with zero setup.',
         },
         {
           q: 'How does OCR for scanned PDFs and photocopied handouts work?',

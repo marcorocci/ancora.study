@@ -1158,6 +1158,27 @@ I crediti inclusi usano chiavi **del server**, mai visibili nel browser. Imposta
    ```
 4. Riavvia `backend-api` **e** `backend-worker` (il worker esegue le trascrizioni incluse).
 
+### 13.2-bis Crediti AI di prova gratuiti per account Free verificati (Fase 19)
+
+Per sbloccare subito Studio/Tutor/Feynman ai nuovi utenti Free verificati senza chiedere una chiave API, attiva il portafoglio di prova una tantum (`docs/crediti-ai-prova.md`, `docs/adr/0010-crediti-ai-di-prova.md`) in `infra/.env`:
+
+```bash
+FREE_TRIAL_AI_ENABLED=true
+# Opzionale: se vuota riusa PRO_AI_OPENROUTER_API_KEY (imposta un Credit limit su OpenRouter superiore al tetto mensile del trial)
+FREE_TRIAL_AI_OPENROUTER_API_KEY=
+FREE_TRIAL_AI_DEFAULT_MODEL=openai/gpt-4o-mini
+FREE_TRIAL_AI_BUDGET_MICROS=150000               # 0,15 $ una tantum per account
+FREE_TRIAL_AI_USER_DAILY_MAX_ACTIONS=20          # max 20 azioni/giorno UTC per utente
+FREE_TRIAL_AI_MAX_CONCURRENT=1                   # max 1 richiesta simultanea
+FREE_TRIAL_AI_GLOBAL_DAILY_BUDGET_MICROS=2000000 # 2,00 $/giorno UTC su tutta la piattaforma
+FREE_TRIAL_AI_GLOBAL_MONTHLY_BUDGET_MICROS=20000000 # 20,00 $/mese UTC su tutta la piattaforma
+FREE_TRIAL_AI_RESERVATION_TTL_MINUTES=10
+FREE_TRIAL_AI_RETENTION_DAYS=365
+```
+
+- **Kill-switch istantaneo del solo trial** (senza toccare mai gli utenti Pro): imposta `FREE_TRIAL_AI_ENABLED=false` e riavvia `backend-api`. Le prenotazioni già in volo e il purge GDPR nel `backend-worker` continuano regolarmente.
+- **Monitoraggio:** in `/admin` controlli separatamente **Spesa AI Pro (30 gg)**, **Spesa AI Prova oggi (UTC)**, **Spesa AI Prova (30 gg)** e **Utenti AI Prova**.
+
 ### 13.3 Verifica con un evento di prova
 
 1. Da *Paddle → Developer tools → Simulations* invia un evento simulato `subscription.created` alla tua destinazione: nello storico delle notifiche deve risultare consegnato con risposta `200`.

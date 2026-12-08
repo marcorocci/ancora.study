@@ -164,7 +164,10 @@ public final class AdminDtos {
             long openTakedownsCount,
             long proUsersCount,
             long sessionPassUsersCount,
-            double monthlyProAiSpendUsd
+            double monthlyProAiSpendUsd,
+            long trialUsersCount,
+            double todayTrialAiSpendUsd,
+            double monthlyTrialAiSpendUsd
     ) {
     }
 

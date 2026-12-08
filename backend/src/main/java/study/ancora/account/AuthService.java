@@ -237,6 +237,32 @@ public class AuthService {
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * Normalizzazione canonica anti-alias usata solo per l'impronta HMAC dei crediti di prova (F-191):
+     * per gmail.com/googlemail.com unifica il dominio, rimuove i punti e tag +... nella parte locale.
+     */
+    public static String canonicalizeEmailForTrial(String email) {
+        if (email == null) {
+            return "";
+        }
+        String norm = normalizeEmail(email);
+        int at = norm.lastIndexOf('@');
+        if (at <= 0 || at >= norm.length() - 1) {
+            return norm;
+        }
+        String local = norm.substring(0, at);
+        String domain = norm.substring(at + 1);
+        if ("gmail.com".equals(domain) || "googlemail.com".equals(domain)) {
+            int plus = local.indexOf('+');
+            if (plus >= 0) {
+                local = local.substring(0, plus);
+            }
+            local = local.replace(".", "");
+            domain = "gmail.com";
+        }
+        return local + "@" + domain;
+    }
+
     static String normalizeLocale(String locale) {
         if (locale != null && locale.trim().toLowerCase(Locale.ROOT).startsWith("en")) {
             return "en";

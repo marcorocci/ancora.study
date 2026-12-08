@@ -232,3 +232,19 @@ ancora:
       reservation-ttl-minutes: ${PRO_AI_RESERVATION_TTL_MINUTES:10}
       transcription-reservation-ttl-minutes: ${PRO_AI_TRANSCRIPTION_RESERVATION_TTL_MINUTES:45}
       cycle-days: 30
+    free-trial-ai:
+      # Spento di default (fail-closed): si attiva esplicitamente con FREE_TRIAL_AI_ENABLED=true
+      enabled: ${FREE_TRIAL_AI_ENABLED:false}
+      # Se vuota, usa PRO_AI_OPENROUTER_API_KEY
+      openrouter-api-key: ${FREE_TRIAL_AI_OPENROUTER_API_KEY:}
+      default-model: ${FREE_TRIAL_AI_DEFAULT_MODEL:openai/gpt-4o-mini}
+      # 150000 micro-USD = 0,15 $ una tantum per account verificato
+      budget-micros: ${FREE_TRIAL_AI_BUDGET_MICROS:150000}
+      user-daily-max-actions: ${FREE_TRIAL_AI_USER_DAILY_MAX_ACTIONS:20}
+      max-concurrent-requests-per-user: ${FREE_TRIAL_AI_MAX_CONCURRENT:1}
+      # Tetti globali UTC dell'intera piattaforma: 2,00 $/giorno e 20,00 $/mese
+      global-daily-budget-micros: ${FREE_TRIAL_AI_GLOBAL_DAILY_BUDGET_MICROS:2000000}
+      global-monthly-budget-micros: ${FREE_TRIAL_AI_GLOBAL_MONTHLY_BUDGET_MICROS:20000000}
+      reservation-ttl-minutes: ${FREE_TRIAL_AI_RESERVATION_TTL_MINUTES:10}
+      retention-days: ${FREE_TRIAL_AI_RETENTION_DAYS:365}
+      max-output-tokens: ${FREE_TRIAL_AI_MAX_OUTPUT_TOKENS:2000}
