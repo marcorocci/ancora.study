@@ -79,6 +79,7 @@ export interface MediaReaderViewProps {
   hasOpenAiKey: boolean;
   hasAnyAiKey: boolean;
   aiKeysLoaded?: boolean;
+  onRefreshAiKeys?: () => void;
   highlights: HighlightItem[];
   localBlob?: Blob | null;
   localMediaVariant?: 'audio' | 'low' | null;
@@ -120,6 +121,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     hasOpenAiKey,
     hasAnyAiKey,
     aiKeysLoaded = true,
+    onRefreshAiKeys,
     highlights,
     localBlob = null,
     localMediaVariant = null,
@@ -726,12 +728,15 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
 
   const handleSuggestChapters = async () => {
     setSuggestingChapters(true);
+    setTranscriptError(null);
     try {
       const generated = await suggestMediaChaptersApi(doc.id);
       setChapters(generated);
       onChaptersReady?.(generated);
-    } catch {
-      // Mantiene capitoli attuali
+      onRefreshAiKeys?.();
+    } catch (err) {
+      setTranscriptError(err instanceof ApiError ? describeAiError(err, t, locale) : t('states.errorDefault'));
+      onRefreshAiKeys?.();
     } finally {
       setSuggestingChapters(false);
     }

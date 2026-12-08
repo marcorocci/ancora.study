@@ -136,8 +136,8 @@
           "where": "Regno Unito e UE, secondo le condizioni di Paddle"
         },
         "proAi": {
-          "name": "OpenRouter e OpenAI (Piano Pro)",
-          "data": "Passaggi di testo, ritagli e audio inviati solo su tua richiesta con le chiavi server di Ancora; nessun addestramento sui tuoi dati e nessun testo nei log di Ancora",
+          "name": "OpenRouter e OpenAI (Piano Pro e prova gratuita)",
+          "data": "Passaggi di testo, ritagli (anche con crediti di prova gratuiti) e audio (solo Pro) inviati solo su tua richiesta con le chiavi server di Ancora; nessun addestramento sui tuoi dati e nessun testo nei log",
           "where": "Secondo le condizioni del provider, anche fuori UE"
         }
       },
@@ -177,6 +177,10 @@
         "tokens": {
           "item": "Token di verifica e reimpostazione",
           "duration": "Cancellati alla scadenza"
+        },
+        "trialHmac": {
+          "item": "Impronta email anti-abuso prova AI (HMAC, senza email in chiaro)",
+          "duration": "Fino a 12 mesi dopo l'eliminazione dell'account (legittimo interesse, art. 6.1.f GDPR)"
         }
       }
     },
@@ -639,6 +643,18 @@
     "proBudgetExceeded": "Hai esaurito i crediti AI inclusi nel Pro per questo ciclo: si rinnovano il {date}. Nel frattempo puoi collegare una tua chiave API.",
     "proBudgetExceededAction": "Collega una chiave nel Profilo",
     "proConcurrencyLimit": "Hai già due richieste AI in corso: attendi che una termini e riprova.",
+    "trialBarLabel": "Prova AI gratuita · {pct}% residuo",
+    "trialVerifyTitle": "Conferma la tua email per attivare la prova AI",
+    "trialVerifyDesc": "Appena confermi l'email ottieni crediti AI di prova gratuiti; in alternativa aggiungi una tua chiave API in Profilo.",
+    "trialExhaustedTitle": "Prova AI gratuita completata",
+    "trialExhaustedDesc": "Hai esaurito i crediti AI di prova. Collega una tua chiave API in Profilo oppure passa al Piano Pro.",
+    "trialDailyLimitTitle": "Limite giornaliero raggiunto",
+    "trialDailyLimitDesc": "Hai raggiunto il limite giornaliero della prova AI. Riprova domani oppure collega una tua chiave API in Profilo.",
+    "trialPausedTitle": "Prova AI in pausa per oggi",
+    "trialPausedDesc": "I crediti di prova gratuiti hanno raggiunto il tetto di oggi. Riprova domani oppure collega una tua chiave API in Profilo.",
+    "trialConcurrencyLimit": "Attendi che termini l'azione AI in corso prima di avviarne un'altra.",
+    "trialModelNotAllowed": "Modello non incluso nella prova gratuita.",
+    "trialUpgradeCta": "Passa a Pro",
     "rangeEmptyProjectHint": "Nessun testo, trascrizione o nota disponibile nelle sorgenti selezionate: carica i sottotitoli .srt/.vtt o incolla la trascrizione su almeno una lezione.",
     "projectSourcesEmptyHint": "Spunta almeno una sorgente nel progetto per usare lo Studio AI o il Tutor."
   },
@@ -822,7 +838,10 @@
       "aria": "Metriche aggregate del Piano Pro",
       "proUsers": "Utenti Pro attivi",
       "sessionPassUsers": "Pass Sessione attivi",
-      "aiSpend": "Spesa AI Pro stimata (30 gg)"
+      "aiSpend": "Spesa AI Pro stimata (30 gg)",
+      "trialUsers": "Utenti prova AI",
+      "trialSpendToday": "Spesa prova AI oggi (UTC)",
+      "trialSpendMonth": "Spesa prova AI (30 gg)"
     },
     "grantPro": "Concedi Pro",
     "revokePro": "Revoca Pro",
@@ -1164,6 +1183,9 @@
     "freePitch": "Con il Pro hai 30 GB per i documenti, 50 GB per i media e AI e trascrizioni incluse.",
     "upgradeCta": "Passa a Pro o attiva Pass Sessione (90 gg)",
     "aiCreditsLabel": "Crediti AI mensili inclusi",
+    "trialCreditsLabel": "Crediti AI di prova gratuiti",
+    "trialCreditsExhausted": "Prova AI esaurita",
+    "trialCreditsVerify": "Conferma l'email per attivarli",
     "aiCreditsValue": "{remaining} residui di {total}",
     "renewsOn": "Si rinnovano il {date}",
     "transcribeMinutesLabel": "Minuti di trascrizione inclusi",

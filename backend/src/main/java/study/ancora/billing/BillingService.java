@@ -34,6 +34,7 @@ public class BillingService {
     private final BillingProvider billingProvider;
     private final BillingEntitlementService entitlementService;
     private final ProAiBudgetService budgetService;
+    private final TrialAiBudgetService trialBudgetService;
     private final BillingWebhookService webhookService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -44,6 +45,7 @@ public class BillingService {
             BillingProvider billingProvider,
             BillingEntitlementService entitlementService,
             ProAiBudgetService budgetService,
+            TrialAiBudgetService trialBudgetService,
             BillingWebhookService webhookService,
             ObjectMapper objectMapper,
             Clock clock
@@ -53,6 +55,7 @@ public class BillingService {
         this.billingProvider = billingProvider;
         this.entitlementService = entitlementService;
         this.budgetService = budgetService;
+        this.trialBudgetService = trialBudgetService;
         this.webhookService = webhookService;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -88,7 +91,8 @@ public class BillingService {
                 planOffers(),
                 budgetService.getSnapshot(userId),
                 entitlementService.docsQuotaBytes(user),
-                entitlementService.videoQuotaBytes(user)
+                entitlementService.videoQuotaBytes(user),
+                trialBudgetService.getSnapshot(user)
         );
     }
 

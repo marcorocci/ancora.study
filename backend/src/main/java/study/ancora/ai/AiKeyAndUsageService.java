@@ -24,7 +24,9 @@ import study.ancora.account.UserSettingsRepository;
 import study.ancora.billing.BillingDtos;
 import study.ancora.billing.BillingEntitlementService;
 import study.ancora.billing.BillingPlans;
+import study.ancora.billing.BillingProvider;
 import study.ancora.billing.ProAiBudgetService;
+import study.ancora.billing.TrialAiBudgetService;
 import study.ancora.common.crypto.EncryptionService;
 import study.ancora.common.error.ApiProblemException;
 
@@ -46,6 +48,9 @@ public class AiKeyAndUsageService {
     private final EncryptionService encryptionService;
     private final BillingEntitlementService entitlementService;
     private final ProAiBudgetService proAiBudgetService;
+    private final TrialAiBudgetService trialAiBudgetService;
+    private final BillingProvider billingProvider;
+    private final AiUsageRequestWriter usageRequestWriter;
     private final Clock clock;
     private final Map<String, AiProvider> providersById;
 
@@ -56,6 +61,9 @@ public class AiKeyAndUsageService {
             EncryptionService encryptionService,
             BillingEntitlementService entitlementService,
             ProAiBudgetService proAiBudgetService,
+            TrialAiBudgetService trialAiBudgetService,
+            BillingProvider billingProvider,
+            AiUsageRequestWriter usageRequestWriter,
             List<AiProvider> providers,
             Clock clock
     ) {
@@ -65,6 +73,9 @@ public class AiKeyAndUsageService {
         this.encryptionService = encryptionService;
         this.entitlementService = entitlementService;
         this.proAiBudgetService = proAiBudgetService;
+        this.trialAiBudgetService = trialAiBudgetService;
+        this.billingProvider = billingProvider;
+        this.usageRequestWriter = usageRequestWriter;
         this.clock = clock;
 
         Map<String, AiProvider> map = new LinkedHashMap<>();
@@ -93,6 +104,14 @@ public class AiKeyAndUsageService {
         String proDefault = proText
                 ? proAiBudgetService.resolveProModel(null, settings != null ? settings.getProDefaultModel() : null)
                 : (settings != null ? settings.getProDefaultModel() : null);
+        BillingDtos.TrialAiBudgetDto trialBudget = trialAiBudgetService.getSnapshot(user);
+        boolean hasByokKeys = !keys.isEmpty();
+        boolean trialAvailable = !proText
+                && !hasByokKeys
+                && TrialAiBudgetService.STATUS_AVAILABLE.equals(trialBudget.status());
+        String trialDefault = trialAiBudgetService.isEnabled() && !proText
+                ? trialAiBudgetService.resolveTrialModel(null)
+                : null;
         return new AiDtos.AiKeysListResponse(
                 keys,
                 settings != null ? settings.getDefaultProvider() : null,
@@ -102,7 +121,12 @@ public class AiKeyAndUsageService {
                 BillingPlans.normalizeAiMode(settings != null ? settings.getAiBillingMode() : null),
                 proDefault,
                 proText ? proModelOptions() : List.of(),
-                proAiBudgetService.getSnapshot(userId)
+                proAiBudgetService.getSnapshot(userId),
+                trialAvailable,
+                trialDefault,
+                trialAvailable ? trialModelOptions() : List.of(),
+                trialBudget,
+                billingProvider.checkoutEnabled()
         );
     }
 
@@ -209,6 +233,9 @@ public class AiKeyAndUsageService {
         if (resolved.proIncluded()) {
             return new AiDtos.AiModelsResponse(BillingPlans.PRO_PROVIDER_ID, proModelOptions());
         }
+        if (resolved.freeTrial()) {
+            return new AiDtos.AiModelsResponse(BillingPlans.TRIAL_PROVIDER_ID, trialModelOptions());
+        }
         return new AiDtos.AiModelsResponse(
                 resolved.provider().providerId(),
                 resolved.provider().listModels(resolved.decryptedKey())
@@ -233,33 +260,46 @@ public class AiKeyAndUsageService {
             int estimatedInputTokens,
             int estimatedOutputTokens
     ) {
-        return resolve(userId, requestedProvider, requestedModel, true, action, estimatedInputTokens, estimatedOutputTokens);
+        return resolve(userId, requestedProvider, requestedModel, true, true, action, estimatedInputTokens, estimatedOutputTokens);
     }
 
     /** Come la risoluzione per azione ma senza prenotazione (stime di costo, elenco modelli). */
     public ResolvedKey resolveForEstimate(UUID userId, String requestedProvider, String requestedModel) {
-        return resolve(userId, requestedProvider, requestedModel, false, "estimate", 0, 0);
+        return resolve(userId, requestedProvider, requestedModel, false, true, "estimate", 0, 0);
     }
 
     /**
      * Risoluzione silenziosa per la traduzione rapida: crediti Pro se disponibili, altrimenti BYOK,
-     * altrimenti null (il chiamante ripiega su LibreTranslate). Non solleva mai eccezioni.
+     * altrimenti null (il chiamante ripiega su LibreTranslate). Non consuma mai crediti di prova (F-190).
      */
     public ResolvedKey resolveForTranslationOrNull(UUID userId, int estimatedInputTokens) {
         try {
-            return resolve(userId, null, null, true, "translate", estimatedInputTokens, 260);
+            return resolve(userId, null, null, true, false, "translate", estimatedInputTokens, 260);
         } catch (ApiProblemException ex) {
             // Nessuna chiave BYOK, crediti Pro esauriti o non disponibili: ripiego su LibreTranslate
             return null;
         }
     }
 
+    public int trialMaxOutputTokens() {
+        return trialAiBudgetService.maxOutputTokens();
+    }
+
     public void releaseReservation(ResolvedKey resolved) {
-        if (resolved != null && resolved.proIncluded() && resolved.reservationId() != null) {
+        if (resolved == null || resolved.reservationId() == null) {
+            return;
+        }
+        if (resolved.proIncluded()) {
             try {
                 proAiBudgetService.settleText(resolved.reservationId(), resolved.model(), 0, 0, false);
             } catch (RuntimeException ex) {
                 log.warn("Unable to release Pro AI reservation reason={}", ex.getClass().getSimpleName());
+            }
+        } else if (resolved.freeTrial()) {
+            try {
+                trialAiBudgetService.settleText(resolved.reservationId(), resolved.model(), 0, 0, false);
+            } catch (RuntimeException ex) {
+                log.warn("Unable to release Trial AI reservation reason={}", ex.getClass().getSimpleName());
             }
         }
     }
@@ -269,6 +309,7 @@ public class AiKeyAndUsageService {
             String requestedProvider,
             String requestedModel,
             boolean reserve,
+            boolean allowTrial,
             String action,
             int estIn,
             int estOut
@@ -277,21 +318,39 @@ public class AiKeyAndUsageService {
                 ? null
                 : requestedProvider.trim().toLowerCase(Locale.ROOT);
         boolean wantsPro = BillingPlans.PRO_PROVIDER_ID.equals(provider);
-        if (provider != null && !wantsPro) {
+        boolean wantsTrial = BillingPlans.TRIAL_PROVIDER_ID.equals(provider);
+        if (provider != null && !wantsPro && !wantsTrial) {
             // Scelta esplicita di un provider BYOK: comportamento identico a prima
             return requireResolvedKey(userId, provider, requestedModel);
         }
 
         UserSettingsEntity settings = settingsRepository.findById(userId).orElse(null);
         UserEntity user = userRepository.findById(userId).orElse(null);
+        boolean isEffectivePro = user != null && entitlementService.isEffectivePro(user);
+
+        if (wantsTrial) {
+            return resolveExplicitTrial(userId, user, isEffectivePro, settings, requestedModel, reserve, action, estIn, estOut);
+        }
+
         boolean proAvailable = user != null && entitlementService.proAiAvailable(user);
         String mode = proAvailable
                 ? BillingPlans.normalizeAiMode(settings != null ? settings.getAiBillingMode() : null)
                 : BillingPlans.AI_MODE_BYOK;
 
         if (!proAvailable || BillingPlans.AI_MODE_BYOK.equals(mode)) {
-            // Utente Free (o modalità BYOK): F-48 preservato al 100% (422 ai-key-missing senza chiave)
-            return requireResolvedKey(userId, null, wantsPro ? null : requestedModel);
+            ResolvedKey byok = findPreferredKeyOrNull(userId, wantsPro ? null : requestedModel, settings);
+            if (byok != null) {
+                return byok;
+            }
+            if (!wantsPro
+                    && allowTrial
+                    && !isEffectivePro
+                    && user != null
+                    && user.getEmailVerifiedAt() != null
+                    && trialAiBudgetService.isEnabled()) {
+                return resolveTrialInternal(userId, requestedModel, reserve, action, estIn, estOut);
+            }
+            throw missingKeyException();
         }
 
         boolean allowByokFallback = BillingPlans.AI_MODE_AUTO.equals(mode);
@@ -328,6 +387,59 @@ public class AiKeyAndUsageService {
             }
             throw budgetEx;
         }
+    }
+
+    private ResolvedKey resolveExplicitTrial(
+            UUID userId,
+            UserEntity user,
+            boolean isEffectivePro,
+            UserSettingsEntity settings,
+            String requestedModel,
+            boolean reserve,
+            String action,
+            int estIn,
+            int estOut
+    ) {
+        if (!trialAiBudgetService.isEnabled()) {
+            throw missingKeyException();
+        }
+        if (user == null || isEffectivePro || findPreferredKeyOrNull(userId, null, settings) != null) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "trial-not-applicable",
+                    "Prova AI non applicabile",
+                    "I crediti di prova gratuiti sono riservati agli account Free senza chiave API personale."
+            );
+        }
+        if (user.getEmailVerifiedAt() == null) {
+            throw new ApiProblemException(
+                    HttpStatus.FORBIDDEN,
+                    "email-not-verified",
+                    "Email non verificata",
+                    "Conferma il tuo indirizzo email per attivare i crediti AI di prova gratuiti."
+            );
+        }
+        return resolveTrialInternal(userId, requestedModel, reserve, action, estIn, estOut);
+    }
+
+    private ResolvedKey resolveTrialInternal(
+            UUID userId,
+            String requestedModel,
+            boolean reserve,
+            String action,
+            int estIn,
+            int estOut
+    ) {
+        String trialModel = trialAiBudgetService.resolveTrialModel(requestedModel);
+        AiProvider openRouter = providersById.get("openrouter");
+        if (!reserve) {
+            return new ResolvedKey(openRouter, trialModel, trialAiBudgetService.effectiveOpenRouterKey(),
+                    BillingPlans.BILLING_SOURCE_TRIAL, null);
+        }
+        BillingDtos.ReservationHandle handle =
+                trialAiBudgetService.reserveForTrial(userId, action, trialModel, estIn, estOut);
+        return new ResolvedKey(openRouter, trialModel, trialAiBudgetService.effectiveOpenRouterKey(),
+                BillingPlans.BILLING_SOURCE_TRIAL, handle.reservationId());
     }
 
     public ResolvedKey requireResolvedKey(UUID userId, String requestedProvider, String requestedModel) {
@@ -395,6 +507,12 @@ public class AiKeyAndUsageService {
                     ? proAiBudgetService.settleText(resolved.reservationId(), resolved.model(),
                             inputTokens, outputTokens, "succeeded".equals(status))
                     : proAiBudgetService.computeTextCostMicros(resolved.model(), inputTokens, outputTokens);
+        } else if (resolved.freeTrial()) {
+            billingSource = BillingPlans.BILLING_SOURCE_TRIAL;
+            costMicros = resolved.reservationId() != null
+                    ? trialAiBudgetService.settleText(resolved.reservationId(), resolved.model(),
+                            inputTokens, outputTokens, "succeeded".equals(status))
+                    : trialAiBudgetService.computeTextCostMicros(resolved.model(), inputTokens, outputTokens);
         }
         insertRequest(id, userId, documentId, action, resolved.provider().providerId(), resolved.model(),
                 inputTokens, outputTokens, audioSeconds, status, billingSource, costMicros);
@@ -444,27 +562,19 @@ public class AiKeyAndUsageService {
             String billingSource,
             long costMicros
     ) {
-        jdbcTemplate.update(
-                """
-                INSERT INTO ai_requests (
-                    id, user_id, document_id, action, provider, model, input_tokens, output_tokens,
-                    audio_seconds, status, billing_source, estimated_cost_micros, created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+        usageRequestWriter.insertQuietly(
                 id,
                 userId,
                 documentId,
                 action,
                 provider,
                 model,
-                Math.max(0, inputTokens),
-                Math.max(0, outputTokens),
+                inputTokens,
+                outputTokens,
                 audioSeconds,
                 status,
                 billingSource,
-                Math.max(0L, costMicros),
-                Timestamp.from(Instant.now(clock))
+                costMicros
         );
     }
 
@@ -563,6 +673,13 @@ public class AiKeyAndUsageService {
                 .toList();
     }
 
+    private List<AiDtos.AiModelOption> trialModelOptions() {
+        return trialAiBudgetService.trialModels().stream()
+                .map(m -> new AiDtos.AiModelOption(
+                        m.id(), m.name(), BillingPlans.TRIAL_PROVIDER_ID, m.inputPerMillionUsd(), m.outputPerMillionUsd()))
+                .toList();
+    }
+
     private String decryptKeyOrNull(UUID userId, String providerId) {
         List<EncryptionService.EncryptedPayload> rows = jdbcTemplate.query(
                 "SELECT key_ciphertext, key_nonce FROM api_keys WHERE user_id = ? AND provider = ? LIMIT 1",
@@ -641,13 +758,33 @@ public class AiKeyAndUsageService {
             return BillingPlans.BILLING_SOURCE_PRO.equals(billingSource);
         }
 
-        /** Provider mostrato al client: "pro" per i crediti inclusi, altrimenti l'id BYOK. */
+        public boolean freeTrial() {
+            return BillingPlans.BILLING_SOURCE_TRIAL.equals(billingSource);
+        }
+
+        public boolean platformFunded() {
+            return proIncluded() || freeTrial();
+        }
+
+        /** Provider mostrato al client: "pro" / "trial" per crediti piattaforma, altrimenti l'id BYOK. */
         public String publicProviderId() {
-            return proIncluded() ? BillingPlans.PRO_PROVIDER_ID : provider.providerId();
+            if (proIncluded()) {
+                return BillingPlans.PRO_PROVIDER_ID;
+            }
+            if (freeTrial()) {
+                return BillingPlans.TRIAL_PROVIDER_ID;
+            }
+            return provider.providerId();
         }
 
         public String publicProviderLabel() {
-            return proIncluded() ? "AI Pro" : provider.displayName();
+            if (proIncluded()) {
+                return "AI Pro";
+            }
+            if (freeTrial()) {
+                return "AI Prova";
+            }
+            return provider.displayName();
         }
 
         @Override

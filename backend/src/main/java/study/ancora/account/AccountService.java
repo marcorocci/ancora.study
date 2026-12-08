@@ -30,6 +30,7 @@ import study.ancora.annotations.AnnotationService;
 import study.ancora.billing.BillingEntitlementService;
 import study.ancora.billing.BillingPlans;
 import study.ancora.billing.ProAiBudgetService;
+import study.ancora.billing.TrialAiBudgetService;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.exam.DocumentTocService;
 import study.ancora.exam.ExamService;
@@ -62,6 +63,7 @@ public class AccountService {
     private final DocumentTocService documentTocService;
     private final BillingEntitlementService entitlementService;
     private final ProAiBudgetService proAiBudgetService;
+    private final TrialAiBudgetService trialAiBudgetService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -81,6 +83,7 @@ public class AccountService {
             DocumentTocService documentTocService,
             BillingEntitlementService entitlementService,
             ProAiBudgetService proAiBudgetService,
+            TrialAiBudgetService trialAiBudgetService,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -99,6 +102,7 @@ public class AccountService {
         this.documentTocService = documentTocService;
         this.entitlementService = entitlementService;
         this.proAiBudgetService = proAiBudgetService;
+        this.trialAiBudgetService = trialAiBudgetService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -313,7 +317,9 @@ public class AccountService {
             writeZipEntry(zos, "billing_summary.json",
                     objectMapper.writerWithDefaultPrettyPrinter()
                             .writeValueAsBytes(entitlementService.exportSummary(
-                                    userId, proAiBudgetService.getSnapshot(userId))));
+                                    userId,
+                                    proAiBudgetService.getSnapshot(userId),
+                                    trialAiBudgetService.getSnapshot(user))));
 
             zos.finish();
             return baos.toByteArray();
@@ -334,6 +340,8 @@ public class AccountService {
 
         // F-04: nessun addebito fantasma — l'abbonamento attivo viene revocato prima della cancellazione GDPR
         entitlementService.cancelActiveSubscriptionsForAccountDeletion(user.getId());
+        // F-191: imposta la scadenza di retention 365g sull'impronta HMAC anti-abuso prima del SET NULL
+        trialAiBudgetService.markWalletOrphanedOnAccountDeletion(user.getId());
         purgeUserStoragePrefix(user.getId());
         sessionManager.deleteAllUserSessions(user.getId());
         userRepository.delete(user);

@@ -404,6 +404,24 @@ export default function AdminPage() {
                       ${(metrics.monthlyProAiSpendUsd ?? 0).toFixed(2)}
                     </strong>
                   </div>
+                  <div className="bg-surface border border-border rounded-lg p-3.5 flex flex-col gap-1">
+                    <span className="text-xs text-text-muted">{t('admin.proMetrics.trialUsers')}</span>
+                    <strong className="text-xl text-text tabular-nums" data-testid="admin-trial-users">
+                      {metrics.trialUsersCount ?? 0}
+                    </strong>
+                  </div>
+                  <div className="bg-surface border border-border rounded-lg p-3.5 flex flex-col gap-1">
+                    <span className="text-xs text-text-muted">{t('admin.proMetrics.trialSpendToday')}</span>
+                    <strong className="text-xl text-text tabular-nums" data-testid="admin-trial-spend-today">
+                      ${(metrics.todayTrialAiSpendUsd ?? 0).toFixed(2)}
+                    </strong>
+                  </div>
+                  <div className="bg-surface border border-border rounded-lg p-3.5 flex flex-col gap-1">
+                    <span className="text-xs text-text-muted">{t('admin.proMetrics.trialSpendMonth')}</span>
+                    <strong className="text-xl text-text tabular-nums" data-testid="admin-trial-spend-month">
+                      ${(metrics.monthlyTrialAiSpendUsd ?? 0).toFixed(2)}
+                    </strong>
+                  </div>
                 </section>
 
                 <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">

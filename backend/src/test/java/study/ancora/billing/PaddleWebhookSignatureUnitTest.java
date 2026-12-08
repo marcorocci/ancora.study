@@ -159,7 +159,8 @@ class PaddleWebhookSignatureUnitTest {
                 "pri_monthly", "pri_annual", "pri_pass",
                 300, 72, 90,
                 new BigDecimal("7.90"), new BigDecimal("59.00"), new BigDecimal("19.00"),
-                new BillingProperties.ProAi("", "", "openai/gpt-4o-mini", 2_500_000L, 180, 2, 10, 45, 30, null)
+                new BillingProperties.ProAi("", "", "openai/gpt-4o-mini", 2_500_000L, 180, 2, 10, 45, 30, null),
+                BillingProperties.FreeTrialAi.disabledDefaults()
         );
     }
 }

@@ -133,6 +133,10 @@ export function PrivacyPage() {
       item: t('legal.privacy.retentionTable.tokens.item'),
       duration: t('legal.privacy.retentionTable.tokens.duration'),
     },
+    {
+      item: t('legal.privacy.retentionTable.trialHmac.item'),
+      duration: t('legal.privacy.retentionTable.trialHmac.duration'),
+    },
   ];
 
   return (

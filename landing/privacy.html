@@ -166,7 +166,7 @@
         </section>
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">5. Chiavi AI personali (BYOK), funzioni AI su richiesta e sicurezza dei contenuti</h2>
-          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Con la modalità BYOK (Bring Your Own Key), eventuali chiavi OpenRouter, OpenAI o Anthropic inserite dall’utente sono custodite cifrate AES-256-GCM e usate esclusivamente quando l’utente avvia esplicitamente un’azione AI o una trascrizione audio (previo consenso dedicato). Anche nel Piano Pro i soli estratti selezionati vengono inviati su richiesta esplicita, senza addestramento sui dati dell’utente e senza registrare il testo dei passaggi o delle trascrizioni nei log applicativi. Ancora Study è uno strumento testuale ed educativo: non genera né manipola immagini o video di persone e non consente alcun uso delle API Google o dell’AI per AI NCII (AI-generated Non-Consensual Intimate Imagery).</p>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Con la modalità BYOK (Bring Your Own Key), eventuali chiavi OpenRouter, OpenAI o Anthropic inserite dall’utente sono custodite cifrate AES-256-GCM e usate esclusivamente quando l’utente avvia esplicitamente un’azione AI o una trascrizione audio (previo consenso dedicato). Anche nel Piano Pro e con i crediti AI di prova gratuiti i soli estratti selezionati vengono inviati su richiesta esplicita, senza addestramento sui dati dell’utente e senza registrare il testo dei passaggi o delle trascrizioni nei log applicativi. Ancora Study è uno strumento testuale ed educativo: non genera né manipola immagini o video di persone e non consente alcun uso delle API Google o dell’AI per AI NCII (AI-generated Non-Consensual Intimate Imagery).</p>
         </section>
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">6. Cookie e strumenti di tracciamento</h2>
@@ -174,7 +174,7 @@
         </section>
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">7. Conservazione dei dati, contenuti offline e account gratuiti inattivi</h2>
-          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">I dati restano attivi finché mantieni l’account. Quando elimini l’account dal Profilo, righe del database, eventuali token OAuth e file nello storage vengono cancellati immediatamente (e decadono dai backup cifrati entro 30 giorni). Se scegli di rendere disponibili offline singoli libri o audio su un dispositivo, la copia locale resta salvata nello storage del browser (OPFS o IndexedDB), separata per account all’interno dell’app ma non cifrata sul disco locale, finché non la rimuovi dal Profilo o elimini l’account. Per gli account Free senza accessi per 12 mesi inviamo un preavviso via email; dopo 13 mesi di inattività i file caricati vengono rimossi, mentre un singolo accesso azzera il conteggio.</p>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">I dati restano attivi finché mantieni l’account. Quando elimini l’account dal Profilo, righe del database, eventuali token OAuth e file nello storage vengono cancellati immediatamente (e decadono dai backup cifrati entro 30 giorni); la sola impronta pseudonimizzata dell’email (HMAC-SHA256, irreversibile e priva dell’indirizzo in chiaro) per prevenire abusi sui crediti AI di prova può essere conservata fino a 12 mesi (legittimo interesse, art. 6, par. 1, lett. f GDPR). Se scegli di rendere disponibili offline singoli libri o audio su un dispositivo, la copia locale resta salvata nello storage del browser (OPFS o IndexedDB), separata per account all’interno dell’app ma non cifrata sul disco locale, finché non la rimuovi dal Profilo o elimini l’account. Per gli account Free senza accessi per 12 mesi inviamo un preavviso via email; dopo 13 mesi di inattività i file caricati vengono rimossi, mentre un singolo accesso azzera il conteggio.</p>
         </section>
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">8. Diritti dell’interessato (artt. 15–22 GDPR) e reclamo al Garante</h2>
@@ -210,7 +210,7 @@
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">OpenRouter, OpenAI, Anthropic (solo BYOK su richiesta)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Passaggi di testo/immagini/audio inviati con chiave personale dell’utente</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Secondo l’informativa del provider scelto (anche extra-UE con garanzie SCC)</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
-            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">OpenRouter e OpenAI (Piano Pro, AI inclusa)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Passaggi di testo/immagini/audio inviati solo su richiesta con le chiavi server di Ancora Study: nessun addestramento sui dati dell’utente e nessun testo nei log</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Secondo l’informativa del provider (anche extra-UE con garanzie SCC)</td>
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">OpenRouter e OpenAI (Piano Pro e crediti AI di prova)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Passaggi di testo/immagini (anche in prova gratuita) e audio (solo Pro) inviati solo su richiesta con le chiavi server di Ancora Study: nessun addestramento sui dati dell’utente e nessun testo nei log</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Secondo l’informativa del provider (anche extra-UE con garanzie SCC)</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Paddle.com Market Ltd (Merchant of Record)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Pagamenti, IVA e fatturazione del Piano Pro: Ancora Study non riceve né conserva mai i dati della carta</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Regno Unito e Unione Europea, secondo l’informativa Paddle</td>
@@ -236,6 +236,9 @@
           </tr>
           <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Account eliminato dall’utente</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Cancellazione immediata da DB e S3; rimozione dai backup cifrati entro 30 giorni</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Impronta email anti-abuso prova AI (HMAC, senza email in chiaro)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Fino a 12 mesi dopo l’eliminazione dell’account (legittimo interesse, art. 6.1.f GDPR)</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Token OAuth Google / YouTube</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Cancellazione e revoca immediata alla disconnessione dal Profilo o all’eliminazione dell’account</td>

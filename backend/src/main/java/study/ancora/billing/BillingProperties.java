@@ -33,7 +33,8 @@ public record BillingProperties(
         @DefaultValue("7.90") BigDecimal proMonthlyDisplayPriceEur,
         @DefaultValue("59.00") BigDecimal proAnnualDisplayPriceEur,
         @DefaultValue("19.00") BigDecimal sessionPassDisplayPriceEur,
-        @DefaultValue ProAi proAi
+        @DefaultValue ProAi proAi,
+        @DefaultValue FreeTrialAi freeTrialAi
 ) {
 
     public static final String PROVIDER_DISABLED = "disabled";
@@ -139,5 +140,42 @@ public record BillingProperties(
                 new ProModel("openai/gpt-4o", "GPT-4o (avanzato)",
                         new BigDecimal("2.50"), new BigDecimal("10.00"), true)
         );
+
+        public static final List<ProModel> TRIAL_DEFAULTS = List.of(
+                new ProModel("openai/gpt-4o-mini", "GPT-4o mini",
+                        new BigDecimal("0.15"), new BigDecimal("0.60"), true),
+                new ProModel("google/gemini-2.0-flash-001", "Gemini 2.0 Flash",
+                        new BigDecimal("0.10"), new BigDecimal("0.40"), true)
+        );
+    }
+
+    /**
+     * Portafoglio AI di prova una tantum per account Free verificati (Fase 19 — F-190..F-193).
+     * Spento di default (fail-closed): si attiva esplicitamente via FREE_TRIAL_AI_ENABLED=true.
+     */
+    public record FreeTrialAi(
+            @DefaultValue("false") boolean enabled,
+            String openrouterApiKey,
+            @DefaultValue("openai/gpt-4o-mini") String defaultModel,
+            @DefaultValue("150000") long budgetMicros,
+            @DefaultValue("20") int userDailyMaxActions,
+            @DefaultValue("1") int maxConcurrentRequestsPerUser,
+            @DefaultValue("2000000") long globalDailyBudgetMicros,
+            @DefaultValue("20000000") long globalMonthlyBudgetMicros,
+            @DefaultValue("10") int reservationTtlMinutes,
+            @DefaultValue("365") int retentionDays,
+            @DefaultValue("2000") int maxOutputTokens,
+            List<ProModel> models
+    ) {
+        public static FreeTrialAi disabledDefaults() {
+            return new FreeTrialAi(
+                    false, "", "openai/gpt-4o-mini", 150_000L, 20, 1,
+                    2_000_000L, 20_000_000L, 10, 365, 2_000, ProModel.TRIAL_DEFAULTS
+            );
+        }
+
+        public List<ProModel> effectiveModels() {
+            return models == null || models.isEmpty() ? ProModel.TRIAL_DEFAULTS : models;
+        }
     }
 }

@@ -34,7 +34,9 @@ import {
   type AiRequestProvider,
   describeAiError,
   fetchAiModels,
+  PRO_BUDGET_EXCEEDED_CODE,
   resolveAiRequestProvider,
+  TRIAL_BUDGET_EXCEEDED_CODE,
   type VisualSnipCapture,
 } from '../lib/aiApi';
 import { ApiError } from '../lib/api';
@@ -129,6 +131,7 @@ const PROVIDER_DISPLAY: Record<AiRequestProvider, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
   pro: 'AI Pro',
+  trial: 'AI Prova',
 };
 
 const STUDIO_TOOL_PREFS_STORAGE_KEY = 'ancora_studio_tool_prefs_v1';
@@ -217,6 +220,7 @@ interface StudioWorkspacePanelProps {
   initialAction?: 'explain' | 'suggest_cards' | 'chapter_summary' | null;
   actionTriggerId?: number;
   aiKeys: AiKeysListDto | null;
+  onRefreshAiKeys?: () => void;
   defaultResponseLanguage: string;
   highlights: HighlightItem[];
   notes: NoteItem[];
@@ -281,6 +285,7 @@ export function StudioWorkspacePanel({
   initialAction,
   actionTriggerId = 0,
   aiKeys,
+  onRefreshAiKeys,
   defaultResponseLanguage,
   highlights,
   notes,
@@ -317,11 +322,18 @@ export function StudioWorkspacePanel({
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
   const aiKeysLoaded = aiKeys !== null;
-  // Fase 15: con il Piano Pro Studio AI funziona anche senza chiavi BYOK (crediti inclusi lato server)
+  // Fase 15 / 19: con Piano Pro o crediti di prova Studio AI funziona anche senza chiavi BYOK
   const activeProvider: AiRequestProvider | null = resolveAiRequestProvider(aiKeys);
-  const hasAnyKey = keyList.length > 0 || activeProvider === 'pro';
+  const hasAnyKey = keyList.length > 0 || activeProvider === 'pro' || activeProvider === 'trial';
   const providerDefaultModel =
-    activeProvider === 'pro' ? (aiKeys?.proDefaultModel ?? null) : (aiKeys?.defaultModel ?? null);
+    activeProvider === 'pro'
+      ? (aiKeys?.proDefaultModel ?? null)
+      : activeProvider === 'trial'
+        ? (aiKeys?.trialDefaultModel ?? null)
+        : (aiKeys?.defaultModel ?? null);
+  const trialBudget = aiKeys?.trialBudget ?? null;
+  const trialStatus = trialBudget?.status ?? null;
+  const trialRemainingPct = trialBudget ? Math.max(0, 100 - trialBudget.usedPercent) : 0;
 
   const [availableModels, setAvailableModels] = useState<AiModelOption[]>([]);
   const [overrideModel, setOverrideModel] = useState<string>(providerDefaultModel ?? '');
@@ -368,6 +380,7 @@ export function StudioWorkspacePanel({
   const pendingJobsRef = useRef<PendingStudioJob[]>([]);
   const [openViewer, setOpenViewer] = useState<OpenStudioViewer>(null);
   const [studioError, setStudioError] = useState<string | null>(null);
+  const [studioErrorCode, setStudioErrorCode] = useState<string | null>(null);
   const [proposedDeck, setProposedDeck] = useState<StudioProposedCard[]>([]);
   const [proposedDeckRangeLabel, setProposedDeckRangeLabel] = useState<string>('');
   const [proposedDeckUnread, setProposedDeckUnread] = useState(false);
@@ -455,10 +468,8 @@ export function StudioWorkspacePanel({
   }, [documentId]);
 
   useEffect(() => {
-    if (providerDefaultModel && !overrideModel) {
-      setOverrideModel(providerDefaultModel);
-    }
-  }, [providerDefaultModel, overrideModel]);
+    setOverrideModel(providerDefaultModel ?? '');
+  }, [activeProvider, providerDefaultModel]);
 
   useEffect(() => {
     setOverrideReplyLang(defaultResponseLanguage || 'ui');
@@ -479,7 +490,12 @@ export function StudioWorkspacePanel({
         const models = Array.isArray(res?.models) ? res.models : [];
         setAvailableModels(models);
         const first = models[0];
-        setOverrideModel((prev) => prev || providerDefaultModel || first?.id || '');
+        setOverrideModel((prev) => {
+          if (prev && models.some((m) => m.id === prev)) {
+            return prev;
+          }
+          return providerDefaultModel || first?.id || '';
+        });
       })
       .catch(() => {});
     return () => {
@@ -1230,9 +1246,17 @@ export function StudioWorkspacePanel({
           setArtifacts((prev) => [created, ...prev.filter((a) => a.id !== created.id)]);
           setUnreadArtifactIds((prev) => ({ ...prev, [created.id]: true }));
         }
+        setStudioErrorCode(null);
+        if (providerSnapshot === 'trial') {
+          onRefreshAiKeys?.();
+        }
       } catch (err) {
         if (!controller.signal.aborted) {
+          setStudioErrorCode(err instanceof ApiError ? err.code : null);
           setStudioError(err instanceof ApiError ? describeAiError(err, t, locale) : t('states.errorDefault'));
+          if (providerSnapshot === 'trial' || (err instanceof ApiError && err.code.startsWith('trial-'))) {
+            onRefreshAiKeys?.();
+          }
         }
       } finally {
         setPendingJobs((prev) => prev.filter((j) => j.jobId !== jobId));
@@ -1251,6 +1275,7 @@ export function StudioWorkspacePanel({
       hasAnyKey,
       isProjectStudioScope,
       locale,
+      onRefreshAiKeys,
       overrideReplyLang,
       projectContext,
       rangeMode,
@@ -1293,6 +1318,7 @@ export function StudioWorkspacePanel({
     const jobId = `job-feynman-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     setStudioError(null);
+    setStudioErrorCode(null);
     setSavedAllCount(null);
     onRequestFeynmanVeilRef.current?.(false);
     setPendingJobs((prev) => [
@@ -1357,12 +1383,20 @@ export function StudioWorkspacePanel({
           setUnreadArtifactIds((prev) => ({ ...prev, [created.id]: true }));
         }
       }
+      setStudioErrorCode(null);
+      if (providerSnapshot === 'trial') {
+        onRefreshAiKeys?.();
+      }
     } catch (err) {
       if (!controller.signal.aborted) {
         // Conserva intatta la bozza scritta dallo studente su errore rete/timeout/budget (Invariante 6, I1)
+        setStudioErrorCode(err instanceof ApiError ? err.code : null);
         setStudioError(
           err instanceof ApiError ? describeAiError(err, t, locale) : t('states.errorDefault')
         );
+        if (providerSnapshot === 'trial' || (err instanceof ApiError && err.code.startsWith('trial-'))) {
+          onRefreshAiKeys?.();
+        }
       }
     } finally {
       setPendingJobs((prev) => prev.filter((j) => j.jobId !== jobId));
@@ -1382,6 +1416,7 @@ export function StudioWorkspacePanel({
     isFeynmanRunning,
     isProjectStudioScope,
     locale,
+    onRefreshAiKeys,
     overrideReplyLang,
     projectContext,
     rangeMode,
@@ -1868,21 +1903,89 @@ export function StudioWorkspacePanel({
           </div>
         )}
 
-        {/* Stato senza chiave BYOK visibile subito anche in Studio (F-48) */}
+        {/* Barra discreta residuo prova AI gratuita in Studio (F-192) */}
+        {!isOffline && activeProvider === 'trial' && trialBudget?.enabled && activeTab === 'ai' && (
+          <div
+            data-testid="studio-trial-bar"
+            className="px-3 py-2 rounded-lg bg-surface-muted border border-border flex flex-col gap-1 shrink-0"
+          >
+            <span className="text-xs font-medium text-text">
+              {t('ai.trialBarLabel', { pct: trialRemainingPct })}
+            </span>
+            <div
+              className="h-1 rounded-pill bg-divider overflow-hidden"
+              role="progressbar"
+              aria-label={t('ai.trialBarLabel', { pct: trialRemainingPct })}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(100, Math.max(0, trialBudget.usedPercent))}
+            >
+              <div
+                className="h-1 rounded-pill bg-ink-solid"
+                style={{ width: `${Math.min(100, Math.max(0, trialBudget.usedPercent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Stato senza chiave BYOK né crediti attivi visibile subito anche in Studio (F-48, F-192) */}
         {!isOffline && aiKeysLoaded && !hasAnyKey && activeTab === 'ai' && (
           <div
             data-testid="ai-no-key-banner"
             className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
           >
-            <strong className="text-sm font-semibold text-text">{t('ai.noKeyTitle')}</strong>
+            <strong className="text-sm font-semibold text-text">
+              {trialStatus === 'email_unverified'
+                ? t('ai.trialVerifyTitle')
+                : trialStatus === 'exhausted' || trialStatus === 'already_claimed'
+                  ? t('ai.trialExhaustedTitle')
+                  : trialStatus === 'daily_limit_reached'
+                    ? t('ai.trialDailyLimitTitle')
+                    : trialStatus === 'global_cap_reached'
+                      ? t('ai.trialPausedTitle')
+                      : t('ai.noKeyTitle')}
+            </strong>
             <p className="m-0 text-xs leading-relaxed text-text-muted">
-              {t('ai.noKeyDescription')}
+              {trialStatus === 'email_unverified'
+                ? t('ai.trialVerifyDesc')
+                : trialStatus === 'exhausted' || trialStatus === 'already_claimed'
+                  ? t('ai.trialExhaustedDesc')
+                  : trialStatus === 'daily_limit_reached'
+                    ? t('ai.trialDailyLimitDesc')
+                    : trialStatus === 'global_cap_reached'
+                      ? t('ai.trialPausedDesc')
+                      : t('ai.noKeyDescription')}
             </p>
-            <Button variant="primary" asChild className="self-start text-sm">
-              <Link to="/profile" className="no-underline">
-                {t('ai.noKeyAction')}
-              </Link>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {aiKeys?.proCheckoutEnabled &&
+                (trialStatus === 'exhausted' ||
+                  trialStatus === 'already_claimed' ||
+                  trialStatus === 'daily_limit_reached' ||
+                  trialStatus === 'global_cap_reached') && (
+                  <Button variant="primary" asChild className="self-start text-sm">
+                    <Link to="/billing" className="no-underline">
+                      {t('ai.trialUpgradeCta')}
+                    </Link>
+                  </Button>
+                )}
+              <Button
+                variant={
+                  aiKeys?.proCheckoutEnabled &&
+                  (trialStatus === 'exhausted' ||
+                    trialStatus === 'already_claimed' ||
+                    trialStatus === 'daily_limit_reached' ||
+                    trialStatus === 'global_cap_reached')
+                    ? 'secondary'
+                    : 'primary'
+                }
+                asChild
+                className="self-start text-sm"
+              >
+                <Link to="/profile" className="no-underline">
+                  {t('ai.noKeyAction')}
+                </Link>
+              </Button>
+            </div>
           </div>
         )}
 
@@ -2235,9 +2338,23 @@ export function StudioWorkspacePanel({
           {studioError && (
             <div
               role="alert"
-              className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs"
+              data-testid="studio-error-banner"
+              className="p-2.5 rounded-lg border border-danger-border bg-surface text-danger text-xs flex flex-col gap-2"
             >
-              {studioError}
+              <span>{studioError}</span>
+              {(studioErrorCode === PRO_BUDGET_EXCEEDED_CODE ||
+                studioErrorCode === TRIAL_BUDGET_EXCEEDED_CODE) && (
+                <div className="flex flex-wrap gap-3">
+                  {studioErrorCode === TRIAL_BUDGET_EXCEEDED_CODE && aiKeys?.proCheckoutEnabled && (
+                    <Link to="/billing" className="self-start text-ink font-semibold underline">
+                      {t('ai.trialUpgradeCta')}
+                    </Link>
+                  )}
+                  <Link to="/profile" className="self-start text-ink font-semibold underline">
+                    {t('ai.proBudgetExceededAction')}
+                  </Link>
+                </div>
+              )}
             </div>
           )}
 
@@ -2471,6 +2588,7 @@ export function StudioWorkspacePanel({
           initialAction={initialAction}
           actionTriggerId={actionTriggerId}
           aiKeys={aiKeys}
+          onRefreshAiKeys={onRefreshAiKeys}
           defaultResponseLanguage={overrideReplyLang}
           externalModel={effectiveModel}
           externalReplyLang={overrideReplyLang}

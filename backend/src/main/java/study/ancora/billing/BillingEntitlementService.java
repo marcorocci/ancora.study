@@ -380,7 +380,11 @@ public class BillingEntitlementService {
     // =========================================================================
 
     @Transactional(readOnly = true)
-    public BillingDtos.BillingExportDto exportSummary(UUID userId, BillingDtos.ProAiBudgetDto currentCycle) {
+    public BillingDtos.BillingExportDto exportSummary(
+            UUID userId,
+            BillingDtos.ProAiBudgetDto currentCycle,
+            BillingDtos.TrialAiBudgetDto trialAiBudget
+    ) {
         UserEntity user = requireUser(userId);
         List<BillingDtos.BillingSubscriptionExportItem> items = listSubscriptions(userId).stream()
                 .map(row -> new BillingDtos.BillingSubscriptionExportItem(
@@ -400,6 +404,7 @@ public class BillingEntitlementService {
                 isEffectivePro(user) ? user.getPlanExpiresAt() : null,
                 items,
                 currentCycle,
+                trialAiBudget,
                 "Nessun dato di carta è mai conservato da Ancora: pagamenti e fatture sono gestiti da Paddle.com (Merchant of Record)."
         );
     }

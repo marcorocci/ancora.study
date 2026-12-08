@@ -48,6 +48,28 @@ public final class BillingDtos {
         }
     }
 
+    /**
+     * Stato del portafoglio AI di prova una tantum per account Free verificati (Fase 19 — F-190..F-193).
+     * Per status = "already_claimed" tutti i contatori sono sempre azzerati (zero leak cross-account).
+     */
+    public record TrialAiBudgetDto(
+            boolean enabled,
+            String status,
+            long budgetMicros,
+            long spentMicros,
+            long reservedMicros,
+            long remainingMicros,
+            int usedPercent,
+            int actionsUsed,
+            int dailyActionsLimit,
+            int dailyActionsUsed,
+            boolean exhausted
+    ) {
+        public static TrialAiBudgetDto ofStatus(boolean enabled, String status, int dailyLimit, boolean exhausted) {
+            return new TrialAiBudgetDto(enabled, status, 0L, 0L, 0L, 0L, exhausted ? 100 : 0, 0, dailyLimit, 0, exhausted);
+        }
+    }
+
     public record BillingStatusResponse(
             boolean effectivePro,
             String plan,
@@ -66,7 +88,8 @@ public final class BillingDtos {
             List<PlanOfferDto> plans,
             ProAiBudgetDto aiBudget,
             long storageDocsQuotaBytes,
-            long storageVideoQuotaBytes
+            long storageVideoQuotaBytes,
+            TrialAiBudgetDto trialBudget
     ) {
     }
 
@@ -125,6 +148,7 @@ public final class BillingDtos {
             Instant planExpiresAt,
             List<BillingSubscriptionExportItem> subscriptions,
             ProAiBudgetDto currentAiCycle,
+            TrialAiBudgetDto trialAiBudget,
             String note
     ) {
     }

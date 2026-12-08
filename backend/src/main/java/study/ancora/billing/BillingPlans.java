@@ -40,9 +40,11 @@ public final class BillingPlans {
 
     public static final String BILLING_SOURCE_BYOK = "byok";
     public static final String BILLING_SOURCE_PRO = "pro_included";
+    public static final String BILLING_SOURCE_TRIAL = "free_trial";
 
-    /** Pseudo-provider con cui il frontend chiede esplicitamente i crediti AI inclusi nel Pro. */
+    /** Pseudo-provider con cui il frontend chiede esplicitamente i crediti AI inclusi nel Pro o di prova. */
     public static final String PRO_PROVIDER_ID = "pro";
+    public static final String TRIAL_PROVIDER_ID = "trial";
 
     private BillingPlans() {
     }

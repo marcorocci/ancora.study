@@ -1,12 +1,13 @@
 import { ApiError, apiFetch } from './api';
-import type { ProAiBudgetDto } from './billingApi';
+import type { ProAiBudgetDto, TrialAiBudgetDto } from './billingApi';
 
 export type AiProviderId = 'openrouter' | 'openai' | 'anthropic';
 
-/** 'pro' = crediti AI inclusi nel Piano Pro (chiave master lato server, mai nel browser). */
-export type AiRequestProvider = AiProviderId | 'pro';
+/** 'pro' = crediti Pro; 'trial' = crediti AI di prova una tantum (chiave server, mai nel browser). */
+export type AiRequestProvider = AiProviderId | 'pro' | 'trial';
 
 export const PRO_PROVIDER_ID = 'pro' as const;
+export const TRIAL_PROVIDER_ID = 'trial' as const;
 
 export type AiActionType =
   | 'explain'
@@ -33,6 +34,11 @@ export interface AiKeysListDto {
   proDefaultModel?: string | null;
   proModels?: AiModelOption[];
   proBudget?: ProAiBudgetDto | null;
+  trialAiAvailable?: boolean;
+  trialDefaultModel?: string | null;
+  trialModels?: AiModelOption[];
+  trialBudget?: TrialAiBudgetDto | null;
+  proCheckoutEnabled?: boolean;
 }
 
 export interface AiModelOption {
@@ -49,8 +55,8 @@ export interface AiModelsResponseDto {
 }
 
 /**
- * Provider da usare per una richiesta AI (docs/pro.md §5.1.4): crediti Pro inclusi se disponibili
- * e non in modalità BYOK, altrimenti la chiave personale predefinita.
+ * Provider da usare per una richiesta AI (F-155, F-192):
+ * crediti Pro inclusi (se non in modalità BYOK) > chiave personale BYOK > crediti AI di prova.
  */
 export function resolveAiRequestProvider(aiKeys: AiKeysListDto | null): AiRequestProvider | null {
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
@@ -58,7 +64,13 @@ export function resolveAiRequestProvider(aiKeys: AiKeysListDto | null): AiReques
   if (aiKeys?.proIncludedAvailable && aiKeys.aiBillingMode !== 'byok') {
     return PRO_PROVIDER_ID;
   }
-  return byokProvider;
+  if (byokProvider) {
+    return byokProvider;
+  }
+  if (aiKeys?.trialAiAvailable) {
+    return TRIAL_PROVIDER_ID;
+  }
+  return null;
 }
 
 export function isProAiAvailable(aiKeys: AiKeysListDto | null): boolean {
@@ -66,10 +78,11 @@ export function isProAiAvailable(aiKeys: AiKeysListDto | null): boolean {
 }
 
 export const PRO_BUDGET_EXCEEDED_CODE = 'pro-ai-budget-exceeded';
+export const TRIAL_BUDGET_EXCEEDED_CODE = 'trial-ai-budget-exceeded';
 
 /**
- * Messaggio leggibile per gli errori AI: avviso gentile con data di rinnovo per i crediti Pro esauriti
- * e per il limite di richieste simultanee, altrimenti il dettaglio restituito dal server.
+ * Messaggio leggibile per gli errori AI: avvisi gentili per crediti Pro, crediti di prova
+ * e limiti di concorrenza, altrimenti il dettaglio restituito dal server.
  */
 export function describeAiError(
   err: ApiError,
@@ -87,6 +100,21 @@ export function describeAiError(
   }
   if (err.code === 'pro-ai-concurrency-limit') {
     return t('ai.proConcurrencyLimit');
+  }
+  if (err.code === TRIAL_BUDGET_EXCEEDED_CODE) {
+    return t('ai.trialExhaustedDesc');
+  }
+  if (err.code === 'trial-ai-daily-limit') {
+    return t('ai.trialDailyLimitDesc');
+  }
+  if (err.code === 'trial-ai-concurrency-limit') {
+    return t('ai.trialConcurrencyLimit');
+  }
+  if (err.code === 'trial-ai-paused') {
+    return t('ai.trialPausedDesc');
+  }
+  if (err.code === 'trial-model-not-allowed') {
+    return t('ai.trialModelNotAllowed');
   }
   if (err.code === 'range-empty') {
     return t('ai.rangeEmptyProjectHint');
@@ -117,7 +145,7 @@ export interface AiStreamMetaDto {
   responseLanguage: string;
   passageUsed: string;
   chunkCount: number;
-  billingSource?: 'byok' | 'pro_included';
+  billingSource?: 'byok' | 'pro_included' | 'free_trial';
 }
 
 export interface AiStreamDoneDto {

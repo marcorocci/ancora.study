@@ -4,7 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HexFormat;
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -22,6 +24,7 @@ public class EncryptionService {
     private static final int TAG_LENGTH_BITS = 128;
 
     private final SecretKey secretKey;
+    private final byte[] rawKeyBytes;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public EncryptionService(SecurityProperties properties) {
@@ -33,7 +36,26 @@ public class EncryptionService {
         if (decoded.length != 32) {
             throw new IllegalStateException("MASTER_ENCRYPTION_KEY deve essere lunga esattamente 32 byte (256 bit).");
         }
+        this.rawKeyBytes = decoded.clone();
         this.secretKey = new SecretKeySpec(decoded, "AES");
+    }
+
+    /**
+     * Calcola un'impronta HMAC-SHA256 pseudonimizzata con dominio separato usando la chiave master
+     * (es. impronta email anti-abuso per i crediti di prova, F-191). Irreversibile senza MASTER_ENCRYPTION_KEY.
+     */
+    public String hmacSha256Hex(String domain, String value) {
+        if (domain == null || domain.isBlank() || value == null) {
+            throw new IllegalArgumentException("Dominio e valore sono obbligatori per HMAC");
+        }
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(rawKeyBytes, "HmacSHA256"));
+            byte[] digest = mac.doFinal((domain + ":" + value).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException("Impossibile calcolare HMAC-SHA256", ex);
+        }
     }
 
     public EncryptedPayload encrypt(String plaintext) {

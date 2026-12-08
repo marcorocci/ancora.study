@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import study.ancora.ai.AiKeyAndUsageService;
 import study.ancora.annotations.AnnotationService;
+import study.ancora.billing.TrialAiBudgetService;
 import study.ancora.mail.EmailService;
 import study.ancora.study.CardService;
 
@@ -30,6 +31,7 @@ public class InactiveAccountService {
     private final AccountService accountService;
     private final AnnotationService annotationService;
     private final AiKeyAndUsageService aiKeyAndUsageService;
+    private final TrialAiBudgetService trialAiBudgetService;
     private final CardService cardService;
     private final EmailService emailService;
     private final AuthProperties authProperties;
@@ -42,6 +44,7 @@ public class InactiveAccountService {
             AccountService accountService,
             AnnotationService annotationService,
             AiKeyAndUsageService aiKeyAndUsageService,
+            TrialAiBudgetService trialAiBudgetService,
             CardService cardService,
             EmailService emailService,
             AuthProperties authProperties,
@@ -53,6 +56,7 @@ public class InactiveAccountService {
         this.accountService = accountService;
         this.annotationService = annotationService;
         this.aiKeyAndUsageService = aiKeyAndUsageService;
+        this.trialAiBudgetService = trialAiBudgetService;
         this.cardService = cardService;
         this.emailService = emailService;
         this.authProperties = authProperties;
@@ -70,6 +74,7 @@ public class InactiveAccountService {
         int purgedSoftDeletedAnnotations = annotationService.purgeSoftDeletedBefore(softDeleteCutoff)
                 + cardService.purgeSoftDeletedBefore(softDeleteCutoff);
         int purgedAiUsage = aiKeyAndUsageService.purgeOlderThan(now.minus(Duration.ofDays(730)));
+        int purgedTrialWallets = trialAiBudgetService.purgeExpiredOrphanWallets(now);
 
         Instant warnCutoff = now.minus(Duration.ofDays(authProperties.inactivityWarnDays()));
         List<UserEntity> toWarn = userRepository.findFreeAccountsToWarn(warnCutoff);
@@ -98,10 +103,11 @@ public class InactiveAccountService {
         }
 
         log.info(
-                "Completed daily account maintenance: expiredTokensDeleted={}, softDeletedAnnotationsPurged={}, aiUsagePurged={}, warnedUsers={}, purgedUsers={}",
+                "Completed daily account maintenance: expiredTokensDeleted={}, softDeletedAnnotationsPurged={}, aiUsagePurged={}, orphanTrialWalletsPurged={}, warnedUsers={}, purgedUsers={}",
                 deletedTokens,
                 purgedSoftDeletedAnnotations,
                 purgedAiUsage,
+                purgedTrialWallets,
                 warnedCount,
                 purgedCount
         );

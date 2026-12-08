@@ -166,7 +166,7 @@
         </section>
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">5. Personal AI Keys (BYOK), On-Demand AI &amp; Content Safety</h2>
-          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">With Bring Your Own Key (BYOK), any OpenRouter, OpenAI, or Anthropic key you configure is encrypted with AES-256-GCM and used exclusively when you trigger an AI action or audio transcription (after dedicated consent). On the Pro plan, only user-selected excerpts are processed on demand, with zero AI model training on user data and zero passage text or transcripts written to application logs. Ancora Study is an educational text-and-study workspace: it does not generate or manipulate images or videos of people and prohibits any use of Google APIs or AI features for AI NCII (AI-generated Non-Consensual Intimate Imagery).</p>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">With Bring Your Own Key (BYOK), any OpenRouter, OpenAI, or Anthropic key you configure is encrypted with AES-256-GCM and used exclusively when you trigger an AI action or audio transcription (after dedicated consent). On the Pro plan and with free starter AI trial credits, only user-selected excerpts are processed on demand, with zero AI model training on user data and zero passage text or transcripts written to application logs. Ancora Study is an educational text-and-study workspace: it does not generate or manipulate images or videos of people and prohibits any use of Google APIs or AI features for AI NCII (AI-generated Non-Consensual Intimate Imagery).</p>
         </section>
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">6. Cookies &amp; Tracking Technologies</h2>
@@ -174,7 +174,7 @@
         </section>
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">7. Data Retention, Offline Contents &amp; Inactive Free Accounts</h2>
-          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Your data stays active while you keep your account. Deleting your account from Profile immediately erases database rows, any OAuth tokens, and storage files (with encrypted backup copies expiring within 30 days). If you explicitly download books or audio for offline use on a device, that local copy stays in browser storage (OPFS or IndexedDB), separated per account inside the app but unencrypted on local disk, until you remove it from Profile or delete your account. Free accounts without a sign-in for 12 months receive an advance email notice; after 13 months of inactivity uploaded files are removed, while signing in once resets the timer.</p>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Your data stays active while you keep your account. Deleting your account from Profile immediately erases database rows, any OAuth tokens, and storage files (with encrypted backup copies expiring within 30 days); only an irreversible pseudonymized email digest (HMAC-SHA256, with no plaintext email) used solely to prevent free-trial AI abuse may be retained for up to 12 months (legitimate interest, Art. 6(1)(f) GDPR). If you explicitly download books or audio for offline use on a device, that local copy stays in browser storage (OPFS or IndexedDB), separated per account inside the app but unencrypted on local disk, until you remove it from Profile or delete your account. Free accounts without a sign-in for 12 months receive an advance email notice; after 13 months of inactivity uploaded files are removed, while signing in once resets the timer.</p>
         </section>
         <section class="flex flex-col gap-2">
           <h2 class="m-0 font-reading text-xl font-semibold text-text">8. Your GDPR Rights (Arts. 15–22) &amp; Supervisory Authority</h2>
@@ -210,7 +210,7 @@
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">OpenRouter, OpenAI, Anthropic (BYOK on demand only)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Text/image/audio excerpts sent on demand with your personal API key</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Under chosen provider terms (including outside EU under SCC safeguards)</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
-            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">OpenRouter and OpenAI (Pro plan, AI included)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Text/image/audio excerpts sent only on demand with Ancora Study server keys: no training on user data and no text in logs</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Under provider terms (including outside EU under SCC safeguards)</td>
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">OpenRouter and OpenAI (Pro plan &amp; free AI trial)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Text/image excerpts (including free trial) and audio (Pro only) sent only on demand with Ancora Study server keys: no training on user data and no text in logs</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Under provider terms (including outside EU under SCC safeguards)</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Paddle.com Market Ltd (Merchant of Record)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Pro plan payments, VAT and invoicing: Ancora Study never receives or stores card details</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">United Kingdom and European Union, under Paddle privacy terms</td>
@@ -236,6 +236,9 @@
           </tr>
           <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Deleted account</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Immediate deletion from DB &amp; S3; encrypted backups expire within 30 days</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Anti-abuse AI trial email digest (HMAC, no plaintext email)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Up to 12 months after account deletion (legitimate interest, Art. 6(1)(f) GDPR)</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Google / YouTube OAuth tokens</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Immediately revoked with Google and deleted upon disconnect in Profile or account deletion</td>

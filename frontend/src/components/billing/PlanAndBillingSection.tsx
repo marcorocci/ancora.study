@@ -198,6 +198,39 @@ export function PlanAndBillingSection({
         {!isPro && (
           <div className="flex flex-col gap-2">
             <p className="m-0 text-sm text-text-muted">{t('billing.freePitch')}</p>
+            {status.trialBudget?.enabled && status.trialBudget.status !== 'not_applicable' && (
+              <div
+                className="flex flex-col gap-1.5 border-t border-divider pt-2.5"
+                data-testid="profile-trial-ai-credits"
+              >
+                <div className="flex justify-between text-base-sm gap-2">
+                  <span>{t('billing.trialCreditsLabel')}</span>
+                  <span className="text-text-muted">
+                    {status.trialBudget.status === 'email_unverified'
+                      ? t('billing.trialCreditsVerify')
+                      : status.trialBudget.exhausted
+                        ? t('billing.trialCreditsExhausted')
+                        : `${Math.max(0, 100 - status.trialBudget.usedPercent)}%`}
+                  </span>
+                </div>
+                {status.trialBudget.status !== 'email_unverified' &&
+                  status.trialBudget.status !== 'already_claimed' && (
+                    <div
+                      className="h-1.5 rounded-pill bg-divider overflow-hidden"
+                      role="progressbar"
+                      aria-label={t('billing.trialCreditsLabel')}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.min(100, Math.max(0, status.trialBudget.usedPercent))}
+                    >
+                      <div
+                        className="h-1.5 rounded-pill bg-ink-solid"
+                        style={{ width: `${Math.min(100, Math.max(0, status.trialBudget.usedPercent))}%` }}
+                      />
+                    </div>
+                  )}
+              </div>
+            )}
             {status.checkoutEnabled ? (
               <Button variant="primary" asChild className="self-start" data-testid="profile-upgrade-cta">
                 <Link to="/billing" className="no-underline">

@@ -81,6 +81,9 @@ export interface BetaMetrics {
   proUsersCount?: number;
   sessionPassUsersCount?: number;
   monthlyProAiSpendUsd?: number;
+  trialUsersCount?: number;
+  todayTrialAiSpendUsd?: number;
+  monthlyTrialAiSpendUsd?: number;
 }
 
 export interface AuditLogItem {
