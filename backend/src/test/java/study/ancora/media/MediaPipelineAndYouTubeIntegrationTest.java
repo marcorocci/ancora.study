@@ -33,6 +33,11 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -773,6 +778,7 @@ class MediaPipelineAndYouTubeIntegrationTest {
         return Stream.of(
                 Arguments.of("GET", "/api/v1/media/%s/transcript", null),
                 Arguments.of("POST", "/api/v1/media/%s/transcript", "{\"format\":\"pasted\",\"content\":\"00:01 Ciao\"}"),
+                Arguments.of("POST", "/api/v1/media/%s/transcript/youtube", "{}"),
                 Arguments.of("POST", "/api/v1/media/%s/transcribe?dryRun=true", "{}"),
                 Arguments.of("GET", "/api/v1/media/%s/chapters", null),
                 Arguments.of("POST", "/api/v1/media/%s/chapters/suggest", "{}"),
@@ -809,6 +815,288 @@ class MediaPipelineAndYouTubeIntegrationTest {
 
         mockMvc.perform(withSession(userB, req))
                 .andExpect(status().isNotFound());
+        WIREMOCK.verify(0, getRequestedFor(urlPathEqualTo("/youtube/v3/captions")));
+    }
+
+    @Test
+    void ADR0011_F_71_F_79_F_06_F_93_NF_12_NF_14_syncYouTubeCaptionsFallbackChapterPreservationOAuthAndErrors(
+            CapturedOutput capturedLogs
+    ) throws Exception {
+        // 1. Account non verificato -> 403 email-not-verified
+        SessionAuth unverified = createAndLoginUser("unverified-yt@ancora.study", false);
+        mockMvc.perform(withSession(unverified, post("/api/v1/media/" + UUID.randomUUID() + "/transcript/youtube")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("email-not-verified"));
+
+        SessionAuth auth = createAndLoginVerifiedUser("sync-yt-adr11@ancora.study");
+
+        // 2. Callback OAuth con stato non valido -> redirect 302 pulito (mai JSON grezzo)
+        mockMvc.perform(withSession(auth, get("/api/v1/integrations/youtube/callback")
+                        .param("code", "bad-code")
+                        .param("state", "expired-state")))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", org.hamcrest.Matchers.containsString("/profile?youtube=error&reason=invalid-youtube-oauth-state")));
+
+        // 3. Documento YouTube senza canale collegato -> 422 youtube-not-connected
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/oembed"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"title\":\"Lezione Tango 1\",\"author_name\":\"Marco\"}")));
+        MvcResult createdYt = mockMvc.perform(withSession(auth, post("/api/v1/media/youtube")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"https://www.youtube.com/watch?v=vidSync0001\"}")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transcriptStatus").value("none"))
+                .andReturn();
+        UUID ytDocId = UUID.fromString(objectMapper.readTree(createdYt.getResponse().getContentAsString()).get("id").asText());
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("youtube-not-connected"));
+
+        // 4. Documento caricato (non YouTube) -> 400 not-a-youtube-video
+        byte[] oggBytes = Files.readAllBytes(resolveTestdataMedia("audio-campione.ogg"));
+        UUID uploadedId = uploadMultipartMedia(auth, "nota-vocale.ogg", "audio/ogg", oggBytes, null, null);
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + uploadedId + "/transcript/youtube")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("not-a-youtube-video"));
+
+        // 5. Collega YouTube (simulando prima una riga legacy con youtube_channel_id = 'mine' + duplicato OIDC)
+        String secretRefresh = "1//0gSecretYouTubeRefreshTokenADR0011XYZ";
+        String secretAccess = "ya29.a0SecretYouTubeAccessTokenADR0011XYZ";
+        String secretCaptionPhrase = "Sequenza privata di prova sul passo incrociato del tango.";
+
+        MvcResult startRes = mockMvc.perform(withSession(auth, post("/api/v1/integrations/youtube")))
+                .andExpect(status().isOk())
+                .andReturn();
+        String state = extractQueryParam(
+                objectMapper.readTree(startRes.getResponse().getContentAsString()).get("authorizationUrl").asText(),
+                "state"
+        );
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/oauth2/token"))
+                .withRequestBody(containing("grant_type=authorization_code"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"access_token\":\"" + secretAccess + "\",\"refresh_token\":\"" + secretRefresh + "\"}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/channels"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"items\":[]}")));
+        mockMvc.perform(withSession(auth, get("/api/v1/integrations/youtube/callback")
+                        .param("code", "code-ok-1")
+                        .param("state", state)))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", org.hamcrest.Matchers.containsString("/profile?youtube=connected")));
+
+        // Simula riga legacy 'mine' + riga duplicata OIDC per verificare findBestYouTubeGoogleAccount
+        jdbcTemplate.update("UPDATE oauth_accounts SET youtube_channel_id = 'mine' WHERE user_id = ?", auth.userId());
+        jdbcTemplate.update(
+                """
+                INSERT INTO oauth_accounts (id, user_id, provider, subject, email, scopes, created_at, updated_at)
+                VALUES (?, ?, 'google', 'oidc-real-sub-999', 'sync-yt-adr11@ancora.study', 'openid email profile', NOW(), NOW() + INTERVAL '5 minutes')
+                """,
+                UUID.randomUUID(), auth.userId()
+        );
+
+        // GET /api/v1/me deve comunque selezionare la riga con YouTube collegato
+        mockMvc.perform(withSession(auth, get("/api/v1/me")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.youtubeLinked").value(true));
+
+        // 6. Retry con riparazione 'mine' -> 'UC_MARCO_REAL', fallback 400(vtt) -> 400(srt) -> 200(native .sbv), e salvataggio capitoli
+        WIREMOCK.resetRequests();
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/oauth2/token"))
+                .withRequestBody(containing("grant_type=refresh_token"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"access_token\":\"" + secretAccess + "\"}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/channels"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"items\":[{\"id\":\"UC_MARCO_REAL\",\"snippet\":{\"title\":\"Canale Tango Marco\"}}]}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/videos"))
+                .withHeader("Authorization", WireMock.equalTo("Bearer " + secretAccess))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "items": [{
+                                    "id": "vidSync0001",
+                                    "snippet": {
+                                      "title": "Lezione Tango 1",
+                                      "channelId": "UC_MARCO_REAL",
+                                      "channelTitle": "Canale Tango Marco",
+                                      "defaultAudioLanguage": "it",
+                                      "description": "00:00 Postura\\n01:30 Passo incrociato"
+                                    },
+                                    "contentDetails": { "duration": "PT10M0S" }
+                                  }]
+                                }
+                                """)));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "items": [
+                                    {"id":"cap-asr-it","snippet":{"language":"it","trackKind":"asr","status":"serving","isDraft":false}}
+                                  ]
+                                }
+                                """)));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions/cap-asr-it"))
+                .withQueryParam("tfmt", WireMock.equalTo("vtt"))
+                .willReturn(aResponse().withStatus(400).withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":{\"code\":400,\"errors\":[{\"reason\":\"couldNotConvert\"}]}}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions/cap-asr-it"))
+                .withQueryParam("tfmt", WireMock.equalTo("srt"))
+                .willReturn(aResponse().withStatus(400).withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":{\"code\":400,\"errors\":[{\"reason\":\"couldNotConvert\"}]}}")));
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/youtube/v3/captions/cap-asr-it"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "text/plain")
+                        .withBody("0:00:01.000,0:00:06.000\n" + secretCaptionPhrase + "\n")));
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transcriptStatus").value("ready"))
+                .andExpect(jsonPath("$.transcriptSource").value("youtube_oauth"))
+                .andExpect(jsonPath("$.totalSegments").value(1))
+                .andExpect(jsonPath("$.segments[0].text").value(secretCaptionPhrase));
+
+        // Verifica riparazione DB 'mine' -> 'UC_MARCO_REAL', cap <= 3 download e capitoli salvati
+        String repairedChannel = jdbcTemplate.queryForObject(
+                "SELECT youtube_channel_id FROM oauth_accounts WHERE user_id = ? AND youtube_channel_id IS NOT NULL LIMIT 1",
+                String.class, auth.userId()
+        );
+        assertThat(repairedChannel).isEqualTo("UC_MARCO_REAL");
+        assertThat(WIREMOCK.findAll(getRequestedFor(WireMock.urlPathMatching("/youtube/v3/captions/.*"))).size())
+                .isLessThanOrEqualTo(3);
+
+        mockMvc.perform(withSession(auth, get("/api/v1/media/" + ytDocId + "/chapters")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.chapters.length()").value(2));
+
+        // 7. F-79: capitoli AI esistenti NON devono essere cancellati su un successivo retry
+        jdbcTemplate.update(
+                "UPDATE media_chapters SET source = 'ai', title = 'Capitolo AI Prezioso' WHERE document_id = ? AND idx = 0",
+                ytDocId
+        );
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isOk());
+        String preservedTitle = jdbcTemplate.queryForObject(
+                "SELECT title FROM media_chapters WHERE document_id = ? AND idx = 0",
+                String.class, ytDocId
+        );
+        assertThat(preservedTitle).isEqualTo("Capitolo AI Prezioso");
+
+        // 8. Fallback da 1ª traccia 404 a 2ª traccia (cap <= 2 download)
+        WIREMOCK.resetRequests();
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "items": [
+                                    {"id":"cap-miss-1","snippet":{"language":"it","trackKind":"standard","status":"serving","isDraft":false}},
+                                    {"id":"cap-ok-2","snippet":{"language":"it","trackKind":"asr","status":"serving","isDraft":false}}
+                                  ]
+                                }
+                                """)));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions/cap-miss-1"))
+                .willReturn(aResponse().withStatus(404)
+                        .withBody("{\"error\":{\"code\":404,\"errors\":[{\"reason\":\"captionNotFound\"}]}}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions/cap-ok-2"))
+                .withQueryParam("tfmt", WireMock.equalTo("vtt"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "text/vtt")
+                        .withBody("WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nSeconda traccia recuperata.\n")));
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.segments[0].text").value("Seconda traccia recuperata."));
+        assertThat(WIREMOCK.findAll(getRequestedFor(WireMock.urlPathMatching("/youtube/v3/captions/.*"))).size())
+                .isEqualTo(2);
+
+        // 9. Concorrenza: 2 chiamate parallele sullo stesso documento -> 0 duplicati
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Integer>> futures = List.of(
+                    pool.submit(() -> {
+                        ready.countDown();
+                        go.await(5, TimeUnit.SECONDS);
+                        return mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                                .andReturn().getResponse().getStatus();
+                    }),
+                    pool.submit(() -> {
+                        ready.countDown();
+                        go.await(5, TimeUnit.SECONDS);
+                        return mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                                .andReturn().getResponse().getStatus();
+                    })
+            );
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            for (Future<Integer> f : futures) {
+                assertThat(f.get(20, TimeUnit.SECONDS)).isEqualTo(200);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        Integer segCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM transcript_segments WHERE document_id = ?", Integer.class, ytDocId
+        );
+        assertThat(segCount).isEqualTo(1);
+
+        // 10. Video di un altro canale -> 422 youtube-video-not-owned con 0 chiamate a /captions
+        WIREMOCK.resetRequests();
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/videos"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"items\":[{\"id\":\"vidSync0001\",\"snippet\":{\"title\":\"Altro\",\"channelId\":\"UC_OTHER_999\"}}]}")));
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("youtube-video-not-owned"));
+        WIREMOCK.verify(0, getRequestedFor(urlPathEqualTo("/youtube/v3/captions")));
+
+        // 11. Quota esaurita -> 503 youtube-quota-exceeded
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/videos"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"items\":[{\"id\":\"vidSync0001\",\"snippet\":{\"title\":\"Mio\",\"channelId\":\"UC_MARCO_REAL\"}}]}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions"))
+                .willReturn(aResponse().withStatus(403).withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":{\"code\":403,\"errors\":[{\"reason\":\"quotaExceeded\"}]}}")));
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("youtube-quota-exceeded"));
+
+        // 12. Nessun sottotitolo -> 422 youtube-captions-not-found
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"items\":[]}")));
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("youtube-captions-not-found"));
+
+        // 13. Refresh token scaduto (invalid_grant) -> 422 youtube-reconnect-required (MAI 401!)
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/oauth2/token"))
+                .withRequestBody(containing("grant_type=refresh_token"))
+                .willReturn(aResponse().withStatus(400).withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":\"invalid_grant\"}")));
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("youtube-reconnect-required"));
+
+        // 14. Documento oscurato (hidden_at != null, F-93) -> 404
+        jdbcTemplate.update("UPDATE documents SET hidden_at = NOW() WHERE id = ?", ytDocId);
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + ytDocId + "/transcript/youtube")))
+                .andExpect(status().isNotFound());
+
+        // 15. NF-14: DELETE /integrations/youtube ripulisce tutte le righe Google (rimuove yt-* e azzera OIDC)
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/oauth2/revoke")).willReturn(aResponse().withStatus(200)));
+        mockMvc.perform(withSession(auth, delete("/api/v1/integrations/youtube")))
+                .andExpect(status().isNoContent());
+        Integer remainingYtRows = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM oauth_accounts WHERE user_id = ? AND scopes LIKE '%youtube%'",
+                Integer.class, auth.userId()
+        );
+        assertThat(remainingYtRows).isZero();
+
+        // NF-12 & NF-14: zero token e zero testo trascrizioni nei log
+        assertThat(capturedLogs.getAll())
+                .doesNotContain(secretRefresh)
+                .doesNotContain(secretAccess)
+                .doesNotContain(secretCaptionPhrase);
     }
 
     @Test
@@ -916,13 +1204,17 @@ class MediaPipelineAndYouTubeIntegrationTest {
     }
 
     private SessionAuth createAndLoginVerifiedUser(String email) throws Exception {
+        return createAndLoginUser(email, true);
+    }
+
+    private SessionAuth createAndLoginUser(String email, boolean verified) throws Exception {
         Instant now = Instant.now();
         UserEntity user = new UserEntity();
         user.setId(UUID.randomUUID());
         user.setEmail(email);
         user.setDisplayName("Studente Media");
         user.setPasswordHash(passwordEncoder.encode(USER_PASS));
-        user.setEmailVerifiedAt(now);
+        user.setEmailVerifiedAt(verified ? now : null);
         user.setLocale("it");
         user.setRole("user");
         user.setStatus("active");

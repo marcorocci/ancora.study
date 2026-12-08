@@ -187,6 +187,15 @@ export function isYouTubeUrl(rawUrl: string): boolean {
   return classifyYouTubeUrl(rawUrl).kind !== 'not_youtube';
 }
 
+export function buildYouTubeWatchUrl(videoId: string, timeMs = 0): string {
+  const trimmed = videoId.trim();
+  const safeId = YT_VIDEO_ID_RE.test(trimmed) ? trimmed : encodeURIComponent(trimmed);
+  const sec = Math.max(0, Math.floor(timeMs / 1000));
+  return sec > 0
+    ? `https://www.youtube.com/watch?v=${safeId}&t=${sec}s`
+    : `https://www.youtube.com/watch?v=${safeId}`;
+}
+
 export function formatTimestampMs(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(totalSec / 3600);
@@ -294,6 +303,21 @@ export async function saveManualTranscriptApi(
     {
       method: 'POST',
       json: { format, content },
+    }
+  );
+}
+
+export async function syncYouTubeCaptionsApi(
+  documentId: string,
+  signal?: AbortSignal
+): Promise<TranscriptWindowDto> {
+  return apiFetch<TranscriptWindowDto>(
+    `/api/v1/media/${encodeURIComponent(documentId)}/transcript/youtube`,
+    {
+      method: 'POST',
+      json: {},
+      signal,
+      timeoutMs: 35_000,
     }
   );
 }

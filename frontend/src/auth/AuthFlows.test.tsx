@@ -59,14 +59,16 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
 
     await user.click(screen.getByRole('link', { name: 'Informativa privacy' }));
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Informativa sulla privacy (GDPR)' })
+      await screen.findByRole('heading', { level: 1, name: 'Informativa sulla privacy (GDPR)' })
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'Indietro' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Crea il tuo account' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: "Termini d'uso" }));
-    expect(screen.getByRole('heading', { level: 1, name: "Termini d'uso" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: "Termini d'uso" })
+    ).toBeInTheDocument();
   });
 
   it('F_01_F_07_registersUserShowsUnverifiedWarningAndVerifiesToken', async () => {
@@ -113,7 +115,7 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     const user = userEvent.setup();
     renderFlow('/forgot-password', null);
 
-    await user.type(screen.getByLabelText('Email'), 'marco@esempio.it');
+    await user.type(await screen.findByLabelText('Email'), 'marco@esempio.it');
     await user.click(screen.getByRole('button', { name: 'Invia link di recupero' }));
 
     expect(await screen.findByText('Controlla la tua casella email')).toBeInTheDocument();

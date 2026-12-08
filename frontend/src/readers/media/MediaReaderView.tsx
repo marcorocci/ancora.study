@@ -4,14 +4,18 @@ import {
   ChevronLeft,
   ChevronUp,
   Download,
+  ExternalLink,
   FileUp,
   Headphones,
+  HelpCircle,
   Highlighter,
   List as ListIcon,
   Loader2,
   Pause,
   Play,
+  RefreshCw,
   Sparkles,
+  Subtitles,
 } from 'lucide-react';
 import {
   type ChangeEvent,
@@ -25,6 +29,7 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router';
+import { useOptionalAuth } from '../../auth/AuthProvider';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { Button } from '../../components/ui/Button';
 import { CheckboxField } from '../../components/ui/CheckboxField';
@@ -38,6 +43,7 @@ import {
 } from '../../lib/annotationsApi';
 import type { DocumentItem } from '../../lib/libraryApi';
 import {
+  buildYouTubeWatchUrl,
   estimateMediaTranscriptionApi,
   fetchMediaChaptersApi,
   fetchSignedMediaVariantApi,
@@ -48,6 +54,7 @@ import {
   saveManualTranscriptApi,
   startMediaTranscriptionApi,
   suggestMediaChaptersApi,
+  syncYouTubeCaptionsApi,
   type TranscribeEstimateOrStartDto,
   type TranscriptSegmentDto,
 } from '../../lib/mediaApi';
@@ -145,6 +152,8 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   ref
 ) {
   const { t, locale } = useI18n();
+  const auth = useOptionalAuth();
+  const youtubeLinked = Boolean(auth?.user?.youtubeLinked);
   const pasteTextareaId = useId();
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaElRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
@@ -152,6 +161,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const transcriptContainerRef = useRef<HTMLElement | null>(null);
   const initialSeekAppliedRef = useRef(false);
   const lastSavedSecRef = useRef(-1);
+  const loadingInitialTranscriptRef = useRef(false);
 
   const isYouTube = doc.mediaSource === 'youtube' && Boolean(doc.youtubeVideoId);
   const nativeAudioFile = isAudioOnlyFormat(doc.originalFormat);
@@ -208,7 +218,13 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const [pasteSheetOpen, setPasteSheetOpen] = useState(false);
   const [pastedText, setPastedText] = useState('');
   const [savingTranscript, setSavingTranscript] = useState(false);
+  const [syncingYoutubeCaptions, setSyncingYoutubeCaptions] = useState(false);
   const [transcriptError, setTranscriptError] = useState<string | null>(null);
+  const [transcriptErrorCode, setTranscriptErrorCode] = useState<string | null>(null);
+
+  const [youtubeHelpOpen, setYoutubeHelpOpen] = useState(false);
+  const [youtubeNoCookie, setYoutubeNoCookie] = useState(false);
+  const [youtubeReloadNonce, setYoutubeReloadNonce] = useState(0);
 
   const [transcribeSheetOpen, setTranscribeSheetOpen] = useState(false);
   const [estimate, setEstimate] = useState<TranscribeEstimateOrStartDto | null>(null);
@@ -361,6 +377,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     if (isOffline) {
       return;
     }
+    loadingInitialTranscriptRef.current = true;
     try {
       const [win, chList] = await Promise.all([
         fetchTranscriptWindowApi(doc.id, 0, 1_800_000, 600),
@@ -381,12 +398,26 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       }
     } catch {
       // Mantiene stato locale/documento iniziale
+    } finally {
+      loadingInitialTranscriptRef.current = false;
     }
   }, [doc.id, isOffline, localTranscript, onChaptersReady, onContentReady, onDurationChange]);
 
   useEffect(() => {
     void loadInitialTranscriptAndChapters();
   }, [loadInitialTranscriptAndChapters]);
+
+  // ADR 0011: se la trascrizione diventa pronta dall'esterno (es. ProjectBatchSubtitlesModal) ricarica subito i segmenti
+  useEffect(() => {
+    if (
+      !isOffline &&
+      doc.transcriptStatus === 'ready' &&
+      segments.length === 0 &&
+      !loadingInitialTranscriptRef.current
+    ) {
+      void loadInitialTranscriptAndChapters();
+    }
+  }, [doc.transcriptStatus, isOffline, loadInitialTranscriptAndChapters, segments.length]);
 
   // Se ci sono ulteriori blocchi di minutaggio (es. lezione da 1-2 ore) carica il blocco che copre currentTimeMs
   const loadNextTranscriptBlock = useCallback(
@@ -653,6 +684,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     }
     setSavingTranscript(true);
     setTranscriptError(null);
+    setTranscriptErrorCode(null);
     try {
       const content = await file.text();
       const fmt = file.name.toLowerCase().endsWith('.vtt') ? 'vtt' : 'srt';
@@ -664,6 +696,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       onDocumentTranscriptReady?.();
     } catch (err) {
       setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+      setTranscriptErrorCode(err instanceof ApiError ? err.code : null);
     } finally {
       setSavingTranscript(false);
     }
@@ -675,6 +708,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     }
     setSavingTranscript(true);
     setTranscriptError(null);
+    setTranscriptErrorCode(null);
     try {
       const win = await saveManualTranscriptApi(doc.id, 'pasted', pastedText);
       setTranscriptStatus(win.transcriptStatus);
@@ -686,10 +720,63 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       onDocumentTranscriptReady?.();
     } catch (err) {
       setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+      setTranscriptErrorCode(err instanceof ApiError ? err.code : null);
     } finally {
       setSavingTranscript(false);
     }
   };
+
+  const handleSyncYoutubeCaptions = async () => {
+    if (syncingYoutubeCaptions || isOffline) {
+      return;
+    }
+    setSyncingYoutubeCaptions(true);
+    setTranscriptError(null);
+    setTranscriptErrorCode(null);
+    try {
+      const win = await syncYouTubeCaptionsApi(doc.id);
+      setTranscriptStatus(win.transcriptStatus);
+      setTranscriptSource(win.transcriptSource);
+      if (win.durationMs && win.durationMs > 0) {
+        setDurationMs(win.durationMs);
+        onDurationChange?.(win.durationMs);
+      }
+      setSegments(win.segments);
+      setNextFromMs(win.nextFromMs);
+      if (win.segments.length > 0) {
+        onContentReady?.();
+      }
+      try {
+        const freshChapters = await fetchMediaChaptersApi(doc.id);
+        setChapters(freshChapters);
+        onChaptersReady?.(freshChapters);
+      } catch {
+        // Non blocca il completamento se la lettura capitoli fallisce
+      }
+      onDocumentTranscriptReady?.();
+    } catch (err) {
+      setTranscriptError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+      setTranscriptErrorCode(err instanceof ApiError ? err.code : null);
+    } finally {
+      setSyncingYoutubeCaptions(false);
+    }
+  };
+
+  const describeYoutubePlayerError = useCallback(
+    (code: number | null): string => {
+      if (code === 101 || code === 150) {
+        return t('media.youtubeErrorEmbedDisabled');
+      }
+      if (code === 153) {
+        return t('media.youtubeErrorConfig');
+      }
+      if (code === 100) {
+        return t('media.youtubeErrorUnavailable');
+      }
+      return t('media.youtubeErrorGeneric');
+    },
+    [t]
+  );
 
   const openTranscribeEstimateSheet = async () => {
     setTranscribeSheetOpen(true);
@@ -790,9 +877,20 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
       {transcriptError && (
         <div
           role="alert"
-          className="m-2 p-3 rounded-lg bg-danger/10 border border-danger text-danger text-sm"
+          data-testid="media-transcript-error"
+          className="m-2 p-3 rounded-lg bg-danger/10 border border-danger text-danger text-sm flex flex-col gap-2"
         >
-          {transcriptError}
+          <span>{transcriptError}</span>
+          {(transcriptErrorCode === 'youtube-reconnect-required' ||
+            transcriptErrorCode === 'youtube-not-connected') && (
+            <Link
+              to="/profile"
+              data-testid="media-transcript-error-profile-link"
+              className="min-h-touch min-w-touch self-start px-3.5 rounded-lg bg-surface border border-danger text-danger font-semibold text-sm inline-flex items-center no-underline"
+            >
+              {t('media.openProfileForYoutube')}
+            </Link>
+          )}
         </div>
       )}
 
@@ -836,11 +934,32 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
           />
 
           <div className="flex flex-wrap gap-2">
+            {isYouTube && !isOffline && youtubeLinked && (
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="media-sync-youtube-captions-btn"
+                disabled={syncingYoutubeCaptions || savingTranscript}
+                onClick={() => void handleSyncYoutubeCaptions()}
+              >
+                {syncingYoutubeCaptions ? (
+                  <Loader2 size={16} strokeWidth={2} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Subtitles size={16} strokeWidth={2} aria-hidden="true" />
+                )}
+                <span>
+                  {syncingYoutubeCaptions
+                    ? t('media.syncingYoutubeCaptions')
+                    : t('media.syncYoutubeCaptionsButton')}
+                </span>
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="secondary"
               data-testid="media-upload-subtitles-btn"
-              disabled={savingTranscript}
+              disabled={savingTranscript || syncingYoutubeCaptions}
               onClick={() => subtitleFileInputRef.current?.click()}
             >
               <FileUp size={16} strokeWidth={2} aria-hidden="true" />
@@ -851,6 +970,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               type="button"
               variant="secondary"
               data-testid="media-paste-transcript-btn"
+              disabled={savingTranscript || syncingYoutubeCaptions}
               onClick={() => setPasteSheetOpen(true)}
             >
               <span>{t('media.pasteTranscriptButton')}</span>
@@ -869,6 +989,24 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               </Button>
             )}
           </div>
+
+          {isYouTube && !isOffline && !youtubeLinked && (
+            <div
+              data-testid="media-connect-youtube-hint"
+              className="p-3 rounded-lg bg-surface-muted border border-border flex flex-wrap items-center justify-between gap-2 text-xs text-text leading-relaxed"
+            >
+              <span className="flex-1 min-w-[200px]">
+                {t('media.connectYoutubeForOwnVideosHint')}
+              </span>
+              <Link
+                to="/profile"
+                data-testid="media-connect-youtube-profile-link"
+                className="min-h-touch min-w-touch px-3.5 rounded-lg bg-surface border border-border-strong text-ink font-semibold text-sm inline-flex items-center justify-center no-underline shrink-0"
+              >
+                {t('media.openProfileForYoutube')}
+              </Link>
+            </div>
+          )}
 
           {!isYouTube && aiKeysLoaded && !hasOpenAiKey && (
             <p
@@ -1124,9 +1262,14 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                     playbackRate={playbackRate}
                     audioOnly={audioOnly}
                     embedded={embedded}
+                    useNoCookie={youtubeNoCookie}
+                    reloadNonce={youtubeReloadNonce}
                     playAriaLabel={t('media.playAria')}
                     pauseAriaLabel={t('media.pauseAria')}
                     audioOnlyBadgeLabel={t('media.audioOnly')}
+                    openOnYoutubeLabel={t('media.openOnYoutubeButton')}
+                    retryPlayerLabel={t('media.retryPlayerButton')}
+                    errorMessageForCode={describeYoutubePlayerError}
                     onPlayingChange={setPlaying}
                     onTimeUpdateMs={(ms) => {
                       setCurrentTimeMs(ms);
@@ -1349,6 +1492,30 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 </span>
               </button>
             )}
+
+            {isYouTube && doc.youtubeVideoId && !isOffline && (
+              <>
+                <a
+                  href={buildYouTubeWatchUrl(doc.youtubeVideoId, currentTimeMs)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="media-open-youtube-btn"
+                  className="min-h-touch min-w-touch px-3 rounded-lg bg-surface text-text border border-border hover:bg-surface-muted text-sm font-medium inline-flex items-center gap-1.5 no-underline shrink-0"
+                >
+                  <ExternalLink size={15} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+                  <span>{t('media.openOnYoutubeButton')}</span>
+                </a>
+                <button
+                  type="button"
+                  data-testid="media-youtube-troubleshoot-btn"
+                  onClick={() => setYoutubeHelpOpen(true)}
+                  className="min-h-touch min-w-touch px-3 rounded-lg bg-surface text-text border border-border hover:bg-surface-muted text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <HelpCircle size={15} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+                  <span>{t('media.youtubeHelpButton')}</span>
+                </button>
+              </>
+            )}
           </div>
 
           {!isYouTube && !nativeAudioFile && !audioOnly && doc.hasLowVideo && (
@@ -1498,6 +1665,72 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
           )}
         </div>
       </BottomSheet>
+
+      {/* Foglio aiuto player YouTube su iPhone/iPad PWA (F-70, ADR 0011) */}
+      {isYouTube && doc.youtubeVideoId && (
+        <BottomSheet
+          open={youtubeHelpOpen}
+          onOpenChange={setYoutubeHelpOpen}
+          title={t('media.youtubeHelpSheetTitle')}
+          closeLabel={t('reader.close')}
+        >
+          <div data-testid="media-youtube-help-sheet" className="flex flex-col gap-3">
+            <p className="m-0 text-sm text-text leading-relaxed">{t('media.youtubeHelpIntro')}</p>
+            <p className="m-0 text-xs text-text-muted leading-relaxed">
+              {t('media.youtubeHelpPipTip')}
+            </p>
+            <div className="flex flex-col gap-2">
+              <a
+                href={buildYouTubeWatchUrl(doc.youtubeVideoId, currentTimeMs)}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="media-youtube-help-open-link"
+                className="min-h-touch w-full px-4 rounded-lg bg-ink-solid text-on-ink font-semibold text-sm inline-flex items-center justify-center gap-2 no-underline"
+              >
+                <ExternalLink size={16} strokeWidth={2} aria-hidden="true" />
+                <span>
+                  {currentTimeMs >= 1000
+                    ? t('media.openOnYoutubeAtTime', { time: formatTimestampMs(currentTimeMs) })
+                    : t('media.openOnYoutubeButton')}
+                </span>
+              </a>
+
+              <Button
+                type="button"
+                variant="secondary"
+                data-testid="media-reload-youtube-btn"
+                onClick={() => {
+                  setYoutubeReloadNonce((n) => n + 1);
+                  setYoutubeHelpOpen(false);
+                }}
+              >
+                <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
+                <span>{t('media.reloadYoutubePlayerButton')}</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                data-testid="media-youtube-nocookie-btn"
+                aria-pressed={youtubeNoCookie}
+                onClick={() => {
+                  setYoutubeNoCookie((v) => !v);
+                  setYoutubeHelpOpen(false);
+                }}
+              >
+                <span>
+                  {youtubeNoCookie
+                    ? t('media.youtubeNoCookieToggleOn')
+                    : t('media.youtubeNoCookieToggleOff')}
+                </span>
+              </Button>
+            </div>
+            <p className="m-0 p-3 rounded-lg bg-surface-muted border border-border text-xs text-text-muted leading-relaxed">
+              {t('media.youtubeHelpSafariTip')}
+            </p>
+          </div>
+        </BottomSheet>
+      )}
 
       {/* Foglio Incolla trascrizione con minutaggi (F-71) */}
       <BottomSheet

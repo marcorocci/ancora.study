@@ -101,8 +101,21 @@ public final class MediaDtos {
             int createdCount,
             int reusedCount,
             int skippedUnavailableCount,
-            LibraryDtos.TagSummary appliedTag
+            LibraryDtos.TagSummary appliedTag,
+            int captionsImportedCount,
+            int captionsPendingOwnCount
     ) {
+        public YouTubePlaylistImportResponse(
+                String playlistId,
+                ProjectDtos.ProjectResponse project,
+                List<LibraryDtos.DocumentResponse> documents,
+                int createdCount,
+                int reusedCount,
+                int skippedUnavailableCount,
+                LibraryDtos.TagSummary appliedTag
+        ) {
+            this(playlistId, project, documents, createdCount, reusedCount, skippedUnavailableCount, appliedTag, 0, 0);
+        }
     }
 
     public record ImportMediaUrlRequest(

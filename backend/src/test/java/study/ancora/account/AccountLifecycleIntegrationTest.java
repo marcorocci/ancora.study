@@ -382,6 +382,67 @@ class AccountLifecycleIntegrationTest {
                 .andExpect(jsonPath("$.id").value(matteoOriginalId.toString()))
                 .andExpect(jsonPath("$.googleLinked").value(true));
         assertThat(matteo).isNotNull();
+
+        // 3. ADR 0011: utente email che ha collegato prima YouTube (subject="yt-<id>") e poi fa login Google OIDC:
+        //    unifica la riga (1 sola riga DB) preservando scope, refresh token YouTube e channelId anche su login successivi!
+        registerAndVerify("marco.yt.first@esempio.it", "PasswordMarco99!", "it");
+        UUID marcoId = userRepository.findByEmailIgnoreCase("marco.yt.first@esempio.it").orElseThrow().getId();
+        EncryptionService.EncryptedPayload ytEnc = encryptionService.encrypt("1//yt-refresh-must-survive");
+        OAuthAccountEntity ytPlaceholder = new OAuthAccountEntity();
+        ytPlaceholder.setId(UUID.randomUUID());
+        ytPlaceholder.setUserId(marcoId);
+        ytPlaceholder.setProvider("google");
+        ytPlaceholder.setSubject("yt-" + marcoId);
+        ytPlaceholder.setEmail("marco.yt.first@esempio.it");
+        ytPlaceholder.setScopes("openid email profile https://www.googleapis.com/auth/youtube.force-ssl");
+        ytPlaceholder.setRefreshTokenCiphertext(ytEnc.ciphertext());
+        ytPlaceholder.setNonce(ytEnc.nonce());
+        ytPlaceholder.setYoutubeChannelId("UC_MARCO_SURVIVE");
+        ytPlaceholder.setYoutubeChannelTitle("Canale Marco");
+        ytPlaceholder.setCreatedAt(TEST_CLOCK.instant());
+        ytPlaceholder.setUpdatedAt(TEST_CLOCK.instant());
+        oauthRepository.save(ytPlaceholder);
+
+        // Primo login Google OIDC con la stessa email -> aggiorna subject sulla riga yt-* senza creare duplicati
+        stubGoogleOAuth("google-sub-marco-real", "marco.yt.first@esempio.it", "Marco", "1//oidc-only-refresh-ignored");
+        MvcResult marcoStart1 = mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/auth/google"))
+                .andExpect(status().isFound())
+                .andReturn();
+        Cookie marcoOAuthCookie1 = marcoStart1.getResponse().getCookie("ANCORA_SESSION");
+        String marcoState1 = extractQueryParam(marcoStart1.getResponse().getHeader("Location"), "state");
+        MvcResult marcoCb1 = mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/auth/google/callback")
+                        .cookie(marcoOAuthCookie1)
+                        .param("code", "code-marco-1")
+                        .param("state", marcoState1))
+                .andExpect(status().isFound())
+                .andReturn();
+        Cookie marcoSess1 = marcoCb1.getResponse().getCookie("ANCORA_SESSION");
+
+        assertThat(oauthRepository.findAllByUserIdAndProviderOrderByUpdatedAtDesc(marcoId, "google")).hasSize(1);
+        OAuthAccountEntity unifiedRow = oauthRepository.findByProviderAndSubject("google", "google-sub-marco-real").orElseThrow();
+        assertThat(unifiedRow.getYoutubeChannelId()).isEqualTo("UC_MARCO_SURVIVE");
+        assertThat(encryptionService.decrypt(unifiedRow.getRefreshTokenCiphertext(), unifiedRow.getNonce()))
+                .isEqualTo("1//yt-refresh-must-survive");
+
+        // Secondo login Google OIDC (con refresh token OIDC privo di scope youtube) -> NON sovrascrive il token YouTube!
+        MvcResult marcoStart2 = mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/auth/google"))
+                .andExpect(status().isFound())
+                .andReturn();
+        Cookie marcoOAuthCookie2 = marcoStart2.getResponse().getCookie("ANCORA_SESSION");
+        String marcoState2 = extractQueryParam(marcoStart2.getResponse().getHeader("Location"), "state");
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/auth/google/callback")
+                        .cookie(marcoOAuthCookie2)
+                        .param("code", "code-marco-2")
+                        .param("state", marcoState2))
+                .andExpect(status().isFound());
+
+        OAuthAccountEntity afterSecondLogin = oauthRepository.findByProviderAndSubject("google", "google-sub-marco-real").orElseThrow();
+        assertThat(encryptionService.decrypt(afterSecondLogin.getRefreshTokenCiphertext(), afterSecondLogin.getNonce()))
+                .isEqualTo("1//yt-refresh-must-survive");
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/me").cookie(marcoSess1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.youtubeLinked").value(true))
+                .andExpect(jsonPath("$.youtubeChannelTitle").value("Canale Marco"));
     }
 
     @Test

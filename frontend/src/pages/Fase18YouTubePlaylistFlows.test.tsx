@@ -908,4 +908,187 @@ describe('Fase 18 — Importazione Playlist YouTube & Sottotitoli Multipli (F-18
       });
     }
   });
+
+  it('ADR0011_projectBatchSubtitlesModalSyncsYouTubeCaptionsSequentiallyAndHandlesMixedOutcomes', async () => {
+    const user = userEvent.setup();
+    const calledUrls: string[] = [];
+    const linkedUser: MeProfile = {
+      ...USER_F18,
+      youtubeLinked: true,
+      youtubeChannelTitle: 'Canale Marco',
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/v1/me')) {
+        return jsonRes(linkedUser);
+      }
+      if (url.endsWith('/transcript/youtube') && init?.method === 'POST') {
+        calledUrls.push(url);
+        if (url.includes('/doc-yt-1/')) {
+          return jsonRes({
+            documentId: 'doc-yt-1',
+            transcriptStatus: 'ready',
+            transcriptSource: 'youtube_oauth',
+            durationMs: 600_000,
+            fromMs: 0,
+            toMs: 1_800_000,
+            nextFromMs: null,
+            totalSegments: 1,
+            segments: [
+              { id: 's-1', idx: 0, startMs: 0, endMs: 5000, text: 'Prima lezione pronta.' },
+            ],
+          });
+        }
+        if (url.includes('/doc-yt-2/')) {
+          return new Response(
+            JSON.stringify({
+              type: 'https://ancora.study/problems/youtube-video-not-owned',
+              code: 'youtube-video-not-owned',
+              title: 'Altro canale',
+              status: 422,
+              detail: 'Video pubblicato su un altro canale.',
+            }),
+            { status: 422, headers: { 'Content-Type': 'application/problem+json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            type: 'https://ancora.study/problems/youtube-captions-not-found',
+            code: 'youtube-captions-not-found',
+            title: 'Nessun sottotitolo',
+            status: 422,
+            detail: 'Nessuna traccia sottotitoli disponibile.',
+          }),
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } }
+        );
+      }
+      return jsonRes({});
+    });
+
+    const sources: ProjectSourceItem[] = [
+      makeSource({ documentId: 'doc-yt-1', title: 'Lezione 1 Propria', youtubeVideoId: 'vidOwn00001' }),
+      makeSource({ documentId: 'doc-yt-2', title: 'Lezione 2 Esterna', youtubeVideoId: 'vidExt00002' }),
+      makeSource({ documentId: 'doc-yt-3', title: 'Lezione 3 Senza Sub', youtubeVideoId: 'vidNoSub003' }),
+    ];
+    const onCompleted = vi.fn();
+
+    renderWithProviders(
+      <ProjectBatchSubtitlesModal
+        open={true}
+        onOpenChange={vi.fn()}
+        sources={sources}
+        onCompleted={onCompleted}
+      />
+    );
+
+    const syncBtn = await screen.findByTestId('batch-youtube-sync-btn');
+    await user.click(syncBtn);
+
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(1));
+    expect(calledUrls).toEqual([
+      '/api/v1/media/doc-yt-1/transcript/youtube',
+      '/api/v1/media/doc-yt-2/transcript/youtube',
+      '/api/v1/media/doc-yt-3/transcript/youtube',
+    ]);
+    expect(await screen.findByTestId('batch-youtube-sync-summary')).toHaveTextContent(
+      /Sottotitoli scaricati da YouTube per 1 video/i
+    );
+    expect(screen.getByTestId('batch-youtube-row-doc-yt-1')).toHaveTextContent(/Scaricati/i);
+    expect(screen.getByTestId('batch-youtube-row-doc-yt-2')).toHaveTextContent(/Altro canale/i);
+    expect(screen.getByTestId('batch-youtube-row-doc-yt-3')).toHaveTextContent(
+      /Nessun sottotitolo/i
+    );
+  });
+
+  it('ADR0011_projectBatchSubtitlesModalStopsOnQuotaExceededAndShowsConnectLinkWhenUnlinked', async () => {
+    const user = userEvent.setup();
+    const calledUrls: string[] = [];
+    let linked = true;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/v1/me')) {
+        return jsonRes({
+          ...USER_F18,
+          youtubeLinked: linked,
+          youtubeChannelTitle: linked ? 'Canale Marco' : null,
+        });
+      }
+      if (url.endsWith('/transcript/youtube') && init?.method === 'POST') {
+        calledUrls.push(url);
+        if (url.includes('/doc-q-1/')) {
+          return jsonRes({
+            documentId: 'doc-q-1',
+            transcriptStatus: 'ready',
+            transcriptSource: 'youtube_oauth',
+            durationMs: 600_000,
+            fromMs: 0,
+            toMs: 1_800_000,
+            nextFromMs: null,
+            totalSegments: 1,
+            segments: [],
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            type: 'https://ancora.study/problems/youtube-quota-exceeded',
+            code: 'youtube-quota-exceeded',
+            title: 'Quota YouTube esaurita',
+            status: 503,
+            detail: 'Quota giornaliera API YouTube temporaneamente esaurita.',
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/problem+json' } }
+        );
+      }
+      return jsonRes({});
+    });
+
+    const sources: ProjectSourceItem[] = [
+      makeSource({ documentId: 'doc-q-1', title: 'Video 1', youtubeVideoId: 'vidQ0000001' }),
+      makeSource({ documentId: 'doc-q-2', title: 'Video 2', youtubeVideoId: 'vidQ0000002' }),
+      makeSource({ documentId: 'doc-q-3', title: 'Video 3', youtubeVideoId: 'vidQ0000003' }),
+    ];
+    const onCompleted = vi.fn();
+
+    const first = renderWithProviders(
+      <ProjectBatchSubtitlesModal
+        open={true}
+        onOpenChange={vi.fn()}
+        sources={sources}
+        onCompleted={onCompleted}
+      />
+    );
+
+    const syncBtn = await screen.findByTestId('batch-youtube-sync-btn');
+    await user.click(syncBtn);
+
+    expect(await screen.findByTestId('batch-youtube-sync-alert')).toHaveTextContent(
+      /Quota giornaliera API YouTube/i
+    );
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(1));
+    // Video 3 non deve essere chiamato dopo lo stop per 503 quotaExceeded
+    expect(calledUrls).toEqual([
+      '/api/v1/media/doc-q-1/transcript/youtube',
+      '/api/v1/media/doc-q-2/transcript/youtube',
+    ]);
+    expect(screen.getByTestId('batch-youtube-row-doc-q-3')).toHaveTextContent(/Interrotto/i);
+    first.unmount();
+
+    // Utente senza canale YouTube collegato -> link /profile, nessun pulsante sync
+    linked = false;
+    renderWithProviders(
+      <ProjectBatchSubtitlesModal
+        open={true}
+        onOpenChange={vi.fn()}
+        sources={sources}
+        onCompleted={vi.fn()}
+      />
+    );
+    expect(await screen.findByTestId('batch-youtube-connect-profile-link')).toHaveAttribute(
+      'href',
+      '/profile'
+    );
+    expect(screen.queryByTestId('batch-youtube-sync-btn')).toBeNull();
+  });
 });

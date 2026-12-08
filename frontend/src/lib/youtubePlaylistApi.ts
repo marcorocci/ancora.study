@@ -52,6 +52,8 @@ export interface YouTubePlaylistImportResultDto {
   reusedCount: number;
   skippedUnavailableCount: number;
   appliedTag: TagSummary | null;
+  captionsImportedCount?: number;
+  captionsPendingOwnCount?: number;
 }
 
 export async function previewYouTubePlaylistApi(

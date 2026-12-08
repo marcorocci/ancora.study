@@ -9,7 +9,7 @@ import {
   useId,
   useState,
 } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { PlanAndBillingSection } from '../components/billing/PlanAndBillingSection';
 
@@ -91,6 +91,7 @@ export function ProfilePage() {
   const { preference, setPreference } = useTheme();
   const { user, refreshUser, logout, deleteAccount, exportData } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const keyInputId = useId();
   const defaultModelSelectId = useId();
@@ -129,6 +130,31 @@ export function ProfilePage() {
   const [deleting, setDeleting] = useState(false);
   const [youtubeBusy, setYoutubeBusy] = useState(false);
   const [youtubeError, setYoutubeError] = useState<string | null>(null);
+  const [youtubeNotice, setYoutubeNotice] = useState<string | null>(null);
+
+  // Gestisce il rientro dal callback OAuth YouTube (/profile?youtube=connected|cancelled|error)
+  // rimuovendo SOLO youtube e reason per preservare altri parametri (es. ?billing=activated)
+  useEffect(() => {
+    const ytParam = searchParams.get('youtube');
+    if (!ytParam) {
+      return;
+    }
+    if (ytParam === 'connected') {
+      setYoutubeError(null);
+      setYoutubeNotice(t('profile.youtubeConnectedNotice'));
+      void refreshUser();
+    } else if (ytParam === 'cancelled') {
+      setYoutubeError(null);
+      setYoutubeNotice(t('profile.youtubeCancelledNotice'));
+    } else if (ytParam === 'error') {
+      setYoutubeNotice(null);
+      setYoutubeError(t('profile.youtubeErrorNotice'));
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('youtube');
+    next.delete('reason');
+    setSearchParams(next, { replace: true });
+  }, [refreshUser, searchParams, setSearchParams, t]);
 
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackCategory, setFeedbackCategory] = useState<FeedbackCategory>('bug');
@@ -688,7 +714,7 @@ export function ProfilePage() {
                 </span>
                 <span className="flex items-center gap-2">
                   {connectedKey ? (
-                    <span className="flex items-center gap-1.5 text-sm text-success font-medium">
+                    <span className="flex items-center gap-1.5 text-sm text-text font-medium">
                       <span
                         aria-hidden="true"
                         className="w-2 h-2 rounded-full bg-success inline-block"
@@ -727,14 +753,22 @@ export function ProfilePage() {
             </div>
           )}
 
-          <div className="min-h-touch flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 text-base">
-            <div className="flex flex-col">
+          <div className="min-h-touch flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-base">
+            <div className="flex flex-col gap-0.5 flex-1 min-w-[200px]">
               <span>{t('profile.youtubeChannel')}</span>
               {user?.youtubeLinked && user.youtubeChannelTitle && (
-                <span className="text-xs text-text-muted">{user.youtubeChannelTitle}</span>
+                <span className="text-xs font-medium text-text">{user.youtubeChannelTitle}</span>
+              )}
+              <span className="text-xs text-text-muted leading-snug">
+                {t('profile.youtubeChannelHint')}
+              </span>
+              {youtubeNotice && (
+                <span role="status" data-testid="profile-youtube-notice" className="text-xs text-ink font-medium">
+                  {youtubeNotice}
+                </span>
               )}
               {youtubeError && (
-                <span role="alert" className="text-xs text-danger">
+                <span role="alert" data-testid="profile-youtube-error" className="text-xs text-danger">
                   {youtubeError}
                 </span>
               )}
@@ -742,7 +776,7 @@ export function ProfilePage() {
 
             {user?.youtubeLinked ? (
               <div className="flex items-center gap-2">
-                <span className="flex items-center gap-1.5 text-sm text-success font-medium">
+                <span className="flex items-center gap-1.5 text-sm text-text font-medium">
                   <span aria-hidden="true" className="w-2 h-2 rounded-full bg-success inline-block" />
                   <span>{t('profile.connected')}</span>
                 </span>

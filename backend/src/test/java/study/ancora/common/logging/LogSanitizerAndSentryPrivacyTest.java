@@ -44,7 +44,9 @@ class LogSanitizerAndSentryPrivacyTest {
     void NF_12_F_180_redactsGoogleApiKeysAndSensitiveQueryParams() {
         String raw = "GET https://www.googleapis.com/youtube/v3/playlists?part=snippet&id=PL123"
                 + "&key=AIzaSyDummyGoogleApiKey1234567890abcd&access_token=secretTok999 "
-                + "fallback api_key=RawKey42 standalone AIzaSyAnotherKey9876543210xyzAB";
+                + "fallback api_key=RawKey42 standalone AIzaSyAnotherKey9876543210xyzAB "
+                + "refresh_token=1//0gGoogleRefreshSecretTokenXYZ client_secret=GOCSPX-Secret999 "
+                + "bare 1//09StandaloneRefreshToken123456";
 
         String sanitized = LogSanitizer.sanitizeText(raw);
 
@@ -53,6 +55,9 @@ class LogSanitizerAndSentryPrivacyTest {
                 .doesNotContain("AIzaSyAnotherKey9876543210xyzAB")
                 .doesNotContain("secretTok999")
                 .doesNotContain("RawKey42")
+                .doesNotContain("1//0gGoogleRefreshSecretTokenXYZ")
+                .doesNotContain("1//09StandaloneRefreshToken123456")
+                .doesNotContain("GOCSPX-Secret999")
                 .contains("[REDACTED]");
     }
 

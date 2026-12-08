@@ -122,7 +122,7 @@ public class AccountService {
         }
 
         boolean isPro = entitlementService.isEffectivePro(user);
-        OAuthAccountEntity googleOAuth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
+        OAuthAccountEntity googleOAuth = oauthRepository.findBestYouTubeGoogleAccount(userId).orElse(null);
         boolean googleLinked = googleOAuth != null;
         boolean youtubeLinked = googleOAuth != null
                 && googleOAuth.getScopes() != null

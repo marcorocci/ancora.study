@@ -24,7 +24,7 @@ export function BottomSheet({
         <Dialog.Overlay className="fixed inset-0 bg-overlay z-40" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed z-50 left-0 right-0 bottom-0 sidebar:left-1/2 sidebar:right-auto sidebar:bottom-auto sidebar:top-1/2 sidebar:w-full sidebar:max-w-[460px] sidebar:-translate-x-1/2 sidebar:-translate-y-1/2 bg-paper text-text rounded-t-sheet sidebar:rounded-xl p-5 pb-7 shadow-sheet flex flex-col gap-4 focus:outline-none"
+          className="fixed z-50 left-0 right-0 bottom-0 max-h-[88dvh] overflow-y-auto sidebar:left-1/2 sidebar:right-auto sidebar:bottom-auto sidebar:top-1/2 sidebar:w-full sidebar:max-w-[460px] sidebar:-translate-x-1/2 sidebar:-translate-y-1/2 bg-paper text-text rounded-t-sheet sidebar:rounded-xl p-5 pb-7 shadow-sheet flex flex-col gap-4 focus:outline-none"
         >
           <span
             aria-hidden="true"
