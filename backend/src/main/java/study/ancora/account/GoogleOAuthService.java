@@ -165,7 +165,7 @@ public class GoogleOAuthService {
                             "L'account collegato non esiste più."
                     ));
             ensureActive(user);
-            updateRefreshTokenIfPresent(existingOAuth, tokenResponse.refreshToken(), now);
+            updateRefreshTokenIfPresent(existingOAuth, tokenResponse.refreshToken(), tokenResponse.scope(), now);
             touchActive(user, now);
             return new CallbackOutcome(user, false);
         }
@@ -334,6 +334,31 @@ public class GoogleOAuthService {
             byte[] nonce,
             Instant now
     ) {
+        // Se l'utente aveva già collegato il canale YouTube prima del login Google (placeholder subject "yt-<userId>"),
+        // unifica la riga esistente preservando scopes, refresh token cifrato e channelId YouTube (F-06, NF-14).
+        String ytPlaceholderSubject = "yt-" + userId;
+        OAuthAccountEntity placeholder = oauthRepository
+                .findAllByUserIdAndProviderOrderByUpdatedAtDesc(userId, "google")
+                .stream()
+                .filter(row -> ytPlaceholderSubject.equals(row.getSubject()))
+                .findFirst()
+                .orElse(null);
+        if (placeholder != null) {
+            placeholder.setSubject(subject);
+            placeholder.setEmail(email);
+            boolean hasYouTubeRefresh = placeholder.getScopes() != null
+                    && placeholder.getScopes().contains("youtube")
+                    && placeholder.getRefreshTokenCiphertext() != null
+                    && placeholder.getNonce() != null;
+            if (!hasYouTubeRefresh && ciphertext != null && nonce != null) {
+                placeholder.setRefreshTokenCiphertext(ciphertext);
+                placeholder.setNonce(nonce);
+            }
+            placeholder.setUpdatedAt(now);
+            oauthRepository.save(placeholder);
+            return;
+        }
+
         OAuthAccountEntity oauth = new OAuthAccountEntity();
         oauth.setId(UUID.randomUUID());
         oauth.setUserId(userId);
@@ -348,8 +373,21 @@ public class GoogleOAuthService {
         oauthRepository.save(oauth);
     }
 
-    private void updateRefreshTokenIfPresent(OAuthAccountEntity oauth, String refreshToken, Instant now) {
+    private void updateRefreshTokenIfPresent(
+            OAuthAccountEntity oauth,
+            String refreshToken,
+            String grantedScope,
+            Instant now
+    ) {
         if (refreshToken != null && !refreshToken.isBlank()) {
+            boolean existingHasYouTube = oauth.getScopes() != null
+                    && oauth.getScopes().contains("youtube")
+                    && oauth.getRefreshTokenCiphertext() != null
+                    && oauth.getNonce() != null;
+            boolean newHasYouTube = grantedScope != null && grantedScope.contains("youtube");
+            if (existingHasYouTube && !newHasYouTube) {
+                return;
+            }
             EncryptionService.EncryptedPayload encrypted = encryptionService.encrypt(refreshToken);
             oauth.setRefreshTokenCiphertext(encrypted.ciphertext());
             oauth.setNonce(encrypted.nonce());

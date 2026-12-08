@@ -553,7 +553,8 @@ Tutte le rotte sono sotto `/api/v1` e sono descritte in OpenAPI (springdoc). Gli
 | `POST /integrations/youtube`, `DELETE /integrations/youtube` | Collega o scollega il canale YouTube (consenso incrementale) | F-71, NF-14 |
 | `POST /media/youtube` | Aggiunge un video dal link; se il video è dell'utente, scarica i sottotitoli ufficiali | F-70, F-71 |
 | `POST /media/youtube/playlist/preview`, `POST /media/youtube/playlist/import` | Anteprima senza scritture e importazione selettiva (max 100 per richiesta) di playlist YouTube pubbliche o non in lista in un Progetto o in Libreria | F-180, F-181, F-182, F-184 |
-| `POST /media/{id}/transcript` | Trascrizione incollata o file .srt/.vtt | F-71, F-73 |
+| `POST /media/{id}/transcript` | Trascrizione incollata o file .srt/.vtt/.sbv | F-71, F-73 |
+| `POST /media/{id}/transcript/youtube` | Scarica o ritenta i sottotitoli ufficiali YouTube (video del proprio canale OAuth, `captions.list`/`captions.download`) | F-71, F-79, F-181, NF-14 |
 | `POST /media/{id}/transcribe?dryRun=` | Avvia gpt-transcribe; con `dryRun=true` restituisce solo durata e costo stimato | F-74, F-75 |
 | `GET /media/{id}/transcript?fromMs=&toMs=` | Segmenti della trascrizione, a blocchi di minutaggio | F-76, NF-24 |
 | `GET /media/{id}/chapters`, `POST /media/{id}/chapters/suggest` | Capitoli e proposta dall'AI | F-79 |

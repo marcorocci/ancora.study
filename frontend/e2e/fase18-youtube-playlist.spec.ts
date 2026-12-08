@@ -84,7 +84,7 @@ test.describe('Fase 18 — Importazione Playlist YouTube & Sottotitoli Multipli 
       });
       page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-      // Evita richieste reali a youtube.com/iframe_api nell'ambiente offline/sandbox E2E senza errori console
+      // Evita richieste reali a youtube.com / youtube-nocookie.com nell'ambiente offline/sandbox E2E senza errori console
       await page.route('**/*youtube.com/**', (route) =>
         route.fulfill({
           status: 200,
@@ -92,6 +92,13 @@ test.describe('Fase 18 — Importazione Playlist YouTube & Sottotitoli Multipli 
             ? 'application/javascript'
             : 'text/html',
           body: route.request().url().includes('iframe_api') ? '// stub' : '<!doctype html><html></html>',
+        })
+      );
+      await page.route('**/*youtube-nocookie.com/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<!doctype html><html></html>',
         })
       );
       await page.route('**/*ytimg.com/**', (route) =>
@@ -627,6 +634,385 @@ test.describe('Fase 18 — Importazione Playlist YouTube & Sottotitoli Multipli 
 
       await expect(page.getByTestId('delete-project-confirm-dialog')).toBeHidden();
       expect(lastDeleteUrl).toContain('deleteGroupedVideosWithoutStudyData=true');
+      expect(consoleErrors).toEqual([]);
+    });
+
+    test(`ADR0011_F_70_F_71_NF_30_NF_31_youtubeRetryCaptionsBatchSyncNoCookieSheetAndProfileCallback_${theme}`, async ({
+      page,
+    }) => {
+      const consoleErrors: string[] = [];
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') {
+          consoleErrors.push(msg.text());
+        }
+      });
+      page.on('pageerror', (err) => consoleErrors.push(err.message));
+
+      await page.route('**/*youtube.com/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: route.request().url().includes('iframe_api')
+            ? 'application/javascript'
+            : 'text/html',
+          body: route.request().url().includes('iframe_api') ? '// stub' : '<!doctype html><html></html>',
+        })
+      );
+      await page.route('**/*youtube-nocookie.com/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<!doctype html><html></html>',
+        })
+      );
+      await page.route('**/*ytimg.com/**', (route) =>
+        route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.alloc(0) })
+      );
+
+      await page.addInitScript((tMode) => {
+        window.localStorage.setItem('ancora.locale', 'it');
+        window.localStorage.setItem('ancora.theme', tMode);
+      }, theme);
+
+      const nowIso = '2026-12-08T10:00:00Z';
+      const ownDocs: Array<Record<string, unknown>> = [
+        {
+          id: 'doc-own-1',
+          title: 'Lezione 1 - Canale Marco',
+          author: 'Canale Marco',
+          language: 'it',
+          originalFormat: 'youtube',
+          renderKind: 'media',
+          category: 'media',
+          hasCover: false,
+          sizeBytes: 0,
+          pageCount: null,
+          progress: 0,
+          status: 'ready',
+          error: null,
+          mediaSource: 'youtube',
+          youtubeVideoId: 'vidOwnE2e01',
+          sourceUrl: 'https://www.youtube.com/watch?v=vidOwnE2e01',
+          durationMs: 600_000,
+          transcriptStatus: 'none',
+          transcriptSource: null,
+          tags: [],
+          lastOpenedAt: null,
+          createdAt: nowIso,
+          groupedInProject: true,
+        },
+        {
+          id: 'doc-own-2',
+          title: 'Lezione 2 - Canale Marco',
+          author: 'Canale Marco',
+          language: 'it',
+          originalFormat: 'youtube',
+          renderKind: 'media',
+          category: 'media',
+          hasCover: false,
+          sizeBytes: 0,
+          pageCount: null,
+          progress: 0,
+          status: 'ready',
+          error: null,
+          mediaSource: 'youtube',
+          youtubeVideoId: 'vidOwnE2e02',
+          sourceUrl: 'https://www.youtube.com/watch?v=vidOwnE2e02',
+          durationMs: 720_000,
+          transcriptStatus: 'none',
+          transcriptSource: null,
+          tags: [],
+          lastOpenedAt: null,
+          createdAt: nowIso,
+          groupedInProject: true,
+        },
+      ];
+      const ownProject: MockProject = {
+        id: 'proj-own-e2e',
+        title: 'Playlist Personale Marco',
+        description: null,
+        color: 'ink',
+        lastActiveDocumentId: 'doc-own-1',
+        sourceCount: 2,
+        groupedSourceCount: 2,
+        youtubePlaylistId: 'PLownMarcoE2E',
+        sources: ownDocs.map((d, idx) => ({
+          documentId: String(d.id),
+          title: String(d.title),
+          author: String(d.author),
+          originalFormat: 'youtube',
+          renderKind: 'media',
+          status: 'ready',
+          hasCover: false,
+          pageCount: null,
+          position: idx,
+          aiEnabled: true,
+          addedAt: nowIso,
+          mediaSource: 'youtube',
+          youtubeVideoId: String(d.youtubeVideoId),
+          transcriptStatus: 'none',
+          transcriptSource: null,
+          groupedInProject: true,
+        })),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const segmentsByDoc: Record<string, Array<Record<string, unknown>>> = {};
+
+      await page.route('**/api/v1/**', async (route) => {
+        const req = route.request();
+        const url = new URL(req.url());
+        const path = url.pathname;
+        const method = req.method();
+
+        if (path === '/api/v1/auth/csrf') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: { 'Set-Cookie': 'XSRF-TOKEN=e2e-adr11; Path=/' },
+            body: JSON.stringify({ token: 'e2e-adr11' }),
+          });
+          return;
+        }
+        if (path === '/api/v1/me') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: '00000000-0000-4000-8000-000000000119',
+              email: 'marco@ancora.study',
+              displayName: 'Marco',
+              emailVerified: true,
+              locale: 'it',
+              role: 'user',
+              plan: 'free',
+              storageUsedBytes: 0,
+              storageQuotaBytes: 2147483648,
+              videoUsedBytes: 0,
+              videoQuotaBytes: 5368709120,
+              onboardingCompleted: true,
+              googleLinked: true,
+              youtubeLinked: true,
+              youtubeChannelTitle: 'Canale Marco',
+              createdAt: nowIso,
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/settings') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              locale: 'it',
+              reminderPush: false,
+              reminderEmail: false,
+              readerPrefs: { theme, layout: 'paginated', pdfLayout: 'paginated' },
+              defaultProvider: null,
+              defaultModel: null,
+              aiResponseLanguage: 'ui',
+              translateTo: 'it',
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/ai/keys') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ keys: [], defaultProvider: null, defaultModel: null }),
+          });
+          return;
+        }
+        if (path === '/api/v1/ai/usage') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              totalRequests: 0,
+              totalInputTokens: 0,
+              totalOutputTokens: 0,
+              byModel: [],
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/tags' || path === '/api/v1/exams') {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+          return;
+        }
+        if (path === '/api/v1/projects/proj-own-e2e' && method === 'GET') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(ownProject),
+          });
+          return;
+        }
+        if (path === '/api/v1/projects/proj-own-e2e/notebook') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              projectId: 'proj-own-e2e',
+              highlights: [],
+              cards: [],
+              notes: [],
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/projects/proj-own-e2e/studio/artifacts') {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+          return;
+        }
+        if (path.startsWith('/api/v1/documents/')) {
+          const parts = path.split('/').filter(Boolean);
+          const docId = parts[3] ?? '';
+          const sub = parts[4] ?? '';
+          if (!sub && method === 'GET') {
+            const doc = ownDocs.find((d) => d.id === docId) ?? ownDocs[0];
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify(doc),
+            });
+            return;
+          }
+          if (sub === 'position') {
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({ progress: 0, locator: null }),
+            });
+            return;
+          }
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+          return;
+        }
+        if (path.startsWith('/api/v1/media/') && path.endsWith('/chapters')) {
+          const docId = path.split('/')[4] ?? '';
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ documentId: docId, chapters: [] }),
+          });
+          return;
+        }
+        if (path.startsWith('/api/v1/media/') && path.endsWith('/transcript/youtube') && method === 'POST') {
+          const docId = path.split('/')[4] ?? '';
+          const doc = ownDocs.find((d) => d.id === docId);
+          if (doc) {
+            doc.transcriptStatus = 'ready';
+            doc.transcriptSource = 'youtube_oauth';
+          }
+          for (const src of ownProject.sources) {
+            if (src.documentId === docId) {
+              src.transcriptStatus = 'ready';
+              src.transcriptSource = 'youtube_oauth';
+            }
+          }
+          segmentsByDoc[docId] = [
+            {
+              id: `seg-${docId}-yt`,
+              idx: 0,
+              startMs: 1_000,
+              endMs: 9_000,
+              text: `Sottotitoli ufficiali YouTube sincronizzati per ${docId}.`,
+            },
+          ];
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              documentId: docId,
+              transcriptStatus: 'ready',
+              transcriptSource: 'youtube_oauth',
+              durationMs: 600_000,
+              fromMs: 0,
+              toMs: 1_800_000,
+              nextFromMs: null,
+              totalSegments: 1,
+              segments: segmentsByDoc[docId],
+            }),
+          });
+          return;
+        }
+        if (path.startsWith('/api/v1/media/') && path.endsWith('/transcript') && method === 'GET') {
+          const docId = path.split('/')[4] ?? '';
+          const segs = segmentsByDoc[docId] ?? [];
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              documentId: docId,
+              transcriptStatus: segs.length > 0 ? 'ready' : 'none',
+              transcriptSource: segs.length > 0 ? 'youtube_oauth' : null,
+              durationMs: 600_000,
+              fromMs: 0,
+              toMs: 1_800_000,
+              nextFromMs: null,
+              totalSegments: segs.length,
+              segments: segs,
+            }),
+          });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      });
+
+      // 1. Apri il progetto sul primo video senza sottotitoli -> scarica dal proprio canale
+      await page.goto('/projects/proj-own-e2e');
+      await expect(page.getByTestId('media-sync-youtube-captions-btn')).toBeVisible();
+      await assertTouchTargetsAndAxe(page);
+
+      await page.getByTestId('media-sync-youtube-captions-btn').click();
+      await expect(page.getByTestId('transcript-segment-0')).toContainText(
+        'Sottotitoli ufficiali YouTube sincronizzati per doc-own-1.'
+      );
+
+      // 2. Link esterno YouTube e foglio "Problemi col video?" con modalità youtube-nocookie
+      await expect(page.getByTestId('media-open-youtube-btn')).toHaveAttribute(
+        'href',
+        'https://www.youtube.com/watch?v=vidOwnE2e01'
+      );
+      await page.getByTestId('media-youtube-troubleshoot-btn').click();
+      await expect(page.getByTestId('media-youtube-help-sheet')).toBeVisible();
+      await assertTouchTargetsAndAxe(page);
+
+      await page.getByTestId('media-youtube-nocookie-btn').click();
+      await expect(page.getByTestId('youtube-player-container')).toHaveAttribute(
+        'data-youtube-host',
+        'youtube-nocookie'
+      );
+
+      // 3. Batch sync sottotitoli YouTube dal modale del progetto per la lezione 2 rimasta senza trascrizione
+      const isMobile = (page.viewportSize()?.width ?? 1280) < 1024;
+      if (isMobile) {
+        await page.getByRole('button', { name: /Fonti|Indice/i }).first().click();
+      }
+      await page.getByTestId('project-batch-subtitles-btn').click();
+      await expect(page.getByTestId('batch-youtube-sync-section')).toBeVisible();
+      await assertTouchTargetsAndAxe(page);
+
+      await page.getByTestId('batch-youtube-sync-btn').click();
+      await expect(page.getByTestId('batch-youtube-sync-summary')).toContainText(
+        /Sottotitoli scaricati da YouTube per 1 video/i
+      );
+      await page.keyboard.press('Escape');
+
+      if (isMobile) {
+        await page.getByRole('button', { name: /Fonti|Indice/i }).first().click();
+      }
+      await expect(page.getByTestId('project-source-transcript-badge-doc-own-2')).toContainText(
+        /Trascrizione pronta/i
+      );
+
+      // 4. Verifica callback OAuth YouTube su /profile?youtube=connected (notice + pulizia query param)
+      await page.goto('/profile?youtube=connected');
+      await expect(page.getByTestId('profile-youtube-notice')).toBeVisible();
+      await expect(page).toHaveURL(/\/profile$/);
+      await assertTouchTargetsAndAxe(page);
+
       expect(consoleErrors).toEqual([]);
     });
   }

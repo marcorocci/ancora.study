@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.common.error.ApiProblemException;
 import study.ancora.common.security.CurrentUser;
 import study.ancora.system.AppProperties;
 
@@ -60,10 +63,20 @@ public class YouTubeIntegrationController {
                     .location(URI.create(base + "/profile?youtube=cancelled"))
                     .build();
         }
-        youtubeService.completeConnectCallback(CurrentUser.requireUserId(), request.getSession(false), code, state);
-        return ResponseEntity.status(HttpStatus.FOUND)
-                .location(URI.create(base + "/profile?youtube=connected"))
-                .build();
+        try {
+            youtubeService.completeConnectCallback(CurrentUser.requireUserId(), request.getSession(false), code, state);
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(URI.create(base + "/profile?youtube=connected"))
+                    .build();
+        } catch (ApiProblemException ex) {
+            String safeReason = URLEncoder.encode(
+                    ex.getCode() != null && !ex.getCode().isBlank() ? ex.getCode() : "youtube-connect-failed",
+                    StandardCharsets.UTF_8
+            );
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(URI.create(base + "/profile?youtube=error&reason=" + safeReason))
+                    .build();
+        }
     }
 
     @DeleteMapping

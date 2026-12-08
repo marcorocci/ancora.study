@@ -74,6 +74,7 @@ import study.ancora.account.UserRepository;
 import study.ancora.account.UserSettingsEntity;
 import study.ancora.account.UserSettingsRepository;
 import study.ancora.billing.BillingEntitlementService;
+import study.ancora.common.crypto.EncryptionService;
 import study.ancora.common.ratelimit.RateLimitService;
 import study.ancora.projects.ProjectRetrievalService;
 
@@ -160,6 +161,9 @@ class YouTubePlaylistIntegrationTest {
         registry.add("ancora.media.youtube-api-base-url", () -> wm + "/youtube/v3");
         registry.add("ancora.media.youtube-api-key", () -> TEST_YT_API_KEY);
         registry.add("ancora.media.youtube-oembed-url", () -> wm + "/oembed");
+        registry.add("ancora.google.client-id", () -> "test-playlist-google-client-id");
+        registry.add("ancora.google.client-secret", () -> "test-playlist-google-client-secret");
+        registry.add("ancora.google.token-url", () -> wm + "/oauth2/token");
         registry.add("ancora.ai.openai-base-url", () -> wm + "/openai/v1");
         registry.add("ancora.ai.openrouter-base-url", () -> wm + "/openai/v1");
         registry.add("ancora.billing.pro-ai.openai-api-key", () -> PRO_MASTER_OPENAI_KEY);
@@ -195,6 +199,8 @@ class YouTubePlaylistIntegrationTest {
     private ProjectRetrievalService projectRetrievalService;
     @Autowired
     private BillingEntitlementService entitlementService;
+    @Autowired
+    private EncryptionService encryptionService;
 
     @BeforeEach
     void resetState() {
@@ -881,6 +887,103 @@ class YouTubePlaylistIntegrationTest {
         );
         assertThat(ctx.assembledText()).contains("teorema ergodico di Birkhoff");
         assertThat(ctx.wordCount()).isLessThanOrEqualTo(15_000);
+    }
+
+    @Test
+    void ADR0011_F_181_playlistOver5OwnVideosDownloadsFirst5CountsPendingAndCapsFailedAttemptsAt5() throws Exception {
+        SessionAuth auth = createAndLoginVerifiedUser("own-playlist-7@ancora.study");
+
+        // Collega canale YouTube proprietario (UC_TEST_CH, uguale al channelId degli stub playlist)
+        EncryptionService.EncryptedPayload enc = encryptionService.encrypt("1//0gPlaylistOwnRefreshSecret999");
+        Timestamp nowTs = Timestamp.from(Instant.now());
+        jdbcTemplate.update(
+                """
+                INSERT INTO oauth_accounts (
+                    id, user_id, provider, subject, email, scopes,
+                    refresh_token_ciphertext, nonce, youtube_channel_id, youtube_channel_title,
+                    created_at, updated_at
+                )
+                VALUES (?, ?, 'google', ?, 'own-playlist-7@ancora.study',
+                        'openid email profile https://www.googleapis.com/auth/youtube.force-ssl',
+                        ?, ?, 'UC_TEST_CH', 'Canale Proprio Marco', ?, ?)
+                """,
+                UUID.randomUUID(), auth.userId(), "yt-" + auth.userId(),
+                enc.ciphertext(), enc.nonce(), nowTs, nowTs
+        );
+
+        WIREMOCK.stubFor(WireMock.post(urlPathEqualTo("/oauth2/token"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"access_token\":\"ya29.playlistOwnAccess123\"}")));
+
+        List<String> ids7 = List.of(
+                "vidOwn00001", "vidOwn00002", "vidOwn00003", "vidOwn00004",
+                "vidOwn00005", "vidOwn00006", "vidOwn00007"
+        );
+        List<VideoStub> stubs7 = ids7.stream()
+                .map(id -> new VideoStub(id, "Lezione Propria " + id, "Canale Proprio Marco", "PT12M0S", "public"))
+                .toList();
+        stubYouTubePlaylist("PLownSeven001", "Playlist Mia da 7 Video", "public", ids7, stubs7);
+
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"items\":[{\"id\":\"cap-own-1\",\"snippet\":{\"language\":\"it\",\"trackKind\":\"standard\",\"status\":\"serving\"}}]}")));
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions/cap-own-1"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "text/vtt")
+                        .withBody("WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nContenuto della mia lezione.\n")));
+
+        // 1. Import 7 video (> 5): scarica i primi 5 invece di 0, e segnala 2 pendenti
+        MvcResult importRes = mockMvc.perform(withSession(auth, post("/api/v1/media/youtube/playlist/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "url", "https://www.youtube.com/playlist?list=PLownSeven001",
+                                "selectedVideoIds", ids7,
+                                "createProject", true
+                        )))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.createdCount").value(7))
+                .andExpect(jsonPath("$.captionsImportedCount").value(5))
+                .andExpect(jsonPath("$.captionsPendingOwnCount").value(2))
+                .andReturn();
+
+        JsonNode docs = objectMapper.readTree(importRes.getResponse().getContentAsString()).path("documents");
+        assertThat(docs.get(0).path("transcriptStatus").asText()).isEqualTo("ready");
+        assertThat(docs.get(4).path("transcriptStatus").asText()).isEqualTo("ready");
+        assertThat(docs.get(5).path("transcriptStatus").asText()).isEqualTo("none");
+        assertThat(docs.get(6).path("transcriptStatus").asText()).isEqualTo("none");
+        WIREMOCK.verify(5, getRequestedFor(urlPathEqualTo("/youtube/v3/captions")));
+
+        // 2. Il 6° video viene poi recuperato on-demand tramite retry singolo
+        String sixthDocId = docs.get(5).path("id").asText();
+        mockMvc.perform(withSession(auth, post("/api/v1/media/" + sixthDocId + "/transcript/youtube")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transcriptStatus").value("ready"))
+                .andExpect(jsonPath("$.transcriptSource").value("youtube_oauth"));
+
+        // 3. Seconda playlist di 7 video privi di sottotitoli: il cap 5 conta i TENTATI (max 5 chiamate captions.list!)
+        WIREMOCK.resetRequests();
+        List<String> emptyIds7 = List.of(
+                "vidNoC00001", "vidNoC00002", "vidNoC00003", "vidNoC00004",
+                "vidNoC00005", "vidNoC00006", "vidNoC00007"
+        );
+        List<VideoStub> emptyStubs7 = emptyIds7.stream()
+                .map(id -> new VideoStub(id, "Senza Sub " + id, "Canale Proprio Marco", "PT10M0S", "public"))
+                .toList();
+        stubYouTubePlaylist("PLownEmpty002", "Playlist Senza Caption", "public", emptyIds7, emptyStubs7);
+        WIREMOCK.stubFor(WireMock.get(urlPathEqualTo("/youtube/v3/captions"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"items\":[]}")));
+
+        mockMvc.perform(withSession(auth, post("/api/v1/media/youtube/playlist/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "url", "https://www.youtube.com/playlist?list=PLownEmpty002",
+                                "selectedVideoIds", emptyIds7,
+                                "createProject", false
+                        )))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.captionsImportedCount").value(0))
+                .andExpect(jsonPath("$.captionsPendingOwnCount").value(7));
+        WIREMOCK.verify(5, getRequestedFor(urlPathEqualTo("/youtube/v3/captions")));
     }
 
     // ---- Helper methods ----

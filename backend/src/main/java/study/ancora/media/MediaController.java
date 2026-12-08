@@ -75,12 +75,18 @@ public class MediaController {
     }
 
     @PostMapping("/{id}/transcript")
-    @Operation(summary = "Salva trascrizione incollata o sottotitoli .srt/.vtt (F-71, F-73)")
+    @Operation(summary = "Salva trascrizione incollata o sottotitoli .srt/.vtt/.sbv (F-71, F-73)")
     public MediaDtos.TranscriptWindowResponse saveTranscript(
             @PathVariable UUID id,
             @Valid @RequestBody MediaDtos.UploadTranscriptRequest request
     ) {
         return transcriptService.uploadManualOrSubtitleTranscript(CurrentUser.requireUserId(), id, request);
+    }
+
+    @PostMapping("/{id}/transcript/youtube")
+    @Operation(summary = "Scarica o ritenta i sottotitoli ufficiali YouTube per un video del proprio canale (F-71, F-79, NF-14)")
+    public MediaDtos.TranscriptWindowResponse syncYouTubeTranscript(@PathVariable UUID id) {
+        return youtubeService.syncYouTubeVideoCaptions(CurrentUser.requireUserId(), id);
     }
 
     @GetMapping("/{id}/transcript")

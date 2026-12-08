@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider, type MeProfile } from '../auth/AuthProvider';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { DocumentItem } from '../lib/libraryApi';
 import {
+  buildYouTubeWatchUrl,
   formatTimestampMs,
   isAudioOnlyFormat,
   isMediaFilename,
@@ -18,6 +19,10 @@ import { LibraryPage } from '../pages/LibraryPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import MediaReaderView from './media/MediaReaderView';
+import {
+  buildYouTubeEmbedSrc,
+  resetYouTubeIframeApiLoaderForTests,
+} from './media/YouTubeEmbeddedPlayer';
 
 const TEST_USER: MeProfile = {
   id: 'u-media-1',
@@ -457,6 +462,492 @@ describe('Fase 7 — Video, audio, trascrizioni, limiti pre-caricamento e canale
       expect(disconnected).toBe(true);
     });
     expect(await screen.findByTestId('profile-connect-youtube-btn')).toBeInTheDocument();
+
+    fetchSpy.mockRestore();
+  });
+
+  it('ADR 0011: buildYouTubeWatchUrl e buildYouTubeEmbedSrc generano URL sicuri con origin senza path privati', () => {
+    expect(buildYouTubeWatchUrl('dQw4w9WgXcQ', 0)).toBe(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    );
+    expect(buildYouTubeWatchUrl('dQw4w9WgXcQ', 950)).toBe(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    );
+    expect(buildYouTubeWatchUrl('dQw4w9WgXcQ', 95_400)).toBe(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=95s'
+    );
+
+    const stdEmbed = buildYouTubeEmbedSrc('dQw4w9WgXcQ', 42, false);
+    const stdUrl = new URL(stdEmbed);
+    expect(stdUrl.origin).toBe('https://www.youtube.com');
+    expect(stdUrl.pathname).toBe('/embed/dQw4w9WgXcQ');
+    expect(stdUrl.searchParams.get('enablejsapi')).toBe('1');
+    expect(stdUrl.searchParams.get('start')).toBe('42');
+    expect(stdUrl.searchParams.get('origin')).toBe(window.location.origin);
+    expect(stdUrl.searchParams.get('widget_referrer')).toBe(window.location.origin);
+
+    const nocookieEmbed = buildYouTubeEmbedSrc('dQw4w9WgXcQ', 0, true);
+    const nocookieUrl = new URL(nocookieEmbed);
+    expect(nocookieUrl.origin).toBe('https://www.youtube-nocookie.com');
+    expect(nocookieUrl.searchParams.has('start')).toBe(false);
+  });
+
+  it('ADR 0011 / F-71: MediaReaderView permette retry sottotitoli YouTube, gestisce reconnect-required e ricarica trascrizione su cambio esterno', async () => {
+    const ytDoc: DocumentItem = {
+      ...SAMPLE_MEDIA_DOC,
+      id: 'doc-yt-retry-1',
+      title: 'Lezione YouTube Personale',
+      originalFormat: 'youtube',
+      mediaSource: 'youtube',
+      youtubeVideoId: 'dQw4w9WgXcQ',
+      hasAudioTrack: false,
+      hasLowVideo: false,
+      transcriptStatus: 'none',
+      transcriptSource: null,
+    };
+
+    let mode: 'ok' | 'reconnect' = 'ok';
+    let transcriptReady = false;
+    let chaptersFetchCount = 0;
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/v1/media/doc-yt-retry-1/transcript/youtube') && method === 'POST') {
+        if (mode === 'reconnect') {
+          return new Response(
+            JSON.stringify({
+              type: 'https://ancora.study/problems/youtube-reconnect-required',
+              code: 'youtube-reconnect-required',
+              title: 'Ricollega YouTube',
+              status: 422,
+              detail: 'Autorizzazione YouTube scaduta: ricollega il tuo canale dal Profilo.',
+            }),
+            { status: 422, headers: { 'Content-Type': 'application/problem+json' } }
+          );
+        }
+        transcriptReady = true;
+        return jsonRes({
+          documentId: 'doc-yt-retry-1',
+          transcriptStatus: 'ready',
+          transcriptSource: 'youtube_oauth',
+          durationMs: 120_000,
+          fromMs: 0,
+          toMs: 1_800_000,
+          nextFromMs: null,
+          totalSegments: 1,
+          segments: [
+            {
+              id: 'seg-yt-retry-1',
+              idx: 0,
+              startMs: 1_000,
+              endMs: 9_000,
+              text: 'Sottotitoli recuperati dal tuo canale YouTube.',
+            },
+          ],
+        });
+      }
+      if (url.includes('/api/v1/media/doc-yt-retry-1/transcript') && method === 'GET') {
+        return jsonRes({
+          documentId: 'doc-yt-retry-1',
+          transcriptStatus: transcriptReady ? 'ready' : 'none',
+          transcriptSource: transcriptReady ? 'youtube_oauth' : null,
+          durationMs: 120_000,
+          fromMs: 0,
+          toMs: 1_800_000,
+          nextFromMs: null,
+          totalSegments: transcriptReady ? 1 : 0,
+          segments: transcriptReady
+            ? [
+                {
+                  id: 'seg-yt-retry-1',
+                  idx: 0,
+                  startMs: 1_000,
+                  endMs: 9_000,
+                  text: 'Sottotitoli recuperati dal tuo canale YouTube.',
+                },
+              ]
+            : [],
+        });
+      }
+      if (url.includes('/api/v1/media/doc-yt-retry-1/chapters')) {
+        chaptersFetchCount++;
+        return jsonRes({
+          documentId: 'doc-yt-retry-1',
+          chapters: transcriptReady
+            ? [
+                {
+                  id: 'ch-yt-sync-1',
+                  idx: 0,
+                  startMs: 0,
+                  endMs: 120_000,
+                  title: 'Introduzione dal canale',
+                  summary: null,
+                  source: 'youtube',
+                },
+              ]
+            : [],
+        });
+      }
+      return jsonRes({});
+    });
+
+    const onReady = vi.fn();
+    const onChaptersReady = vi.fn();
+
+    // 1. Errore 422 youtube-reconnect-required -> alert con link a /profile
+    mode = 'reconnect';
+    const view1 = renderWithProviders(
+      <MediaReaderView
+        doc={ytDoc}
+        initialTimeMs={0}
+        hasOpenAiKey={false}
+        hasAnyAiKey={false}
+        highlights={[]}
+        onOpenAnnotations={() => {}}
+        onPositionChange={() => {}}
+        onSelectPassage={() => {}}
+        onSelectExistingHighlight={() => {}}
+        onSummarizeChapter={() => {}}
+        onDocumentTranscriptReady={onReady}
+        onChaptersReady={onChaptersReady}
+      />
+    );
+
+    const syncBtn = await screen.findByTestId('media-sync-youtube-captions-btn');
+    expect(screen.queryByTestId('media-connect-youtube-hint')).toBeNull();
+    fireEvent.click(syncBtn);
+
+    expect(await screen.findByTestId('media-transcript-error')).toHaveTextContent(
+      /Autorizzazione YouTube scaduta/i
+    );
+    expect(screen.getByTestId('media-transcript-error-profile-link')).toHaveAttribute(
+      'href',
+      '/profile'
+    );
+
+    // 2. Retry riuscito -> segmenti renderizzati, capitoli ricaricati, callback invocato
+    mode = 'ok';
+    const chaptersBefore = chaptersFetchCount;
+    fireEvent.click(screen.getByTestId('media-sync-youtube-captions-btn'));
+
+    expect(await screen.findByTestId('transcript-segment-0')).toHaveTextContent(
+      'Sottotitoli recuperati dal tuo canale YouTube.'
+    );
+    await waitFor(() => {
+      expect(chaptersFetchCount).toBeGreaterThan(chaptersBefore);
+      expect(onReady).toHaveBeenCalledTimes(1);
+      expect(onChaptersReady).toHaveBeenCalledWith(
+        expect.arrayContaining([expect.objectContaining({ title: 'Introduzione dal canale' })])
+      );
+    });
+    view1.unmount();
+
+    // 3. Utente senza YouTube collegato -> hint con link /profile; aggiornamento esterno doc.transcriptStatus='ready' ricarica i segmenti
+    transcriptReady = false;
+    const unlinkedUser: MeProfile = { ...TEST_USER, youtubeLinked: false, youtubeChannelTitle: null };
+    const { rerender } = renderWithProviders(
+      <MediaReaderView
+        doc={ytDoc}
+        initialTimeMs={0}
+        hasOpenAiKey={false}
+        hasAnyAiKey={false}
+        highlights={[]}
+        onOpenAnnotations={() => {}}
+        onPositionChange={() => {}}
+        onSelectPassage={() => {}}
+        onSelectExistingHighlight={() => {}}
+        onSummarizeChapter={() => {}}
+      />,
+      unlinkedUser
+    );
+
+    expect(await screen.findByTestId('media-connect-youtube-hint')).toBeInTheDocument();
+    expect(screen.getByTestId('media-connect-youtube-profile-link')).toHaveAttribute(
+      'href',
+      '/profile'
+    );
+    expect(screen.queryByTestId('media-sync-youtube-captions-btn')).toBeNull();
+
+    // Simula completamento sync batch dal Progetto (doc.transcriptStatus passa a 'ready')
+    transcriptReady = true;
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider initialLocale="it">
+          <ThemeProvider>
+            <AuthProvider initialUser={unlinkedUser}>
+              <MemoryRouter>
+                <MediaReaderView
+                  doc={{ ...ytDoc, transcriptStatus: 'ready', transcriptSource: 'youtube_oauth' }}
+                  initialTimeMs={0}
+                  hasOpenAiKey={false}
+                  hasAnyAiKey={false}
+                  highlights={[]}
+                  onOpenAnnotations={() => {}}
+                  onPositionChange={() => {}}
+                  onSelectPassage={() => {}}
+                  onSelectExistingHighlight={() => {}}
+                  onSummarizeChapter={() => {}}
+                />
+              </MemoryRouter>
+            </AuthProvider>
+          </ThemeProvider>
+        </I18nProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByTestId('transcript-segment-0')).toHaveTextContent(
+      'Sottotitoli recuperati dal tuo canale YouTube.'
+    );
+
+    fetchSpy.mockRestore();
+  });
+
+  it('ADR 0011 / F-70: YouTubeEmbeddedPlayer imposta referrerpolicy, gestisce onError + retry script, link esterno e foglio youtube-nocookie', async () => {
+    const ytDoc: DocumentItem = {
+      ...SAMPLE_MEDIA_DOC,
+      id: 'doc-yt-player-1',
+      title: 'Lezione PWA iOS',
+      originalFormat: 'youtube',
+      mediaSource: 'youtube',
+      youtubeVideoId: 'dQw4w9WgXcQ',
+      hasAudioTrack: false,
+      hasLowVideo: false,
+      transcriptStatus: 'none',
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/transcript')) {
+        return jsonRes({
+          documentId: 'doc-yt-player-1',
+          transcriptStatus: 'none',
+          transcriptSource: null,
+          durationMs: 600_000,
+          fromMs: 0,
+          toMs: 1_800_000,
+          nextFromMs: null,
+          totalSegments: 0,
+          segments: [],
+        });
+      }
+      if (url.includes('/chapters')) {
+        return jsonRes({ documentId: 'doc-yt-player-1', chapters: [] });
+      }
+      return jsonRes({});
+    });
+
+    // Fase 1: verifica pulizia script fallito su errore di rete IFrame API
+    resetYouTubeIframeApiLoaderForTests();
+    const prevYT = window.YT;
+    delete window.YT;
+    document.querySelectorAll('script[src="https://www.youtube.com/iframe_api"]').forEach((s) => s.remove());
+
+    try {
+      const firstMount = renderWithProviders(
+        <MediaReaderView
+          doc={ytDoc}
+          initialTimeMs={45_000}
+          hasOpenAiKey={false}
+          hasAnyAiKey={false}
+          highlights={[]}
+          onOpenAnnotations={() => {}}
+          onPositionChange={() => {}}
+          onSelectPassage={() => {}}
+          onSelectExistingHighlight={() => {}}
+          onSummarizeChapter={() => {}}
+        />
+      );
+
+      const iframe = firstMount.container.querySelector('iframe');
+      expect(iframe).not.toBeNull();
+      expect(iframe?.getAttribute('referrerpolicy')).toBe('strict-origin-when-cross-origin');
+      expect(iframe?.getAttribute('src')).toContain('https://www.youtube.com/embed/dQw4w9WgXcQ');
+      expect(iframe?.getAttribute('src')).toContain('enablejsapi=1');
+      expect(iframe?.getAttribute('src')).toContain('start=45');
+
+      const injectedScript = document.querySelector<HTMLScriptElement>(
+        'script[src="https://www.youtube.com/iframe_api"]'
+      );
+      expect(injectedScript).not.toBeNull();
+      // Simula errore di rete dello script: deve rimuovere il tag fallito e azzerare la promise
+      injectedScript?.onerror?.(new Event('error'));
+      await waitFor(() => {
+        expect(
+          document.querySelector('script[src="https://www.youtube.com/iframe_api"]')
+        ).toBeNull();
+      });
+
+      // Verifica link esterno con minutaggio e foglio aiuto youtube-nocookie
+      expect(screen.getByTestId('media-open-youtube-btn')).toHaveAttribute(
+        'href',
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=45s'
+      );
+      expect(screen.getByTestId('youtube-player-container')).toHaveAttribute(
+        'data-youtube-host',
+        'youtube'
+      );
+
+      fireEvent.click(screen.getByTestId('media-youtube-troubleshoot-btn'));
+      expect(await screen.findByTestId('media-youtube-help-sheet')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('media-youtube-nocookie-btn'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('youtube-player-container')).toHaveAttribute(
+          'data-youtube-host',
+          'youtube-nocookie'
+        );
+      });
+      const nocookieIframe = firstMount.container.querySelector('iframe');
+      expect(nocookieIframe?.getAttribute('src')).toContain(
+        'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'
+      );
+      expect(nocookieIframe?.getAttribute('referrerpolicy')).toBe(
+        'strict-origin-when-cross-origin'
+      );
+
+      firstMount.unmount();
+
+      // Fase 2: simula onError 153 dal player YouTube -> overlay con Riprova qui -> onReady pulisce l'errore
+      let callIndex = 0;
+      window.YT = {
+        Player: class MockYTPlayer {
+          playVideo = vi.fn();
+          pauseVideo = vi.fn();
+          seekTo = vi.fn();
+          getCurrentTime = () => 45;
+          getDuration = () => 600;
+          setPlaybackRate = vi.fn();
+          destroy = vi.fn();
+          constructor(
+            _el: string | HTMLIFrameElement,
+            opts: {
+              events?: {
+                onReady?: (ev: { target: MockYTPlayer }) => void;
+                onError?: (ev: { data: number; target: MockYTPlayer }) => void;
+              };
+            }
+          ) {
+            const idx = callIndex++;
+            queueMicrotask(() => {
+              if (idx === 0) {
+                opts.events?.onError?.({ data: 153, target: this });
+              } else {
+                opts.events?.onReady?.({ target: this });
+              }
+            });
+          }
+        },
+      };
+
+      renderWithProviders(
+        <MediaReaderView
+          doc={ytDoc}
+          initialTimeMs={45_000}
+          hasOpenAiKey={false}
+          hasAnyAiKey={false}
+          highlights={[]}
+          onOpenAnnotations={() => {}}
+          onPositionChange={() => {}}
+          onSelectPassage={() => {}}
+          onSelectExistingHighlight={() => {}}
+          onSummarizeChapter={() => {}}
+        />
+      );
+
+      expect(await screen.findByTestId('youtube-player-error-overlay')).toBeInTheDocument();
+      expect(screen.getByTestId('youtube-player-error-external-link')).toHaveAttribute(
+        'href',
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=45s'
+      );
+
+      fireEvent.click(screen.getByTestId('youtube-player-retry-btn'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('youtube-player-error-overlay')).toBeNull();
+      });
+    } finally {
+      window.YT = prevYT;
+      resetYouTubeIframeApiLoaderForTests();
+      document.querySelectorAll('script[src="https://www.youtube.com/iframe_api"]').forEach((s) => s.remove());
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('ADR 0011: ProfilePage gestisce ?youtube=connected preservando altri query param e mostra ?youtube=error', async () => {
+    let meCalls = 0;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v1/me')) {
+        meCalls++;
+        return jsonRes(TEST_USER);
+      }
+      if (url.includes('/api/v1/settings')) {
+        return jsonRes({
+          reminderPush: false,
+          reminderEmail: false,
+          aiResponseLanguage: 'ui',
+          translateTo: 'it',
+        });
+      }
+      if (url.includes('/api/v1/ai/keys')) {
+        return jsonRes({ keys: [], defaultProvider: null, defaultModel: null });
+      }
+      if (url.includes('/api/v1/ai/usage')) {
+        return jsonRes({
+          totalRequests: 0,
+          totalInputTokens: 0,
+          totalOutputTokens: 0,
+          byModel: [],
+        });
+      }
+      return jsonRes({});
+    });
+
+    function LocationSpy() {
+      const loc = useLocation();
+      return <span data-testid="test-location-search">{loc.search}</span>;
+    }
+
+    const renderProfileAt = (initialEntry: string) =>
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <I18nProvider initialLocale="it">
+            <ThemeProvider>
+              <AuthProvider initialUser={TEST_USER}>
+                <MemoryRouter initialEntries={[initialEntry]}>
+                  <Routes>
+                    <Route
+                      path="/profile"
+                      element={
+                        <>
+                          <ProfilePage />
+                          <LocationSpy />
+                        </>
+                      }
+                    />
+                  </Routes>
+                </MemoryRouter>
+              </AuthProvider>
+            </ThemeProvider>
+          </I18nProvider>
+        </QueryClientProvider>
+      );
+
+    // 1. ?youtube=connected&billing=activated -> notice visibile, refreshUser chiamato, billing preservato
+    const first = renderProfileAt('/profile?youtube=connected&billing=activated');
+    expect(await screen.findByTestId('profile-youtube-notice')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('test-location-search')).toHaveTextContent('?billing=activated');
+      expect(meCalls).toBeGreaterThanOrEqual(1);
+    });
+    first.unmount();
+
+    // 2. ?youtube=error&reason=invalid-youtube-oauth-state -> alert visibile, param puliti
+    renderProfileAt('/profile?youtube=error&reason=invalid-youtube-oauth-state');
+    expect(await screen.findByTestId('profile-youtube-error')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('test-location-search')).toHaveTextContent('');
+    });
 
     fetchSpy.mockRestore();
   });

@@ -87,7 +87,7 @@ public class MediaTranscriptService {
         List<TranscriptParser.ParsedSegment> parsed =
                 TranscriptParser.parse(detectedFormat, request.content(), doc.getDurationMs());
 
-        String source = ("srt".equals(detectedFormat) || "vtt".equals(detectedFormat))
+        String source = ("srt".equals(detectedFormat) || "vtt".equals(detectedFormat) || "sbv".equals(detectedFormat))
                 ? "subtitle_file"
                 : "pasted";
 

@@ -6,20 +6,39 @@ import { AppShell } from './components/layout/AppShell';
 import { LoadingState } from './components/ui/ScreenStates';
 import { I18nProvider } from './i18n/I18nProvider';
 import { fetchReviewStatsApi } from './lib/studyApi';
-import { CompleteGooglePage } from './pages/CompleteGooglePage';
 import { DocumentDetailPage } from './pages/DocumentDetailPage';
-import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
-import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import { LibraryPage } from './pages/LibraryPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { RegisterPage } from './pages/RegisterPage';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SearchPage } from './pages/SearchPage';
 import { StudyPage } from './pages/StudyPage';
-import { UnsubscribeRemindersPage } from './pages/UnsubscribeRemindersPage';
-import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { ThemeProvider } from './theme/ThemeProvider';
+
+// NF-20: Pagine esclusivamente online in code-splitting (ProfilePage resta nel bundle iniziale per F-143 offline)
+const LazyPrivacyPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage }))
+);
+const LazyTermsPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.TermsPage }))
+);
+const LazyVerifyEmailPage = lazy(() =>
+  import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage }))
+);
+const LazyForgotPasswordPage = lazy(() =>
+  import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))
+);
+const LazyResetPasswordPage = lazy(() =>
+  import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
+);
+const LazyCompleteGooglePage = lazy(() =>
+  import('./pages/CompleteGooglePage').then((m) => ({ default: m.CompleteGooglePage }))
+);
+const LazyUnsubscribeRemindersPage = lazy(() =>
+  import('./pages/UnsubscribeRemindersPage').then((m) => ({
+    default: m.UnsubscribeRemindersPage,
+  }))
+);
 
 // NF-20: Il lettore, il ripasso, il primo avvio, lo share target e il pannello admin sono in code-splitting
 const LazyReaderPage = lazy(() => import('./pages/ReaderPage'));
@@ -95,14 +114,63 @@ const queryClient = new QueryClient({
 export function AppRoutes() {
   return (
     <Routes>
-      {/* Pagine legali pubbliche raggiungibili prima della registrazione (NF-10) */}
-      <Route path="/privacy" element={<PrivacyPage />} />
-      <Route path="/terms" element={<TermsPage />} />
-      <Route path="/verify-email" element={<VerifyEmailPage />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/register/complete-google" element={<CompleteGooglePage />} />
-      <Route path="/unsubscribe-reminders" element={<UnsubscribeRemindersPage />} />
+      {/* Pagine legali e flussi account esclusivamente online in code-splitting (NF-10, NF-20) */}
+      <Route
+        path="/privacy"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyPrivacyPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/terms"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyTermsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/verify-email"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyVerifyEmailPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/forgot-password"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyForgotPasswordPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/reset-password"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyResetPasswordPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/register/complete-google"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyCompleteGooglePage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/unsubscribe-reminders"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyUnsubscribeRemindersPage />
+          </Suspense>
+        }
+      />
       {/* Default Payment Link Paddle: raggiungibile anche dalle email di Paddle senza sessione attiva */}
       <Route
         path="/billing/checkout"

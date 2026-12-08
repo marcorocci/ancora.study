@@ -14,10 +14,10 @@ public final class LogSanitizer {
 
     private static final Pattern BEARER_OR_KEY_PATTERN = Pattern.compile(
             "(?i)(bearer\\s+[A-Za-z0-9._\\-~+/]+=*|sk-or-v1-[A-Za-z0-9_\\-]{8,}|sk-ant-[A-Za-z0-9_\\-]{8,}|sk-[A-Za-z0-9_\\-]{8,}|ya29\\.[A-Za-z0-9._\\-]+"
-                    + "|AIza[A-Za-z0-9_\\-]{20,}|pdl_[A-Za-z0-9_\\-]{8,}|ts=\\d+;h1=[0-9a-f]{16,}(?:;h1=[0-9a-f]{16,})*)");
+                    + "|1//[A-Za-z0-9._\\-]{10,}|AIza[A-Za-z0-9_\\-]{20,}|pdl_[A-Za-z0-9_\\-]{8,}|ts=\\d+;h1=[0-9a-f]{16,}(?:;h1=[0-9a-f]{16,})*)");
 
     private static final Pattern QUERY_SECRET_PARAM_PATTERN = Pattern.compile(
-            "(?i)((?:[?&]|\\b)(?:api_key|access_token)=|[?&]key=)[^&\\s\"']+");
+            "(?i)((?:[?&]|\\b)(?:api_key|access_token|refresh_token|client_secret)=|[?&]key=)[^&\\s\"']+");
 
     private static final Set<String> SENSITIVE_FIELD_NAMES = Set.of(
             "authorization",

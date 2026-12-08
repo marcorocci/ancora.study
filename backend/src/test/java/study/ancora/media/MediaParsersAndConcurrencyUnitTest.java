@@ -385,4 +385,46 @@ class MediaParsersAndConcurrencyUnitTest {
         assertThat(processor.maxParallelJobs()).isEqualTo(2);
         assertThat(processor.peakConcurrentJobsObserved()).isEqualTo(2);
     }
+
+    @Test
+    void ADR0011_F_71_F_73_transcriptParserParsesNativeYouTubeSbvRejectsXmlAndRanksCaptionCandidates() throws Exception {
+        String sbv = """
+                0:00:01.000,0:00:04.200
+                Benvenuti alla lezione sul tango
+                e sulla postura di base.
+
+                0:00:04.200,0:00:07.800
+                e sulla postura di base.
+                Ora vediamo il passo incrociato.
+                """;
+        assertThat(TranscriptParser.detectFormat("auto", sbv)).isEqualTo("sbv");
+        List<TranscriptParser.ParsedSegment> sbvSegs = TranscriptParser.parse("auto", sbv, 10_000L);
+        assertThat(sbvSegs).hasSize(2);
+        assertThat(sbvSegs.get(0).startMs()).isEqualTo(1_000L);
+        assertThat(sbvSegs.get(0).text()).isEqualTo("Benvenuti alla lezione sul tango e sulla postura di base.");
+        assertThat(sbvSegs.get(1).text()).isEqualTo("Ora vediamo il passo incrociato.");
+        assertThat(TranscriptParser.normalizeCueSegments(sbvSegs)).isEqualTo(sbvSegs);
+
+        // Rifiuto esplicito payload XML/TTML/HTML (ADR 0011)
+        assertThatThrownBy(() -> TranscriptParser.parse("auto", "<?xml version=\"1.0\"?><tt><body><p begin=\"00:01\">ciao</p></body></tt>", null))
+                .isInstanceOf(ApiProblemException.class);
+        assertThatThrownBy(() -> TranscriptParser.parse("auto", "<html><body>00:01 errore</body></html>", null))
+                .isInstanceOf(ApiProblemException.class);
+
+        // Ranking tracce caption: standard > asr > forced, lingua preferita, esclude draft e non-serving, cap max 2
+        ObjectMapper mapper = new ObjectMapper();
+        var items = mapper.readTree("""
+                [
+                  {"id":"draft-1","snippet":{"language":"it","trackKind":"standard","isDraft":true,"status":"serving"}},
+                  {"id":"syncing-1","snippet":{"language":"it","trackKind":"standard","isDraft":false,"status":"syncing"}},
+                  {"id":"asr-en","snippet":{"language":"en","trackKind":"asr","isDraft":false,"status":"serving"}},
+                  {"id":"asr-it","snippet":{"language":"it","trackKind":"asr","isDraft":false,"status":"serving"}},
+                  {"id":"std-it-IT","snippet":{"language":"it-IT","trackKind":"standard","isDraft":false,"status":"serving"}},
+                  {"id":"forced-it","snippet":{"language":"it","trackKind":"forced","isDraft":false,"status":"serving"}}
+                ]
+                """);
+        List<String> ranked = YouTubeIntegrationService.rankCaptionCandidates(items, "it");
+        assertThat(ranked).containsExactly("std-it-IT", "asr-it");
+        assertThat(YouTubeIntegrationService.selectBestCaptionId(items, "it")).isEqualTo("std-it-IT");
+    }
 }

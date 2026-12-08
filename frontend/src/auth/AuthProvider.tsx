@@ -340,6 +340,10 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
+}
+
 export function RequireAuth() {
   const { user, isLoading } = useAuth();
   const location = useLocation();

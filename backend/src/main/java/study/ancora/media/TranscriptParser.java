@@ -20,6 +20,9 @@ public final class TranscriptParser {
     private static final Pattern CUE_ARROW_PATTERN = Pattern.compile(
             "^\\s*((?:\\d{1,2}:)?\\d{1,2}:\\d{2}[,.]\\d{1,3})\\s*-->\\s*((?:\\d{1,2}:)?\\d{1,2}:\\d{2}[,.]\\d{1,3})(?:\\s+.*)?$"
     );
+    private static final Pattern SBV_TIME_PATTERN = Pattern.compile(
+            "^\\s*((?:\\d{1,2}:)?\\d{1,2}:\\d{2}[,.]\\d{1,3})\\s*,\\s*((?:\\d{1,2}:)?\\d{1,2}:\\d{2}[,.]\\d{1,3})\\s*$"
+    );
     private static final Pattern TIMESTAMP_ONLY_LINE = Pattern.compile(
             "^\\s*\\[?((?:\\d{1,2}:)?\\d{1,2}:\\d{2})(?:[,.]\\d{1,3})?\\]?\\s*$"
     );
@@ -66,11 +69,20 @@ public final class TranscriptParser {
             throw invalidTranscript("Il testo della trascrizione o dei sottotitoli è vuoto.");
         }
         String normalized = stripBom(rawContent).replace("\r\n", "\n").replace('\r', '\n');
+        String strippedLower = normalized.stripLeading().toLowerCase(Locale.ROOT);
+        if (strippedLower.startsWith("<?xml")
+                || strippedLower.startsWith("<tt")
+                || strippedLower.startsWith("<transcript")
+                || strippedLower.startsWith("<!doctype html")
+                || strippedLower.startsWith("<html")) {
+            throw invalidTranscript("Formato XML/HTML non supportato per i sottotitoli.");
+        }
         String fmt = detectFormat(formatHint, normalized);
 
         List<ParsedSegment> segments = switch (fmt) {
             case "vtt" -> parseCueBased(normalized, true);
             case "srt" -> parseCueBased(normalized, false);
+            case "sbv" -> parseSbv(normalized);
             default -> parsePastedWithTimestamps(normalized, mediaDurationMs);
         };
 
@@ -89,6 +101,9 @@ public final class TranscriptParser {
             if (lower.endsWith("srt")) {
                 return "srt";
             }
+            if (lower.endsWith("sbv")) {
+                return "sbv";
+            }
             if ("pasted".equals(lower) || "txt".equals(lower)) {
                 return "pasted";
             }
@@ -100,7 +115,64 @@ public final class TranscriptParser {
         if (content.contains("-->")) {
             return "srt";
         }
+        if (looksLikeSbv(content)) {
+            return "sbv";
+        }
         return "pasted";
+    }
+
+    private static boolean looksLikeSbv(String content) {
+        String[] lines = content.replace("\r\n", "\n").replace('\r', '\n').split("\n");
+        int checked = 0;
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (SBV_TIME_PATTERN.matcher(trimmed).matches()) {
+                return true;
+            }
+            if (++checked >= 20) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    public static List<ParsedSegment> parseSbv(String content) {
+        String[] lines = content.split("\n", -1);
+        List<Integer> timeIndices = new ArrayList<>();
+        for (int i = 0; i < lines.length; i++) {
+            if (SBV_TIME_PATTERN.matcher(lines[i]).matches()) {
+                timeIndices.add(i);
+            }
+        }
+        List<ParsedSegment> rawSegments = new ArrayList<>(timeIndices.size());
+        for (int k = 0; k < timeIndices.size(); k++) {
+            int timeIdx = timeIndices.get(k);
+            Matcher matcher = SBV_TIME_PATTERN.matcher(lines[timeIdx]);
+            if (!matcher.matches()) {
+                continue;
+            }
+            long startMs = parseTimestampMs(matcher.group(1));
+            long endMs = Math.max(startMs, parseTimestampMs(matcher.group(2)));
+            int bodyEnd = (k + 1 < timeIndices.size()) ? timeIndices.get(k + 1) : lines.length;
+
+            StringBuilder textBuf = new StringBuilder();
+            for (int i = timeIdx + 1; i < bodyEnd; i++) {
+                String cleanLine = cleanCueText(lines[i]);
+                if (!cleanLine.isEmpty()) {
+                    if (!textBuf.isEmpty()) {
+                        textBuf.append(' ');
+                    }
+                    textBuf.append(cleanLine);
+                }
+            }
+            if (!textBuf.isEmpty()) {
+                rawSegments.add(new ParsedSegment(startMs, endMs, textBuf.toString()));
+            }
+        }
+        return normalizeCueSegments(rawSegments);
     }
 
     public static List<ParsedSegment> parseCueBased(String content, boolean webVtt) {

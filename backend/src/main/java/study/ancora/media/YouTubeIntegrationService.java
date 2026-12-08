@@ -92,6 +92,9 @@ public class YouTubeIntegrationService {
     private static final int MAX_PROJECT_SOURCES = 200;
     private static final int PLAYLIST_CACHE_MAX_ENTRIES = 200;
     private static final Duration PLAYLIST_CACHE_TTL = Duration.ofMinutes(5);
+    private static final int MAX_CAPTION_CANDIDATES = 2;
+    private static final int MAX_CAPTION_DOWNLOAD_ATTEMPTS = 3;
+    private static final int MAX_CAPTION_BODY_BYTES = 2_000_000;
     private static final Set<String> VALID_PROJECT_COLORS = Set.of("ink", "amber", "green", "blue", "pink");
     private static final Logger log = LoggerFactory.getLogger(YouTubeIntegrationService.class);
 
@@ -181,14 +184,12 @@ public class YouTubeIntegrationService {
 
     @Transactional(readOnly = true)
     public MediaDtos.YouTubeStatusResponse getStatus(UUID userId) {
-        OAuthAccountEntity oauth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
-        boolean connected = oauth != null
-                && oauth.getScopes() != null
-                && oauth.getScopes().contains("youtube")
-                && oauth.getRefreshTokenCiphertext() != null;
+        OAuthAccountEntity oauth = oauthRepository.findBestYouTubeGoogleAccount(userId).orElse(null);
+        boolean connected = isYouTubeOAuthConnected(oauth);
+        String channelId = connected ? normalizeStoredChannelId(oauth.getYoutubeChannelId()) : null;
         return new MediaDtos.YouTubeStatusResponse(
                 connected,
-                connected ? oauth.getYoutubeChannelId() : null,
+                channelId,
                 connected ? oauth.getYoutubeChannelTitle() : null
         );
     }
@@ -268,17 +269,22 @@ public class YouTubeIntegrationService {
         UserEntity user = userRepository.findById(sessionUserId).orElseThrow();
         EncryptionService.EncryptedPayload encrypted = encryptionService.encrypt(refreshToken);
 
-        OAuthAccountEntity oauth = oauthRepository.findFirstByUserIdAndProvider(sessionUserId, "google")
-                .orElseGet(() -> {
-                    OAuthAccountEntity created = new OAuthAccountEntity();
-                    created.setId(UUID.randomUUID());
-                    created.setUserId(sessionUserId);
-                    created.setProvider("google");
-                    created.setSubject("yt-" + sessionUserId);
-                    created.setEmail(user.getEmail());
-                    created.setCreatedAt(now);
-                    return created;
-                });
+        // Consolida su una sola riga Google preferendo quella OIDC reale (non "yt-*") ed eliminando duplicati yt-* (F-06, NF-14)
+        List<OAuthAccountEntity> existingRows =
+                oauthRepository.findAllByUserIdAndProviderOrderByUpdatedAtDesc(sessionUserId, "google");
+        OAuthAccountEntity oauth = existingRows.stream()
+                .filter(row -> row.getSubject() != null && !row.getSubject().startsWith("yt-"))
+                .findFirst()
+                .orElseGet(() -> existingRows.isEmpty() ? null : existingRows.getFirst());
+        if (oauth == null) {
+            oauth = new OAuthAccountEntity();
+            oauth.setId(UUID.randomUUID());
+            oauth.setUserId(sessionUserId);
+            oauth.setProvider("google");
+            oauth.setSubject("yt-" + sessionUserId);
+            oauth.setEmail(user.getEmail());
+            oauth.setCreatedAt(now);
+        }
 
         oauth.setScopes(YOUTUBE_SCOPES);
         oauth.setRefreshTokenCiphertext(encrypted.ciphertext());
@@ -287,37 +293,47 @@ public class YouTubeIntegrationService {
         oauth.setYoutubeChannelTitle(channel.channelTitle());
         oauth.setUpdatedAt(now);
         oauthRepository.save(oauth);
+
+        for (OAuthAccountEntity extra : existingRows) {
+            if (!extra.getId().equals(oauth.getId())
+                    && extra.getSubject() != null
+                    && extra.getSubject().startsWith("yt-")) {
+                oauthRepository.delete(extra);
+            }
+        }
         log.info("Connected YouTube channel via incremental OAuth userId={}", sessionUserId);
     }
 
     @Transactional
     public void disconnectYouTube(UUID userId) {
-        OAuthAccountEntity oauth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
-        if (oauth == null) {
+        List<OAuthAccountEntity> rows =
+                oauthRepository.findAllByUserIdAndProviderOrderByUpdatedAtDesc(userId, "google");
+        if (rows.isEmpty()) {
             return;
         }
+        Instant now = Instant.now(clock);
+        for (OAuthAccountEntity oauth : rows) {
+            if (oauth.getRefreshTokenCiphertext() != null && oauth.getNonce() != null) {
+                String plainRefresh = encryptionService.decrypt(oauth.getRefreshTokenCiphertext(), oauth.getNonce());
+                revokeTokenAtGoogle(plainRefresh);
+            }
 
-        if (oauth.getRefreshTokenCiphertext() != null && oauth.getNonce() != null) {
-            String plainRefresh = encryptionService.decrypt(oauth.getRefreshTokenCiphertext(), oauth.getNonce());
-            revokeTokenAtGoogle(plainRefresh);
-        }
+            oauth.setRefreshTokenCiphertext(null);
+            oauth.setNonce(null);
+            oauth.setYoutubeChannelId(null);
+            oauth.setYoutubeChannelTitle(null);
+            oauth.setScopes("openid email profile");
+            oauth.setUpdatedAt(now);
 
-        oauth.setRefreshTokenCiphertext(null);
-        oauth.setNonce(null);
-        oauth.setYoutubeChannelId(null);
-        oauth.setYoutubeChannelTitle(null);
-        oauth.setScopes("openid email profile");
-        oauth.setUpdatedAt(Instant.now(clock));
-
-        if (oauth.getSubject() != null && oauth.getSubject().startsWith("yt-")) {
-            oauthRepository.delete(oauth);
-        } else {
-            oauthRepository.save(oauth);
+            if (oauth.getSubject() != null && oauth.getSubject().startsWith("yt-")) {
+                oauthRepository.delete(oauth);
+            } else {
+                oauthRepository.save(oauth);
+            }
         }
         log.info("Disconnected YouTube channel and revoked OAuth token userId={}", userId);
     }
 
-    @Transactional
     public LibraryDtos.DocumentResponse addYouTubeVideo(UUID userId, MediaDtos.AddYouTubeRequest request) {
         accountService.requireVerifiedEmail(userId);
         String videoId = TranscriptParser.extractYouTubeVideoId(request.url())
@@ -328,15 +344,20 @@ public class YouTubeIntegrationService {
                         "Incolla un indirizzo YouTube valido (es. https://www.youtube.com/watch?v=...)."
                 ));
 
-        OAuthAccountEntity oauth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
-        String userAccessToken = refreshYouTubeAccessTokenIfConnected(oauth);
+        OAuthAccountEntity oauth = oauthRepository.findBestYouTubeGoogleAccount(userId).orElse(null);
+        Instant deadline = Instant.now(clock).plusSeconds(25);
+        TokenRefreshResult tokenResult = refreshYouTubeAccessTokenDetailed(oauth, deadline);
+        String userAccessToken = tokenResult.status() == TokenRefreshStatus.OK ? tokenResult.accessToken() : null;
+        String resolvedChannelId = (oauth != null && userAccessToken != null)
+                ? ensureResolvedChannelId(oauth, userAccessToken)
+                : normalizeStoredChannelId(oauth != null ? oauth.getYoutubeChannelId() : null);
 
         YouTubeVideoMetadata meta = fetchYouTubeMetadata(videoId, userAccessToken, request.title());
-        Instant now = Instant.now(clock);
 
-        byte[] coverWebp = coverGenerator.toWebpCover(null, meta.title(), meta.channelTitle(), "youtube");
+        // Tutto l'I/O S3 e YouTube (caption OAuth) avviene FUORI dalla transazione DB (CLAUDE.md, ADR 0011)
         UUID docId = UUID.randomUUID();
         String coverKey = "users/" + userId + "/documents/" + docId + "/cover.webp";
+        byte[] coverWebp = coverGenerator.toWebpCover(null, meta.title(), meta.channelTitle(), "youtube");
         s3Client.putObject(
                 PutObjectRequest.builder()
                         .bucket(storageProperties.bucket())
@@ -346,45 +367,204 @@ public class YouTubeIntegrationService {
                 RequestBody.fromBytes(coverWebp)
         );
 
-        DocumentEntity doc = new DocumentEntity();
-        doc.setId(docId);
-        doc.setUserId(userId);
-        doc.setTitle(truncate(meta.title(), 500));
-        doc.setAuthor(meta.channelTitle() != null ? truncate(meta.channelTitle(), 300) : "YouTube");
-        doc.setOriginalFormat("youtube");
-        doc.setRenderKind("media");
-        doc.setMediaSource("youtube");
-        doc.setYoutubeVideoId(videoId);
-        doc.setSourceUrl("https://www.youtube.com/watch?v=" + videoId);
-        doc.setCoverKey(coverKey);
-        doc.setDurationMs(meta.durationMs());
-        doc.setSizeBytes(0L);
-        doc.setStatus("ready");
-        doc.setTranscriptStatus("none");
-        doc.setCreatedAt(now);
-        doc.setUpdatedAt(now);
-        documentRepository.saveAndFlush(doc);
+        boolean committed = false;
+        try {
+            List<TranscriptParser.ParsedSegment> ownCaptionSegments = List.of();
+            if (userAccessToken != null
+                    && resolvedChannelId != null
+                    && resolvedChannelId.equals(meta.channelId())) {
+                CaptionFetchResult capRes = fetchOwnVideoCaptions(
+                        videoId,
+                        userAccessToken,
+                        meta.defaultLanguage(),
+                        meta.durationMs(),
+                        deadline
+                );
+                if (capRes.status() == CaptionFetchStatus.SUCCESS) {
+                    ownCaptionSegments = capRes.segments();
+                }
+            }
 
-        List<TranscriptParser.ParsedChapter> chapters = TranscriptParser.parseDescriptionChapters(meta.description());
-        if (!chapters.isEmpty()) {
-            chapterService.saveYouTubeChapters(userId, docId, chapters, meta.durationMs());
-        }
+            final List<TranscriptParser.ParsedSegment> finalCaptions = ownCaptionSegments;
+            LibraryDtos.DocumentResponse response = transactionTemplate.execute(status -> {
+                Instant now = Instant.now(clock);
+                DocumentEntity doc = new DocumentEntity();
+                doc.setId(docId);
+                doc.setUserId(userId);
+                doc.setTitle(truncate(meta.title(), 500));
+                doc.setAuthor(meta.channelTitle() != null ? truncate(meta.channelTitle(), 300) : "YouTube");
+                doc.setOriginalFormat("youtube");
+                doc.setRenderKind("media");
+                doc.setMediaSource("youtube");
+                doc.setYoutubeVideoId(videoId);
+                doc.setSourceUrl("https://www.youtube.com/watch?v=" + videoId);
+                doc.setCoverKey(coverKey);
+                doc.setDurationMs(meta.durationMs());
+                doc.setSizeBytes(0L);
+                doc.setStatus("ready");
+                doc.setTranscriptStatus("none");
+                doc.setCreatedAt(now);
+                doc.setUpdatedAt(now);
+                documentRepository.saveAndFlush(doc);
 
-        // F-71: Se il video appartiene al canale collegato dell'utente, scarica i sottotitoli ufficiali via API
-        if (userAccessToken != null
-                && oauth != null
-                && oauth.getYoutubeChannelId() != null
-                && oauth.getYoutubeChannelId().equals(meta.channelId())) {
-            String captionVtt = downloadOwnVideoCaptionsOrNull(videoId, userAccessToken, meta.defaultLanguage());
-            if (captionVtt != null && !captionVtt.isBlank()) {
-                List<TranscriptParser.ParsedSegment> parsed =
-                        TranscriptParser.parse("auto", captionVtt, meta.durationMs());
-                transcriptService.saveParsedSegments(doc, parsed, "youtube_oauth");
+                List<TranscriptParser.ParsedChapter> chapters =
+                        TranscriptParser.parseDescriptionChapters(meta.description());
+                if (!chapters.isEmpty()) {
+                    chapterService.saveYouTubeChapters(userId, docId, chapters, meta.durationMs());
+                }
+                if (!finalCaptions.isEmpty()) {
+                    transcriptService.saveParsedSegments(doc, finalCaptions, "youtube_oauth");
+                }
+
+                DocumentEntity saved = documentRepository.findById(docId).orElse(doc);
+                return LibraryDtos.DocumentResponse.fromEntity(saved, List.of());
+            });
+            committed = true;
+            return response;
+        } finally {
+            if (!committed) {
+                deleteCoverKeysBestEffort(Set.of(coverKey));
             }
         }
+    }
 
-        DocumentEntity saved = documentRepository.findById(docId).orElse(doc);
-        return LibraryDtos.DocumentResponse.fromEntity(saved, List.of());
+    /**
+     * Scarica o ritenta on-demand i sottotitoli ufficiali YouTube (captions.list + captions.download)
+     * per un singolo video YouTube appartenente al canale OAuth collegato dall'utente (F-71, F-79, NF-03, NF-14, ADR 0011).
+     * Tutto l'I/O di rete avviene fuori dalla transazione DB; la scrittura usa lock FOR UPDATE con hidden_at IS NULL.
+     */
+    public MediaDtos.TranscriptWindowResponse syncYouTubeVideoCaptions(UUID userId, UUID documentId) {
+        accountService.requireVerifiedEmail(userId);
+        DocumentEntity initialDoc = transcriptService.requireOwnedMediaDocument(userId, documentId);
+        if (!"youtube".equalsIgnoreCase(initialDoc.getMediaSource())
+                || !TranscriptParser.isValidYouTubeVideoId(initialDoc.getYoutubeVideoId())) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "not-a-youtube-video",
+                    "Contenuto non YouTube",
+                    "Il download dei sottotitoli ufficiali è disponibile solo per i video YouTube."
+            );
+        }
+
+        OAuthAccountEntity oauth = oauthRepository.findBestYouTubeGoogleAccount(userId).orElse(null);
+        if (!isYouTubeOAuthConnected(oauth)) {
+            throw new ApiProblemException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "youtube-not-connected",
+                    "Canale YouTube non collegato",
+                    "Collega il tuo canale YouTube in Profilo per scaricare i sottotitoli ufficiali dei tuoi video."
+            );
+        }
+
+        Instant deadline = Instant.now(clock).plusSeconds(22);
+        TokenRefreshResult tokenResult = refreshYouTubeAccessTokenDetailed(oauth, deadline);
+        if (tokenResult.status() == TokenRefreshStatus.TOKEN_EXPIRED) {
+            throw youtubeReconnectRequired();
+        }
+        if (tokenResult.status() == TokenRefreshStatus.TIMEOUT) {
+            throw youtubeUpstreamTimeout();
+        }
+        if (tokenResult.status() != TokenRefreshStatus.OK || tokenResult.accessToken() == null) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_GATEWAY,
+                    "youtube-upstream-error",
+                    "Errore autenticazione YouTube",
+                    "Impossibile rinnovare l'accesso al tuo canale YouTube in questo momento. Riprova tra poco."
+            );
+        }
+
+        String accessToken = tokenResult.accessToken();
+        String resolvedChannelId = ensureResolvedChannelId(oauth, accessToken);
+        String channelTitle = oauth.getYoutubeChannelTitle();
+        String videoId = initialDoc.getYoutubeVideoId().trim();
+
+        // Usa sempre il Bearer OAuth (mai la sola YOUTUBE_API_KEY) così vede anche video privati/non in lista del canale
+        YouTubeVideoMetadata meta = fetchYouTubeVideoMetadataWithOAuth(videoId, accessToken, deadline);
+        if (meta.channelId() != null
+                && resolvedChannelId != null
+                && !resolvedChannelId.equals(meta.channelId())) {
+            throw youtubeVideoNotOwned(channelTitle);
+        }
+
+        Long effectiveDurationMs = initialDoc.getDurationMs() != null ? initialDoc.getDurationMs() : meta.durationMs();
+        CaptionFetchResult capRes = fetchOwnVideoCaptions(
+                videoId,
+                accessToken,
+                meta.defaultLanguage(),
+                effectiveDurationMs,
+                deadline
+        );
+
+        switch (capRes.status()) {
+            case SUCCESS -> {
+                // prosegue al salvataggio in transazione
+            }
+            case TOKEN_EXPIRED -> throw youtubeReconnectRequired();
+            case NOT_OWNED -> throw youtubeVideoNotOwned(channelTitle);
+            case QUOTA_EXCEEDED -> throw youtubeQuotaExceeded();
+            case NO_CAPTIONS -> throw new ApiProblemException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "youtube-captions-not-found",
+                    "Nessun sottotitolo disponibile su YouTube",
+                    "YouTube non espone sottotitoli pronti per questo video. Se lo hai caricato da poco attendi l'elaborazione automatica, oppure carica un file .srt/.vtt o incolla la trascrizione."
+            );
+            case TIMEOUT -> throw youtubeUpstreamTimeout();
+            case UPSTREAM_ERROR -> throw new ApiProblemException(
+                    HttpStatus.BAD_GATEWAY,
+                    "youtube-upstream-error",
+                    "Errore comunicazione con YouTube",
+                    "YouTube ha risposto con un errore temporaneo durante il download dei sottotitoli. Riprova tra poco."
+            );
+        }
+
+        final List<TranscriptParser.ParsedSegment> parsedSegments = capRes.segments();
+        final List<TranscriptParser.ParsedChapter> parsedChapters =
+                TranscriptParser.parseDescriptionChapters(meta.description());
+
+        return transactionTemplate.execute(status -> {
+            List<UUID> locked = jdbcTemplate.queryForList(
+                    "SELECT id FROM documents WHERE id = ? AND user_id = ? AND hidden_at IS NULL FOR UPDATE",
+                    UUID.class,
+                    documentId,
+                    userId
+            );
+            if (locked.isEmpty()) {
+                throw new ApiProblemException(
+                        HttpStatus.NOT_FOUND,
+                        "document-not-found",
+                        "Contenuto non trovato",
+                        "Il contenuto richiesto non esiste nella tua libreria."
+                );
+            }
+            DocumentEntity doc = documentRepository.findByIdAndUserId(documentId, userId)
+                    .orElseThrow(() -> new ApiProblemException(
+                            HttpStatus.NOT_FOUND,
+                            "document-not-found",
+                            "Contenuto non trovato",
+                            "Il contenuto richiesto non esiste nella tua libreria."
+                    ));
+            if (doc.getDurationMs() == null && meta.durationMs() != null) {
+                doc.setDurationMs(meta.durationMs());
+            }
+            transcriptService.saveParsedSegments(doc, parsedSegments, "youtube_oauth");
+
+            // F-79: salva capitoli da descrizione YouTube solo se non esistono già capitoli (preserva capitoli AI/manuali)
+            if (!parsedChapters.isEmpty()) {
+                Integer existingChapters = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM media_chapters WHERE document_id = ? AND user_id = ?",
+                        Integer.class,
+                        documentId,
+                        userId
+                );
+                if (existingChapters == null || existingChapters == 0) {
+                    chapterService.saveYouTubeChapters(userId, documentId, parsedChapters, doc.getDurationMs());
+                }
+            }
+
+            log.info("Synced YouTube captions on-demand userId={} documentId={} videoId={} segments={}",
+                    userId, documentId, videoId, parsedSegments.size());
+            return transcriptService.getTranscriptWindow(userId, documentId, 0L, null, null);
+        });
     }
 
     /**
@@ -397,7 +577,7 @@ public class YouTubeIntegrationService {
         accountService.requireVerifiedEmail(userId);
         String playlistId = requireSupportedPlaylistId(request.url());
 
-        OAuthAccountEntity oauth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
+        OAuthAccountEntity oauth = oauthRepository.findBestYouTubeGoogleAccount(userId).orElse(null);
         String userAccessToken = hasYouTubeApiKey() ? null : refreshYouTubeAccessTokenIfConnected(oauth);
         Instant deadline = Instant.now(clock).plusSeconds(25);
         PlaylistSnapshot snapshot = fetchPlaylistSnapshot(playlistId, userAccessToken, deadline);
@@ -510,7 +690,7 @@ public class YouTubeIntegrationService {
             }
         }
 
-        OAuthAccountEntity oauth = oauthRepository.findFirstByUserIdAndProvider(userId, "google").orElse(null);
+        OAuthAccountEntity oauth = oauthRepository.findBestYouTubeGoogleAccount(userId).orElse(null);
         String apiAccessToken = hasYouTubeApiKey() ? null : refreshYouTubeAccessTokenIfConnected(oauth);
         Instant deadline = Instant.now(clock).plusSeconds(45);
         PlaylistSnapshot snapshot = fetchPlaylistSnapshot(playlistId, apiAccessToken, deadline);
@@ -567,18 +747,26 @@ public class YouTubeIntegrationService {
             }
         }
 
-        // Prepara copertine WebP su Garage S3 e sottotitoli OAuth canale proprio FUORI transazione DB (CLAUDE.md, F-181)
+        // Prepara copertine WebP su Garage S3 e sottotitoli OAuth canale proprio FUORI transazione DB (CLAUDE.md, F-181, ADR 0011)
+        // Anche su playlist con > 5 video tenta comunque i primi youtubePlaylistAutoCaptionsMax (default 5) video propri.
         List<PlaylistVideoInfo> videosNeedingCreation = validVideos.stream()
                 .filter(v -> !preExisting.activeDocIdByVideoId().containsKey(v.videoId()))
                 .toList();
 
-        boolean allowAutoOwnCaptions = oauth != null
-                && oauth.getYoutubeChannelId() != null
-                && !videosNeedingCreation.isEmpty()
-                && videosNeedingCreation.size() <= mediaProperties.youtubePlaylistAutoCaptionsMax();
-        String ownCaptionsAccessToken = allowAutoOwnCaptions
-                ? (apiAccessToken != null ? apiAccessToken : refreshYouTubeAccessTokenIfConnected(oauth))
-                : null;
+        String ownCaptionsAccessToken = null;
+        String resolvedOwnChannelId = null;
+        if (isYouTubeOAuthConnected(oauth) && !videosNeedingCreation.isEmpty()) {
+            ownCaptionsAccessToken = apiAccessToken != null
+                    ? apiAccessToken
+                    : refreshYouTubeAccessTokenIfConnected(oauth);
+            if (ownCaptionsAccessToken != null) {
+                resolvedOwnChannelId = ensureResolvedChannelId(oauth, ownCaptionsAccessToken);
+            }
+        }
+
+        int maxAutoCaptions = Math.max(0, mediaProperties.youtubePlaylistAutoCaptionsMax());
+        int attemptedOwnCaptions = 0;
+        boolean stopCaptionsLoop = false;
 
         Set<String> uploadedCoverKeys = new LinkedHashSet<>();
         Set<String> committedCoverKeys = new HashSet<>();
@@ -599,27 +787,33 @@ public class YouTubeIntegrationService {
                 );
                 uploadedCoverKeys.add(coverKey);
 
+                boolean ownedByConnectedChannel = resolvedOwnChannelId != null
+                        && resolvedOwnChannelId.equals(video.channelId());
                 List<TranscriptParser.ParsedSegment> ownCaptionSegments = List.of();
-                if (ownCaptionsAccessToken != null
-                        && oauth != null
-                        && oauth.getYoutubeChannelId() != null
-                        && oauth.getYoutubeChannelId().equals(video.channelId())) {
-                    String captionVtt = downloadOwnVideoCaptionsOrNull(
+                if (ownedByConnectedChannel
+                        && ownCaptionsAccessToken != null
+                        && !stopCaptionsLoop
+                        && attemptedOwnCaptions < maxAutoCaptions
+                        && Instant.now(clock).plusSeconds(8).isBefore(deadline)) {
+                    attemptedOwnCaptions++;
+                    CaptionFetchResult capRes = fetchOwnVideoCaptions(
                             video.videoId(),
                             ownCaptionsAccessToken,
-                            video.defaultLanguage()
+                            video.defaultLanguage(),
+                            video.durationMs(),
+                            deadline
                     );
-                    if (captionVtt != null && !captionVtt.isBlank()) {
-                        try {
-                            ownCaptionSegments = TranscriptParser.parse("auto", captionVtt, video.durationMs());
-                        } catch (Exception ignored) {
-                            ownCaptionSegments = List.of();
-                        }
+                    if (capRes.status() == CaptionFetchStatus.SUCCESS) {
+                        ownCaptionSegments = capRes.segments();
+                    } else if (capRes.status() == CaptionFetchStatus.QUOTA_EXCEEDED
+                            || capRes.status() == CaptionFetchStatus.TOKEN_EXPIRED
+                            || capRes.status() == CaptionFetchStatus.TIMEOUT) {
+                        stopCaptionsLoop = true;
                     }
                 }
                 preparedByVideoId.put(
                         video.videoId(),
-                        new PreparedNewVideo(candidateDocId, coverKey, ownCaptionSegments)
+                        new PreparedNewVideo(candidateDocId, coverKey, ownCaptionSegments, ownedByConnectedChannel)
                 );
             }
 
@@ -688,6 +882,8 @@ public class YouTubeIntegrationService {
         int createdCount = 0;
         int reusedCount = 0;
         int skippedCount = initialSkippedCount;
+        int captionsImportedCount = 0;
+        int captionsPendingOwnCount = 0;
 
         for (PlaylistVideoInfo video : validVideos) {
             if (lockedExisting.hiddenVideoIds().contains(video.videoId())) {
@@ -744,6 +940,9 @@ public class YouTubeIntegrationService {
             }
             if (prepared != null && !prepared.ownCaptionSegments().isEmpty()) {
                 transcriptService.saveParsedSegments(doc, prepared.ownCaptionSegments(), "youtube_oauth");
+                captionsImportedCount++;
+            } else if (prepared != null && prepared.ownedByConnectedChannel()) {
+                captionsPendingOwnCount++;
             }
 
             DocumentEntity fresh = documentRepository.findById(docId).orElse(doc);
@@ -897,7 +1096,9 @@ public class YouTubeIntegrationService {
                 createdCount,
                 reusedCount,
                 skippedCount,
-                appliedTag
+                appliedTag,
+                captionsImportedCount,
+                captionsPendingOwnCount
         );
         return new TxImportOutcome(response, usedCoverKeys);
     }
@@ -1056,14 +1257,36 @@ public class YouTubeIntegrationService {
         return res;
     }
 
-    private String refreshYouTubeAccessTokenIfConnected(OAuthAccountEntity oauth) {
-        if (oauth == null
-                || oauth.getRefreshTokenCiphertext() == null
-                || oauth.getNonce() == null
-                || oauth.getScopes() == null
-                || !oauth.getScopes().contains("youtube")
-                || !googleProperties.isConfigured()) {
+    private boolean isYouTubeOAuthConnected(OAuthAccountEntity oauth) {
+        return oauth != null
+                && oauth.getRefreshTokenCiphertext() != null
+                && oauth.getNonce() != null
+                && oauth.getScopes() != null
+                && oauth.getScopes().contains("youtube");
+    }
+
+    private static String normalizeStoredChannelId(String channelId) {
+        if (channelId == null) {
             return null;
+        }
+        String trimmed = channelId.trim();
+        if (trimmed.isEmpty() || "mine".equalsIgnoreCase(trimmed)) {
+            return null;
+        }
+        return trimmed;
+    }
+
+    private String refreshYouTubeAccessTokenIfConnected(OAuthAccountEntity oauth) {
+        TokenRefreshResult res = refreshYouTubeAccessTokenDetailed(oauth, Instant.now(clock).plusSeconds(15));
+        return res.status() == TokenRefreshStatus.OK ? res.accessToken() : null;
+    }
+
+    private TokenRefreshResult refreshYouTubeAccessTokenDetailed(OAuthAccountEntity oauth, Instant deadline) {
+        if (!isYouTubeOAuthConnected(oauth) || !googleProperties.isConfigured()) {
+            return new TokenRefreshResult(TokenRefreshStatus.NOT_CONNECTED, null);
+        }
+        if (Instant.now(clock).isAfter(deadline)) {
+            return new TokenRefreshResult(TokenRefreshStatus.TIMEOUT, null);
         }
         try {
             String refreshToken = encryptionService.decrypt(oauth.getRefreshTokenCiphertext(), oauth.getNonce());
@@ -1079,11 +1302,77 @@ public class YouTubeIntegrationService {
                     .body(form)
                     .retrieve()
                     .body(TokenExchangeResponse.class);
-            return res != null ? res.accessToken() : null;
+            if (res == null || res.accessToken() == null || res.accessToken().isBlank()) {
+                return new TokenRefreshResult(TokenRefreshStatus.UPSTREAM_ERROR, null);
+            }
+            return new TokenRefreshResult(TokenRefreshStatus.OK, res.accessToken());
+        } catch (RestClientResponseException ex) {
+            int code = ex.getStatusCode().value();
+            String reason = extractGoogleErrorReason(ex.getResponseBodyAsString());
+            log.warn("Could not refresh YouTube OAuth token status={} reason={}", code, reason);
+            if (code == 400 || code == 401) {
+                if ("invalid_grant".equalsIgnoreCase(reason)
+                        || "unauthorized_client".equalsIgnoreCase(reason)
+                        || code == 401) {
+                    return new TokenRefreshResult(TokenRefreshStatus.TOKEN_EXPIRED, null);
+                }
+            }
+            return new TokenRefreshResult(TokenRefreshStatus.UPSTREAM_ERROR, null);
+        } catch (ResourceAccessException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+                log.warn("Timeout refreshing YouTube OAuth token");
+                return new TokenRefreshResult(TokenRefreshStatus.TIMEOUT, null);
+            }
+            log.warn("Could not refresh YouTube OAuth token reason={}", ex.getClass().getSimpleName());
+            return new TokenRefreshResult(TokenRefreshStatus.UPSTREAM_ERROR, null);
         } catch (Exception ex) {
-            log.warn("Could not refresh YouTube OAuth token: {}", ex.getClass().getSimpleName());
+            log.warn("Could not refresh YouTube OAuth token reason={}", ex.getClass().getSimpleName());
+            return new TokenRefreshResult(TokenRefreshStatus.UPSTREAM_ERROR, null);
+        }
+    }
+
+    private String ensureResolvedChannelId(OAuthAccountEntity oauth, String accessToken) {
+        if (oauth == null) {
             return null;
         }
+        String existing = normalizeStoredChannelId(oauth.getYoutubeChannelId());
+        if (existing != null) {
+            return existing;
+        }
+        if (accessToken == null || accessToken.isBlank()) {
+            return null;
+        }
+        try {
+            ChannelInfo fetched = fetchOwnYouTubeChannel(accessToken);
+            String resolvedId = normalizeStoredChannelId(fetched.channelId());
+            if (resolvedId != null) {
+                String resolvedTitle = fetched.channelTitle();
+                oauth.setYoutubeChannelId(resolvedId);
+                if (resolvedTitle != null && !resolvedTitle.isBlank()) {
+                    oauth.setYoutubeChannelTitle(resolvedTitle);
+                }
+                Instant now = Instant.now(clock);
+                transactionTemplate.executeWithoutResult(status -> jdbcTemplate.update(
+                        """
+                        UPDATE oauth_accounts
+                        SET youtube_channel_id = ?,
+                            youtube_channel_title = COALESCE(?, youtube_channel_title),
+                            updated_at = ?
+                        WHERE id = ?
+                        """,
+                        resolvedId,
+                        resolvedTitle,
+                        Timestamp.from(now),
+                        oauth.getId()
+                ));
+                log.info("Repaired stored YouTube channelId for userId={}", oauth.getUserId());
+                return resolvedId;
+            }
+        } catch (Exception ex) {
+            log.warn("Could not resolve own YouTube channelId reason={}", ex.getClass().getSimpleName());
+        }
+        return null;
     }
 
     private void revokeTokenAtGoogle(String token) {
@@ -1113,13 +1402,102 @@ public class YouTubeIntegrationService {
             JsonNode items = root.path("items");
             if (items.isArray() && !items.isEmpty()) {
                 JsonNode first = items.get(0);
-                String id = first.path("id").asText("mine");
-                String title = first.path("snippet").path("title").asText("Canale YouTube");
-                return new ChannelInfo(id, title);
+                String id = normalizeStoredChannelId(first.path("id").asText(null));
+                String title = first.path("snippet").path("title").asText("").trim();
+                return new ChannelInfo(id, title.isEmpty() ? "Canale YouTube" : title);
             }
         } catch (Exception ignored) {
         }
-        return new ChannelInfo("mine", "Canale YouTube");
+        return new ChannelInfo(null, null);
+    }
+
+    private YouTubeVideoMetadata fetchYouTubeVideoMetadataWithOAuth(
+            String videoId,
+            String accessToken,
+            Instant deadline
+    ) {
+        if (Instant.now(clock).isAfter(deadline)) {
+            throw youtubeUpstreamTimeout();
+        }
+        try {
+            URI uri = UriComponentsBuilder
+                    .fromUriString(trimSlash(mediaProperties.youtubeApiBaseUrl()) + "/videos")
+                    .queryParam("part", "snippet,contentDetails")
+                    .queryParam("id", videoId)
+                    .build()
+                    .encode()
+                    .toUri();
+            String json = restClient.get()
+                    .uri(uri)
+                    .headers(h -> h.setBearerAuth(accessToken))
+                    .retrieve()
+                    .body(String.class);
+            JsonNode root = objectMapper.readTree(json != null ? json : "{}");
+            JsonNode items = root.path("items");
+            if (items.isArray() && !items.isEmpty()) {
+                JsonNode v = items.get(0);
+                JsonNode snippet = v.path("snippet");
+                String title = snippet.path("title").asText("").trim();
+                String channelId = snippet.path("channelId").asText(null);
+                String channelTitle = snippet.path("channelTitle").asText("YouTube");
+                String description = snippet.path("description").asText(null);
+                String defaultLang = firstNonBlank(
+                        snippet.path("defaultAudioLanguage").asText(null),
+                        snippet.path("defaultLanguage").asText(null)
+                );
+                Long durationMs = TranscriptParser.parseIso8601DurationMs(
+                        v.path("contentDetails").path("duration").asText(null)
+                );
+                return new YouTubeVideoMetadata(
+                        title.isEmpty() ? null : title,
+                        channelId,
+                        channelTitle,
+                        description,
+                        durationMs,
+                        defaultLang
+                );
+            }
+            return new YouTubeVideoMetadata(null, null, null, null, null, null);
+        } catch (RestClientResponseException ex) {
+            int code = ex.getStatusCode().value();
+            String respBody = ex.getResponseBodyAsString();
+            String reason = extractGoogleErrorReason(respBody);
+            log.warn("YouTube OAuth video metadata error videoId={} status={} reason={}", videoId, code, reason);
+            if (code == 401) {
+                throw youtubeReconnectRequired();
+            }
+            if (code == 403 && isQuotaExceededReason(respBody, reason)) {
+                throw youtubeQuotaExceeded();
+            }
+            if (code == 404) {
+                return new YouTubeVideoMetadata(null, null, null, null, null, null);
+            }
+            throw new ApiProblemException(
+                    HttpStatus.BAD_GATEWAY,
+                    "youtube-upstream-error",
+                    "Errore comunicazione con YouTube",
+                    "YouTube ha risposto con un errore temporaneo (HTTP " + code + "). Riprova tra poco."
+            );
+        } catch (ResourceAccessException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+                throw youtubeUpstreamTimeout();
+            }
+            log.warn("YouTube OAuth video metadata unreachable videoId={} reason={}",
+                    videoId, ex.getClass().getSimpleName());
+            throw new ApiProblemException(
+                    HttpStatus.BAD_GATEWAY,
+                    "youtube-upstream-unreachable",
+                    "YouTube non raggiungibile",
+                    "Impossibile contattare YouTube in questo momento. Riprova."
+            );
+        } catch (ApiProblemException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("YouTube OAuth video metadata parsing error videoId={} reason={}",
+                    videoId, ex.getClass().getSimpleName());
+            return new YouTubeVideoMetadata(null, null, null, null, null, null);
+        }
     }
 
     private YouTubeVideoMetadata fetchYouTubeMetadata(String videoId, String accessToken, String fallbackTitle) {
@@ -1200,7 +1578,23 @@ public class YouTubeIntegrationService {
         return new YouTubeVideoMetadata(title, channelId, channelTitle, description, durationMs, null);
     }
 
-    private String downloadOwnVideoCaptionsOrNull(String videoId, String accessToken, String preferredLanguage) {
+    /**
+     * Scarica i sottotitoli ufficiali di un video del proprio canale con protezione quota (ADR 0011):
+     * max 2 tracce candidate e max 3 chiamate captions.download totali (<= 600 unità worst-case),
+     * fallback tfmt=vtt -> tfmt=srt -> nativo (.sbv) solo su 400 o errore di parsing, body <= 2 MB.
+     */
+    private CaptionFetchResult fetchOwnVideoCaptions(
+            String videoId,
+            String accessToken,
+            String preferredLanguage,
+            Long durationMs,
+            Instant deadline
+    ) {
+        if (Instant.now(clock).isAfter(deadline)) {
+            return CaptionFetchResult.of(CaptionFetchStatus.TIMEOUT);
+        }
+
+        List<String> candidateIds;
         try {
             String listUrl = trimSlash(mediaProperties.youtubeApiBaseUrl())
                     + "/captions?part=snippet&videoId=" + videoId;
@@ -1210,34 +1604,141 @@ public class YouTubeIntegrationService {
                     .retrieve()
                     .body(String.class);
             JsonNode root = objectMapper.readTree(listBody != null ? listBody : "{}");
-            String captionId = selectBestCaptionId(root.path("items"), preferredLanguage);
-            if (captionId == null || captionId.isEmpty()) {
-                return null;
+            candidateIds = rankCaptionCandidates(root.path("items"), preferredLanguage);
+        } catch (RestClientResponseException ex) {
+            int code = ex.getStatusCode().value();
+            String respBody = ex.getResponseBodyAsString();
+            String reason = extractGoogleErrorReason(respBody);
+            log.warn("Official YouTube captions.list failed videoId={} status={} reason={}", videoId, code, reason);
+            if (code == 401) {
+                return CaptionFetchResult.of(CaptionFetchStatus.TOKEN_EXPIRED);
             }
-            String downloadUrl = trimSlash(mediaProperties.youtubeApiBaseUrl())
-                    + "/captions/" + captionId + "?tfmt=vtt";
-            return restClient.get()
-                    .uri(downloadUrl)
-                    .headers(h -> h.setBearerAuth(accessToken))
-                    .retrieve()
-                    .body(String.class);
+            if (code == 403) {
+                return isQuotaExceededReason(respBody, reason)
+                        ? CaptionFetchResult.of(CaptionFetchStatus.QUOTA_EXCEEDED)
+                        : CaptionFetchResult.of(CaptionFetchStatus.NOT_OWNED);
+            }
+            if (code == 404) {
+                return CaptionFetchResult.of(CaptionFetchStatus.NO_CAPTIONS);
+            }
+            return CaptionFetchResult.of(CaptionFetchStatus.UPSTREAM_ERROR);
+        } catch (ResourceAccessException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+                log.warn("Timeout in YouTube captions.list videoId={}", videoId);
+                return CaptionFetchResult.of(CaptionFetchStatus.TIMEOUT);
+            }
+            log.warn("YouTube captions.list unreachable videoId={} reason={}", videoId, ex.getClass().getSimpleName());
+            return CaptionFetchResult.of(CaptionFetchStatus.UPSTREAM_ERROR);
         } catch (Exception ex) {
-            log.warn("Official YouTube captions download skipped videoId={}: {}",
-                    videoId, ex.getClass().getSimpleName());
-            return null;
+            log.warn("YouTube captions.list parse error videoId={} reason={}", videoId, ex.getClass().getSimpleName());
+            return CaptionFetchResult.of(CaptionFetchStatus.UPSTREAM_ERROR);
         }
+
+        if (candidateIds.isEmpty()) {
+            log.info("No serving YouTube caption tracks found videoId={}", videoId);
+            return CaptionFetchResult.of(CaptionFetchStatus.NO_CAPTIONS);
+        }
+
+        int downloadAttempts = 0;
+        boolean sawUpstreamError = false;
+        List<String> formatOrder = List.of("vtt", "srt", "");
+
+        for (String captionId : candidateIds) {
+            if (downloadAttempts >= MAX_CAPTION_DOWNLOAD_ATTEMPTS) {
+                break;
+            }
+            for (String tfmt : formatOrder) {
+                if (downloadAttempts >= MAX_CAPTION_DOWNLOAD_ATTEMPTS) {
+                    break;
+                }
+                if (Instant.now(clock).isAfter(deadline)) {
+                    return CaptionFetchResult.of(CaptionFetchStatus.TIMEOUT);
+                }
+                downloadAttempts++;
+                String downloadUrl = trimSlash(mediaProperties.youtubeApiBaseUrl())
+                        + "/captions/" + captionId
+                        + (tfmt.isEmpty() ? "" : "?tfmt=" + tfmt);
+                try {
+                    String rawCaption = restClient.get()
+                            .uri(downloadUrl)
+                            .headers(h -> h.setBearerAuth(accessToken))
+                            .retrieve()
+                            .body(String.class);
+                    if (rawCaption == null || rawCaption.isBlank()) {
+                        continue;
+                    }
+                    if (rawCaption.getBytes(StandardCharsets.UTF_8).length > MAX_CAPTION_BODY_BYTES) {
+                        log.warn("YouTube captions.download exceeded 2MB cap videoId={} tfmt={}",
+                                videoId, tfmt.isEmpty() ? "native" : tfmt);
+                        continue;
+                    }
+                    try {
+                        List<TranscriptParser.ParsedSegment> parsed =
+                                TranscriptParser.parse("auto", rawCaption, durationMs);
+                        if (!parsed.isEmpty()) {
+                            return new CaptionFetchResult(CaptionFetchStatus.SUCCESS, parsed);
+                        }
+                    } catch (ApiProblemException parseEx) {
+                        log.warn("YouTube captions.download parse fallback videoId={} tfmt={}",
+                                videoId, tfmt.isEmpty() ? "native" : tfmt);
+                    }
+                } catch (RestClientResponseException ex) {
+                    int code = ex.getStatusCode().value();
+                    String respBody = ex.getResponseBodyAsString();
+                    String reason = extractGoogleErrorReason(respBody);
+                    log.warn("Official YouTube captions.download failed videoId={} tfmt={} status={} reason={}",
+                            videoId, tfmt.isEmpty() ? "native" : tfmt, code, reason);
+                    if (code == 401) {
+                        return CaptionFetchResult.of(CaptionFetchStatus.TOKEN_EXPIRED);
+                    }
+                    if (code == 403) {
+                        return isQuotaExceededReason(respBody, reason)
+                                ? CaptionFetchResult.of(CaptionFetchStatus.QUOTA_EXCEEDED)
+                                : CaptionFetchResult.of(CaptionFetchStatus.NOT_OWNED);
+                    }
+                    if (code == 404) {
+                        // Traccia non trovata o non pronta: passa direttamente all'eventuale 2ª traccia candidata
+                        break;
+                    }
+                    if (code == 400) {
+                        // Es. couldNotConvert / invalidFormat su tfmt=vtt: prova il formato successivo
+                        continue;
+                    }
+                    sawUpstreamError = true;
+                    break;
+                } catch (ResourceAccessException ex) {
+                    Throwable cause = ex.getCause();
+                    if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+                        log.warn("Timeout in YouTube captions.download videoId={}", videoId);
+                        return CaptionFetchResult.of(CaptionFetchStatus.TIMEOUT);
+                    }
+                    log.warn("YouTube captions.download unreachable videoId={} reason={}",
+                            videoId, ex.getClass().getSimpleName());
+                    return CaptionFetchResult.of(CaptionFetchStatus.UPSTREAM_ERROR);
+                } catch (Exception ex) {
+                    log.warn("YouTube captions.download error videoId={} reason={}",
+                            videoId, ex.getClass().getSimpleName());
+                    sawUpstreamError = true;
+                    break;
+                }
+            }
+        }
+
+        return sawUpstreamError
+                ? CaptionFetchResult.of(CaptionFetchStatus.UPSTREAM_ERROR)
+                : CaptionFetchResult.of(CaptionFetchStatus.NO_CAPTIONS);
     }
 
-    static String selectBestCaptionId(JsonNode items, String preferredLanguage) {
+    static List<String> rankCaptionCandidates(JsonNode items, String preferredLanguage) {
         if (items == null || !items.isArray() || items.isEmpty()) {
-            return null;
+            return List.of();
         }
         String prefNorm = preferredLanguage == null ? "" : preferredLanguage.trim().toLowerCase(Locale.ROOT);
         String prefPrimary = primaryLanguageSubtag(prefNorm);
 
-        String bestId = null;
-        int bestScore = Integer.MIN_VALUE;
-
+        List<ScoredCaptionTrack> scored = new ArrayList<>();
+        int order = 0;
         for (JsonNode item : items) {
             String id = item.path("id").asText("").trim();
             if (id.isEmpty()) {
@@ -1271,12 +1772,95 @@ public class YouTubeIntegrationService {
                 }
             }
 
-            if (score > bestScore) {
-                bestScore = score;
-                bestId = id;
+            scored.add(new ScoredCaptionTrack(id, score, order++));
+        }
+
+        scored.sort((a, b) -> {
+            int cmp = Integer.compare(b.score(), a.score());
+            return cmp != 0 ? cmp : Integer.compare(a.order(), b.order());
+        });
+
+        List<String> top = new ArrayList<>(Math.min(MAX_CAPTION_CANDIDATES, scored.size()));
+        for (int i = 0; i < scored.size() && top.size() < MAX_CAPTION_CANDIDATES; i++) {
+            String id = scored.get(i).id();
+            if (!top.contains(id)) {
+                top.add(id);
             }
         }
-        return bestId;
+        return top;
+    }
+
+    static String selectBestCaptionId(JsonNode items, String preferredLanguage) {
+        List<String> ranked = rankCaptionCandidates(items, preferredLanguage);
+        return ranked.isEmpty() ? null : ranked.getFirst();
+    }
+
+    private String extractGoogleErrorReason(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return "unknown";
+        }
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            JsonNode errNode = root.path("error");
+            if (errNode.isTextual() && !errNode.asText().isBlank()) {
+                return truncate(LogSanitizer.sanitizeText(errNode.asText().trim()), 64);
+            }
+            if (errNode.isObject()) {
+                JsonNode errors = errNode.path("errors");
+                if (errors.isArray() && !errors.isEmpty()) {
+                    String reason = errors.get(0).path("reason").asText("").trim();
+                    if (!reason.isEmpty()) {
+                        return truncate(LogSanitizer.sanitizeText(reason), 64);
+                    }
+                }
+                String status = errNode.path("status").asText("").trim();
+                if (!status.isEmpty()) {
+                    return truncate(LogSanitizer.sanitizeText(status), 64);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "unknown";
+    }
+
+    private static boolean isQuotaExceededReason(String responseBody, String reason) {
+        if ("quotaExceeded".equalsIgnoreCase(reason) || "dailyLimitExceeded".equalsIgnoreCase(reason)) {
+            return true;
+        }
+        return responseBody != null
+                && (responseBody.contains("quotaExceeded") || responseBody.contains("dailyLimitExceeded"));
+    }
+
+    private static ApiProblemException youtubeReconnectRequired() {
+        return new ApiProblemException(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "youtube-reconnect-required",
+                "Collegamento YouTube scaduto",
+                "L'autorizzazione del tuo canale YouTube è scaduta o è stata revocata. Apri Profilo, scollega e ricollega YouTube per riprovare."
+        );
+    }
+
+    private static ApiProblemException youtubeVideoNotOwned(String channelTitle) {
+        String chSuffix = (channelTitle != null && !channelTitle.isBlank())
+                ? " («" + channelTitle.trim() + "»)"
+                : "";
+        return new ApiProblemException(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "youtube-video-not-owned",
+                "Video non appartenente al canale collegato",
+                "Per limiti delle API Google, i sottotitoli ufficiali si possono scaricare solo per i video caricati sul tuo canale collegato"
+                        + chSuffix
+                        + ". Per altri video usa «Incolla trascrizione» o carica un file .srt/.vtt."
+        );
+    }
+
+    private static ApiProblemException youtubeQuotaExceeded() {
+        return new ApiProblemException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "youtube-quota-exceeded",
+                "Quota YouTube momentaneamente esaurita",
+                "La quota giornaliera di YouTube Data API è stata raggiunta. Riprova più tardi oppure carica un file .srt/.vtt."
+        );
     }
 
     private static String primaryLanguageSubtag(String lang) {
@@ -1466,8 +2050,39 @@ public class YouTubeIntegrationService {
     private record PreparedNewVideo(
             UUID docId,
             String coverKey,
-            List<TranscriptParser.ParsedSegment> ownCaptionSegments
+            List<TranscriptParser.ParsedSegment> ownCaptionSegments,
+            boolean ownedByConnectedChannel
     ) {
+    }
+
+    private record ScoredCaptionTrack(String id, int score, int order) {
+    }
+
+    private enum TokenRefreshStatus {
+        OK,
+        NOT_CONNECTED,
+        TOKEN_EXPIRED,
+        UPSTREAM_ERROR,
+        TIMEOUT
+    }
+
+    private record TokenRefreshResult(TokenRefreshStatus status, String accessToken) {
+    }
+
+    private enum CaptionFetchStatus {
+        SUCCESS,
+        TOKEN_EXPIRED,
+        NOT_OWNED,
+        QUOTA_EXCEEDED,
+        NO_CAPTIONS,
+        UPSTREAM_ERROR,
+        TIMEOUT
+    }
+
+    private record CaptionFetchResult(CaptionFetchStatus status, List<TranscriptParser.ParsedSegment> segments) {
+        static CaptionFetchResult of(CaptionFetchStatus status) {
+            return new CaptionFetchResult(status, List.of());
+        }
     }
 
     private record TxImportOutcome(
