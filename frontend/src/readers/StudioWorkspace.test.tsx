@@ -7,6 +7,7 @@ import {
   assertValidStudioGenerateResponse,
   countStudioWords,
   estimateStudioCostUsd,
+  extractNoteContextCitation,
   formatFeynmanAsMarkdown,
   formatMindMapAsMarkdown,
   formatSummaryAsMarkdown,
@@ -1515,5 +1516,310 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     await user.click(screen.getByTestId('studio-open-artifact-modal'));
     await user.click(await screen.findByTestId('studio-feynman-gaps-to-cards'));
     expect(screen.getAllByTestId('studio-save-single-card')).toHaveLength(1);
+  });
+
+  it('ADR 0012: riassunto video in Progetto isola dal multi-sorgente, salva nota ancorata al video, filtri Quaderno e Studio', async () => {
+    const user = userEvent.setup();
+    const capturedStreamBodies: Array<Record<string, unknown>> = [];
+    let deletedUrl = '';
+    const jsonRes = (data: unknown, status = 200) =>
+      new Response(JSON.stringify(data), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const sseResponse = (chunks: string[]) =>
+      new Response(chunks.join(''), {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+      });
+
+    // 1. Parser citazioni note supporta intervalli e multi-sorgente
+    const parsedRange = extractNoteContextCitation('[00:00–08:30] Sintesi tango');
+    expect(parsedRange.citation).toMatchObject({ kind: 'media', seconds: 0, label: '00:00–08:30' });
+    const parsedMulti = extractNoteContextCitation('[S2 · Lezione 2, 04:15] Nota incrociata', [
+      { documentId: 'vid-1', title: 'Lezione 1' },
+      { documentId: 'vid-2', title: 'Lezione 2' },
+    ]);
+    expect(parsedMulti.citation).toMatchObject({
+      kind: 'media',
+      seconds: 255,
+      sourceDocumentId: 'vid-2',
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? 'GET';
+      if (url.includes('/api/v1/ai/models')) {
+        return jsonRes({ provider: 'openrouter', models: [{ id: 'openai/gpt-4o-mini', label: 'GPT-4o mini' }] });
+      }
+      if (url.endsWith('/api/v1/projects/proj-vid/studio/artifacts') && method === 'GET') {
+        return jsonRes([
+          {
+            id: 'art-single-1',
+            documentId: 'vid-1',
+            projectId: null,
+            sourceDocumentIds: null,
+            kind: 'summary',
+            title: 'Riassunto Lezione 1',
+            rangeMode: 'range',
+            rangeLabel: 'Intero video (12:00)',
+            rangeStart: 0,
+            rangeEnd: 720,
+            payload: {
+              title: 'Riassunto Lezione 1',
+              overview: 'Sintesi video 1 [00:15].',
+              keyPoints: [],
+              keyTerms: [],
+            },
+            provider: 'openrouter',
+            model: 'openai/gpt-4o-mini',
+            wordCount: 300,
+            inputTokens: 100,
+            outputTokens: 60,
+            createdAt: '2026-12-09T10:00:00Z',
+          },
+          {
+            id: 'art-proj-1',
+            documentId: null,
+            projectId: 'proj-vid',
+            sourceDocumentIds: ['vid-1', 'vid-2'],
+            kind: 'summary',
+            title: 'Sintesi trasversale progetto',
+            rangeMode: 'project_sources',
+            rangeLabel: '2 sorgenti del progetto',
+            rangeStart: null,
+            rangeEnd: null,
+            payload: {
+              title: 'Sintesi trasversale progetto',
+              overview: 'Confronto tra lezioni.',
+              keyPoints: [],
+              keyTerms: [],
+            },
+            provider: 'openrouter',
+            model: 'openai/gpt-4o-mini',
+            wordCount: 600,
+            inputTokens: 200,
+            outputTokens: 90,
+            createdAt: '2026-12-09T09:00:00Z',
+          },
+        ]);
+      }
+      if (url.includes('/studio/artifacts/art-single-1') && method === 'DELETE') {
+        deletedUrl = url;
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/api/v1/ai/estimate') && method === 'POST') {
+        return jsonRes({
+          wordCount: 420,
+          chunkCount: 1,
+          chunked: false,
+          estimatedInputTokens: 600,
+          estimatedOutputTokens: 350,
+          estimatedCostUsd: 0.0003,
+          provider: 'openrouter',
+          model: 'openai/gpt-4o-mini',
+        });
+      }
+      if (url.endsWith('/api/v1/ai/actions') && method === 'POST') {
+        capturedStreamBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return sseResponse([
+          'event:meta\ndata:{"requestId":"r-vid-1","action":"chapter_summary","provider":"openrouter","providerLabel":"OpenRouter","model":"openai/gpt-4o-mini","responseLanguage":"it","passageUsed":"Lezione 1 — Introduzione tango…","chunkCount":1}\n\n',
+          'event:delta\ndata:{"delta":"- Postura e asse [00:15]"}\n\n',
+          'event:done\ndata:{"requestId":"r-vid-1","inputTokens":120,"outputTokens":40,"status":"succeeded"}\n\n',
+        ]);
+      }
+      return jsonRes({});
+    });
+
+    const savedNotes: Array<{ body: string; attach: boolean; options?: unknown }> = [];
+    const openedSources: string[] = [];
+
+    function Harness() {
+      const [tab, setTab] = React.useState<'ai' | 'tutor' | 'notebook'>('ai');
+      return (
+        <MemoryRouter>
+          <I18nProvider initialLocale="it">
+            <StudioWorkspacePanel
+              documentId="vid-1"
+              projectContext={{
+                projectId: 'proj-vid',
+                projectTitle: 'Playlist Tango',
+                sources: [
+                  {
+                    documentId: 'vid-1',
+                    title: 'Lezione 1',
+                    author: null,
+                    language: 'it',
+                    originalFormat: 'youtube',
+                    renderKind: 'media',
+                    status: 'ready',
+                    pageCount: null,
+                    durationMs: 720_000,
+                    hasCover: false,
+                    position: 0,
+                    aiEnabled: true,
+                    readingProgress: 0.1,
+                    addedAt: '2026-12-09T09:00:00Z',
+                    transcriptStatus: 'ready',
+                  },
+                  {
+                    documentId: 'vid-2',
+                    title: 'Lezione 2',
+                    author: null,
+                    language: 'it',
+                    originalFormat: 'youtube',
+                    renderKind: 'media',
+                    status: 'ready',
+                    pageCount: null,
+                    durationMs: 600_000,
+                    hasCover: false,
+                    position: 1,
+                    aiEnabled: true,
+                    readingProgress: 0,
+                    addedAt: '2026-12-09T09:01:00Z',
+                    transcriptStatus: 'ready',
+                  },
+                ],
+                notebook: {
+                  projectId: 'proj-vid',
+                  highlights: [],
+                  cards: [],
+                  notes: [
+                    {
+                      id: 'n-doc-1',
+                      documentId: 'vid-1',
+                      documentTitle: 'Lezione 1',
+                      projectId: null,
+                      body: 'Appunto sulla camminata senza minutaggio',
+                      createdAt: '2026-12-09T09:10:00Z',
+                      updatedAt: '2026-12-09T09:10:00Z',
+                    },
+                    {
+                      id: 'n-proj-1',
+                      documentId: null,
+                      documentTitle: null,
+                      projectId: 'proj-vid',
+                      body: 'Sintesi trasversale generale',
+                      createdAt: '2026-12-09T09:12:00Z',
+                      updatedAt: '2026-12-09T09:12:00Z',
+                    },
+                  ],
+                },
+                onAddProjectNote: async () => {},
+                onJumpToProjectHighlight: () => {},
+                onOpenProjectSource: (docId) => openedSources.push(docId),
+              }}
+              documentLanguage="it"
+              renderKind="media"
+              currentUnit={90}
+              totalUnits={720}
+              chapterTitle="Lezione 1"
+              activeTab={tab}
+              onChangeTab={setTab}
+              externalRangePreset={null}
+              activeChapterRange={null}
+              selectedQuote={null}
+              initialAction="chapter_summary"
+              actionTriggerId={1}
+              aiKeys={{
+                keys: [
+                  {
+                    provider: 'openrouter',
+                    last4: '9999',
+                    verifiedAt: '2026-12-09T08:00:00Z',
+                    updatedAt: '2026-12-09T08:00:00Z',
+                  },
+                ],
+                defaultProvider: 'openrouter',
+                defaultModel: 'openai/gpt-4o-mini',
+              }}
+              defaultResponseLanguage="ui"
+              highlights={[]}
+              notes={[]}
+              colorFilter="all"
+              onChangeColorFilter={() => {}}
+              extractUnitRangeText={async () => '[00:00] Finestra 5 min'}
+              getActiveSectionText={() => '[00:15] Trascrizione completa del video'}
+              getChapterSummaryText={() => '[00:15] Trascrizione completa del video'}
+              onJumpCitation={() => {}}
+              onJumpToHighlight={() => {}}
+              onSaveAsNote={async (body, attach, options) => {
+                savedNotes.push({ body, attach, options });
+              }}
+              onConfirmCard={async () => {}}
+              onSaveStudioCard={async () => {}}
+              onAddFreeNote={async () => {}}
+              onUpdateFreeNote={async () => {}}
+              onDeleteFreeNote={() => {}}
+              onUpdateHighlightNote={async () => {}}
+              onDeleteHighlight={() => {}}
+              onClose={() => {}}
+            />
+          </I18nProvider>
+        </MemoryRouter>
+      );
+    }
+
+    const React = await import('react');
+    render(<Harness />);
+
+    // 2. Studio: filtro Tutti / Fonte aperta sui Materiali generati + DELETE single-source usa /documents/
+    expect(await screen.findByText('Riassunto Lezione 1')).toBeVisible();
+    expect(screen.getByText('Sintesi trasversale progetto')).toBeVisible();
+    await user.click(screen.getByTestId('studio-artifacts-filter-active'));
+    expect(screen.getByText('Riassunto Lezione 1')).toBeVisible();
+    expect(screen.queryByText('Sintesi trasversale progetto')).toBeNull();
+    await user.click(screen.getByTestId('studio-open-artifact-modal'));
+    await user.click(await screen.findByTestId('studio-summary-save-note'));
+    expect(savedNotes[0]).toMatchObject({
+      attach: false,
+      options: { scope: 'document', documentId: 'vid-1' },
+    });
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('studio-delete-artifact'));
+    await waitFor(() => {
+      expect(deletedUrl).toContain('/api/v1/documents/vid-1/studio/artifacts/art-single-1');
+    });
+
+    // 3. Modale Studio mostra il chip «Questo video» (full_media)
+    await user.click(screen.getByTestId('studio-gen-summary'));
+    expect(await screen.findByTestId('studio-mode-full-media')).toBeVisible();
+    await user.keyboard('{Escape}');
+
+    // 4. Tutor: chapter_summary NON invia projectId/projectScopeMode, mostra «Basato su questo video» e salva su vid-1 con [00:15]
+    await user.click(screen.getByTestId('studio-tab-tutor'));
+    expect(await screen.findByTestId('ai-stream-output')).toHaveTextContent('Postura e asse');
+    const capturedStreamBody = capturedStreamBodies[0];
+    expect(capturedStreamBody).toBeDefined();
+    expect(capturedStreamBody?.projectId).toBeUndefined();
+    expect(capturedStreamBody?.projectScopeMode).toBeUndefined();
+    expect(capturedStreamBody?.chapterText).toContain('Trascrizione completa del video');
+    expect(screen.getByTestId('ai-passage-used')).toHaveTextContent('Basato su questo video');
+    await user.click(screen.getByTestId('ai-save-as-note-button'));
+    expect(savedNotes[1]).toMatchObject({
+      attach: false,
+      options: { scope: 'document', documentId: 'vid-1', unitCitation: '[00:15]' },
+    });
+    expect(savedNotes[1]?.body).toMatch(/^\[00:15\]/);
+
+    // 5. Quaderno: 0 sottolineature -> niente chip colore; filtro posizione media «Intorno a»; ricerca; Note progetto; export fonte aperta; link fonte cliccabile
+    await user.click(screen.getByTestId('studio-tab-notebook'));
+    expect(screen.queryByRole('button', { name: 'Giallo' })).toBeNull();
+    expect(screen.getByTestId('notebook-filter-current-page')).toHaveTextContent('Intorno a 01:30 (±2m)');
+    await user.click(screen.getByTestId('notebook-note-source-jump'));
+    expect(openedSources).toEqual(['vid-1']);
+
+    await user.click(screen.getByTestId('notebook-source-project-notes'));
+    expect(screen.getByText('Sintesi trasversale generale')).toBeVisible();
+    expect(screen.queryByText('Appunto sulla camminata senza minutaggio')).toBeNull();
+
+    await user.click(screen.getByTestId('notebook-source-active'));
+    expect(screen.getByTestId('export-doc-markdown-link')).toHaveAttribute(
+      'href',
+      '/api/v1/documents/vid-1/export.md'
+    );
+
+    await user.type(screen.getByTestId('notebook-search-input'), 'camminata');
+    expect(screen.getByText('Appunto sulla camminata senza minutaggio')).toBeVisible();
   });
 });

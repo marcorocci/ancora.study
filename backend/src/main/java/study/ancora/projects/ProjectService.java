@@ -17,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -458,6 +459,101 @@ public class ProjectService {
             );
         }
         return getProject(userId, projectId);
+    }
+
+    @Transactional
+    public ProjectDtos.ProjectResponse batchPatchProjectSourcesAi(
+            UUID userId,
+            UUID projectId,
+            ProjectDtos.BatchPatchProjectSourcesAiRequest request
+    ) {
+        List<UUID> locked = jdbcTemplate.queryForList(
+                "SELECT id FROM study_projects WHERE id = ? AND user_id = ? FOR UPDATE",
+                UUID.class,
+                projectId,
+                userId
+        );
+        if (locked.isEmpty()) {
+            throw projectNotFound();
+        }
+
+        boolean aiEnabled = Boolean.TRUE.equals(request.aiEnabled());
+        boolean isExclusive = Boolean.TRUE.equals(request.exclusive());
+        List<UUID> rawIds = request.documentIds();
+        if (rawIds != null && rawIds.stream().anyMatch(Objects::isNull)) {
+            throw invalidProjectSources("Gli identificativi delle sorgenti non possono essere nulli.");
+        }
+        if (isExclusive && (!aiEnabled || rawIds == null || rawIds.isEmpty())) {
+            throw invalidProjectSources("La selezione esclusiva richiede aiEnabled=true e almeno una sorgente.");
+        }
+
+        List<UUID> dedupedIds = rawIds == null ? null : new ArrayList<>(new LinkedHashSet<>(rawIds));
+        if (dedupedIds != null && !dedupedIds.isEmpty()) {
+            String placeholders = String.join(",", Collections.nCopies(dedupedIds.size(), "?"));
+            List<Object> verifyArgs = new ArrayList<>(dedupedIds.size() + 2);
+            verifyArgs.add(userId);
+            verifyArgs.add(projectId);
+            verifyArgs.addAll(dedupedIds);
+            Long visibleMatches = jdbcTemplate.queryForObject(
+                    """
+                    SELECT COUNT(*)
+                    FROM study_project_sources sps
+                    JOIN documents d ON d.id = sps.document_id AND d.user_id = ? AND d.hidden_at IS NULL
+                    WHERE sps.project_id = ? AND sps.document_id IN (""" + placeholders + ")",
+                    Long.class,
+                    verifyArgs.toArray()
+            );
+            if (visibleMatches == null || visibleMatches != dedupedIds.size()) {
+                throw new ApiProblemException(
+                        HttpStatus.NOT_FOUND,
+                        "project-source-not-found",
+                        "Sorgente non collegata al progetto",
+                        "Una o più sorgenti indicate non fanno parte di questo progetto."
+                );
+            }
+
+            if (isExclusive) {
+                List<Object> updateArgs = new ArrayList<>(dedupedIds.size() + 1);
+                updateArgs.addAll(dedupedIds);
+                updateArgs.add(projectId);
+                jdbcTemplate.update(
+                        "UPDATE study_project_sources SET ai_enabled = (document_id IN (" + placeholders + ")) WHERE project_id = ?",
+                        updateArgs.toArray()
+                );
+            } else {
+                List<Object> updateArgs = new ArrayList<>(dedupedIds.size() + 2);
+                updateArgs.add(aiEnabled);
+                updateArgs.add(projectId);
+                updateArgs.addAll(dedupedIds);
+                jdbcTemplate.update(
+                        "UPDATE study_project_sources SET ai_enabled = ? WHERE project_id = ? AND document_id IN (" + placeholders + ")",
+                        updateArgs.toArray()
+                );
+            }
+        } else if (dedupedIds == null) {
+            jdbcTemplate.update(
+                    "UPDATE study_project_sources SET ai_enabled = ? WHERE project_id = ?",
+                    aiEnabled,
+                    projectId
+            );
+        }
+
+        jdbcTemplate.update(
+                "UPDATE study_projects SET updated_at = ? WHERE id = ? AND user_id = ?",
+                Timestamp.from(Instant.now(clock)),
+                projectId,
+                userId
+        );
+        return getProject(userId, projectId);
+    }
+
+    private static ApiProblemException invalidProjectSources(String detail) {
+        return new ApiProblemException(
+                HttpStatus.BAD_REQUEST,
+                "invalid-project-sources",
+                "Sorgenti progetto non valide",
+                detail
+        );
     }
 
     @Transactional(readOnly = true)

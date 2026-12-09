@@ -88,6 +88,7 @@ export function ProjectSourcesModal({
   const [description, setDescription] = useState('');
   const [color, setColor] = useState<ProjectColor>('ink');
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [selectionFilter, setSelectionFilter] = useState<'all' | 'selected' | 'unselected'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
@@ -118,6 +119,7 @@ export function ProjectSourcesModal({
       return;
     }
     setErrorMsg(null);
+    setSelectionFilter('all');
     setSearchQuery('');
     setDebouncedSearch('');
     setActiveTagId(null);
@@ -226,20 +228,29 @@ export function ProjectSourcesModal({
         selectedDocIds.includes(d.id)
     );
     const q = searchQuery.trim().toLowerCase();
-    if (!q) {
-      return items;
+    const byQuery = !q
+      ? items
+      : items.filter(
+          (d) =>
+            d.title.toLowerCase().includes(q) ||
+            (d.author ?? '').toLowerCase().includes(q)
+        );
+    if (selectionFilter === 'selected') {
+      const selSet = new Set(selectedDocIds);
+      return byQuery.filter((d) => selSet.has(d.id));
     }
-    return items.filter(
-      (d) =>
-        d.title.toLowerCase().includes(q) ||
-        (d.author ?? '').toLowerCase().includes(q)
-    );
+    if (selectionFilter === 'unselected') {
+      const selSet = new Set(selectedDocIds);
+      return byQuery.filter((d) => !selSet.has(d.id));
+    }
+    return byQuery;
   }, [
     activeTagId,
     docsQuery.data?.pages,
     initialProject,
     searchQuery,
     selectedDocIds,
+    selectionFilter,
     uploadedDocsInSession,
   ]);
 
@@ -359,19 +370,41 @@ export function ProjectSourcesModal({
   };
 
   const toggleDoc = (docId: string) => {
-    setSelectedDocIds((prev) =>
-      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
-    );
+    setSelectedDocIds((prev) => {
+      if (prev.includes(docId)) {
+        return prev.filter((id) => id !== docId);
+      }
+      if (prev.length >= 200) {
+        setErrorMsg(t('projects.maxSourcesReachedHint'));
+        return prev;
+      }
+      return [...prev, docId];
+    });
   };
 
   const handleSelectAllVisible = () => {
     setSelectedDocIds((prev) => {
       const merged = new Set(prev);
+      let truncated = false;
       for (const doc of visibleDocs) {
-        merged.add(doc.id);
+        if (!merged.has(doc.id)) {
+          if (merged.size >= 200) {
+            truncated = true;
+            break;
+          }
+          merged.add(doc.id);
+        }
+      }
+      if (truncated) {
+        setErrorMsg(t('projects.maxSourcesReachedHint'));
       }
       return Array.from(merged);
     });
+  };
+
+  const handleDeselectAllVisible = () => {
+    const visibleIds = new Set(visibleDocs.map((d) => d.id));
+    setSelectedDocIds((prev) => prev.filter((id) => !visibleIds.has(id)));
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -585,15 +618,29 @@ export function ProjectSourcesModal({
                         </button>
                       )}
 
-                    {activeTagId && visibleDocs.length > 0 && (
-                      <button
-                        type="button"
-                        data-testid="project-select-tag-docs"
-                        onClick={handleSelectAllVisible}
-                        className="min-h-touch px-3 rounded-pill text-xs font-semibold text-ink bg-surface-muted border border-border hover:bg-paper cursor-pointer"
-                      >
-                        {t('projects.selectVisibleTagButton')}
-                      </button>
+                    {visibleDocs.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          data-testid="project-select-tag-docs"
+                          onClick={handleSelectAllVisible}
+                          className="min-h-touch px-3 rounded-pill text-xs font-semibold text-ink bg-surface-muted border border-border hover:bg-paper cursor-pointer"
+                        >
+                          {activeTagId
+                            ? t('projects.selectVisibleTagButton')
+                            : t('projects.selectVisibleSourcesButton')}
+                        </button>
+                        {visibleDocs.some((d) => selectedDocIds.includes(d.id)) && (
+                          <button
+                            type="button"
+                            data-testid="project-deselect-visible-docs"
+                            onClick={handleDeselectAllVisible}
+                            className="min-h-touch px-3 rounded-pill text-xs font-semibold text-text-muted bg-surface-muted border border-border hover:bg-paper cursor-pointer"
+                          >
+                            {t('projects.deselectVisibleSourcesButton')}
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -675,6 +722,50 @@ export function ProjectSourcesModal({
                     className="flex-1 min-w-0 min-h-touch border-0 bg-transparent text-sm text-text outline-none placeholder:text-text-muted"
                   />
                 </div>
+
+                {(initialProject || selectedDocIds.length > 0) && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                    <button
+                      type="button"
+                      data-testid="project-picker-filter-all"
+                      aria-pressed={selectionFilter === 'all'}
+                      onClick={() => setSelectionFilter('all')}
+                      className={`min-h-touch px-3 rounded-pill text-xs whitespace-nowrap cursor-pointer border ${
+                        selectionFilter === 'all'
+                          ? 'bg-ink-solid text-on-ink border-transparent font-semibold'
+                          : 'bg-paper text-text border-border font-medium'
+                      }`}
+                    >
+                      {t('projects.pickerFilterAll')}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="project-picker-filter-selected"
+                      aria-pressed={selectionFilter === 'selected'}
+                      onClick={() => setSelectionFilter('selected')}
+                      className={`min-h-touch px-3 rounded-pill text-xs whitespace-nowrap cursor-pointer border ${
+                        selectionFilter === 'selected'
+                          ? 'bg-ink-solid text-on-ink border-transparent font-semibold'
+                          : 'bg-paper text-text border-border font-medium'
+                      }`}
+                    >
+                      {t('projects.pickerFilterSelected', { count: String(selectedDocIds.length) })}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="project-picker-filter-unselected"
+                      aria-pressed={selectionFilter === 'unselected'}
+                      onClick={() => setSelectionFilter('unselected')}
+                      className={`min-h-touch px-3 rounded-pill text-xs whitespace-nowrap cursor-pointer border ${
+                        selectionFilter === 'unselected'
+                          ? 'bg-ink-solid text-on-ink border-transparent font-semibold'
+                          : 'bg-paper text-text border-border font-medium'
+                      }`}
+                    >
+                      {t('projects.pickerFilterUnselected')}
+                    </button>
+                  </div>
+                )}
 
                 {tags.length > 0 && (
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1">

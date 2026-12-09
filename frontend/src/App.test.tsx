@@ -75,7 +75,7 @@ describe('Fase 0 — Navigazione principale, stati schermata e telemetria', () =
     expect(screen.getByText('Nessuna carta in scadenza')).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'Cerca' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Cerca' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cerca' })).toBeInTheDocument();
     const searchInput = screen.getByLabelText('Cerca in libri, note e trascrizioni');
     await user.type(searchInput, 'Manzoni');
     expect(await screen.findByText(/«Manzoni»/)).toBeInTheDocument();

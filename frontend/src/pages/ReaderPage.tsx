@@ -118,6 +118,7 @@ import {
   type TocItem,
 } from '../lib/readerApi';
 import {
+  batchPatchProjectSourcesAiApi,
   createProjectNoteApi,
   fetchProjectApi,
   fetchProjectNotebookApi,
@@ -131,6 +132,7 @@ import {
 } from '../lib/projectsApi';
 import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi';
 import { type CardItem, type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
+import type { SaveAiNoteOptions } from '../readers/AiPanel';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
 import type {
   LocalOfflineTranscriptData,
@@ -267,6 +269,7 @@ export function ReaderPage() {
 
   const mobileSearchInputId = useId();
   const desktopSearchInputId = useId();
+  const projectSourcesFilterId = useId();
   const pageJumpId = useId();
   const projectPopoverDescId = useId();
 
@@ -281,6 +284,7 @@ export function ReaderPage() {
   const projectMetaPopoverRef = useRef<HTMLElement | null>(null);
   const projectMetaBtnRef = useRef<HTMLButtonElement | null>(null);
   const projectTitleInputRef = useRef<HTMLInputElement | null>(null);
+  const projectMutationSeqRef = useRef<number>(0);
   const mediaChapterTextRef = useRef<string>('');
   const pendingSaveRef = useRef<{ locator: ReadingLocator; progress: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -301,6 +305,8 @@ export function ReaderPage() {
   const [activeProjectDocId, setActiveProjectDocId] = useState<string>('');
   const [sourceLoading, setSourceLoading] = useState<boolean>(false);
   const [leftColumnTab, setLeftColumnTab] = useState<'sources' | 'toc'>('sources');
+  const [projectSourceFilterQuery, setProjectSourceFilterQuery] = useState<string>('');
+  const [onlyReadyTranscriptSources, setOnlyReadyTranscriptSources] = useState<boolean>(false);
   const [sourcesModalOpen, setSourcesModalOpen] = useState<boolean>(false);
   const [batchSubtitlesOpen, setBatchSubtitlesOpen] = useState<boolean>(false);
   const [editingProjectTitle, setEditingProjectTitle] = useState<boolean>(false);
@@ -1485,6 +1491,7 @@ export function ReaderPage() {
       if (!projectId) {
         return;
       }
+      const seq = ++projectMutationSeqRef.current;
       setProject((prev) => {
         if (!prev) {
           return prev;
@@ -1502,13 +1509,67 @@ export function ReaderPage() {
         const updated = await patchProjectSourceApi(projectId, sourceDocId, {
           aiEnabled: nextEnabled,
         });
-        setProject(updated);
+        if (projectMutationSeqRef.current === seq) {
+          setProject(updated);
+        }
         void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
       } catch {
-        // Ricarica in caso di errore
-        void fetchProjectApi(projectId)
-          .then((fresh) => setProject(fresh))
-          .catch(() => {});
+        if (projectMutationSeqRef.current === seq) {
+          void fetchProjectApi(projectId)
+            .then((fresh) => {
+              if (projectMutationSeqRef.current === seq) {
+                setProject(fresh);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    },
+    [projectId, queryClient]
+  );
+
+  const handleBatchToggleProjectSourcesAi = useCallback(
+    async (payload: { aiEnabled: boolean; documentIds?: string[]; exclusive?: boolean }) => {
+      if (!projectId) {
+        return;
+      }
+      const seq = ++projectMutationSeqRef.current;
+      const idSet = payload.documentIds ? new Set(payload.documentIds) : null;
+      setProject((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const nextSources = prev.sources.map((s) => {
+          if (payload.exclusive && idSet) {
+            return { ...s, aiEnabled: idSet.has(s.documentId) };
+          }
+          if (!idSet || idSet.has(s.documentId)) {
+            return { ...s, aiEnabled: payload.aiEnabled };
+          }
+          return s;
+        });
+        return {
+          ...prev,
+          sources: nextSources,
+          aiEnabledCount: nextSources.filter((s) => s.aiEnabled).length,
+        };
+      });
+      try {
+        const updated = await batchPatchProjectSourcesAiApi(projectId, payload);
+        if (projectMutationSeqRef.current === seq) {
+          setProject(updated);
+        }
+        void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+      } catch {
+        if (projectMutationSeqRef.current === seq) {
+          void fetchProjectApi(projectId)
+            .then((fresh) => {
+              if (projectMutationSeqRef.current === seq) {
+                setProject(fresh);
+              }
+            })
+            .catch(() => {});
+        }
       }
     },
     [projectId, queryClient]
@@ -2485,7 +2546,11 @@ export function ReaderPage() {
     [projectId]
   );
 
-  const handleSaveAiResponseAsNote = async (noteBody: string, attachToSelection: boolean) => {
+  const handleSaveAiResponseAsNote = async (
+    noteBody: string,
+    attachToSelection: boolean,
+    options?: SaveAiNoteOptions
+  ) => {
     if (!userId) {
       return;
     }
@@ -2517,19 +2582,43 @@ export function ReaderPage() {
       }
       return;
     }
-    if (isProjectMode && projectId) {
+
+    const targetDocId = options?.documentId || id;
+    if (isProjectMode && projectId && (options?.scope === 'project' || !targetDocId)) {
       await handleAddProjectLevelNote(noteBody);
       return;
     }
-    if (!id) {
+    if (!targetDocId) {
       return;
     }
     const freeNote = await saveNoteOfflineFirst({
       userId,
-      documentId: id,
+      documentId: targetDocId,
       body: noteBody,
     });
-    setNotes((prev) => [freeNote, ...prev.filter((n) => n.id !== freeNote.id)]);
+    if (targetDocId === id) {
+      setNotes((prev) => [freeNote, ...prev.filter((n) => n.id !== freeNote.id)]);
+    }
+    if (isProjectMode) {
+      const targetDocTitle =
+        project?.sources.find((s) => s.documentId === targetDocId)?.title ??
+        (targetDocId === id ? (doc?.title ?? null) : null);
+      setProjectNotebook((prev) => ({
+        ...prev,
+        notes: [
+          {
+            id: freeNote.id,
+            documentId: freeNote.documentId,
+            documentTitle: targetDocTitle,
+            projectId: null,
+            body: freeNote.body,
+            createdAt: freeNote.createdAt,
+            updatedAt: freeNote.updatedAt,
+          },
+          ...prev.notes.filter((n) => n.id !== freeNote.id),
+        ],
+      }));
+    }
   };
 
   const handleSaveQuickCardFromSelection = async (
@@ -2929,10 +3018,12 @@ export function ReaderPage() {
       notebook: projectNotebook,
       onAddProjectNote: handleAddProjectLevelNote,
       onJumpToProjectHighlight: handleJumpProjectHighlight,
+      onOpenProjectSource: handleSelectProjectSource,
     };
   }, [
     handleAddProjectLevelNote,
     handleJumpProjectHighlight,
+    handleSelectProjectSource,
     isProjectMode,
     project,
     projectNotebook,
@@ -3608,35 +3699,54 @@ export function ReaderPage() {
           <ChevronRight size={15} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
         </Link>
 
-        <Button
-          variant="secondary"
-          data-testid="project-manage-sources-btn"
-          onClick={() => {
-            if (closeMobileSheetOnSelect) {
-              setTocOpen(false);
-            }
-            setSourcesModalOpen(true);
-          }}
-          className="w-full justify-center text-xs"
-        >
-          <Plus size={15} strokeWidth={2} aria-hidden="true" />
-          <span>{t('projects.manageSourcesButton')}</span>
-        </Button>
+        {project.sources.some((s) => s.renderKind === 'media') ? (
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              variant="secondary"
+              data-testid="project-manage-sources-btn"
+              title={t('projects.manageSourcesButton')}
+              onClick={() => {
+                if (closeMobileSheetOnSelect) {
+                  setTocOpen(false);
+                }
+                setSourcesModalOpen(true);
+              }}
+              className="w-full min-w-0 justify-center px-2 text-xs"
+            >
+              <Plus size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('projects.manageSourcesShort')}</span>
+            </Button>
 
-        {project.sources.some((s) => s.renderKind === 'media') && (
+            <Button
+              variant="secondary"
+              data-testid="project-batch-subtitles-btn"
+              title={t('playlist.batchSubtitlesButton')}
+              onClick={() => {
+                if (closeMobileSheetOnSelect) {
+                  setTocOpen(false);
+                }
+                setBatchSubtitlesOpen(true);
+              }}
+              className="w-full min-w-0 justify-center px-2 text-xs"
+            >
+              <Subtitles size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('projects.batchSubtitlesShort')}</span>
+            </Button>
+          </div>
+        ) : (
           <Button
             variant="secondary"
-            data-testid="project-batch-subtitles-btn"
+            data-testid="project-manage-sources-btn"
             onClick={() => {
               if (closeMobileSheetOnSelect) {
                 setTocOpen(false);
               }
-              setBatchSubtitlesOpen(true);
+              setSourcesModalOpen(true);
             }}
             className="w-full justify-center text-xs"
           >
-            <Subtitles size={15} strokeWidth={2} aria-hidden="true" />
-            <span>{t('playlist.batchSubtitlesButton')}</span>
+            <Plus size={15} strokeWidth={2} aria-hidden="true" />
+            <span>{t('projects.manageSourcesButton')}</span>
           </Button>
         )}
 
@@ -3645,105 +3755,304 @@ export function ReaderPage() {
             {t('projects.emptyProjectDeskDescription')}
           </p>
         ) : (
-          <div className="flex flex-col gap-1.5">
-            {project.sources.map((src) => {
-              const isActive = src.documentId === id;
-              const SourceIcon =
-                src.renderKind === 'media'
-                  ? Video
-                  : src.renderKind === 'pdf' || src.originalFormat === 'pdf'
-                    ? FileText
-                    : BookOpen;
-              return (
-                <div
-                  key={src.documentId}
-                  data-testid={`project-source-row-${src.documentId}`}
-                  className={`flex items-center rounded-xl border transition-colors ${
-                    isActive
-                      ? 'border-ink bg-surface-muted'
-                      : 'border-border bg-surface hover:bg-surface-muted'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    data-testid={`project-source-ai-toggle-${src.documentId}`}
-                    aria-label={t('projects.aiEnabledCheckboxAria', { title: src.title })}
-                    aria-pressed={src.aiEnabled}
-                    onClick={() => void handleToggleProjectSourceAi(src.documentId, !src.aiEnabled)}
-                    className="min-w-touch min-h-touch inline-flex items-center justify-center bg-transparent border-0 cursor-pointer shrink-0"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`w-[18px] h-[18px] rounded inline-flex items-center justify-center border ${
-                        src.aiEnabled
-                          ? 'bg-ink-solid border-ink-solid text-on-ink'
-                          : 'bg-paper border-border-strong text-transparent'
-                      }`}
-                    >
-                      {src.aiEnabled && <Check size={12} strokeWidth={3} aria-hidden="true" />}
-                    </span>
-                  </button>
+          (() => {
+            const normalizedFilter = projectSourceFilterQuery.trim().toLowerCase();
+            const mediaSources = project.sources.filter((s) => s.renderKind === 'media');
+            const hasMixedTranscriptStates =
+              mediaSources.some((s) => s.transcriptStatus === 'ready') &&
+              mediaSources.some((s) => s.transcriptStatus !== 'ready');
+            const showSourcesSearchBar =
+              project.sources.length >= 6 ||
+              projectSourceFilterQuery.length > 0 ||
+              onlyReadyTranscriptSources;
+            const showTranscriptFilterBtn =
+              showSourcesSearchBar &&
+              (hasMixedTranscriptStates || onlyReadyTranscriptSources);
+            const isSourceFilterActive =
+              normalizedFilter.length > 0 || onlyReadyTranscriptSources;
+            const visibleProjectSources = project.sources.filter((src) => {
+              if (
+                onlyReadyTranscriptSources &&
+                src.renderKind === 'media' &&
+                src.transcriptStatus !== 'ready'
+              ) {
+                return false;
+              }
+              if (normalizedFilter) {
+                const hay = `${src.title} ${src.author ?? ''}`.toLowerCase();
+                if (!hay.includes(normalizedFilter)) {
+                  return false;
+                }
+              }
+              return true;
+            });
+            const targetSourcesForToggle = isSourceFilterActive
+              ? visibleProjectSources
+              : project.sources;
+            const allTargetAiEnabled =
+              targetSourcesForToggle.length > 0 &&
+              targetSourcesForToggle.every((s) => s.aiEnabled);
+            const someTargetAiEnabled = targetSourcesForToggle.some((s) => s.aiEnabled);
+            const activeSourceInProject = project.sources.find((s) => s.documentId === id);
+            const showOnlyActiveBtn = Boolean(
+              activeSourceInProject &&
+                project.sources.length > 1 &&
+                !(activeSourceInProject.aiEnabled && project.aiEnabledCount === 1)
+            );
 
-                  <button
-                    type="button"
-                    data-testid={`project-source-open-${src.documentId}`}
-                    aria-current={isActive ? 'true' : undefined}
-                    onClick={() => {
-                      handleSelectProjectSource(src.documentId);
-                      if (closeMobileSheetOnSelect) {
-                        setTocOpen(false);
-                      }
-                    }}
-                    className="min-h-touch flex-grow min-w-0 pr-2.5 py-1.5 bg-transparent border-0 text-left flex items-center justify-between gap-1.5 cursor-pointer text-text"
-                  >
-                    <span className="min-w-0 flex items-center gap-1.5">
-                      <SourceIcon
+            return (
+              <div className="flex flex-col gap-1.5">
+                {showSourcesSearchBar && (
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex-1 min-w-0 flex items-center gap-1.5 min-h-touch px-2.5 rounded-lg border border-border bg-paper focus-within:border-ink">
+                      <Search
                         size={14}
                         strokeWidth={2}
+                        className="text-text-muted shrink-0"
                         aria-hidden="true"
-                        className={isActive ? 'text-ink shrink-0' : 'text-text-muted shrink-0'}
                       />
-                      <span className="min-w-0 flex flex-col">
+                      <label htmlFor={projectSourcesFilterId} className="sr-only">
+                        {t('projects.filterSourcesAria')}
+                      </label>
+                      <input
+                        id={projectSourcesFilterId}
+                        data-testid="project-sources-filter-input"
+                        type="search"
+                        value={projectSourceFilterQuery}
+                        onChange={(e) => setProjectSourceFilterQuery(e.target.value)}
+                        placeholder={t('projects.filterSourcesPlaceholder')}
+                        className="flex-1 min-w-0 min-h-touch border-0 bg-transparent text-xs text-text outline-none placeholder:text-text-muted"
+                      />
+                      {projectSourceFilterQuery.length > 0 && (
+                        <button
+                          type="button"
+                          aria-label={t('reader.close')}
+                          onClick={() => setProjectSourceFilterQuery('')}
+                          className="min-w-touch min-h-touch -mr-1.5 inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                        >
+                          <X size={14} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+
+                    {showTranscriptFilterBtn && (
+                      <button
+                        type="button"
+                        data-testid="project-sources-filter-transcript"
+                        aria-pressed={onlyReadyTranscriptSources}
+                        aria-label={t('projects.filterSourcesWithTranscript')}
+                        title={t('projects.filterSourcesWithTranscript')}
+                        onClick={() => setOnlyReadyTranscriptSources((v) => !v)}
+                        className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-lg border cursor-pointer shrink-0 transition-colors ${
+                          onlyReadyTranscriptSources
+                            ? 'bg-ink-solid text-on-ink border-transparent'
+                            : 'bg-paper text-text-muted hover:text-text border-border'
+                        }`}
+                      >
+                        <Subtitles size={16} strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {project.sources.length > 1 && (
+                  <div className="flex items-center justify-between gap-1 border-b border-divider pb-0.5">
+                    <button
+                      type="button"
+                      role="checkbox"
+                      data-testid="project-sources-toggle-all-ai"
+                      aria-checked={
+                        allTargetAiEnabled
+                          ? 'true'
+                          : someTargetAiEnabled
+                            ? 'mixed'
+                            : 'false'
+                      }
+                      title={
+                        allTargetAiEnabled
+                          ? t('projects.deselectAllSourcesAi')
+                          : t('projects.selectAllSourcesAi')
+                      }
+                      disabled={targetSourcesForToggle.length === 0}
+                      onClick={() =>
+                        void handleBatchToggleProjectSourcesAi({
+                          aiEnabled: !allTargetAiEnabled,
+                          documentIds: isSourceFilterActive
+                            ? targetSourcesForToggle.map((s) => s.documentId)
+                            : undefined,
+                        })
+                      }
+                      className="flex-1 min-w-0 min-h-touch pr-1.5 pl-0 bg-transparent border-0 inline-flex items-center cursor-pointer text-left disabled:opacity-50"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="pl-[1px] w-touch inline-flex items-center justify-center shrink-0"
+                      >
                         <span
-                          className={`text-xs truncate ${
-                            isActive ? 'font-semibold text-ink' : 'font-medium text-text'
+                          data-testid="project-sources-master-checkbox-box"
+                          className={`w-[18px] h-[18px] rounded inline-flex items-center justify-center border transition-colors ${
+                            allTargetAiEnabled
+                              ? 'bg-ink-solid border-ink-solid text-on-ink'
+                              : someTargetAiEnabled
+                                ? 'bg-surface-muted border-ink text-ink'
+                                : 'bg-paper border-border-strong text-transparent'
                           }`}
                         >
-                          {src.title}
+                          {allTargetAiEnabled ? (
+                            <Check size={12} strokeWidth={3} aria-hidden="true" />
+                          ) : someTargetAiEnabled ? (
+                            <Minus size={12} strokeWidth={3} aria-hidden="true" />
+                          ) : null}
                         </span>
-                        {src.renderKind === 'media' && src.status === 'ready' && (
-                          <span
-                            data-testid={`project-source-transcript-badge-${src.documentId}`}
-                            className={`text-[10px] truncate ${
-                              src.transcriptStatus === 'ready'
-                                ? 'text-success font-medium'
-                                : 'text-text-muted'
-                            }`}
-                          >
-                            {src.transcriptStatus === 'ready'
-                              ? t('playlist.transcriptReadyShort')
-                              : t('playlist.transcriptMissingShort')}
-                          </span>
-                        )}
                       </span>
-                    </span>
+                      <span
+                        data-testid="project-sources-ai-counter"
+                        className="text-[11px] font-semibold text-text-muted tabular-nums truncate"
+                      >
+                        {t('projects.aiSourcesCounter', {
+                          enabled: String(project.aiEnabledCount),
+                          total: String(project.sources.length),
+                        })}
+                      </span>
+                      <span className="sr-only">
+                        {' — '}
+                        {allTargetAiEnabled
+                          ? t('projects.deselectAllSourcesAi')
+                          : t('projects.selectAllSourcesAi')}
+                      </span>
+                    </button>
 
-                    {src.status !== 'ready' ? (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-pill bg-amber-tint text-amber-text shrink-0">
-                        {t('projects.sourceProcessingBadge')}
-                      </span>
-                    ) : (
-                      isActive && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-pill bg-paper border border-border text-ink shrink-0">
-                          {t('projects.activeSourceBadge')}
-                        </span>
-                      )
+                    {showOnlyActiveBtn && (
+                      <button
+                        type="button"
+                        data-testid="project-sources-only-active-ai"
+                        onClick={() =>
+                          void handleBatchToggleProjectSourcesAi({
+                            aiEnabled: true,
+                            documentIds: [id],
+                            exclusive: true,
+                          })
+                        }
+                        className="min-h-touch min-w-touch px-2 rounded-md bg-transparent border-0 text-[11px] font-semibold text-ink hover:bg-surface-muted cursor-pointer shrink-0"
+                      >
+                        {t('projects.onlyActiveSourceAi')}
+                      </button>
                     )}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                  </div>
+                )}
+
+                {visibleProjectSources.length === 0 ? (
+                  <p className="m-0 text-xs text-text-muted py-2">
+                    {t('projects.noMatchingSourcesFilter')}
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {visibleProjectSources.map((src) => {
+                      const isActive = src.documentId === id;
+                      const SourceIcon =
+                        src.renderKind === 'media'
+                          ? Video
+                          : src.renderKind === 'pdf' || src.originalFormat === 'pdf'
+                            ? FileText
+                            : BookOpen;
+                      return (
+                        <div
+                          key={src.documentId}
+                          data-testid={`project-source-row-${src.documentId}`}
+                          className={`flex items-center rounded-xl border transition-colors ${
+                            isActive
+                              ? 'border-ink bg-surface-muted'
+                              : 'border-border bg-surface hover:bg-surface-muted'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            data-testid={`project-source-ai-toggle-${src.documentId}`}
+                            aria-label={t('projects.aiEnabledCheckboxAria', { title: src.title })}
+                            aria-pressed={src.aiEnabled}
+                            onClick={() =>
+                              void handleToggleProjectSourceAi(src.documentId, !src.aiEnabled)
+                            }
+                            className="min-w-touch min-h-touch inline-flex items-center justify-center bg-transparent border-0 cursor-pointer shrink-0"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`w-[18px] h-[18px] rounded inline-flex items-center justify-center border ${
+                                src.aiEnabled
+                                  ? 'bg-ink-solid border-ink-solid text-on-ink'
+                                  : 'bg-paper border-border-strong text-transparent'
+                              }`}
+                            >
+                              {src.aiEnabled && (
+                                <Check size={12} strokeWidth={3} aria-hidden="true" />
+                              )}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid={`project-source-open-${src.documentId}`}
+                            aria-current={isActive ? 'true' : undefined}
+                            onClick={() => {
+                              handleSelectProjectSource(src.documentId);
+                              if (closeMobileSheetOnSelect) {
+                                setTocOpen(false);
+                              }
+                            }}
+                            className="min-h-touch flex-grow min-w-0 pr-2.5 py-1.5 bg-transparent border-0 text-left flex items-center justify-between gap-1.5 cursor-pointer text-text"
+                          >
+                            <span className="min-w-0 flex items-center gap-1.5">
+                              <SourceIcon
+                                size={14}
+                                strokeWidth={2}
+                                aria-hidden="true"
+                                className={isActive ? 'text-ink shrink-0' : 'text-text-muted shrink-0'}
+                              />
+                              <span className="min-w-0 flex flex-col">
+                                <span
+                                  className={`text-xs truncate ${
+                                    isActive ? 'font-semibold text-ink' : 'font-medium text-text'
+                                  }`}
+                                >
+                                  {src.title}
+                                </span>
+                                {src.renderKind === 'media' && src.status === 'ready' && (
+                                  <span
+                                    data-testid={`project-source-transcript-badge-${src.documentId}`}
+                                    className={`text-[10px] truncate ${
+                                      src.transcriptStatus === 'ready'
+                                        ? 'text-success font-medium'
+                                        : 'text-text-muted'
+                                    }`}
+                                  >
+                                    {src.transcriptStatus === 'ready'
+                                      ? t('playlist.transcriptReadyShort')
+                                      : t('playlist.transcriptMissingShort')}
+                                  </span>
+                                )}
+                              </span>
+                            </span>
+
+                            {src.status !== 'ready' ? (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-pill bg-amber-tint text-amber-text shrink-0">
+                                {t('projects.sourceProcessingBadge')}
+                              </span>
+                            ) : (
+                              isActive && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-pill bg-paper border border-border text-ink shrink-0">
+                                  {t('projects.activeSourceBadge')}
+                                </span>
+                              )
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()
         )}
       </div>
     );
@@ -4052,50 +4361,54 @@ export function ReaderPage() {
             </div>
           )}
 
-          {/* Su Desktop: Ritaglia e Cerca in header; su Mobile (Opzione A): Cerca è dentro Indice, Ritaglia nel footer */}
-          {isPdf && isThreeColumnDesktop && (
-            <>
-              <button
-                type="button"
-                data-testid="reader-snip-button"
-                aria-label={t('studio.snipHeaderAria')}
-                title={t('studio.snipHeaderAria')}
-                aria-pressed={snipMode}
-                onClick={() => {
-                  setSettingsOpen(false);
-                  setHandMode(false);
-                  setPendingSelection(null);
-                  setEditingHighlight(null);
-                  setEditingHighlightRect(null);
-                  setSnipMode((v) => !v);
-                }}
-                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer shrink-0"
-                style={{
-                  backgroundColor: snipMode ? '#F2B544' : 'transparent',
-                  color: snipMode ? '#1E2228' : palette.text,
-                }}
-              >
-                <Crop size={20} strokeWidth={2} aria-hidden="true" />
-              </button>
+          {/* Su Desktop: Ritaglia (PDF) e Cerca (PDF e Trascrizione Video); su Mobile resta pulito per 360px (NF-30) */}
+          {isThreeColumnDesktop && isPdf && (
+            <button
+              type="button"
+              data-testid="reader-snip-button"
+              aria-label={t('studio.snipHeaderAria')}
+              title={t('studio.snipHeaderAria')}
+              aria-pressed={snipMode}
+              onClick={() => {
+                setSettingsOpen(false);
+                setHandMode(false);
+                setPendingSelection(null);
+                setEditingHighlight(null);
+                setEditingHighlightRect(null);
+                setSnipMode((v) => !v);
+              }}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer shrink-0"
+              style={{
+                backgroundColor: snipMode ? '#F2B544' : 'transparent',
+                color: snipMode ? '#1E2228' : palette.text,
+              }}
+            >
+              <Crop size={20} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
 
-              <button
-                type="button"
-                aria-label={t('reader.searchInBookAria')}
-                onClick={() => {
-                  setLeftPanelOpen(true);
-                  if (isProjectMode) {
-                    setLeftColumnTab('toc');
-                  }
-                  requestAnimationFrame(() => {
-                    desktopSearchInputRef.current?.focus();
-                  });
-                }}
-                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
-                style={{ color: palette.text }}
-              >
-                <Search size={20} strokeWidth={2} aria-hidden="true" />
-              </button>
-            </>
+          {isThreeColumnDesktop && (isPdf || isMedia) && (
+            <button
+              type="button"
+              aria-label={isMedia ? t('media.searchTranscriptAria') : t('reader.searchInBookAria')}
+              onClick={() => {
+                if (isMedia) {
+                  mediaRef.current?.focusSearch?.();
+                  return;
+                }
+                setLeftPanelOpen(true);
+                if (isProjectMode) {
+                  setLeftColumnTab('toc');
+                }
+                requestAnimationFrame(() => {
+                  desktopSearchInputRef.current?.focus();
+                });
+              }}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
+              style={{ color: palette.text }}
+            >
+              <Search size={20} strokeWidth={2} aria-hidden="true" />
+            </button>
           )}
 
           <button
@@ -4698,6 +5011,24 @@ export function ReaderPage() {
                       setLocationLabel(chapTitle);
                       mediaChapterTextRef.current = chapText;
                       setAiSelectionContext(null);
+                      setExternalRangePreset(
+                        activeChapterRange
+                          ? {
+                              token: `media-sum-${Date.now()}`,
+                              mode: 'chapter',
+                              start: activeChapterRange.start,
+                              end: activeChapterRange.end,
+                              chapterTitle: activeChapterRange.title,
+                              targetTab: 'tutor',
+                            }
+                          : {
+                              token: `media-sum-${Date.now()}`,
+                              mode: 'full_media',
+                              start: 0,
+                              end: Math.max(1, Math.ceil(totalStudioUnits / 60)),
+                              targetTab: 'tutor',
+                            }
+                      );
                       setAiInitialAction('chapter_summary');
                       setAiActionTriggerId((n) => n + 1);
                       openStudioTab('tutor');
@@ -5056,6 +5387,7 @@ export function ReaderPage() {
                 onChangeColorFilter={setColorFilter}
                 extractUnitRangeText={extractUnitRangeText}
                 getActiveSectionText={getActiveSectionText}
+                getChapterSummaryText={getActiveSectionText}
                 onJumpCitation={handleJumpStudioCitation}
                 onJumpToHighlight={jumpToHighlightLocator}
                 onJumpToCard={jumpToBookCard}
@@ -5316,6 +5648,7 @@ export function ReaderPage() {
                     onChangeColorFilter={setColorFilter}
                     extractUnitRangeText={extractUnitRangeText}
                     getActiveSectionText={getActiveSectionText}
+                    getChapterSummaryText={getActiveSectionText}
                     onJumpCitation={handleJumpStudioCitation}
                     onJumpToHighlight={(hl) => {
                       jumpToHighlightLocator(hl);

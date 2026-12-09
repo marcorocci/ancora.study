@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider, type MeProfile } from '../auth/AuthProvider';
@@ -948,6 +949,158 @@ describe('Fase 7 — Video, audio, trascrizioni, limiti pre-caricamento e canale
     await waitFor(() => {
       expect(screen.getByTestId('test-location-search')).toHaveTextContent('');
     });
+
+    fetchSpy.mockRestore();
+  });
+
+  it('ADR 0012: MediaReaderView pagina l intera trascrizione su Riassumi video e cerca nella trascrizione', async () => {
+    const user = userEvent.setup();
+    let searchRequestedUrl = '';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v1/media/vid-long-1/transcript/search')) {
+        searchRequestedUrl = url;
+        return jsonRes({
+          documentId: 'vid-long-1',
+          query: 'prompt',
+          hits: [
+            {
+              id: 'seg-2',
+              idx: 1,
+              startMs: 1_860_000,
+              endMs: 1_875_000,
+              text: 'Al minuto trentuno analizziamo prompt injection.',
+            },
+          ],
+        });
+      }
+      if (url.includes('/api/v1/media/vid-long-1/transcript')) {
+        if (url.includes('fromMs=1800000')) {
+          return jsonRes({
+            documentId: 'vid-long-1',
+            transcriptStatus: 'ready',
+            transcriptSource: 'pasted',
+            durationMs: 2_400_000,
+            fromMs: 1_800_000,
+            toMs: 3_600_000,
+            nextFromMs: null,
+            totalSegments: 2,
+            segments: [
+              {
+                id: 'seg-2',
+                idx: 1,
+                startMs: 1_860_000,
+                endMs: 1_875_000,
+                text: 'Al minuto trentuno analizziamo prompt injection.',
+              },
+            ],
+          });
+        }
+        return jsonRes({
+          documentId: 'vid-long-1',
+          transcriptStatus: 'ready',
+          transcriptSource: 'pasted',
+          durationMs: 2_400_000,
+          fromMs: 0,
+          toMs: 1_800_000,
+          nextFromMs: 1_800_000,
+          totalSegments: 2,
+          segments: [
+            {
+              id: 'seg-1',
+              idx: 0,
+              startMs: 0,
+              endMs: 12_000,
+              text: 'Introduzione alla sicurezza AI.',
+            },
+          ],
+        });
+      }
+      if (url.includes('/api/v1/media/vid-long-1/chapters')) {
+        return jsonRes({ chapters: [] });
+      }
+      return jsonRes({});
+    });
+
+    const onSummarize = vi.fn();
+    const onPos = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <MediaReaderView
+            doc={{
+              ...SAMPLE_MEDIA_DOC,
+              id: 'vid-long-1',
+              title: 'Lezione lunga sicurezza AI',
+              mediaSource: 'youtube',
+              youtubeVideoId: 'dQw4w9WgXcQ',
+              durationMs: 2_400_000,
+              transcriptStatus: 'ready',
+              transcriptSource: 'pasted',
+            }}
+            initialTimeMs={0}
+            embedded
+            hasOpenAiKey={false}
+            hasAnyAiKey={true}
+            highlights={[]}
+            onOpenAnnotations={() => {}}
+            onPositionChange={onPos}
+            onSelectPassage={() => {}}
+            onSelectExistingHighlight={() => {}}
+            onSummarizeChapter={onSummarize}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Introduzione alla sicurezza AI.')).toBeVisible();
+
+    // 1. Ricerca server-side nella trascrizione paginata e salto al minutaggio
+    const searchInput = screen.getByTestId('media-transcript-search-input');
+    await user.type(searchInput, 'prompt');
+    await waitFor(() => {
+      expect(searchRequestedUrl).toContain('/api/v1/media/vid-long-1/transcript/search?q=prompt');
+    });
+    expect(await screen.findByTestId('transcript-jump-1')).toHaveTextContent('31:00');
+    await user.click(screen.getByTestId('transcript-jump-1'));
+    expect(onPos).toHaveBeenCalledWith({ kind: 'media', start_ms: 1_860_000 }, expect.any(Number));
+    await user.click(screen.getByTestId('media-transcript-search-clear'));
+
+    // 2. Bottone mostra «Riassumi video» (senza capitoli) e include anche il blocco oltre 30 min con [mm:ss]
+    const sumBtn = screen.getByTestId('media-summarize-chapter-btn');
+    expect(sumBtn).toHaveTextContent('Riassumi video');
+    await user.click(sumBtn);
+    await waitFor(() => {
+      expect(onSummarize).toHaveBeenCalledTimes(1);
+    });
+    expect(onSummarize).toHaveBeenCalledWith(
+      'Lezione lunga sicurezza AI',
+      expect.stringContaining('[00:00]')
+    );
+    expect(onSummarize.mock.calls[0]?.[1]).toContain('[31:00]');
+
+    // 3. Compatta video mostra il pill interattivo Play/Pausa + minutaggio; da espanso lo splitter desktop ridimensiona e salva in localStorage
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1280 });
+    window.dispatchEvent(new Event('resize'));
+    window.localStorage.removeItem('ancora.media.playerHeightPx');
+
+    const resizeHandle = screen.getByTestId('media-player-resize-handle');
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '300');
+    fireEvent.keyDown(resizeHandle, { key: 'ArrowDown' });
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '324');
+    expect(window.localStorage.getItem('ancora.media.playerHeightPx')).toBe('324');
+    fireEvent.doubleClick(resizeHandle);
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '300');
+    expect(window.localStorage.getItem('ancora.media.playerHeightPx')).toBe('300');
+
+    await user.click(screen.getByTestId('media-collapse-player-button'));
+    const collapsedPlayBtn = screen.getByTestId('media-collapsed-play-toggle');
+    expect(collapsedPlayBtn).toHaveAttribute('aria-label', 'Riproduci');
+    await user.click(collapsedPlayBtn);
+    expect(collapsedPlayBtn).toHaveAttribute('aria-label', 'Pausa');
+    await user.click(collapsedPlayBtn);
+    expect(collapsedPlayBtn).toHaveAttribute('aria-label', 'Riproduci');
 
     fetchSpy.mockRestore();
   });

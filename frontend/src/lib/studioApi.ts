@@ -25,6 +25,7 @@ export type StudioRangeMode =
   | 'page'
   | 'range'
   | 'chapter'
+  | 'full_media'
   | 'highlights'
   | 'selection'
   | 'project_sources'
@@ -504,19 +505,21 @@ export function formatCurrentUnitCitation(
 }
 
 /**
- * Riconosce un riferimento contestuale `[p. 15]`, `[§ 3]` o `[12:30]` all'inizio o nel corpo
- * di una nota libera, restituendo il bersaglio cliccabile e il testo pulito per la lettura.
+ * Riconosce un riferimento contestuale `[p. 15]`, `[p. 12–15]`, `[§ 3]`, `[12:30]`, `[00:00–08:30]`
+ * o multi-sorgente `[S2 · Lezione 2, 04:15]` all'inizio o nel corpo di una nota libera,
+ * restituendo il bersaglio cliccabile e il testo pulito per la lettura.
  */
-export function extractNoteContextCitation(body: string): {
+export function extractNoteContextCitation(
+  body: string,
+  sources?: ReadonlyArray<{ documentId: string; title: string }>
+): {
   citation: ParsedStudioCitation | null;
   cleanBody: string;
 } {
   const trimmed = body ?? '';
-  const leadingMatch = /^\[((?:p\.|pag\.|page|§)\s*\d+|\d{1,2}:\d{2}(?::\d{2})?)\]\s*/i.exec(
-    trimmed
-  );
+  const leadingMatch = /^\[([^\[\]\n]{3,110})\]\s*/.exec(trimmed);
   if (leadingMatch?.[1]) {
-    const parsed = parseStudioCitation(leadingMatch[1]);
+    const parsed = parseStudioCitation(leadingMatch[1], sources);
     if (parsed) {
       const rest = trimmed.slice(leadingMatch[0].length).trim();
       return {
@@ -526,11 +529,12 @@ export function extractNoteContextCitation(body: string): {
     }
   }
 
-  const inlineBracket = /\[((?:p\.|pag\.|page|§)\s*\d+|\d{1,2}:\d{2}(?::\d{2})?)\]/i.exec(trimmed);
-  if (inlineBracket?.[1]) {
-    const parsed = parseStudioCitation(inlineBracket[1]);
-    if (parsed) {
-      return { citation: parsed, cleanBody: trimmed };
+  for (const m of trimmed.matchAll(/\[([^\[\]\n]{3,110})\]/g)) {
+    if (m[1]) {
+      const parsed = parseStudioCitation(m[1], sources);
+      if (parsed) {
+        return { citation: parsed, cleanBody: trimmed };
+      }
     }
   }
 

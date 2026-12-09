@@ -293,6 +293,29 @@ export async function fetchTranscriptWindowApi(
   );
 }
 
+export interface TranscriptSearchDto {
+  documentId: string;
+  query: string;
+  hits: TranscriptSegmentDto[];
+}
+
+export async function searchMediaTranscriptApi(
+  documentId: string,
+  query: string,
+  signal?: AbortSignal
+): Promise<TranscriptSearchDto> {
+  const qs = new URLSearchParams({ q: query });
+  const res = await apiFetch<Partial<TranscriptSearchDto> | undefined>(
+    `/api/v1/media/${encodeURIComponent(documentId)}/transcript/search?${qs.toString()}`,
+    { signal }
+  );
+  return {
+    documentId: res?.documentId ?? documentId,
+    query: res?.query ?? query,
+    hits: Array.isArray(res?.hits) ? res.hits : [],
+  };
+}
+
 export async function saveManualTranscriptApi(
   documentId: string,
   format: 'srt' | 'vtt' | 'pasted' | 'auto',

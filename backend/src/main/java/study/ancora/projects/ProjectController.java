@@ -106,6 +106,15 @@ public class ProjectController {
         return projectService.patchProjectSource(CurrentUser.requireUserId(), projectId, documentId, body);
     }
 
+    @PatchMapping("/{projectId}/sources/ai-enabled")
+    @Operation(summary = "Aggiorna in blocco la spunta AI delle sorgenti del progetto (tutte, sottoinsieme o selezione esclusiva) (F-111, F-114, ADR 0012)")
+    public ProjectDtos.ProjectResponse batchPatchSourcesAi(
+            @PathVariable UUID projectId,
+            @Valid @RequestBody ProjectDtos.BatchPatchProjectSourcesAiRequest body
+    ) {
+        return projectService.batchPatchProjectSourcesAi(CurrentUser.requireUserId(), projectId, body);
+    }
+
     @GetMapping("/{projectId}/notebook")
     @Operation(summary = "Quaderno unificato del progetto: sottolineature, carte FSRS e note di tutte le sorgenti (F-113)")
     public ProjectDtos.ProjectNotebookResponse getNotebook(@PathVariable UUID projectId) {

@@ -160,6 +160,13 @@ public final class ProjectDtos {
     ) {
     }
 
+    public record BatchPatchProjectSourcesAiRequest(
+            @NotNull Boolean aiEnabled,
+            @Size(max = 200) List<UUID> documentIds,
+            Boolean exclusive
+    ) {
+    }
+
     public record CreateProjectNoteRequest(
             UUID id,
             @NotBlank @Size(max = 20000) String body,

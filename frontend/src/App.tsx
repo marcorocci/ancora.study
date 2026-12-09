@@ -3,19 +3,39 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AuthProvider, RedirectIfAuthenticated, RequireAuth, useAuth } from './auth/AuthProvider';
 import { AppShell } from './components/layout/AppShell';
-import { LoadingState } from './components/ui/ScreenStates';
-import { I18nProvider } from './i18n/I18nProvider';
+import { ErrorState, LoadingState } from './components/ui/ScreenStates';
+import { I18nProvider, useI18n } from './i18n/I18nProvider';
 import { fetchReviewStatsApi } from './lib/studyApi';
 import { DocumentDetailPage } from './pages/DocumentDetailPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProfilePage } from './pages/ProfilePage';
-import { RegisterPage } from './pages/RegisterPage';
-import { SearchPage } from './pages/SearchPage';
 import { StudyPage } from './pages/StudyPage';
 import { ThemeProvider } from './theme/ThemeProvider';
 
-// NF-20: Pagine esclusivamente online in code-splitting (ProfilePage resta nel bundle iniziale per F-143 offline)
+function LazyChunkOfflineFallback() {
+  const { t } = useI18n();
+  return (
+    <main className="p-6 max-w-lg mx-auto">
+      <ErrorState
+        message={t('states.offlineBanner')}
+        onRetry={() => window.location.reload()}
+      />
+    </main>
+  );
+}
+
+// NF-20: Pagine esclusivamente online in code-splitting con ripiego offline sicuro (ProfilePage resta nel bundle iniziale per F-143)
+const LazyRegisterPage = lazy(() =>
+  import('./pages/RegisterPage')
+    .then((m) => ({ default: m.RegisterPage }))
+    .catch(() => ({ default: LazyChunkOfflineFallback }))
+);
+const LazySearchPage = lazy(() =>
+  import('./pages/SearchPage')
+    .then((m) => ({ default: m.SearchPage }))
+    .catch(() => ({ default: LazyChunkOfflineFallback }))
+);
 const LazyPrivacyPage = lazy(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage }))
 );
@@ -184,7 +204,14 @@ export function AppRoutes() {
       {/* Rotte ospite (reindirizzano a /library se già autenticato) */}
       <Route element={<RedirectIfAuthenticated />}>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route
+          path="/register"
+          element={
+            <Suspense fallback={<LoadingState />}>
+              <LazyRegisterPage />
+            </Suspense>
+          }
+        />
       </Route>
 
       {/* Rotte autenticate */}
@@ -259,7 +286,14 @@ export function AppRoutes() {
             }
           />
           <Route path="/study" element={<StudyPage />} />
-          <Route path="/search" element={<SearchPage />} />
+          <Route
+            path="/search"
+            element={
+              <Suspense fallback={<LoadingState />}>
+                <LazySearchPage />
+              </Suspense>
+            }
+          />
           <Route path="/profile" element={<ProfilePage />} />
         </Route>
       </Route>

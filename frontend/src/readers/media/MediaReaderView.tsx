@@ -14,8 +14,10 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Search,
   Sparkles,
   Subtitles,
+  X,
 } from 'lucide-react';
 import {
   type ChangeEvent,
@@ -52,6 +54,7 @@ import {
   isAudioOnlyFormat,
   type MediaChapterDto,
   saveManualTranscriptApi,
+  searchMediaTranscriptApi,
   startMediaTranscriptionApi,
   suggestMediaChaptersApi,
   syncYouTubeCaptionsApi,
@@ -62,10 +65,120 @@ import type { SelectionAnchorRect } from '../SelectionToolbar';
 import { type MediaPlaybackHandle, YouTubeEmbeddedPlayer } from './YouTubeEmbeddedPlayer';
 
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+const MAX_TRANSCRIPT_FETCH_PAGES = 12;
+const SUMMARY_TIMESTAMP_GROUP_MS = 20_000;
+const DEFAULT_DESKTOP_PLAYER_HEIGHT = 300;
+const MIN_DESKTOP_PLAYER_HEIGHT = 180;
+const MAX_DESKTOP_PLAYER_HEIGHT = 560;
+const PLAYER_HEIGHT_STORAGE_KEY = 'ancora.media.playerHeightPx';
+
+function clampDesktopPlayerHeight(px: number, maxPx = MAX_DESKTOP_PLAYER_HEIGHT): number {
+  return Math.max(MIN_DESKTOP_PLAYER_HEIGHT, Math.min(maxPx, Math.round(px)));
+}
+
+function readStoredDesktopPlayerHeight(): number {
+  if (typeof window === 'undefined') {
+    return DEFAULT_DESKTOP_PLAYER_HEIGHT;
+  }
+  try {
+    const raw = window.localStorage.getItem(PLAYER_HEIGHT_STORAGE_KEY);
+    if (!raw) {
+      return DEFAULT_DESKTOP_PLAYER_HEIGHT;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed)
+      ? clampDesktopPlayerHeight(parsed)
+      : DEFAULT_DESKTOP_PLAYER_HEIGHT;
+  } catch {
+    return DEFAULT_DESKTOP_PLAYER_HEIGHT;
+  }
+}
+
+function persistDesktopPlayerHeight(px: number): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(PLAYER_HEIGHT_STORAGE_KEY, String(px));
+  } catch {
+    // Storage opzionale (es. navigazione privata)
+  }
+}
+
+function mergeTranscriptSegments(
+  prev: TranscriptSegmentDto[],
+  incoming: TranscriptSegmentDto[]
+): TranscriptSegmentDto[] {
+  if (incoming.length === 0) {
+    return prev;
+  }
+  const existingIds = new Set(prev.map((s) => s.id));
+  const merged = [...prev];
+  for (const seg of incoming) {
+    if (!existingIds.has(seg.id)) {
+      existingIds.add(seg.id);
+      merged.push(seg);
+    }
+  }
+  merged.sort((a, b) => a.startMs - b.startMs || a.idx - b.idx);
+  return merged;
+}
+
+function formatSegmentsWithTimestamps(segs: TranscriptSegmentDto[]): string {
+  if (segs.length === 0) {
+    return '';
+  }
+  const blocks: string[] = [];
+  let blockStartMs = -1;
+  let blockText = '';
+  for (const seg of segs) {
+    const clean = seg.text.trim();
+    if (!clean) {
+      continue;
+    }
+    if (blockStartMs < 0) {
+      blockStartMs = seg.startMs;
+      blockText = clean;
+    } else if (seg.startMs - blockStartMs < SUMMARY_TIMESTAMP_GROUP_MS && blockText.length < 420) {
+      blockText = `${blockText} ${clean}`;
+    } else {
+      blocks.push(`[${formatTimestampMs(blockStartMs)}] ${blockText}`);
+      blockStartMs = seg.startMs;
+      blockText = clean;
+    }
+  }
+  if (blockStartMs >= 0 && blockText) {
+    blocks.push(`[${formatTimestampMs(blockStartMs)}] ${blockText}`);
+  }
+  return blocks.join('\n');
+}
+
+function highlightTranscriptMatch(text: string, rawQuery: string) {
+  const clean = rawQuery.trim();
+  if (clean.length < 2 || !text) {
+    return text;
+  }
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <mark
+        key={idx}
+        className="rounded-[2px] px-0.5 text-inherit"
+        style={{ backgroundColor: 'rgba(242, 181, 68, 0.45)' }}
+      >
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
 
 export interface MediaReaderHandle {
   seekToMs: (ms: number) => void;
   pause?: () => void;
+  focusSearch?: () => void;
   getCurrentSeconds: () => number;
   getDurationSeconds: () => number;
   extractRangeText: (fromSeconds: number, toSeconds: number) => Promise<string>;
@@ -155,13 +268,17 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const auth = useOptionalAuth();
   const youtubeLinked = Boolean(auth?.user?.youtubeLinked);
   const pasteTextareaId = useId();
+  const transcriptSearchInputId = useId();
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
+  const transcriptSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mediaElRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const ytRef = useRef<MediaPlaybackHandle | null>(null);
+  const rootContainerRef = useRef<HTMLDivElement | null>(null);
   const transcriptContainerRef = useRef<HTMLElement | null>(null);
   const initialSeekAppliedRef = useRef(false);
   const lastSavedSecRef = useRef(-1);
   const loadingInitialTranscriptRef = useRef(false);
+  const resizeDragRef = useRef<{ startY: number; startH: number } | null>(null);
 
   const isYouTube = doc.mediaSource === 'youtube' && Boolean(doc.youtubeVideoId);
   const nativeAudioFile = isAudioOnlyFormat(doc.originalFormat);
@@ -172,11 +289,61 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     nativeAudioFile || offlineLockedToAudioOnly
   );
   const [playerCollapsed, setPlayerCollapsed] = useState(false);
+  const [playerHeightPx, setPlayerHeightPx] = useState<number>(readStoredDesktopPlayerHeight);
+  const playerHeightPxRef = useRef<number>(playerHeightPx);
+  playerHeightPxRef.current = playerHeightPx;
+  const [isResizingPlayer, setIsResizingPlayer] = useState(false);
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1024
+  );
   const [preferOriginalQuality, setPreferOriginalQuality] = useState(false);
 
   useEffect(() => {
     setPlayerCollapsed(false);
   }, [doc.id]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const handleResize = () => setIsDesktopViewport(window.innerWidth >= 1024);
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (!isResizingPlayer) {
+      return;
+    }
+    const handlePointerMove = (ev: PointerEvent) => {
+      const drag = resizeDragRef.current;
+      if (!drag) {
+        return;
+      }
+      const rootHeight = rootContainerRef.current?.clientHeight ?? 0;
+      const dynamicMax =
+        rootHeight > 480
+          ? Math.min(MAX_DESKTOP_PLAYER_HEIGHT, Math.max(240, rootHeight - 220))
+          : MAX_DESKTOP_PLAYER_HEIGHT;
+      const next = clampDesktopPlayerHeight(drag.startH + (ev.clientY - drag.startY), dynamicMax);
+      playerHeightPxRef.current = next;
+      setPlayerHeightPx(next);
+    };
+    const finishDrag = () => {
+      resizeDragRef.current = null;
+      setIsResizingPlayer(false);
+      persistDesktopPlayerHeight(playerHeightPxRef.current);
+    };
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    };
+  }, [isResizingPlayer]);
 
   useEffect(() => {
     if (offlineLockedToAudioOnly && !audioOnly) {
@@ -210,6 +377,21 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const [segments, setSegments] = useState<TranscriptSegmentDto[]>([]);
   const [nextFromMs, setNextFromMs] = useState<number | null>(null);
   const [loadingMoreTranscript, setLoadingMoreTranscript] = useState(false);
+  const [preparingSummary, setPreparingSummary] = useState(false);
+  const [transcriptSearchQuery, setTranscriptSearchQuery] = useState('');
+  const [remoteSearchHits, setRemoteSearchHits] = useState<TranscriptSegmentDto[] | null>(null);
+  const [searchingTranscript, setSearchingTranscript] = useState(false);
+  const segmentsRef = useRef<TranscriptSegmentDto[]>([]);
+  segmentsRef.current = segments;
+  const nextFromMsRef = useRef<number | null>(null);
+  nextFromMsRef.current = nextFromMs;
+
+  useEffect(() => {
+    setTranscriptSearchQuery('');
+    setRemoteSearchHits(null);
+    setSearchingTranscript(false);
+    setPreparingSummary(false);
+  }, [doc.id]);
 
   const [chapters, setChapters] = useState<MediaChapterDto[]>([]);
   const [chaptersSheetOpen, setChaptersSheetOpen] = useState(false);
@@ -306,27 +488,72 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     [doc.durationMs, durationMs, isYouTube, onPositionChange]
   );
 
+  const ensureSegmentsLoadedForRange = useCallback(
+    async (startMs: number, endMs: number): Promise<TranscriptSegmentDto[]> => {
+      let current = segmentsRef.current;
+      let cursor = nextFromMsRef.current;
+      if (isOffline || cursor === null || cursor >= endMs) {
+        return current;
+      }
+      const effectiveTargetEnd = Number.isFinite(endMs)
+        ? Math.min(endMs + 1000, 12 * 3_600_000)
+        : 12 * 3_600_000;
+      let pages = 0;
+      while (cursor !== null && cursor < effectiveTargetEnd && pages < MAX_TRANSCRIPT_FETCH_PAGES) {
+        pages += 1;
+        const windowEnd = Math.min(effectiveTargetEnd, cursor + 3_600_000);
+        const win = await fetchTranscriptWindowApi(doc.id, cursor, Math.max(windowEnd, cursor + 60_000), 1000);
+        current = mergeTranscriptSegments(current, win.segments);
+        const nextCursor = win.nextFromMs;
+        if (nextCursor === null || nextCursor <= cursor) {
+          cursor = null;
+          break;
+        }
+        cursor = nextCursor;
+      }
+      segmentsRef.current = current;
+      nextFromMsRef.current = cursor;
+      setSegments(current);
+      setNextFromMs(cursor);
+      // Fallback: se il range richiesto inizia oltre l'ultima finestra caricata
+      if (!current.some((s) => s.endMs >= startMs && s.startMs <= endMs) && startMs > 0) {
+        const directWin = await fetchTranscriptWindowApi(doc.id, startMs, Math.max(startMs + 60_000, effectiveTargetEnd), 1000);
+        current = mergeTranscriptSegments(current, directWin.segments);
+        segmentsRef.current = current;
+        setSegments(current);
+      }
+      return current;
+    },
+    [doc.id, isOffline]
+  );
+
   const extractRangeText = useCallback(
     async (fromSeconds: number, toSeconds: number): Promise<string> => {
       const startMs = Math.max(0, Math.round(fromSeconds * 1000));
-      const endMs = Math.max(startMs, Math.min(startMs + 1_800_000, Math.round(toSeconds * 1000)));
-      const inRange = segments.filter((s) => s.endMs >= startMs && s.startMs <= endMs);
-      if (inRange.length > 0) {
-        return inRange
-          .map((s) => `[${formatTimestampMs(s.startMs)}] ${s.text.trim()}`)
-          .join('\n');
-      }
+      const endMs = Math.max(startMs, Math.round(toSeconds * 1000));
       try {
-        const win = await fetchTranscriptWindowApi(doc.id, startMs, endMs + 1000, 600);
-        return win.segments
-          .map((s) => `[${formatTimestampMs(s.startMs)}] ${s.text.trim()}`)
-          .join('\n');
+        const loaded = await ensureSegmentsLoadedForRange(startMs, endMs);
+        const inRange = loaded.filter((s) => s.endMs >= startMs && s.startMs <= endMs);
+        if (inRange.length > 0) {
+          return formatSegmentsWithTimestamps(inRange);
+        }
+        if (isOffline) {
+          return '';
+        }
+        const win = await fetchTranscriptWindowApi(doc.id, startMs, endMs + 1000, 1000);
+        return formatSegmentsWithTimestamps(win.segments);
       } catch {
-        return '';
+        const fallback = segmentsRef.current.filter((s) => s.endMs >= startMs && s.startMs <= endMs);
+        return formatSegmentsWithTimestamps(fallback);
       }
     },
-    [doc.id, segments]
+    [doc.id, ensureSegmentsLoadedForRange, isOffline]
   );
+
+  const focusTranscriptSearch = useCallback(() => {
+    transcriptSearchInputRef.current?.focus();
+    transcriptSearchInputRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, []);
 
   const pausePlayback = useCallback(() => {
     if (isYouTube) {
@@ -346,12 +573,16 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     () => ({
       seekToMs,
       pause: pausePlayback,
+      focusSearch: focusTranscriptSearch,
       getCurrentSeconds: () => Math.max(0, Math.floor(currentTimeMs / 1000)),
-      getDurationSeconds: () =>
-        Math.max(0, Math.floor((durationMs > 0 ? durationMs : (doc.durationMs ?? 0)) / 1000)),
+      getDurationSeconds: () => {
+        const segMaxMs = segments.length > 0 ? segments[segments.length - 1]!.endMs : 0;
+        const effectiveDur = Math.max(durationMs, doc.durationMs ?? 0, segMaxMs);
+        return Math.max(0, Math.floor(effectiveDur / 1000));
+      },
       extractRangeText,
     }),
-    [currentTimeMs, doc.durationMs, durationMs, extractRangeText, pausePlayback, seekToMs]
+    [currentTimeMs, doc.durationMs, durationMs, extractRangeText, focusTranscriptSearch, pausePlayback, seekToMs, segments]
   );
 
   // Caricamento iniziale da trascrizione locale (F-141) o a blocchi di minutaggio dal server (NF-24, F-79)
@@ -829,19 +1060,82 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     }
   };
 
+  useEffect(() => {
+    const trimmed = transcriptSearchQuery.trim();
+    if (trimmed.length < 2 || isOffline || nextFromMs === null) {
+      setRemoteSearchHits(null);
+      setSearchingTranscript(false);
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    setSearchingTranscript(true);
+    const timer = setTimeout(() => {
+      void searchMediaTranscriptApi(doc.id, trimmed, controller.signal)
+        .then((res) => {
+          if (!cancelled) {
+            setRemoteSearchHits(res.hits);
+            setSearchingTranscript(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setRemoteSearchHits(null);
+            setSearchingTranscript(false);
+          }
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [doc.id, isOffline, nextFromMs, transcriptSearchQuery]);
+
+  const trimmedTranscriptQuery = transcriptSearchQuery.trim();
+  const isTranscriptSearchActive = trimmedTranscriptQuery.length >= 2;
+  const displayedSegments = useMemo(() => {
+    if (!isTranscriptSearchActive) {
+      return segments;
+    }
+    if (remoteSearchHits !== null && !isOffline && nextFromMs !== null) {
+      return remoteSearchHits;
+    }
+    const q = trimmedTranscriptQuery.toLowerCase();
+    return segments.filter((s) => s.text.toLowerCase().includes(q));
+  }, [
+    isOffline,
+    isTranscriptSearchActive,
+    nextFromMs,
+    remoteSearchHits,
+    segments,
+    trimmedTranscriptQuery,
+  ]);
+
   const handleSummarizeCurrentChapter = () => {
     const start = activeChapter ? activeChapter.startMs : 0;
     const end =
       activeChapter?.endMs && activeChapter.endMs > start
         ? activeChapter.endMs
         : Number.MAX_SAFE_INTEGER;
-    const chapterSegs = segments.filter((s) => s.endMs > start && s.startMs < end);
-    const body = (chapterSegs.length > 0 ? chapterSegs : segments)
-      .map((s) => s.text)
-      .join(' ')
-      .trim();
     const title = activeChapter ? activeChapter.title : doc.title;
-    onSummarizeChapter(title, body || doc.title);
+
+    const emitSummary = (allSegs: TranscriptSegmentDto[]) => {
+      const chapterSegs = allSegs.filter((s) => s.endMs > start && s.startMs < end);
+      const body = formatSegmentsWithTimestamps(chapterSegs.length > 0 ? chapterSegs : allSegs);
+      onSummarizeChapter(title, body || doc.title);
+    };
+
+    if (isOffline || nextFromMs === null || nextFromMs >= end) {
+      emitSummary(segments);
+      return;
+    }
+
+    setPreparingSummary(true);
+    void ensureSegmentsLoadedForRange(start, end)
+      .then((loaded) => emitSummary(loaded))
+      .catch(() => emitSummary(segmentsRef.current))
+      .finally(() => setPreparingSummary(false));
   };
 
   const sourceSubtitle = useMemo(() => {
@@ -871,6 +1165,33 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     effectiveDurationMs > 0
       ? Math.min(100, Math.round((currentTimeMs / effectiveDurationMs) * 100))
       : 0;
+  const desktopStageHeightPx =
+    embedded && isDesktopViewport && !nativeAudioFile && !audioOnly ? playerHeightPx : null;
+  const showDesktopResizeHandle =
+    embedded && !nativeAudioFile && !audioOnly && !playerCollapsed;
+
+  const handleTogglePlayPause = useCallback(() => {
+    if (isYouTube) {
+      ytRef.current?.togglePlay?.();
+      return;
+    }
+    const el = mediaElRef.current;
+    if (!el) {
+      return;
+    }
+    if (playing) {
+      el.pause();
+    } else {
+      void el.play().catch(() => {});
+    }
+  }, [isYouTube, playing]);
+
+  const applyResizedHeight = useCallback((nextHeight: number) => {
+    const clamped = clampDesktopPlayerHeight(nextHeight);
+    playerHeightPxRef.current = clamped;
+    setPlayerHeightPx(clamped);
+    persistDesktopPlayerHeight(clamped);
+  }, []);
 
   const transcriptContent = (
     <>
@@ -1022,80 +1343,147 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
         </section>
       ) : (
         <>
-          {segments.map((seg) => {
-            const isActive = seg.id === activeSegmentId;
-            const matchedHighlight = highlightsBySegmentId.get(seg.id);
-            const hlBg = matchedHighlight
-              ? HIGHLIGHT_SWATCHES[matchedHighlight.color]?.lightBg ??
-                HIGHLIGHT_SWATCHES.yellow.lightBg
-              : undefined;
-
-            return (
-              <div
-                key={seg.id}
-                data-testid={`transcript-segment-${seg.idx}`}
-                data-segment-start-ms={seg.startMs}
-                data-segment-end-ms={seg.endMs}
-                aria-current={isActive ? 'true' : undefined}
-                className={`flex items-start gap-2.5 px-2.5 py-2 rounded-md transition-colors ${
-                  isActive
-                    ? 'bg-ink-tint text-text ring-1 ring-border-strong'
-                    : 'text-text hover:bg-surface-muted/70'
-                }`}
-              >
+          <div className="sticky top-0 z-10 pb-2 pt-0.5 bg-paper flex flex-col gap-1.5">
+            <div className="flex items-center gap-1.5 min-h-touch px-2.5 rounded-lg border border-border bg-surface focus-within:border-ink transition-colors">
+              <Search size={15} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
+              <label htmlFor={transcriptSearchInputId} className="sr-only">
+                {t('media.searchTranscriptAria')}
+              </label>
+              <input
+                ref={transcriptSearchInputRef}
+                id={transcriptSearchInputId}
+                data-testid="media-transcript-search-input"
+                type="search"
+                value={transcriptSearchQuery}
+                onChange={(e) => setTranscriptSearchQuery(e.target.value)}
+                placeholder={t('media.searchTranscriptPlaceholder')}
+                className="flex-1 min-w-0 min-h-touch border-0 bg-transparent text-sm text-text outline-none placeholder:text-text-muted"
+              />
+              {isTranscriptSearchActive && (
+                <span
+                  data-testid="media-transcript-search-count"
+                  className="text-[11px] font-semibold text-ink tabular-nums shrink-0"
+                >
+                  {searchingTranscript
+                    ? '…'
+                    : t('media.searchTranscriptHits', { count: String(displayedSegments.length) })}
+                </span>
+              )}
+              {transcriptSearchQuery.length > 0 && (
                 <button
                   type="button"
-                  data-testid={`transcript-jump-${seg.idx}`}
-                  onClick={() => seekToMs(seg.startMs)}
-                  aria-label={t('media.jumpToTimestampAria', {
-                    time: formatTimestampMs(seg.startMs),
-                  })}
-                  className={`min-h-touch min-w-[52px] px-1.5 rounded-md bg-transparent border-0 text-left text-xs tabular-nums cursor-pointer shrink-0 flex items-center ${
-                    isActive ? 'font-bold text-ink' : 'font-medium text-text-muted'
+                  data-testid="media-transcript-search-clear"
+                  aria-label={t('media.searchTranscriptClearAria')}
+                  onClick={() => setTranscriptSearchQuery('')}
+                  className="min-w-touch min-h-touch -mr-1.5 inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                >
+                  <X size={15} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isTranscriptSearchActive && !searchingTranscript && displayedSegments.length === 0 ? (
+            <p
+              data-testid="media-transcript-search-empty"
+              className="m-0 py-4 text-center text-sm text-text-muted"
+            >
+              {t('media.searchTranscriptNoHits')}
+            </p>
+          ) : (
+            displayedSegments.map((seg) => {
+              const isActive = seg.id === activeSegmentId;
+              const matchedHighlight = highlightsBySegmentId.get(seg.id);
+              const hlBg = matchedHighlight
+                ? HIGHLIGHT_SWATCHES[matchedHighlight.color]?.lightBg ??
+                  HIGHLIGHT_SWATCHES.yellow.lightBg
+                : undefined;
+
+              const handleJumpToSegment = () => {
+                if (
+                  isTranscriptSearchActive &&
+                  !isOffline &&
+                  nextFromMs !== null &&
+                  seg.startMs >= nextFromMs
+                ) {
+                  void ensureSegmentsLoadedForRange(seg.startMs, seg.startMs + 300_000).catch(
+                    () => {}
+                  );
+                }
+                seekToMs(seg.startMs);
+              };
+
+              return (
+                <div
+                  key={seg.id}
+                  data-testid={`transcript-segment-${seg.idx}`}
+                  data-segment-start-ms={seg.startMs}
+                  data-segment-end-ms={seg.endMs}
+                  aria-current={isActive ? 'true' : undefined}
+                  className={`flex items-start gap-2.5 px-2.5 py-2 rounded-md transition-colors ${
+                    isActive
+                      ? 'bg-ink-tint text-text ring-1 ring-border-strong'
+                      : 'text-text hover:bg-surface-muted/70'
                   }`}
                 >
-                  {formatTimestampMs(seg.startMs)}
-                </button>
+                  <button
+                    type="button"
+                    data-testid={`transcript-jump-${seg.idx}`}
+                    onClick={handleJumpToSegment}
+                    aria-label={t('media.jumpToTimestampAria', {
+                      time: formatTimestampMs(seg.startMs),
+                    })}
+                    className={`min-h-touch min-w-[52px] px-1.5 rounded-md bg-transparent border-0 text-left text-xs tabular-nums cursor-pointer shrink-0 flex items-center ${
+                      isActive ? 'font-bold text-ink' : 'font-medium text-text-muted'
+                    }`}
+                  >
+                    {formatTimestampMs(seg.startMs)}
+                  </button>
 
-                <p
-                  onClick={(e) => {
-                    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
-                    if (sel && !sel.isCollapsed) {
-                      return;
-                    }
-                    if (matchedHighlight) {
-                      const rawRect = e.currentTarget.getBoundingClientRect();
-                      const anchorRect: SelectionAnchorRect | undefined =
-                        rawRect.width > 0 || rawRect.height > 0
-                          ? {
-                              top: rawRect.top,
-                              bottom: rawRect.bottom,
-                              left: rawRect.left,
-                              right: rawRect.right,
-                              width: rawRect.width,
-                              height: rawRect.height,
-                            }
-                          : undefined;
-                      onSelectExistingHighlight(matchedHighlight, anchorRect);
-                    } else {
-                      seekToMs(seg.startMs);
-                    }
-                  }}
-                  className="m-0 py-2 font-reading text-[17px] sidebar:text-lg leading-[1.65] flex-grow cursor-pointer"
-                >
-                  {matchedHighlight ? (
-                    <span className="rounded-xs px-0.5" style={{ backgroundColor: hlBg }}>
-                      {seg.text}
-                    </span>
-                  ) : (
-                    seg.text
-                  )}
-                </p>
-              </div>
-            );
-          })}
+                  <p
+                    onClick={(e) => {
+                      const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+                      if (sel && !sel.isCollapsed) {
+                        return;
+                      }
+                      if (matchedHighlight) {
+                        const rawRect = e.currentTarget.getBoundingClientRect();
+                        const anchorRect: SelectionAnchorRect | undefined =
+                          rawRect.width > 0 || rawRect.height > 0
+                            ? {
+                                top: rawRect.top,
+                                bottom: rawRect.bottom,
+                                left: rawRect.left,
+                                right: rawRect.right,
+                                width: rawRect.width,
+                                height: rawRect.height,
+                              }
+                            : undefined;
+                        onSelectExistingHighlight(matchedHighlight, anchorRect);
+                      } else {
+                        handleJumpToSegment();
+                      }
+                    }}
+                    className="m-0 py-2 font-reading text-[17px] sidebar:text-lg leading-[1.65] flex-grow cursor-pointer"
+                  >
+                    {matchedHighlight ? (
+                      <span className="rounded-xs px-0.5" style={{ backgroundColor: hlBg }}>
+                        {isTranscriptSearchActive
+                          ? highlightTranscriptMatch(seg.text, trimmedTranscriptQuery)
+                          : seg.text}
+                      </span>
+                    ) : isTranscriptSearchActive ? (
+                      highlightTranscriptMatch(seg.text, trimmedTranscriptQuery)
+                    ) : (
+                      seg.text
+                    )}
+                  </p>
+                </div>
+              );
+            })
+          )}
 
-          {nextFromMs !== null && (
+          {!isTranscriptSearchActive && nextFromMs !== null && (
             <div className="p-3 flex justify-center">
               <Button
                 type="button"
@@ -1115,6 +1503,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
 
   return (
     <div
+      ref={rootContainerRef}
       data-testid="media-reader-root"
       className={
         embedded
@@ -1223,9 +1612,18 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
           }
         >
           <div
+            style={
+              embedded && !playerCollapsed && desktopStageHeightPx !== null
+                ? {
+                    maxWidth: `${Math.max(720, Math.round(desktopStageHeightPx * (16 / 9)) + 40)}px`,
+                  }
+                : undefined
+            }
             className={
               embedded && !playerCollapsed
-                ? 'w-full max-w-[720px] mx-auto sidebar:px-5 sidebar:pt-3.5'
+                ? desktopStageHeightPx !== null
+                  ? 'w-full mx-auto sidebar:px-5 sidebar:pt-3.5'
+                  : 'w-full max-w-[720px] mx-auto sidebar:px-5 sidebar:pt-3.5'
                 : undefined
             }
           >
@@ -1233,13 +1631,13 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               aria-label={t('media.playerRegionAria')}
               inert={embedded && playerCollapsed ? true : undefined}
               aria-hidden={embedded && playerCollapsed ? true : undefined}
-              className={
+              className={`${
                 embedded && playerCollapsed
                   ? 'h-0 overflow-hidden opacity-0 pointer-events-none invisible'
                   : embedded
                     ? 'sidebar:rounded-xl overflow-hidden sidebar:shadow-card sidebar:border sidebar:border-border bg-[#121417]'
                     : 'bg-[#121417]'
-              }
+              }${isResizingPlayer ? ' pointer-events-none select-none' : ''}`}
             >
               {isYouTube && doc.youtubeVideoId ? (
                 isOffline ? (
@@ -1262,6 +1660,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                     playbackRate={playbackRate}
                     audioOnly={audioOnly}
                     embedded={embedded}
+                    stageHeightPx={desktopStageHeightPx}
                     useNoCookie={youtubeNoCookie}
                     reloadNonce={youtubeReloadNonce}
                     playAriaLabel={t('media.playAria')}
@@ -1371,7 +1770,18 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                     controls
                     playsInline
                     preload="metadata"
-                    className={`${embedded ? 'w-full max-h-[224px] sidebar:max-h-[300px] desktop:max-h-[340px] mx-auto' : 'w-full max-h-[240px] sidebar:max-h-[340px]'} bg-[#121417] block`}
+                    style={
+                      desktopStageHeightPx !== null
+                        ? { height: `${desktopStageHeightPx}px` }
+                        : undefined
+                    }
+                    className={`${
+                      desktopStageHeightPx !== null
+                        ? 'w-full object-contain mx-auto'
+                        : embedded
+                          ? 'w-full max-h-[224px] sidebar:max-h-[300px] desktop:max-h-[340px] mx-auto'
+                          : 'w-full max-h-[240px] sidebar:max-h-[340px]'
+                    } bg-[#121417] block`}
                     onLoadedMetadata={(e) => {
                       const dur = e.currentTarget.duration;
                       if (Number.isFinite(dur) && dur > 0) {
@@ -1427,14 +1837,41 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
             </button>
 
             {embedded && playerCollapsed && (
-              <span
-                data-testid="media-collapsed-time-pill"
-                className="px-2.5 py-1 rounded-pill bg-surface-muted border border-border text-xs font-semibold text-ink tabular-nums shrink-0"
-              >
-                {effectiveDurationMs > 0
-                  ? `${formatTimestampMs(currentTimeMs)} / ${formatTimestampMs(effectiveDurationMs)}`
-                  : formatTimestampMs(currentTimeMs)}
-              </span>
+              isYouTube && isOffline ? (
+                <span
+                  data-testid="media-collapsed-time-pill"
+                  className="px-2.5 py-1 rounded-pill bg-surface-muted border border-border text-xs font-semibold text-ink tabular-nums shrink-0"
+                >
+                  {effectiveDurationMs > 0
+                    ? `${formatTimestampMs(currentTimeMs)} / ${formatTimestampMs(effectiveDurationMs)}`
+                    : formatTimestampMs(currentTimeMs)}
+                </span>
+              ) : (
+                <div className="inline-flex items-center rounded-lg bg-ink-solid text-on-ink shrink-0">
+                  <button
+                    type="button"
+                    data-testid="media-collapsed-play-toggle"
+                    aria-label={playing ? t('media.pauseAria') : t('media.playAria')}
+                    title={playing ? t('media.pauseAria') : t('media.playAria')}
+                    onClick={handleTogglePlayPause}
+                    className="min-h-touch min-w-touch inline-flex items-center justify-center bg-transparent text-on-ink border-0 cursor-pointer shrink-0"
+                  >
+                    {playing ? (
+                      <Pause size={15} strokeWidth={2.3} aria-hidden="true" />
+                    ) : (
+                      <Play size={15} strokeWidth={2.3} aria-hidden="true" />
+                    )}
+                  </button>
+                  <span
+                    data-testid="media-collapsed-time-pill"
+                    className="pr-3 text-xs font-semibold tabular-nums"
+                  >
+                    {effectiveDurationMs > 0
+                      ? `${formatTimestampMs(currentTimeMs)} / ${formatTimestampMs(effectiveDurationMs)}`
+                      : formatTimestampMs(currentTimeMs)}
+                  </span>
+                </div>
+              )
             )}
 
             <button
@@ -1538,6 +1975,59 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               </button>
             </div>
           )}
+
+          {showDesktopResizeHandle && (
+            <div
+              role="separator"
+              data-testid="media-player-resize-handle"
+              tabIndex={0}
+              aria-orientation="horizontal"
+              aria-label={t('media.resizePlayerAria')}
+              aria-valuemin={MIN_DESKTOP_PLAYER_HEIGHT}
+              aria-valuemax={MAX_DESKTOP_PLAYER_HEIGHT}
+              aria-valuenow={playerHeightPx}
+              title={t('media.resizePlayerAria')}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                resizeDragRef.current = { startY: e.clientY, startH: playerHeightPxRef.current };
+                try {
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                } catch {
+                  // Ignora in browser/test senza pointerId attivo
+                }
+                setIsResizingPlayer(true);
+              }}
+              onDoubleClick={() => applyResizedHeight(DEFAULT_DESKTOP_PLAYER_HEIGHT)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  applyResizedHeight(playerHeightPxRef.current + 24);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  applyResizedHeight(playerHeightPxRef.current - 24);
+                } else if (e.key === 'Home') {
+                  e.preventDefault();
+                  applyResizedHeight(MIN_DESKTOP_PLAYER_HEIGHT);
+                } else if (e.key === 'End') {
+                  e.preventDefault();
+                  applyResizedHeight(MAX_DESKTOP_PLAYER_HEIGHT);
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  applyResizedHeight(DEFAULT_DESKTOP_PLAYER_HEIGHT);
+                }
+              }}
+              className="hidden sidebar:flex h-3 w-full items-center justify-center cursor-row-resize select-none touch-none group focus:outline-none hover:bg-surface-muted/70 transition-colors"
+            >
+              <span
+                aria-hidden="true"
+                className={`w-11 h-1 rounded-pill transition-colors ${
+                  isResizingPlayer
+                    ? 'bg-ink'
+                    : 'bg-border-strong group-hover:bg-ink group-focus-visible:bg-ink'
+                }`}
+              />
+            </div>
+          )}
         </div>
 
         {/* Colonna Trascrizione sincronizzata + Barra inferiore Riassumi */}
@@ -1598,12 +2088,24 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               <button
                 type="button"
                 data-testid="media-summarize-chapter-btn"
-                disabled={segments.length === 0}
+                disabled={segments.length === 0 || preparingSummary}
                 onClick={handleSummarizeCurrentChapter}
                 className="min-h-touch px-3.5 rounded-lg bg-ink-solid text-on-ink border-0 text-base-sm font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
               >
-                <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
-                <span>{t('media.summarizeButton')}</span>
+                {preparingSummary ? (
+                  <Loader2 size={16} strokeWidth={2} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+                )}
+                <span>
+                  {preparingSummary
+                    ? t('media.preparingSummary')
+                    : activeChapter
+                      ? t('media.summarizeChapterButton')
+                      : nativeAudioFile
+                        ? t('media.summarizeAudioButton')
+                        : t('media.summarizeVideoButton')}
+                </span>
               </button>
             </div>
           </footer>

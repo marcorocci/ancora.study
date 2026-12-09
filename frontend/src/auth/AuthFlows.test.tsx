@@ -63,7 +63,9 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'Indietro' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Crea il tuo account' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Crea il tuo account' })
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: "Termini d'uso" }));
     expect(
@@ -95,7 +97,7 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     const user = userEvent.setup();
     renderFlow('/register', null);
 
-    await user.type(screen.getByLabelText('Email'), 'nuovo@esempio.it');
+    await user.type(await screen.findByLabelText('Email'), 'nuovo@esempio.it');
     await user.type(screen.getByLabelText('Password'), 'PasswordSicura123');
     await user.click(screen.getByRole('checkbox', { name: /almeno 14 anni/i }));
     await user.click(screen.getByRole('checkbox', { name: /termini d'uso/i }));

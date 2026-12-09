@@ -154,6 +154,18 @@ public final class MediaDtos {
     ) {
     }
 
+    public record TranscriptSearchResponse(
+            UUID documentId,
+            String query,
+            List<TranscriptSegmentDto> hits
+    ) {
+        @Override
+        public String toString() {
+            return "TranscriptSearchResponse[documentId=" + documentId
+                    + ", query=[REDACTED], hits=" + (hits != null ? hits.size() : 0) + "]";
+        }
+    }
+
     public record TranscribeRequest(
             Boolean consentConfirmed,
             Boolean force
