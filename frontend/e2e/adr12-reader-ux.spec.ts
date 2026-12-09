@@ -679,11 +679,38 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     await expect(page.getByTestId('project-source-row-vid-5')).toHaveCount(0);
     await page.getByTestId('project-sources-filter-transcript').click();
 
-    // 1a-bis. Player video: Compatta video mostra pill Play/Pausa interattivo; da espanso lo splitter desktop ridimensiona il video e doppio clic ripristina
+    // 1a-ter. Ingresso unico canonico Esame nell'header (nessun doppione in Sorgenti o nel popover)
+    await expect(page.getByTestId('project-header-exam-link')).toBeVisible();
+    await expect(page.getByTestId('project-header-exam-link')).toHaveAttribute(
+      'data-exam-active',
+      'false'
+    );
+    await expect(page.getByTestId('project-sources-exam-link')).toHaveCount(0);
+    await page.getByTestId('project-header-meta-btn').click();
+    await expect(page.getByTestId('project-popover-manage-sources')).toBeVisible();
+    await expect(page.getByTestId('project-popover-exam-link')).toHaveCount(0);
+    await page.getByTestId('project-header-meta-btn').click();
+
+    // 1a-bis. Player video: barra controlli YouTube su 1 sola riga (espansa e compatta), pill Play/Pausa interattivo e splitter desktop
+    const assertControlBarSingleRow = async () => {
+      const chapBox = await page.getByTestId('media-chapters-button').boundingBox();
+      const speedBox = await page.getByTestId('media-speed-button').boundingBox();
+      const audioBox = await page.getByTestId('media-audio-only-button').boundingBox();
+      const collapseBox = await page.getByTestId('media-collapse-player-button').boundingBox();
+      const ytOpenBox = await page.getByTestId('media-open-youtube-btn').boundingBox();
+      const ytHelpBox = await page.getByTestId('media-youtube-troubleshoot-btn').boundingBox();
+      expect(chapBox && speedBox && audioBox && collapseBox && ytOpenBox && ytHelpBox).toBeTruthy();
+      for (const box of [speedBox!, audioBox!, collapseBox!, ytOpenBox!, ytHelpBox!]) {
+        expect(Math.abs(box.y - chapBox!.y)).toBeLessThanOrEqual(6);
+      }
+    };
+    await assertControlBarSingleRow();
+
     await page.getByTestId('media-collapse-player-button').click();
     const collapsedPlayBtn = page.getByTestId('media-collapsed-play-toggle');
     await expect(collapsedPlayBtn).toBeVisible();
     await expect(collapsedPlayBtn).toHaveAttribute('aria-label', 'Riproduci');
+    await assertControlBarSingleRow();
     await assertTouchTargetsAndAxe(page);
     await collapsedPlayBtn.click();
     await expect(collapsedPlayBtn).toHaveAttribute('aria-label', 'Pausa');
@@ -714,9 +741,14 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     await page.getByTestId('transcript-jump-1').click();
     await page.getByTestId('media-transcript-search-clear').click();
 
-    // 1c. Riassumi video: isolato dal multi-sorgente e salva nota ancorata a vid-1 con [00:15]
+    // 1c. Nessun footer sotto il transcript: «Riassumi video» è allineato inline con la ricerca, isolato dal multi-sorgente e salva nota ancorata a vid-1 con [00:15]
+    await expect(page.getByTestId('media-reader-root').locator('footer')).toHaveCount(0);
     const sumBtn = page.getByTestId('media-summarize-chapter-btn');
     await expect(sumBtn).toContainText('Riassumi video');
+    const searchInputBox = await page.getByTestId('media-transcript-search-input').boundingBox();
+    const sumBtnBox = await sumBtn.boundingBox();
+    expect(searchInputBox && sumBtnBox).toBeTruthy();
+    expect(Math.abs(searchInputBox!.y - sumBtnBox!.y)).toBeLessThanOrEqual(6);
     await sumBtn.click();
 
     await expect(page.getByTestId('ai-stream-output')).toContainText('prompt injection');
@@ -779,10 +811,13 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     await page.getByTestId('notebook-search-input').fill('aggiornata');
     await expect(page.getByText('Nota video aggiornata su prompt injection e RAG.')).toBeVisible();
 
-    // 3. MOBILE (390x844): workspace + Quaderno 2 righe + modifica inline full-width + axe-core WCAG 2.1 AA
+    // 3. MOBILE (390x844): workspace + zero footer transcript + Quaderno 2 righe + modifica inline full-width + axe-core WCAG 2.1 AA
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/projects/proj-adr12');
     await expect(page.getByText('Introduzione alla sicurezza dei modelli linguistici.')).toBeVisible();
+    await expect(page.getByTestId('media-reader-root').locator('footer')).toHaveCount(0);
+    await expect(page.getByTestId('project-header-exam-link')).toBeVisible();
+    await expect(page.getByTestId('project-sources-exam-link')).toHaveCount(0);
     await assertTouchTargetsAndAxe(page);
 
     await page.getByTestId('reader-ai-button').click();

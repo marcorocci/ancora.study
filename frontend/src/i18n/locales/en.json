@@ -712,7 +712,6 @@
     "missingOpenAiKeyHint": "Automatic transcription with gpt-transcribe requires an OpenAI API key; .srt and .vtt subtitle files remain available.",
     "jumpToTimestampAria": "Jump to {time}",
     "loadMoreTranscript": "Load next block",
-    "selectionFooterHint": "Select a sentence to highlight, ask AI, or create a flashcard",
     "summarizeButton": "Summarize",
     "summarizeChapterButton": "Summarize chapter",
     "summarizeVideoButton": "Summarize video",
@@ -1155,13 +1154,7 @@
     "examHeaderCountdown": "Exam · {days}d",
     "examHeaderToday": "Exam · Today",
     "examHeaderAria": "Open project Exam Mode",
-    "examHeaderCountdownAria": "Exam Mode: {days} days left",
-    "examPopoverLink": "Exam Mode",
-    "examSourcesCardLabel": "Exam Mode",
-    "examSourcesCardDays": "{days} days to exam",
-    "examSourcesCardToday": "Exam today",
-    "examSourcesCardPast": "Exam finished",
-    "examSourcesCardSetup": "Set exam date"
+    "examHeaderCountdownAria": "Exam Mode: {days} days left"
   },
   "ocr": {
     "recommendedTitle": "Scanned PDF detected ({pages} pages without text)",

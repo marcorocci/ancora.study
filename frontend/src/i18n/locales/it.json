@@ -712,7 +712,6 @@
     "missingOpenAiKeyHint": "Per la trascrizione automatica con gpt-transcribe serve una chiave OpenAI; restano sempre disponibili i file .srt e .vtt.",
     "jumpToTimestampAria": "Salta al minuto {time}",
     "loadMoreTranscript": "Carica blocco successivo",
-    "selectionFooterHint": "Seleziona una frase per sottolineare, chiedere all'AI o creare una carta",
     "summarizeButton": "Riassumi",
     "summarizeChapterButton": "Riassumi capitolo",
     "summarizeVideoButton": "Riassumi video",
@@ -1155,13 +1154,7 @@
     "examHeaderCountdown": "Esame · {days} gg",
     "examHeaderToday": "Esame · Oggi",
     "examHeaderAria": "Apri Modalità Esame del progetto",
-    "examHeaderCountdownAria": "Modalità Esame: mancano {days} giorni",
-    "examPopoverLink": "Modalità Esame",
-    "examSourcesCardLabel": "Modalità Esame",
-    "examSourcesCardDays": "{days} giorni all'esame",
-    "examSourcesCardToday": "Esame oggi",
-    "examSourcesCardPast": "Esame concluso",
-    "examSourcesCardSetup": "Imposta la data dell'esame"
+    "examHeaderCountdownAria": "Modalità Esame: mancano {days} giorni"
   },
   "ocr": {
     "recommendedTitle": "PDF scansionato rilevato ({pages} pag. senza testo)",

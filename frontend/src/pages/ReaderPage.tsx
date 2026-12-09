@@ -3668,36 +3668,8 @@ export function ReaderPage() {
     if (!project) {
       return null;
     }
-    const examSubtitle = activeProjectExam
-      ? activeProjectExam.phase === 'PAST' || activeProjectExam.daysLeft < 0
-        ? t('projects.examSourcesCardPast')
-        : activeProjectExam.phase === 'EXAM_DAY' || activeProjectExam.daysLeft === 0
-          ? t('projects.examSourcesCardToday')
-          : t('projects.examSourcesCardDays', { days: String(activeProjectExam.daysLeft) })
-      : t('projects.examSourcesCardSetup');
     return (
       <div className="flex flex-col gap-2">
-        <Link
-          to={`/projects/${encodeURIComponent(project.id)}/exam`}
-          data-testid="project-sources-exam-link"
-          onClick={() => {
-            if (closeMobileSheetOnSelect) {
-              setTocOpen(false);
-            }
-          }}
-          className="min-h-touch px-3 py-2 rounded-xl border border-border bg-surface hover:bg-surface-muted flex items-center justify-between gap-2 no-underline text-text transition-colors"
-        >
-          <span className="min-w-0 flex items-center gap-2">
-            <GraduationCap size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex flex-col">
-              <span className="text-xs font-semibold text-text truncate">
-                {t('projects.examSourcesCardLabel')}
-              </span>
-              <span className="text-[11px] text-text-muted truncate">{examSubtitle}</span>
-            </span>
-          </span>
-          <ChevronRight size={15} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
-        </Link>
 
         {project.sources.some((s) => s.renderKind === 'media') ? (
           <div className="grid grid-cols-2 gap-1.5">
@@ -4255,41 +4227,73 @@ export function ReaderPage() {
             )}
           </div>
 
-          {/* Ingresso rapido Modalità Esame su Desktop e Mobile (F-160..F-165, B4, NF-30 >= 44px) */}
-          {isProjectMode && project && (
-            <Link
-              to={`/projects/${encodeURIComponent(project.id)}/exam`}
-              data-testid="project-header-exam-link"
-              onClick={() => {
-                if (id) {
-                  flushPendingPosition(id);
-                }
-              }}
-              aria-label={
+          {/* Ingresso unico canonico Modalità Esame nell'header (F-160..F-165, NF-30 >= 44px):
+              ghost discreto se nessun esame è configurato, pillola countdown se attivo */}
+          {isProjectMode &&
+            project &&
+            (() => {
+              const hasActiveExam = Boolean(activeProjectExam);
+              const examLabel = activeProjectExam
+                ? activeProjectExam.phase === 'EXAM_DAY' || activeProjectExam.daysLeft === 0
+                  ? t('projects.examHeaderToday')
+                  : activeProjectExam.daysLeft > 0
+                    ? t('projects.examHeaderCountdown', {
+                        days: String(activeProjectExam.daysLeft),
+                      })
+                    : t('projects.examHeaderButton')
+                : t('projects.examHeaderButton');
+              const examTooltip =
                 activeProjectExam && activeProjectExam.daysLeft > 0
                   ? t('projects.examHeaderCountdownAria', {
                       days: String(activeProjectExam.daysLeft),
                     })
-                  : t('projects.examHeaderAria')
-              }
-              title={t('projects.examPopoverLink')}
-              className="min-w-touch min-h-touch px-2 sidebar:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border text-xs font-semibold no-underline shrink-0"
-              style={{ color: palette.text, borderColor: palette.border }}
-            >
-              <GraduationCap size={18} strokeWidth={2} aria-hidden="true" />
-              <span className="hidden sidebar:inline whitespace-nowrap">
-                {activeProjectExam
-                  ? activeProjectExam.phase === 'EXAM_DAY' || activeProjectExam.daysLeft === 0
-                    ? t('projects.examHeaderToday')
-                    : activeProjectExam.daysLeft > 0
-                      ? t('projects.examHeaderCountdown', {
-                          days: String(activeProjectExam.daysLeft),
-                        })
-                      : t('projects.examHeaderButton')
-                  : t('projects.examHeaderButton')}
-              </span>
-            </Link>
-          )}
+                  : t('projects.examHeaderAria');
+              const examStyle = hasActiveExam
+                ? effectiveChromeTheme === 'dark'
+                  ? {
+                      backgroundColor: 'rgba(143, 179, 224, 0.16)',
+                      borderColor: '#8FB3E0',
+                      color: '#8FB3E0',
+                    }
+                  : effectiveChromeTheme === 'sepia'
+                    ? {
+                        backgroundColor: '#DFD2B5',
+                        borderColor: '#1F3A5F',
+                        color: '#1F3A5F',
+                      }
+                    : {
+                        backgroundColor: '#E8EDF4',
+                        borderColor: '#1F3A5F',
+                        color: '#1F3A5F',
+                      }
+                : {
+                    backgroundColor: 'transparent',
+                    borderColor: 'transparent',
+                    color: palette.quiet,
+                  };
+              return (
+                <Link
+                  to={`/projects/${encodeURIComponent(project.id)}/exam`}
+                  data-testid="project-header-exam-link"
+                  data-exam-active={hasActiveExam ? 'true' : 'false'}
+                  onClick={() => {
+                    if (id) {
+                      flushPendingPosition(id);
+                    }
+                  }}
+                  title={examTooltip}
+                  className={`min-w-touch min-h-touch px-2 sidebar:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border text-xs no-underline shrink-0 transition-colors ${
+                    hasActiveExam ? 'font-semibold' : 'font-medium hover:bg-border/60'
+                  }`}
+                  style={examStyle}
+                >
+                  <GraduationCap size={18} strokeWidth={2} aria-hidden="true" />
+                  <span className="sr-only sidebar:not-sr-only sidebar:whitespace-nowrap">
+                    {examLabel}
+                  </span>
+                </Link>
+              );
+            })()}
 
           {/* Controlli rapidi PDF su Desktop: Adatta pagina/larghezza + Zoom + Strumento Mano */}
           {isPdf && isThreeColumnDesktop && !settingsOpen && (
@@ -5193,46 +5197,28 @@ export function ReaderPage() {
                 />
               </div>
 
-              <div className="flex flex-col gap-2 pt-1">
+              <div className="flex items-center justify-between gap-2 pt-1">
                 <Button
+                  type="button"
                   variant="secondary"
-                  asChild
-                  data-testid="project-popover-exam-link"
-                  className="w-full justify-center"
+                  data-testid="project-popover-manage-sources"
+                  onClick={() => {
+                    setProjectMetaOpen(false);
+                    setSourcesModalOpen(true);
+                  }}
                 >
-                  <Link
-                    to={`/projects/${encodeURIComponent(project.id)}/exam`}
-                    onClick={() => setProjectMetaOpen(false)}
-                    className="no-underline"
-                  >
-                    <GraduationCap size={16} strokeWidth={2} aria-hidden="true" />
-                    <span>{t('projects.examPopoverLink')}</span>
-                  </Link>
+                  {t('projects.manageSourcesButton')}
                 </Button>
 
-                <div className="flex items-center justify-between gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    data-testid="project-popover-manage-sources"
-                    onClick={() => {
-                      setProjectMetaOpen(false);
-                      setSourcesModalOpen(true);
-                    }}
-                  >
-                    {t('projects.manageSourcesButton')}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="primary"
-                    data-testid="project-popover-save-desc"
-                    disabled={savingProjectMeta}
-                    onClick={() => void handleSaveProjectPopoverDescription()}
-                  >
-                    {t('studio.saveInlineEdit')}
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  data-testid="project-popover-save-desc"
+                  disabled={savingProjectMeta}
+                  onClick={() => void handleSaveProjectPopoverDescription()}
+                >
+                  {t('studio.saveInlineEdit')}
+                </Button>
               </div>
             </section>
           )}
