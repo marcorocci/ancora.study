@@ -1151,6 +1151,87 @@ class MediaPipelineAndYouTubeIntegrationTest {
         assertThat(mediaTranscriptService.repairExistingRollUpTranscripts()).isZero();
     }
 
+    @Test
+    void ADR_0012_transcriptSearchSupportsFtsSubstringSpecialCharsAndMultiUserIsolation() throws Exception {
+        SessionAuth owner = createAndLoginVerifiedUser("search-owner-adr12@ancora.study");
+        SessionAuth other = createAndLoginVerifiedUser("search-other-adr12@ancora.study");
+
+        UUID docId = UUID.randomUUID();
+        Instant now = Instant.now();
+        DocumentEntity doc = new DocumentEntity();
+        doc.setId(docId);
+        doc.setUserId(owner.userId());
+        doc.setTitle("Lezione Sicurezza AI e Reti");
+        doc.setLanguage("it");
+        doc.setSearchConfig("italian");
+        doc.setOriginalFormat("youtube");
+        doc.setRenderKind("media");
+        doc.setMediaSource("youtube");
+        doc.setYoutubeVideoId("abc123XYZ00");
+        doc.setSourceUrl("https://www.youtube.com/watch?v=abc123XYZ00");
+        doc.setDurationMs(3_600_000L);
+        doc.setSizeBytes(0L);
+        doc.setStatus("ready");
+        doc.setTranscriptStatus("ready");
+        doc.setTranscriptSource("pasted");
+        doc.setCreatedAt(now);
+        doc.setUpdatedAt(now);
+        documentRepository.saveAndFlush(doc);
+
+        mediaTranscriptService.saveParsedSegments(
+                doc,
+                List.of(
+                        new TranscriptParser.ParsedSegment(5_000L, 12_000L, "Oggi studiamo la sicurezza dell'intelligenza artificiale."),
+                        new TranscriptParser.ParsedSegment(120_000L, 130_000L, "Percorso Windows C:\\progetti\\100%_test_file"),
+                        new TranscriptParser.ParsedSegment(2_400_000L, 2_415_000L, "Al minuto quaranta analizziamo prompt injection e guardrail.")
+                ),
+                "pasted"
+        );
+
+        // 1. Ricerca FTS/flessa in italiano ("studiare" trova "studiamo") e match oltre la finestra 30 min
+        mockMvc.perform(withSession(owner, get("/api/v1/media/" + docId + "/transcript/search").param("q", "studiare")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hits.length()").value(1))
+                .andExpect(jsonPath("$.hits[0].startMs").value(5000));
+
+        mockMvc.perform(withSession(owner, get("/api/v1/media/" + docId + "/transcript/search").param("q", "injection")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hits.length()").value(1))
+                .andExpect(jsonPath("$.hits[0].startMs").value(2400000));
+
+        // 2. Caratteri speciali \, %, _ gestiti senza errore SQL 500
+        mockMvc.perform(withSession(owner, get("/api/v1/media/" + docId + "/transcript/search").param("q", "100%_test")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hits.length()").value(1))
+                .andExpect(jsonPath("$.hits[0].startMs").value(120000));
+
+        mockMvc.perform(withSession(owner, get("/api/v1/media/" + docId + "/transcript/search").param("q", "C:\\")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hits.length()").value(1));
+
+        // 3. Query < 2 caratteri -> hits vuota; query > 200 caratteri -> 400
+        mockMvc.perform(withSession(owner, get("/api/v1/media/" + docId + "/transcript/search").param("q", "a")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hits.length()").value(0));
+
+        mockMvc.perform(withSession(owner, get("/api/v1/media/" + docId + "/transcript/search").param("q", "x".repeat(201))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid-search-query"));
+
+        // 4. Isolamento multiutente NF-03 e oscuramento F-93 -> 404
+        mockMvc.perform(withSession(other, get("/api/v1/media/" + docId + "/transcript/search").param("q", "injection")))
+                .andExpect(status().isNotFound());
+
+        doc.setHiddenAt(Instant.now());
+        documentRepository.saveAndFlush(doc);
+        mockMvc.perform(withSession(owner, get("/api/v1/media/" + docId + "/transcript/search").param("q", "injection")))
+                .andExpect(status().isNotFound());
+
+        // 5. Privacy NF-12: toString() di TranscriptSearchResponse redige query
+        MediaDtos.TranscriptSearchResponse dto = new MediaDtos.TranscriptSearchResponse(docId, "testo segreto", List.of());
+        assertThat(dto.toString()).contains("query=[REDACTED]").doesNotContain("testo segreto");
+    }
+
     // =========================================================================
     // Helper di test
     // =========================================================================

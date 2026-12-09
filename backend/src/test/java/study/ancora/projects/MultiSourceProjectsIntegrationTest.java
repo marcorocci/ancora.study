@@ -628,6 +628,208 @@ class MultiSourceProjectsIntegrationTest {
                 .andExpect(jsonPath("$.artifact.payload.gapCards[0].sourceDocumentId").value(slide.getId().toString()));
     }
 
+    @Test
+    void ADR_0012_batchAiToggleChapterSummaryIsolationAndProjectSingleSourceArtifacts() throws Exception {
+        AuthSession marco = createAndLogin("marco-adr12@ancora.study", "it");
+        AuthSession sara = createAndLogin("sara-adr12@ancora.study", "it");
+
+        DocumentEntity videoA = createDoc(
+                marco.userId(),
+                "Lezione 1 · Tango e Postura",
+                "it",
+                "media",
+                "Introduzione alla postura e abbraccio aperto."
+        );
+        videoA.setTranscriptStatus("ready");
+        videoA.setDurationMs(180_000L);
+        documentRepository.save(videoA);
+        jdbcTemplate.update(
+                """
+                INSERT INTO transcript_segments (id, user_id, document_id, idx, start_ms, end_ms, text, search_config)
+                VALUES (?, ?, ?, 0, 0, 15000, 'Benvenuti alla lezione di tango sulla camminata e postura.', 'italian'),
+                       (?, ?, ?, 1, 65000, 90000, 'Al minuto uno spieghiamo il pivot e la connessione nell abbraccio.', 'italian')
+                """,
+                UUID.randomUUID(), marco.userId(), videoA.getId(),
+                UUID.randomUUID(), marco.userId(), videoA.getId()
+        );
+
+        DocumentEntity videoB = createDoc(
+                marco.userId(),
+                "Lezione 2 · Sicurezza AI",
+                "it",
+                "media",
+                "Prompt injection e allineamento nei modelli linguistici."
+        );
+        DocumentEntity hiddenDoc = createDoc(
+                marco.userId(),
+                "Lezione 3 · Oscurata",
+                "it",
+                "media",
+                "Contenuto oscurato per moderazione."
+        );
+        hiddenDoc.setHiddenAt(Instant.now());
+        documentRepository.save(hiddenDoc);
+
+        WIREMOCK.stubFor(get(urlEqualTo("/openrouter/auth/key"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"data\":{\"label\":\"test\"}}")));
+        mockMvc.perform(withSession(put("/api/v1/ai/keys/openrouter"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("apiKey", OR_SECRET_KEY))))
+                .andExpect(status().isOk());
+
+        MvcResult createProj = mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/projects"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Playlist 100 Video",
+                                "documentIds", List.of(videoA.getId(), videoB.getId())
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.aiEnabledCount").value(2))
+                .andReturn();
+        String projectId = objectMapper.readTree(createProj.getResponse().getContentAsString()).path("id").asText();
+
+        // Inserisce anche un legame a un documento oscurato per verificare F-93
+        jdbcTemplate.update(
+                "INSERT INTO study_project_sources (project_id, document_id, position, ai_enabled) VALUES (?, ?, 2, TRUE)",
+                UUID.fromString(projectId), hiddenDoc.getId()
+        );
+
+        // 1. B1: Batch deseleziona tutte -> aiEnabledCount = 0
+        mockMvc.perform(withSession(patch("/api/v1/projects/" + projectId + "/sources/ai-enabled"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aiEnabled\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.aiEnabledCount").value(0));
+
+        // 2. B1: Batch seleziona tutte -> aiEnabledCount = 2 (solo sorgenti visibili)
+        mockMvc.perform(withSession(patch("/api/v1/projects/" + projectId + "/sources/ai-enabled"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aiEnabled\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.aiEnabledCount").value(2));
+
+        // 3. B1: Selezione esclusiva "Solo aperta" con ID duplicati -> solo videoA attivo
+        mockMvc.perform(withSession(patch("/api/v1/projects/" + projectId + "/sources/ai-enabled"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "aiEnabled", true,
+                                "documentIds", List.of(videoA.getId(), videoA.getId()),
+                                "exclusive", true
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.aiEnabledCount").value(1))
+                .andExpect(jsonPath("$.sources[0].aiEnabled").value(true))
+                .andExpect(jsonPath("$.sources[1].aiEnabled").value(false));
+
+        // 4. B1: Validazioni 400 (null, exclusive con aiEnabled=false) e 404 (altro utente, doc oscurato)
+        mockMvc.perform(withSession(patch("/api/v1/projects/" + projectId + "/sources/ai-enabled"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aiEnabled\":true,\"documentIds\":[null]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid-project-sources"));
+
+        mockMvc.perform(withSession(patch("/api/v1/projects/" + projectId + "/sources/ai-enabled"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "aiEnabled", false,
+                                "documentIds", List.of(videoA.getId()),
+                                "exclusive", true
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid-project-sources"));
+
+        mockMvc.perform(withSession(patch("/api/v1/projects/" + projectId + "/sources/ai-enabled"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "aiEnabled", true,
+                                "documentIds", List.of(hiddenDoc.getId())
+                        ))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("project-source-not-found"));
+
+        mockMvc.perform(withSession(patch("/api/v1/projects/" + projectId + "/sources/ai-enabled"), sara)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"aiEnabled\":false}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("project-not-found"));
+
+        // 5. B2: chapter_summary dentro un Progetto ignora projectId/projectScopeMode e usa solo videoA con [mm:ss]
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/ai/estimate"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "documentId", videoA.getId(),
+                                "action", "chapter_summary"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.wordCount").isNumber());
+
+        stubOpenRouterCompletion("- Postura [00:00]\n- Pivot [01:05]", 120, 45);
+        WIREMOCK.resetRequests();
+
+        MvcResult asyncStream = mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/ai/actions"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "documentId", videoA.getId(),
+                                "projectId", projectId,
+                                "projectScopeMode", "project_sources",
+                                "action", "chapter_summary",
+                                "chapterTitle", videoA.getTitle()
+                        ))))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        MvcResult doneStream = mockMvc.perform(asyncDispatch(asyncStream))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String ssePayload = doneStream.getResponse().getContentAsString();
+        assertThat(ssePayload).contains("Lezione 1");
+        assertThat(ssePayload).doesNotContain("sorgenti del progetto");
+
+        List<com.github.tomakehurst.wiremock.verification.LoggedRequest> aiCalls =
+                WIREMOCK.findRequestsMatching(postRequestedFor(urlEqualTo("/openrouter/chat/completions")).build()).getRequests();
+        assertThat(aiCalls).hasSize(1);
+        String sentBody = aiCalls.getFirst().getBodyAsString();
+        assertThat(sentBody)
+                .contains("[00:00]")
+                .contains("[01:05]")
+                .contains("camminata e postura")
+                .doesNotContain("Prompt injection");
+
+        // 6. B4: GET /projects/{id}/studio/artifacts include artefatti single-source delle sorgenti visibili
+        String singleSummaryJson = """
+                {
+                  "title": "Riassunto Tango",
+                  "overview": "Sintesi sulla postura [00:00].",
+                  "keyPoints": [{"heading": "Postura", "detail": "Asse stabile", "citation": "[00:00]"}],
+                  "keyTerms": []
+                }
+                """;
+        stubOpenRouterCompletion(singleSummaryJson, 150, 90);
+        MvcResult singleArtRes = mockMvc.perform(withSession(
+                        MockMvcRequestBuilders.post("/api/v1/documents/" + videoA.getId() + "/studio/generate"), marco)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kind", "summary",
+                                "rangeMode", "range",
+                                "rangeLabel", "Intero video (00:00–03:00)",
+                                "rangeStart", 0,
+                                "rangeEnd", 180,
+                                "rangeText", "[00:00] Benvenuti alla lezione di tango."
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String singleArtId = objectMapper.readTree(singleArtRes.getResponse().getContentAsString())
+                .path("artifact").path("id").asText();
+
+        mockMvc.perform(withSession(MockMvcRequestBuilders.get("/api/v1/projects/" + projectId + "/studio/artifacts"), marco))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(singleArtId))
+                .andExpect(jsonPath("$[0].documentId").value(videoA.getId().toString()));
+    }
+
     private void stubOpenRouterCompletion(String assistantContent, int inTok, int outTok) throws Exception {
         String escapedDelta = objectMapper.writeValueAsString(Map.of(
                 "choices", List.of(Map.of("delta", Map.of("content", assistantContent))),

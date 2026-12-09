@@ -757,4 +757,225 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
     await user.click(studyProjChip);
     expect(studyProjChip).toHaveAttribute('aria-pressed', 'true');
   }, 45_000);
+
+  it('ADR 0012: colonna Fonti Progetto gestisce master checkbox AI, Solo aperta e filtro Con trascrizione', async () => {
+    const user = userEvent.setup();
+    const batchPayloads: Array<Record<string, unknown>> = [];
+    let currentSources = [
+      {
+        documentId: 'vid-a',
+        title: 'Lezione 1 · Tango',
+        author: 'Maestro',
+        language: 'it',
+        originalFormat: 'youtube',
+        renderKind: 'media' as const,
+        status: 'ready' as const,
+        pageCount: null,
+        durationMs: 300_000,
+        hasCover: false,
+        position: 0,
+        aiEnabled: true,
+        readingProgress: 0,
+        addedAt: '2026-12-09T08:00:00Z',
+        mediaSource: 'youtube',
+        youtubeVideoId: 'dQw4w9WgXcQ',
+        transcriptStatus: 'ready',
+      },
+      {
+        documentId: 'vid-b',
+        title: 'Lezione 2 · Senza sottotitoli',
+        author: 'Maestro',
+        language: 'it',
+        originalFormat: 'youtube',
+        renderKind: 'media' as const,
+        status: 'ready' as const,
+        pageCount: null,
+        durationMs: 240_000,
+        hasCover: false,
+        position: 1,
+        aiEnabled: true,
+        readingProgress: 0,
+        addedAt: '2026-12-09T08:01:00Z',
+        mediaSource: 'youtube',
+        youtubeVideoId: 'dQw4w9WgXc2',
+        transcriptStatus: 'none',
+      },
+      ...Array.from({ length: 4 }, (_, idx) => ({
+        documentId: `vid-extra-${idx + 3}`,
+        title: `Lezione ${idx + 3} · Tecnica`,
+        author: 'Maestro',
+        language: 'it',
+        originalFormat: 'youtube',
+        renderKind: 'media' as const,
+        status: 'ready' as const,
+        pageCount: null,
+        durationMs: 240_000,
+        hasCover: false,
+        position: idx + 2,
+        aiEnabled: true,
+        readingProgress: 0,
+        addedAt: '2026-12-09T08:02:00Z',
+        mediaSource: 'youtube',
+        youtubeVideoId: `dQw4w9WgX0${idx + 3}`,
+        transcriptStatus: idx < 2 ? 'ready' : 'none',
+      })),
+    ];
+
+    const buildProject = () => ({
+      id: 'proj-batch-1',
+      title: 'Playlist 100 Video',
+      description: null,
+      color: 'ink',
+      lastActiveDocumentId: 'vid-a',
+      sourceCount: currentSources.length,
+      aiEnabledCount: currentSources.filter((s) => s.aiEnabled).length,
+      sources: currentSources,
+      createdAt: '2026-12-09T08:00:00Z',
+      updatedAt: '2026-12-09T08:05:00Z',
+    });
+
+    const jsonRes = (data: unknown, status = 200) =>
+      new Response(JSON.stringify(data), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const path = new URL(rawUrl, 'http://localhost').pathname;
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (path === '/api/v1/me') return jsonRes(USER_PROJ);
+      if (path === '/api/v1/projects' && method === 'GET') return jsonRes([buildProject()]);
+      if (path === '/api/v1/projects/proj-batch-1' && method === 'GET') return jsonRes(buildProject());
+      if (path === '/api/v1/projects/proj-batch-1/sources/ai-enabled' && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          aiEnabled: boolean;
+          documentIds?: string[];
+          exclusive?: boolean;
+        };
+        batchPayloads.push(body);
+        const ids = body.documentIds ? new Set(body.documentIds) : null;
+        currentSources = currentSources.map((s) => {
+          if (body.exclusive && ids) {
+            return { ...s, aiEnabled: ids.has(s.documentId) };
+          }
+          if (!ids || ids.has(s.documentId)) {
+            return { ...s, aiEnabled: body.aiEnabled };
+          }
+          return s;
+        });
+        return jsonRes(buildProject());
+      }
+      if (path === '/api/v1/projects/proj-batch-1/notebook') {
+        return jsonRes({ projectId: 'proj-batch-1', highlights: [], cards: [], notes: [] });
+      }
+      if (path === '/api/v1/projects/proj-batch-1/studio/artifacts') return jsonRes([]);
+      if (path === '/api/v1/exams') return jsonRes([]);
+      if (path === '/api/v1/reader/prefs') {
+        return jsonRes({ theme: 'light', layout: 'scrolled', pdfLayout: 'scrolled', fontFamily: 'serif', fontSize: 18, lineHeight: 1.6, margin: 'medium' });
+      }
+      if (path === '/api/v1/ai/keys') return jsonRes({ keys: [], defaultProvider: null, defaultModel: null });
+      if (path === '/api/v1/documents/vid-a') {
+        return jsonRes({
+          id: 'vid-a',
+          title: 'Lezione 1 · Tango',
+          author: 'Maestro',
+          language: 'it',
+          originalFormat: 'youtube',
+          renderKind: 'media',
+          category: 'media',
+          status: 'ready',
+          mediaSource: 'youtube',
+          youtubeVideoId: 'dQw4w9WgXcQ',
+          transcriptStatus: 'ready',
+          durationMs: 300_000,
+          sizeBytes: 0,
+          progress: 0,
+          createdAt: '2026-12-09T08:00:00Z',
+          tags: [],
+        });
+      }
+      if (path.endsWith('/transcript')) {
+        return jsonRes({
+          documentId: 'vid-a',
+          transcriptStatus: 'ready',
+          transcriptSource: 'pasted',
+          durationMs: 300_000,
+          fromMs: 0,
+          toMs: 1_800_000,
+          nextFromMs: null,
+          totalSegments: 1,
+          segments: [{ id: 's1', idx: 0, startMs: 0, endMs: 10_000, text: 'Camminata nel tango' }],
+        });
+      }
+      if (path.endsWith('/chapters')) return jsonRes({ chapters: [] });
+      if (path.endsWith('/position')) return jsonRes({ locator: null, progress: 0 });
+      if (path.endsWith('/highlights') || path.endsWith('/notes') || path.endsWith('/cards')) {
+        return jsonRes([]);
+      }
+      return jsonRes({});
+    });
+
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1280 });
+    window.dispatchEvent(new Event('resize'));
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider initialPreference="light">
+          <I18nProvider initialLocale="it">
+            <AuthProvider initialUser={USER_PROJ}>
+              <MemoryRouter initialEntries={['/projects/proj-batch-1']}>
+                <AppRoutes />
+              </MemoryRouter>
+            </AuthProvider>
+          </I18nProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByTestId('project-sources-ai-counter')).toHaveTextContent(
+      'Contesto AI · 6/6'
+    );
+    expect(screen.getByTestId('project-sources-toggle-all-ai')).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+
+    // 1. Deseleziona tutte con 1 clic dal Master Checkbox
+    await user.click(screen.getByTestId('project-sources-toggle-all-ai'));
+    await waitFor(() => {
+      expect(screen.getByTestId('project-sources-ai-counter')).toHaveTextContent(
+        'Contesto AI · 0/6'
+      );
+    });
+    expect(screen.getByTestId('project-sources-toggle-all-ai')).toHaveAttribute(
+      'aria-checked',
+      'false'
+    );
+    expect(batchPayloads[0]).toEqual({ aiEnabled: false });
+
+    // 2. Solo aperta -> exclusive: true su vid-a (stato indeterminato mixed)
+    await user.click(screen.getByTestId('project-sources-only-active-ai'));
+    await waitFor(() => {
+      expect(screen.getByTestId('project-sources-ai-counter')).toHaveTextContent(
+        'Contesto AI · 1/6'
+      );
+    });
+    expect(screen.getByTestId('project-sources-toggle-all-ai')).toHaveAttribute(
+      'aria-checked',
+      'mixed'
+    );
+    expect(batchPayloads[1]).toEqual({
+      aiEnabled: true,
+      documentIds: ['vid-a'],
+      exclusive: true,
+    });
+
+    // 3. Filtro «Con trascrizione» (icona CC con >= 6 fonti e stati misti) nasconde vid-b
+    await user.click(screen.getByTestId('project-sources-filter-transcript'));
+    expect(screen.getByTestId('project-source-row-vid-a')).toBeVisible();
+    expect(screen.queryByTestId('project-source-row-vid-b')).toBeNull();
+  }, 30_000);
 });

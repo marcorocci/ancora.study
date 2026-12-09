@@ -37,7 +37,9 @@ declare global {
 
 export interface MediaPlaybackHandle {
   seekToMs: (ms: number) => void;
+  play?: () => void;
   pause?: () => void;
+  togglePlay?: () => void;
 }
 
 export interface YouTubeEmbeddedPlayerProps {
@@ -48,6 +50,7 @@ export interface YouTubeEmbeddedPlayerProps {
   playbackRate: number;
   audioOnly: boolean;
   embedded?: boolean;
+  stageHeightPx?: number | null;
   useNoCookie?: boolean;
   reloadNonce?: number;
   playAriaLabel: string;
@@ -165,6 +168,7 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
       playbackRate,
       audioOnly,
       embedded = false,
+      stageHeightPx = null,
       useNoCookie = false,
       reloadNonce = 0,
       playAriaLabel,
@@ -193,6 +197,8 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
 
     const [apiReady, setApiReady] = useState(false);
     const [playing, setPlaying] = useState(false);
+    const playingRef = useRef(false);
+    playingRef.current = playing;
     const [localTimeMs, setLocalTimeMs] = useState(initialTimeMs);
     const [playerErrorCode, setPlayerErrorCode] = useState<number | null>(null);
     const [localReloadSeq, setLocalReloadSeq] = useState(0);
@@ -216,14 +222,46 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
             // Ignora in ambienti senza IFrame API pronta
           }
         },
+        play: () => {
+          try {
+            playerRef.current?.playVideo();
+          } catch {
+            // Ignora in ambienti senza IFrame API
+          }
+          playingRef.current = true;
+          setPlaying(true);
+          onPlayingChange?.(true);
+        },
         pause: () => {
           try {
             playerRef.current?.pauseVideo();
           } catch {
             // Ignora in ambienti senza IFrame API
           }
+          playingRef.current = false;
           setPlaying(false);
           onPlayingChange?.(false);
+        },
+        togglePlay: () => {
+          if (playingRef.current) {
+            try {
+              playerRef.current?.pauseVideo();
+            } catch {
+              // Ignora in ambienti senza IFrame API
+            }
+            playingRef.current = false;
+            setPlaying(false);
+            onPlayingChange?.(false);
+          } else {
+            try {
+              playerRef.current?.playVideo();
+            } catch {
+              // Ignora in ambienti senza IFrame API
+            }
+            playingRef.current = true;
+            setPlaying(true);
+            onPlayingChange?.(true);
+          }
         },
       }),
       [onPlayingChange, onTimeUpdateMs]
@@ -374,10 +412,17 @@ export const YouTubeEmbeddedPlayer = forwardRef<MediaPlaybackHandle, YouTubeEmbe
       <div
         data-testid="youtube-player-container"
         data-youtube-host={useNoCookie ? 'youtube-nocookie' : 'youtube'}
+        style={
+          typeof stageHeightPx === 'number' && stageHeightPx > 0
+            ? { height: `${stageHeightPx}px` }
+            : undefined
+        }
         className={
-          embedded
-            ? 'relative w-full aspect-video max-h-[224px] sidebar:max-h-[300px] desktop:max-h-[340px] bg-[#121417] overflow-hidden flex items-center justify-center'
-            : 'relative w-full aspect-video max-h-[260px] sidebar:max-h-[360px] bg-[#121417] overflow-hidden flex items-center justify-center'
+          typeof stageHeightPx === 'number' && stageHeightPx > 0
+            ? 'relative w-full bg-[#121417] overflow-hidden flex items-center justify-center'
+            : embedded
+              ? 'relative w-full aspect-video max-h-[224px] sidebar:max-h-[300px] desktop:max-h-[340px] bg-[#121417] overflow-hidden flex items-center justify-center'
+              : 'relative w-full aspect-video max-h-[260px] sidebar:max-h-[360px] bg-[#121417] overflow-hidden flex items-center justify-center'
         }
       >
         <div

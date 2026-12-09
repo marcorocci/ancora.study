@@ -341,6 +341,65 @@ public class MediaTranscriptService {
         );
     }
 
+    @Transactional(readOnly = true)
+    public MediaDtos.TranscriptSearchResponse searchTranscriptSegments(
+            UUID userId,
+            UUID documentId,
+            String rawQuery
+    ) {
+        requireOwnedMediaDocument(userId, documentId);
+        String trimmed = rawQuery == null ? "" : rawQuery.trim();
+        if (trimmed.length() > 200) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-search-query",
+                    "Ricerca troppo lunga",
+                    "Il testo cercato non può superare i 200 caratteri."
+            );
+        }
+        if (trimmed.length() < 2) {
+            return new MediaDtos.TranscriptSearchResponse(documentId, trimmed, List.of());
+        }
+        String likePattern = "%" + escapeLike(trimmed.toLowerCase(Locale.ROOT)) + "%";
+        List<MediaDtos.TranscriptSegmentDto> hits = jdbcTemplate.query(
+                """
+                SELECT id, idx, start_ms, end_ms, text
+                FROM transcript_segments
+                WHERE user_id = ?
+                  AND document_id = ?
+                  AND (
+                      tsv @@ websearch_to_tsquery('italian', ?)
+                      OR tsv @@ websearch_to_tsquery('english', ?)
+                      OR tsv @@ websearch_to_tsquery('simple', ?)
+                      OR LOWER(text) LIKE ? ESCAPE '\\'
+                  )
+                ORDER BY start_ms ASC, idx ASC
+                LIMIT 80
+                """,
+                (rs, rowNum) -> new MediaDtos.TranscriptSegmentDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getInt("idx"),
+                        rs.getLong("start_ms"),
+                        rs.getLong("end_ms"),
+                        rs.getString("text")
+                ),
+                userId,
+                documentId,
+                trimmed,
+                trimmed,
+                trimmed,
+                likePattern
+        );
+        return new MediaDtos.TranscriptSearchResponse(documentId, trimmed, hits);
+    }
+
+    private static String escapeLike(String input) {
+        return input
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
     @Transactional
     public MediaDtos.SignedMediaVariantResponse resolveSignedMediaVariant(
             UUID userId,

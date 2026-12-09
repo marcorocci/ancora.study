@@ -100,6 +100,15 @@ public class MediaController {
         return transcriptService.getTranscriptWindow(CurrentUser.requireUserId(), id, fromMs, toMs, limit);
     }
 
+    @GetMapping("/{id}/transcript/search")
+    @Operation(summary = "Cerca parole o frasi nell'intera trascrizione del video o audio (F-76, NF-12, NF-34, ADR 0012)")
+    public MediaDtos.TranscriptSearchResponse searchTranscript(
+            @PathVariable UUID id,
+            @RequestParam(name = "q", required = false) String q
+    ) {
+        return transcriptService.searchTranscriptSegments(CurrentUser.requireUserId(), id, q);
+    }
+
     @PostMapping("/{id}/transcribe")
     @Operation(summary = "Stima costo (dryRun=true) o avvia trascrizione automatica con gpt-transcribe (F-74, F-75, NF-13)")
     public ResponseEntity<MediaDtos.TranscribeResponse> transcribe(

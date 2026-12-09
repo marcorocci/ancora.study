@@ -162,6 +162,23 @@ export function patchProjectSourceApi(
   );
 }
 
+export function batchPatchProjectSourcesAiApi(
+  projectId: string,
+  payload: {
+    aiEnabled: boolean;
+    documentIds?: string[];
+    exclusive?: boolean;
+  }
+): Promise<ProjectItem> {
+  return apiFetch<ProjectItem>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/sources/ai-enabled`,
+    {
+      method: 'PATCH',
+      json: payload,
+    }
+  );
+}
+
 export async function fetchProjectNotebookApi(projectId: string): Promise<ProjectNotebookDto> {
   const res = await apiFetch<Partial<ProjectNotebookDto> | undefined>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/notebook`

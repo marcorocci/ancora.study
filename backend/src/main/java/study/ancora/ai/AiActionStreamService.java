@@ -48,6 +48,9 @@ public class AiActionStreamService {
 
     private static final java.util.regex.Pattern VALID_IMAGE_DATA_URL =
             java.util.regex.Pattern.compile("^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\\r\\n]+$");
+    private static final java.util.regex.Pattern TIMESTAMP_MARKER_PATTERN =
+            java.util.regex.Pattern.compile("\\[\\d{1,2}:\\d{2}(?::\\d{2})?]");
+    private static final long MEDIA_TIMESTAMP_GROUP_MS = 20_000L;
 
     public record ProjectTutorContext(
             String projectTitle,
@@ -126,7 +129,7 @@ public class AiActionStreamService {
         AiKeyAndUsageService.ResolvedKey resolved =
                 keyService.resolveForEstimate(userId, request.provider(), request.model());
 
-        String body = resolveBoundedChapterText(request.chapterText(), doc);
+        String body = resolveChapterTextForDocument(request.chapterText(), doc);
         List<String> slices = AiContextTextSplitter.chunkChapterByWords(body, aiProperties.chapterChunkWords());
         int words = AiContextTextSplitter.wordCount(body);
         int chunks = Math.max(1, slices.size());
@@ -154,7 +157,17 @@ public class AiActionStreamService {
 
     public SseEmitter streamAction(UUID userId, AiDtos.AiActionRequest request) {
         String action = validateAction(request.action());
-        boolean projectMultiSource = request.projectId() != null
+        boolean isChapterActionName = "chapter_summary".equals(action) || "chapter_questions".equals(action);
+        if (isChapterActionName && request.documentId() == null) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "document-required",
+                    "Contenuto richiesto",
+                    "Specifica il contenuto da riassumere o su cui generare domande."
+            );
+        }
+        boolean projectMultiSource = !isChapterActionName
+                && request.projectId() != null
                 && request.projectScopeMode() != null
                 && !request.projectScopeMode().isBlank();
 
@@ -173,8 +186,7 @@ public class AiActionStreamService {
         String normalizedImageDataUrl = normalizeImageDataUrl(request.imageDataUrl());
         boolean hasImageSnip = normalizedImageDataUrl != null;
 
-        boolean chapterAction = !projectMultiSource
-                && ("chapter_summary".equals(action) || "chapter_questions".equals(action));
+        boolean chapterAction = isChapterActionName;
         if (!chapterAction
                 && !projectMultiSource
                 && !hasImageSnip
@@ -249,7 +261,7 @@ public class AiActionStreamService {
             boundedCtx = projCtx.assembledText();
             shownPassage = projCtx.rangeLabel();
         } else if (chapterAction && doc != null) {
-            String fullChapter = resolveBoundedChapterText(request.chapterText(), doc);
+            String fullChapter = resolveChapterTextForDocument(request.chapterText(), doc);
             slices = AiContextTextSplitter.chunkChapterByWords(fullChapter, aiProperties.chapterChunkWords());
             String title = AiContextTextSplitter.firstPresent(request.chapterTitle(), doc.getTitle());
             shownPassage = title + " — " + AiContextTextSplitter.limitWords(fullChapter, 28)
@@ -324,13 +336,17 @@ public class AiActionStreamService {
                             finishEmitter(emitter);
                             return;
                         }
+                        String slice = slices.get(idx);
+                        String timestampHint = hasTimestampMarkers(slice)
+                                ? " Mantieni i riferimenti temporali principali tra parentesi quadre (es. [04:15]) accanto ai concetti."
+                                : "";
                         AiProvider.AiCompletionResult partial = resolved.provider().completeSync(
                                 resolved.decryptedKey(),
                                 new AiProvider.AiPromptSpec(
                                         resolved.model(),
                                         "Riassumi questa sezione (" + (idx + 1) + "/" + slices.size() + ") in "
-                                                + AiContextTextSplitter.langLabel(replyLang) + ".",
-                                        slices.get(idx),
+                                                + AiContextTextSplitter.langLabel(replyLang) + "." + timestampHint,
+                                        slice,
                                         420,
                                         0.2
                                 )
@@ -565,6 +581,84 @@ public class AiActionStreamService {
                 ));
     }
 
+    private String resolveChapterTextForDocument(String explicitChapterText, DocumentEntity doc) {
+        if (explicitChapterText != null && !explicitChapterText.isBlank()) {
+            return resolveBoundedChapterText(explicitChapterText, doc);
+        }
+        if ("media".equalsIgnoreCase(doc.getRenderKind()) && jdbcTemplate != null) {
+            String timestamped = loadMediaTranscriptWithTimestamps(doc.getUserId(), doc.getId());
+            if (!timestamped.isBlank()) {
+                return resolveBoundedChapterText(timestamped, doc);
+            }
+        }
+        return resolveBoundedChapterText(null, doc);
+    }
+
+    private String loadMediaTranscriptWithTimestamps(UUID userId, UUID documentId) {
+        record Cue(long startMs, String text) {
+        }
+        List<Cue> cues = jdbcTemplate.query(
+                """
+                SELECT start_ms, text
+                FROM transcript_segments
+                WHERE document_id = ? AND user_id = ?
+                ORDER BY start_ms ASC, idx ASC
+                """,
+                (rs, rowNum) -> new Cue(rs.getLong("start_ms"), rs.getString("text")),
+                documentId,
+                userId
+        );
+        if (cues.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        long blockStartMs = -1L;
+        StringBuilder blockBuf = new StringBuilder();
+        for (Cue cue : cues) {
+            String clean = cue.text() == null ? "" : cue.text().trim();
+            if (clean.isEmpty()) {
+                continue;
+            }
+            if (blockStartMs < 0L) {
+                blockStartMs = cue.startMs();
+                blockBuf.append(clean);
+            } else if (cue.startMs() - blockStartMs < MEDIA_TIMESTAMP_GROUP_MS && blockBuf.length() < 420) {
+                blockBuf.append(' ').append(clean);
+            } else {
+                appendTimestampBlock(out, blockStartMs, blockBuf);
+                blockStartMs = cue.startMs();
+                blockBuf.setLength(0);
+                blockBuf.append(clean);
+            }
+        }
+        if (blockStartMs >= 0L && !blockBuf.isEmpty()) {
+            appendTimestampBlock(out, blockStartMs, blockBuf);
+        }
+        return out.toString().trim();
+    }
+
+    private static void appendTimestampBlock(StringBuilder out, long startMs, StringBuilder blockBuf) {
+        if (!out.isEmpty()) {
+            out.append('\n');
+        }
+        out.append('[').append(formatTimestampMs(startMs)).append("] ").append(blockBuf);
+    }
+
+    private static String formatTimestampMs(long rawMs) {
+        long totalSec = Math.max(0L, rawMs / 1000L);
+        long hours = totalSec / 3600L;
+        long minutes = (totalSec % 3600L) / 60L;
+        long seconds = totalSec % 60L;
+        if (hours > 0L) {
+            return String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds);
+        }
+        return String.format(Locale.ROOT, "%02d:%02d", minutes, seconds);
+    }
+
+    private static boolean hasTimestampMarkers(String text) {
+        return text != null && TIMESTAMP_MARKER_PATTERN.matcher(text).find();
+    }
+
     static String resolveBoundedChapterText(String explicitChapterText, DocumentEntity doc) {
         if (explicitChapterText != null && !explicitChapterText.isBlank()) {
             String trimmed = explicitChapterText.trim();
@@ -676,7 +770,11 @@ public class AiActionStreamService {
             int maxOutputTokens
     ) {
         String langName = AiContextTextSplitter.langLabel(replyLang);
-        String sys = "Tutor di studio Ancora: dai del tu, stile limpido, usa LaTeX ($...$, $$...$$) per eventuali formule. Rispondi solo in " + langName + ".";
+        String timestampRule = hasTimestampMarkers(content)
+                ? " Cita sempre i minutaggi chiave tra parentesi quadre (es. [04:15]) accanto ai punti principali."
+                : "";
+        String sys = "Tutor di studio Ancora: dai del tu, stile limpido, usa LaTeX ($...$, $$...$$) per eventuali formule."
+                + timestampRule + " Rispondi solo in " + langName + ".";
         String verb = "chapter_questions".equals(action)
                 ? "Scrivi 5 domande di verifica con sintetica risposta per «" + chapterHeading + "»:"
                 : "Scrivi un riassunto ordinato dei punti chiave di «" + chapterHeading + "»:";

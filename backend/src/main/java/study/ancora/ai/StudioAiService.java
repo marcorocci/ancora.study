@@ -109,15 +109,28 @@ public class StudioAiService {
     public List<StudioDtos.StudioArtifactResponse> listProjectArtifacts(UUID userId, UUID projectId) {
         return jdbcTemplate.query(
                 """
-                SELECT id, document_id, project_id, source_document_ids::text AS source_ids_json,
-                       kind, title, range_mode, range_label, range_start, range_end,
-                       payload::text AS payload_json, provider, model, word_count, input_tokens, output_tokens, created_at
-                FROM study_artifacts
-                WHERE user_id = ? AND project_id = ?
-                ORDER BY created_at DESC
+                SELECT sa.id, sa.document_id, sa.project_id, sa.source_document_ids::text AS source_ids_json,
+                       sa.kind, sa.title, sa.range_mode, sa.range_label, sa.range_start, sa.range_end,
+                       sa.payload::text AS payload_json, sa.provider, sa.model, sa.word_count, sa.input_tokens, sa.output_tokens, sa.created_at
+                FROM study_artifacts sa
+                WHERE sa.user_id = ?
+                  AND (
+                      sa.project_id = ?
+                      OR (
+                          sa.document_id IS NOT NULL
+                          AND EXISTS (
+                              SELECT 1
+                              FROM study_project_sources sps
+                              JOIN documents d ON d.id = sps.document_id AND d.user_id = sa.user_id AND d.hidden_at IS NULL
+                              WHERE sps.project_id = ? AND sps.document_id = sa.document_id
+                          )
+                      )
+                  )
+                ORDER BY sa.created_at DESC
                 """,
                 this::mapArtifactRow,
                 userId,
+                projectId,
                 projectId
         );
     }

@@ -51,10 +51,17 @@ import { MathMarkdownText } from './MathMarkdownText';
 export type TutorScopeMode =
   | 'page'
   | 'chapter'
+  | 'full_media'
   | 'range'
   | 'highlights'
   | 'project_sources'
   | 'project_highlights';
+
+export interface SaveAiNoteOptions {
+  scope?: 'document' | 'project';
+  documentId?: string | null;
+  unitCitation?: string;
+}
 
 export interface ActiveChapterRangeInfo {
   title: string;
@@ -86,6 +93,8 @@ interface TutorTurn {
   response: string;
   snipImageUrl?: string;
   citation?: string;
+  scope?: 'document' | 'project';
+  documentId?: string;
   savedAsNote?: boolean;
 }
 
@@ -94,6 +103,7 @@ interface AiPanelProps {
   documentLanguage: string | null;
   chapterTitle: string;
   currentUnitLabel?: string;
+  currentUnitTag?: string;
   tutorScope?: TutorScopeControl;
   selectedQuote: string | null;
   onClearSelection?: () => void;
@@ -109,7 +119,12 @@ interface AiPanelProps {
   onRefreshAiKeys?: () => void;
   defaultResponseLanguage: string;
   getActiveSectionText: () => string;
-  onSaveAsNote: (noteBody: string, attachToSelection: boolean) => Promise<void>;
+  getChapterSummaryText?: () => string;
+  onSaveAsNote: (
+    noteBody: string,
+    attachToSelection: boolean,
+    options?: SaveAiNoteOptions
+  ) => Promise<void>;
   onConfirmCard?: (type: CardType, front: string, back: string) => Promise<void>;
   onClose: () => void;
   hideHeader?: boolean;
@@ -138,6 +153,7 @@ export function AiPanelContent({
   documentLanguage,
   chapterTitle,
   currentUnitLabel: _currentUnitLabel,
+  currentUnitTag,
   tutorScope,
   selectedQuote,
   onClearSelection,
@@ -153,6 +169,7 @@ export function AiPanelContent({
   onRefreshAiKeys,
   defaultResponseLanguage,
   getActiveSectionText,
+  getChapterSummaryText,
   onSaveAsNote,
   onConfirmCard,
   onClose,
@@ -201,8 +218,11 @@ export function AiPanelContent({
   const [passageUsed, setPassageUsed] = useState<string>(selectedQuote ?? '');
   const [history, setHistory] = useState<TutorTurn[]>([]);
   const [promptBubble, setPromptBubble] = useState<string | null>(null);
+  const [activeStreamAction, setActiveStreamAction] = useState<AiActionType | null>(null);
   const [activeStreamSnipUrl, setActiveStreamSnipUrl] = useState<string | undefined>(undefined);
   const [activeStreamCitation, setActiveStreamCitation] = useState<string | undefined>(undefined);
+  const [activeStreamScope, setActiveStreamScope] = useState<'document' | 'project'>('document');
+  const [activeStreamDocId, setActiveStreamDocId] = useState<string | undefined>(undefined);
   const [responseText, setResponseText] = useState<string>('');
   const [streaming, setStreaming] = useState(false);
   const [wasStopped, setWasStopped] = useState(false);
@@ -334,6 +354,8 @@ export function AiPanelContent({
           response: responseText.trim(),
           snipImageUrl: activeStreamSnipUrl,
           citation: activeStreamCitation,
+          scope: activeStreamScope,
+          documentId: activeStreamDocId,
           savedAsNote: noteSavedFeedback,
         };
         setHistory((prev) => [...prev.slice(-9), prevTurn]);
@@ -345,14 +367,25 @@ export function AiPanelContent({
 
       const sectionText = opts.contextOverride ?? opts.chapterText ?? getActiveSectionText();
       const isChapter = action === 'chapter_summary' || action === 'chapter_questions';
+      const isProjectMultiScope =
+        !isChapter &&
+        Boolean(
+          tutorScope?.projectId &&
+            (tutorScope.mode === 'project_sources' || tutorScope.mode === 'project_highlights')
+        );
       const fallbackPageExcerpt = sectionText.slice(0, 10_000).trim();
       const effectiveImage = opts.imageDataUrl ?? activeSnip?.imageDataUrl;
-      const effectiveCitation = opts.citationBadge ?? activeSnip?.citation;
+      const leadingTsMatch = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]/.exec(sectionText.trim());
+      const resolvedUnitCitation =
+        opts.citationBadge ??
+        activeSnip?.citation ??
+        (leadingTsMatch?.[1] ? `[${leadingTsMatch[1]}]` : undefined) ??
+        (!isProjectMultiScope ? currentUnitTag : undefined);
 
       const effectiveSelection =
         opts.selectionOverride ??
         (effectiveImage
-          ? `[${t('studio.snipBadgeLabel')} ${effectiveCitation ?? ''}]`.trim()
+          ? `[${t('studio.snipBadgeLabel')} ${resolvedUnitCitation ?? ''}]`.trim()
           : selectedQuote ?? (compactStudioMode ? fallbackPageExcerpt : undefined));
 
       setErrorText(null);
@@ -360,15 +393,14 @@ export function AiPanelContent({
       setWasStopped(false);
       setResponseText('');
       setPromptBubble(bubbleLabel);
+      setActiveStreamAction(action);
       setActiveStreamSnipUrl(effectiveImage);
-      setActiveStreamCitation(effectiveCitation);
+      setActiveStreamCitation(resolvedUnitCitation);
+      setActiveStreamScope(isProjectMultiScope ? 'project' : 'document');
+      setActiveStreamDocId(documentId || undefined);
       setStreaming(true);
 
       let accumulated = '';
-      const isProjectMultiScope = Boolean(
-        tutorScope?.projectId &&
-          (tutorScope.mode === 'project_sources' || tutorScope.mode === 'project_highlights')
-      );
       try {
         await streamAiAction(
           {
@@ -444,9 +476,12 @@ export function AiPanelContent({
       activeSnip?.imageDataUrl,
       activeSnip?.pageContextText,
       activeStreamCitation,
+      activeStreamDocId,
+      activeStreamScope,
       activeStreamSnipUrl,
       chapterTitle,
       compactStudioMode,
+      currentUnitTag,
       documentId,
       getActiveSectionText,
       hasAnyKey,
@@ -475,6 +510,7 @@ export function AiPanelContent({
     setStreaming(false);
     setHistory([]);
     setPromptBubble(null);
+    setActiveStreamAction(null);
     setResponseText('');
     setErrorText(null);
     setWasStopped(false);
@@ -482,12 +518,19 @@ export function AiPanelContent({
     setProposedCards([]);
   };
 
+  const chapterBubbleLabel = (action: 'chapter_summary' | 'chapter_questions') =>
+    action === 'chapter_summary' &&
+    tutorScope?.renderKind === 'media' &&
+    !tutorScope?.activeChapterRange
+      ? t('ai.actions.video_summary')
+      : t(`ai.actions.${action}`);
+
   const handleChapterActionClick = async (action: 'chapter_summary' | 'chapter_questions') => {
     if (!hasAnyKey || !activeProvider) {
       return;
     }
     setErrorText(null);
-    const chapterText = getActiveSectionText();
+    const chapterText = (getChapterSummaryText ?? getActiveSectionText)();
     try {
       const estimate = await estimateChapterAi({
         documentId,
@@ -503,7 +546,7 @@ export function AiPanelContent({
     } catch {
       // Se la stima fallisce avvia direttamente l'azione
     }
-    await executeStreaming(action, t(`ai.actions.${action}`), { chapterText });
+    await executeStreaming(action, chapterBubbleLabel(action), { chapterText });
   };
 
   const handleSuggestCards = useCallback(
@@ -718,12 +761,25 @@ export function AiPanelContent({
   };
 
   const handleSaveReplyAsNote = async () => {
-    if (!responseText.trim()) {
+    const cleanReply = responseText.trim();
+    if (!cleanReply) {
       return;
     }
+    if (selectedQuote) {
+      await onSaveAsNote(cleanReply, true);
+      setNoteSavedFeedback(true);
+      return;
+    }
+    const alreadyPrefixed = /^\[[^\]\n]{2,90}\]/.test(cleanReply);
     const citationPrefix =
-      activeStreamCitation && !selectedQuote ? `${activeStreamCitation} ` : '';
-    await onSaveAsNote(`${citationPrefix}${responseText.trim()}`, Boolean(selectedQuote));
+      activeStreamScope === 'document' && activeStreamCitation && !alreadyPrefixed
+        ? `${activeStreamCitation} `
+        : '';
+    await onSaveAsNote(`${citationPrefix}${cleanReply}`, false, {
+      scope: activeStreamScope,
+      documentId: activeStreamDocId ?? (documentId || null),
+      unitCitation: activeStreamCitation,
+    });
     setNoteSavedFeedback(true);
   };
 
@@ -732,8 +788,17 @@ export function AiPanelContent({
     if (!target || target.savedAsNote) {
       return;
     }
-    const prefix = target.citation ? `${target.citation} ` : '';
-    await onSaveAsNote(`${prefix}${target.response}`, false);
+    const targetScope = target.scope ?? 'document';
+    const alreadyPrefixed = /^\[[^\]\n]{2,90}\]/.test(target.response.trim());
+    const prefix =
+      targetScope === 'document' && target.citation && !alreadyPrefixed
+        ? `${target.citation} `
+        : '';
+    await onSaveAsNote(`${prefix}${target.response}`, false, {
+      scope: targetScope,
+      documentId: target.documentId ?? (documentId || null),
+      unitCitation: target.citation,
+    });
     setHistory((prev) =>
       prev.map((h) => (h.id === turnId ? { ...h, savedAsNote: true } : h))
     );
@@ -919,6 +984,16 @@ export function AiPanelContent({
                       >
                         {scopeCurrentModeLabel}
                       </Chip>
+
+                      {tutorScope.renderKind === 'media' && (
+                        <Chip
+                          data-testid={isModalView ? undefined : 'tutor-mode-full-media'}
+                          active={tutorScope.mode === 'full_media'}
+                          onClick={() => tutorScope.onSelectMode('full_media')}
+                        >
+                          {t('studio.modeFullMedia')}
+                        </Chip>
+                      )}
 
                       {(tutorScope.activeChapterRange !== null ||
                         tutorScope.mode === 'chapter') && (
@@ -1216,7 +1291,12 @@ export function AiPanelContent({
             >
               <div className="flex flex-col gap-1 min-w-0">
                 <span className="text-xs font-semibold text-text-muted">
-                  {t('ai.basedOnPassage')}
+                  {activeStreamAction === 'chapter_summary' ||
+                  activeStreamAction === 'chapter_questions'
+                    ? tutorScope?.renderKind === 'media' && !tutorScope?.activeChapterRange
+                      ? t('ai.basedOnVideo')
+                      : t('ai.basedOnChapter')
+                    : t('ai.basedOnPassage')}
                 </span>
                 <span className="font-reading text-sm leading-relaxed italic text-text line-clamp-4">
                   «{passageUsed}»
@@ -1281,7 +1361,7 @@ export function AiPanelContent({
                   onClick={() => {
                     const run = pendingChapterRun;
                     setPendingChapterRun(null);
-                    void executeStreaming(run.action, t(`ai.actions.${run.action}`), {
+                    void executeStreaming(run.action, chapterBubbleLabel(run.action), {
                       chapterText: run.chapterText,
                     });
                   }}

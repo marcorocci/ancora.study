@@ -392,7 +392,7 @@ describe('Fase 4 — Ancore stabili, Menu Selezione, Coda Offline, Dettaglio e R
     );
 
     // 1. Ricerca globale raggruppata (F-35)
-    await user.type(screen.getByRole('searchbox'), 'equilibrio');
+    await user.type(await screen.findByRole('searchbox'), 'equilibrio');
     expect(await screen.findByText('3 risultati in tutta la libreria')).toBeInTheDocument();
     expect(screen.getByText('Sottolineature · 1')).toBeInTheDocument();
     expect(screen.getByText('Contenuti · 1')).toBeInTheDocument();

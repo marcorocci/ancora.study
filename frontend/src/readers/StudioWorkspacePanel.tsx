@@ -16,6 +16,7 @@ import {
   MapPin,
   Maximize2,
   Pencil,
+  Search,
   Settings2,
   Sparkles,
   Trash2,
@@ -94,6 +95,7 @@ import { buildAnkiExportUrl, type CardItem, type CardType } from '../lib/studyAp
 import {
   type ActiveChapterRangeInfo,
   AiPanelContent,
+  type SaveAiNoteOptions,
   type TutorScopeControl,
   type TutorScopeMode,
 } from './AiPanel';
@@ -111,7 +113,7 @@ export type WorkspaceRightTab = 'ai' | 'tutor' | 'notebook';
 
 export interface ExternalRangePreset {
   token: string;
-  mode: 'chapter' | 'range';
+  mode: 'chapter' | 'range' | 'full_media';
   start: number;
   end: number;
   chapterTitle?: string;
@@ -189,6 +191,7 @@ export interface ProjectWorkspacePropsContext {
   notebook: ProjectNotebookDto;
   onAddProjectNote: (body: string) => Promise<void>;
   onJumpToProjectHighlight: (hl: ProjectHighlightItem) => void;
+  onOpenProjectSource?: (documentId: string) => void;
 }
 
 export interface ReaderViewSettingsControl {
@@ -229,10 +232,15 @@ interface StudioWorkspacePanelProps {
   onChangeColorFilter: (color: HighlightColor | 'all') => void;
   extractUnitRangeText: (fromUnit: number, toUnit: number) => Promise<string>;
   getActiveSectionText: () => string;
+  getChapterSummaryText?: () => string;
   onJumpCitation: (target: ParsedStudioCitation) => void;
   onJumpToHighlight: (hl: HighlightItem) => void;
   onJumpToCard?: (card: CardItem) => void;
-  onSaveAsNote: (noteBody: string, attachToSelection: boolean) => Promise<void>;
+  onSaveAsNote: (
+    noteBody: string,
+    attachToSelection: boolean,
+    options?: SaveAiNoteOptions
+  ) => Promise<void>;
   onConfirmCard: (type: CardType, front: string, back: string) => Promise<void>;
   onSaveStudioCard: (params: {
     type: CardType;
@@ -294,6 +302,7 @@ export function StudioWorkspacePanel({
   onChangeColorFilter,
   extractUnitRangeText,
   getActiveSectionText,
+  getChapterSummaryText,
   onJumpCitation,
   onJumpToHighlight,
   onJumpToCard,
@@ -318,6 +327,7 @@ export function StudioWorkspacePanel({
   const feynmanInputId = useId();
   const feynmanFocusInputId = useId();
   const freeNoteInputId = useId();
+  const notebookSearchInputId = useId();
   const settingsModelSelectId = useId();
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
@@ -375,6 +385,7 @@ export function StudioWorkspacePanel({
   const [configModalKind, setConfigModalKind] = useState<StudioToolKind | null>(null);
   const [focusDraft, setFocusDraft] = useState<string>('');
   const [artifacts, setArtifacts] = useState<StudioArtifactItem[]>([]);
+  const [artifactsSourceFilter, setArtifactsSourceFilter] = useState<'all' | 'active'>('all');
   const [unreadArtifactIds, setUnreadArtifactIds] = useState<Record<string, boolean>>({});
   const [pendingJobs, setPendingJobs] = useState<PendingStudioJob[]>([]);
   const pendingJobsRef = useRef<PendingStudioJob[]>([]);
@@ -401,7 +412,10 @@ export function StudioWorkspacePanel({
 
   // --- Stato Quaderno Inline: Filtri, Carte e Note contestuali (F-107, F-113) ---
   const [notebookSectionFilter, setNotebookSectionFilter] = useState<NotebookSectionFilter>('all');
-  const [notebookSourceFilter, setNotebookSourceFilter] = useState<'all' | 'active'>('all');
+  const [notebookSourceFilter, setNotebookSourceFilter] = useState<
+    'all' | 'active' | 'project_notes'
+  >('all');
+  const [notebookSearchQuery, setNotebookSearchQuery] = useState('');
   const [onlyCurrentPage, setOnlyCurrentPage] = useState(false);
   const [attachNoteToCurrentUnit, setAttachNoteToCurrentUnit] = useState(() => !projectContext);
   const [freeNoteDraft, setFreeNoteDraft] = useState('');
@@ -503,18 +517,24 @@ export function StudioWorkspacePanel({
     };
   }, [activeProvider, providerDefaultModel, hasAnyKey]);
 
-  // Applica eventuale range pre-impostato dall'indice dei capitoli (colonna sinistra):
-  // se l'utente è già in Tutor aggiorna direttamente il Contesto Tutor, altrimenti Studio!
+  // Applica eventuale range pre-impostato dall'indice dei capitoli (colonna sinistra) o da Riassumi video:
+  // se l'utente è in Tutor aggiorna direttamente il Contesto Tutor, altrimenti Studio!
   useEffect(() => {
     if (!externalRangePreset) {
       return;
     }
     if (externalRangePreset.targetTab === 'tutor') {
-      setTutorRangeMode('chapter');
+      if (externalRangePreset.mode === 'full_media') {
+        setTutorRangeMode('full_media');
+        setTutorChapterTitle(null);
+        setTutorPinnedChapter(false);
+        return;
+      }
+      setTutorRangeMode(externalRangePreset.mode);
       setTutorRangeFrom(externalRangePreset.start);
       setTutorRangeTo(externalRangePreset.end);
       setTutorChapterTitle(externalRangePreset.chapterTitle ?? null);
-      setTutorPinnedChapter(true);
+      setTutorPinnedChapter(externalRangePreset.mode === 'chapter');
       return;
     }
     setRangeMode(externalRangePreset.mode);
@@ -606,7 +626,8 @@ export function StudioWorkspacePanel({
       mode: StudioRangeMode,
       fromVal: number,
       toVal: number,
-      chTitle: string | null
+      chTitle: string | null,
+      enforceStudioMediaDurationCap: boolean
     ): {
       label: string;
       apiStart: number | null;
@@ -643,13 +664,33 @@ export function StudioWorkspacePanel({
       }
 
       if (renderKind === 'media') {
+        const fmtSec = (s: number) => {
+          const safe = Math.max(0, Math.floor(s));
+          const hh = Math.floor(safe / 3600);
+          const mm = Math.floor((safe % 3600) / 60);
+          const ss = safe % 60;
+          return hh > 0
+            ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`
+            : `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+        };
+        if (mode === 'full_media') {
+          const effectiveTotalSec = totalUnits > 0 ? totalUnits : MAX_STUDIO_RANGE_MEDIA_SECONDS;
+          const durationStr = totalUnits > 0 ? fmtSec(totalUnits) : '30:00';
+          const tooLongForStudio =
+            enforceStudioMediaDurationCap &&
+            totalUnits > MAX_STUDIO_RANGE_MEDIA_SECONDS;
+          return {
+            label: t('studio.modeFullMediaLabel', { duration: durationStr }),
+            apiStart: 0,
+            apiEnd: Math.max(60, effectiveTotalSec),
+            guardrailError: tooLongForStudio ? t('studio.guardrailFullMediaTooLong') : null,
+          };
+        }
         if (mode === 'page') {
           const startSec = Math.max(0, currentUnit - 60);
           const endSec = startSec + 300;
-          const fmt = (s: number) =>
-            `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
           return {
-            label: `${fmt(startSec)}–${fmt(endSec)}`,
+            label: `${fmtSec(startSec)}–${fmtSec(endSec)}`,
             apiStart: startSec,
             apiEnd: endSec,
             guardrailError: null,
@@ -709,16 +750,16 @@ export function StudioWorkspacePanel({
             : null,
       };
     },
-    [aiEnabledProjectSources.length, currentUnit, highlights.length, renderKind, t]
+    [aiEnabledProjectSources.length, currentUnit, highlights.length, renderKind, t, totalUnits]
   );
 
   const computedRangeMeta = useMemo(
-    () => computeScopeMeta(rangeMode, rangeFrom, rangeTo, chapterPresetTitle),
+    () => computeScopeMeta(rangeMode, rangeFrom, rangeTo, chapterPresetTitle, true),
     [chapterPresetTitle, computeScopeMeta, rangeFrom, rangeMode, rangeTo]
   );
 
   const tutorRangeMeta = useMemo(
-    () => computeScopeMeta(tutorRangeMode, tutorRangeFrom, tutorRangeTo, tutorChapterTitle),
+    () => computeScopeMeta(tutorRangeMode, tutorRangeFrom, tutorRangeTo, tutorChapterTitle, false),
     [computeScopeMeta, tutorChapterTitle, tutorRangeFrom, tutorRangeMode, tutorRangeTo]
   );
 
@@ -1004,10 +1045,10 @@ export function StudioWorkspacePanel({
         setTutorRangeMode(nextMode);
         return;
       }
-      if (nextMode === 'page') {
+      if (nextMode === 'page' || nextMode === 'full_media') {
         setTutorPinnedChapter(false);
         setTutorChapterTitle(null);
-        setTutorRangeMode('page');
+        setTutorRangeMode(nextMode);
         return;
       }
       if (nextMode === 'chapter') {
@@ -1212,7 +1253,7 @@ export function StudioWorkspacePanel({
                 documentId,
                 {
                   kind,
-                  rangeMode: rangeModeSnapshot,
+                  rangeMode: rangeModeSnapshot === 'full_media' ? 'range' : rangeModeSnapshot,
                   rangeLabel: rangeLabelSnapshot,
                   rangeStart: apiStartSnapshot,
                   rangeEnd: apiEndSnapshot,
@@ -1351,7 +1392,7 @@ export function StudioWorkspacePanel({
               documentId,
               {
                 kind: 'feynman',
-                rangeMode: rangeModeSnapshot,
+                rangeMode: rangeModeSnapshot === 'full_media' ? 'range' : rangeModeSnapshot,
                 rangeLabel: rangeLabelSnapshot,
                 rangeStart: apiStartSnapshot,
                 rangeEnd: apiEndSnapshot,
@@ -1439,13 +1480,10 @@ export function StudioWorkspacePanel({
       setOpenViewer(null);
     }
     try {
-      if (target?.projectId || projectContext?.projectId) {
-        await deleteProjectStudioArtifactApi(
-          target?.projectId ?? projectContext!.projectId,
-          artifactId
-        );
+      if (target?.projectId) {
+        await deleteProjectStudioArtifactApi(target.projectId, artifactId);
       } else {
-        await deleteStudioArtifactApi(documentId, artifactId);
+        await deleteStudioArtifactApi(target?.documentId || documentId, artifactId);
       }
     } catch {
       // Mantiene rimozione ottimistica
@@ -1544,7 +1582,11 @@ export function StudioWorkspacePanel({
 
   const handleModalJumpCitation = (target: ParsedStudioCitation) => {
     setOpenViewer(null);
-    onJumpCitation(target);
+    const enrichedTarget =
+      projectContext && !target.sourceDocumentId && activeModalArtifact?.documentId
+        ? { ...target, sourceDocumentId: activeModalArtifact.documentId }
+        : target;
+    onJumpCitation(enrichedTarget);
   };
 
   const currentUnitContext = useMemo(
@@ -1583,11 +1625,20 @@ export function StudioWorkspacePanel({
     await submitNotebookFreeNote();
   };
 
+  const generalProjectNotesCount = useMemo(
+    () =>
+      projectContext ? projectContext.notebook.notes.filter((n) => !n.documentId).length : 0,
+    [projectContext]
+  );
+
   const baseNotebookHighlights = useMemo<
     Array<HighlightItem & { documentTitle?: string; renderKind?: 'pdf' | 'ebook' | 'media' }>
   >(() => {
     if (!projectContext) {
       return highlights;
+    }
+    if (notebookSourceFilter === 'project_notes') {
+      return [];
     }
     const items = projectContext.notebook.highlights.map((h) => ({
       id: h.id,
@@ -1608,6 +1659,9 @@ export function StudioWorkspacePanel({
   }, [documentId, highlights, notebookSourceFilter, projectContext]);
 
   const activeBookCards = useMemo(() => {
+    if (projectContext && notebookSourceFilter === 'project_notes') {
+      return [];
+    }
     const raw = projectContext ? projectContext.notebook.cards : cards;
     const valid = raw.filter((c) => !c.deletedAt);
     if (projectContext && notebookSourceFilter === 'active' && documentId) {
@@ -1631,11 +1685,16 @@ export function StudioWorkspacePanel({
       createdAt: n.createdAt,
       updatedAt: n.updatedAt,
     }));
+    if (notebookSourceFilter === 'project_notes') {
+      return mapped.filter((n) => !n.documentId);
+    }
     if (notebookSourceFilter === 'active' && documentId) {
       return mapped.filter((n) => n.documentId === documentId);
     }
     return mapped;
   }, [documentId, notebookSourceFilter, notes, projectContext]);
+
+  const normalizedNotebookSearch = notebookSearchQuery.trim().toLowerCase();
 
   const filteredHighlights = useMemo(() => {
     return baseNotebookHighlights.filter((h) => {
@@ -1650,6 +1709,12 @@ export function StudioWorkspacePanel({
           return false;
         }
       }
+      if (normalizedNotebookSearch) {
+        const hay = `${h.quote} ${h.note ?? ''} ${h.documentTitle ?? ''}`.toLowerCase();
+        if (!hay.includes(normalizedNotebookSearch)) {
+          return false;
+        }
+      }
       return true;
     });
   }, [
@@ -1657,43 +1722,93 @@ export function StudioWorkspacePanel({
     colorFilter,
     currentUnit,
     documentId,
+    normalizedNotebookSearch,
     onlyCurrentPage,
     projectContext,
     renderKind,
   ]);
 
   const filteredCards = useMemo(() => {
-    if (!onlyCurrentPage) {
-      return activeBookCards;
-    }
     return activeBookCards.filter((c) => {
-      if (projectContext && documentId && c.documentId !== documentId) {
-        return false;
+      if (onlyCurrentPage) {
+        if (projectContext && documentId && c.documentId !== documentId) {
+          return false;
+        }
+        if (!doesLocatorMatchCurrentUnit(c.locator, renderKind, currentUnit)) {
+          return false;
+        }
       }
-      return doesLocatorMatchCurrentUnit(c.locator, renderKind, currentUnit);
+      if (normalizedNotebookSearch) {
+        const hay = `${c.front} ${c.back} ${c.documentTitle ?? ''}`.toLowerCase();
+        if (!hay.includes(normalizedNotebookSearch)) {
+          return false;
+        }
+      }
+      return true;
     });
-  }, [activeBookCards, currentUnit, documentId, onlyCurrentPage, projectContext, renderKind]);
+  }, [
+    activeBookCards,
+    currentUnit,
+    documentId,
+    normalizedNotebookSearch,
+    onlyCurrentPage,
+    projectContext,
+    renderKind,
+  ]);
 
   const enrichedNotes = useMemo(
     () =>
       baseNotebookNotes.map((n) => ({
         note: n,
-        ...extractNoteContextCitation(n.body),
+        ...extractNoteContextCitation(n.body, citationSources),
       })),
-    [baseNotebookNotes]
+    [baseNotebookNotes, citationSources]
   );
 
   const filteredNotes = useMemo(() => {
-    if (!onlyCurrentPage) {
-      return enrichedNotes;
-    }
     return enrichedNotes.filter((item) => {
-      if (projectContext && documentId && item.note.documentId !== documentId) {
-        return false;
+      if (onlyCurrentPage) {
+        if (projectContext && documentId && item.note.documentId !== documentId) {
+          return false;
+        }
+        if (!doesCitationMatchCurrentUnit(item.citation, renderKind, currentUnit)) {
+          return false;
+        }
       }
-      return doesCitationMatchCurrentUnit(item.citation, renderKind, currentUnit);
+      if (normalizedNotebookSearch) {
+        const hay = `${item.note.body} ${item.note.documentTitle ?? ''}`.toLowerCase();
+        if (!hay.includes(normalizedNotebookSearch)) {
+          return false;
+        }
+      }
+      return true;
     });
-  }, [currentUnit, documentId, enrichedNotes, onlyCurrentPage, projectContext, renderKind]);
+  }, [
+    currentUnit,
+    documentId,
+    enrichedNotes,
+    normalizedNotebookSearch,
+    onlyCurrentPage,
+    projectContext,
+    renderKind,
+  ]);
+
+  const displayedArtifacts = useMemo(() => {
+    if (!projectContext || !documentId || artifactsSourceFilter === 'all') {
+      return artifacts;
+    }
+    return artifacts.filter(
+      (art) =>
+        art.documentId === documentId ||
+        (Array.isArray(art.sourceDocumentIds) &&
+          art.sourceDocumentIds.length === 1 &&
+          art.sourceDocumentIds[0] === documentId)
+    );
+  }, [artifacts, artifactsSourceFilter, documentId, projectContext]);
+
+  const exportScopedToActiveDoc = Boolean(
+    projectContext && notebookSourceFilter === 'active' && documentId
+  );
 
   const totalNotebookCount =
     baseNotebookHighlights.length + activeBookCards.length + baseNotebookNotes.length;
@@ -2384,11 +2499,32 @@ export function StudioWorkspacePanel({
              - mazzo carte proposto e artefatti pronti cliccabili per aprire studio-viewer-modal */}
         {totalMaterialsCount > 0 ? (
           <section data-testid="studio-materials-list" className="flex flex-col gap-1.5 shrink-0">
-            <span className="text-xs font-semibold text-text-muted">
-              {projectContext
-                ? t('projects.projectArtifactsHeading', { count: totalMaterialsCount })
-                : t('studio.artifactsHeading', { count: totalMaterialsCount })}
-            </span>
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-xs font-semibold text-text-muted">
+                {projectContext
+                  ? t('projects.projectArtifactsHeading', { count: totalMaterialsCount })
+                  : t('studio.artifactsHeading', { count: totalMaterialsCount })}
+              </span>
+
+              {projectContext && documentId && artifacts.length > 1 && (
+                <div className="flex items-center gap-1">
+                  <Chip
+                    data-testid="studio-artifacts-filter-all"
+                    active={artifactsSourceFilter === 'all'}
+                    onClick={() => setArtifactsSourceFilter('all')}
+                  >
+                    {t('studio.artifactsFilterAll')}
+                  </Chip>
+                  <Chip
+                    data-testid="studio-artifacts-filter-active"
+                    active={artifactsSourceFilter === 'active'}
+                    onClick={() => setArtifactsSourceFilter('active')}
+                  >
+                    {t('studio.artifactsFilterActive')}
+                  </Chip>
+                </div>
+              )}
+            </div>
 
             {pendingJobs.map((job) => {
               const toolLabel = getToolDisplayName(job.kind);
@@ -2479,7 +2615,13 @@ export function StudioWorkspacePanel({
               </div>
             )}
 
-            {artifacts.map((art) => {
+            {displayedArtifacts.length === 0 && artifacts.length > 0 && (
+              <p className="m-0 text-xs text-text-muted py-1.5">
+                {t('studio.emptyArtifactsForFilter')}
+              </p>
+            )}
+
+            {displayedArtifacts.map((art) => {
               const KindIcon =
                 art.kind === 'mindmap'
                   ? GitBranch
@@ -2574,6 +2716,7 @@ export function StudioWorkspacePanel({
           documentLanguage={documentLanguage}
           chapterTitle={chapterTitle}
           currentUnitLabel={tutorRangeMeta.label}
+          currentUnitTag={currentUnitContext.bracketTag}
           tutorScope={tutorScopeControl}
           selectedQuote={selectedQuote}
           onClearSelection={onClearSelection}
@@ -2593,6 +2736,7 @@ export function StudioWorkspacePanel({
           externalModel={effectiveModel}
           externalReplyLang={overrideReplyLang}
           getActiveSectionText={() => effectiveTutorText || getActiveSectionText()}
+          getChapterSummaryText={getChapterSummaryText ?? getActiveSectionText}
           onSaveAsNote={onSaveAsNote}
           onConfirmCard={onConfirmCard}
           onClose={onClose}
@@ -2613,7 +2757,7 @@ export function StudioWorkspacePanel({
         }
       >
         <div className="flex flex-col gap-3.5 flex-1 min-h-0 overflow-y-auto pr-0.5 relative">
-        {/* Se in modalità Progetto, selettore rapido fonte (Tutte le fonti vs Solo fonte aperta) */}
+        {/* Se in modalità Progetto, selettore rapido fonte (Tutte le fonti / Solo fonte aperta / Note progetto) */}
         {projectContext && (
           <div className="flex flex-wrap items-center gap-1.5 pb-1 border-b border-border">
             <Chip
@@ -2632,10 +2776,51 @@ export function StudioWorkspacePanel({
                 {t('projects.notebookActiveSourceOnly')}
               </Chip>
             )}
+            {generalProjectNotesCount > 0 && (
+              <Chip
+                data-testid="notebook-source-project-notes"
+                active={notebookSourceFilter === 'project_notes'}
+                onClick={() => setNotebookSourceFilter('project_notes')}
+              >
+                {t('projects.notebookProjectNotesOnly', {
+                  count: String(generalProjectNotesCount),
+                })}
+              </Chip>
+            )}
           </div>
         )}
 
-        {/* Filtri categoria + filtro rapido Pagina corrente */}
+        {/* Ricerca rapida nel Quaderno (sottolineature, carte e note) */}
+        {(totalNotebookCount > 0 || notebookSearchQuery.length > 0) && (
+          <div className="flex items-center gap-1.5 min-h-touch px-2.5 rounded-lg border border-border bg-surface focus-within:border-ink transition-colors">
+            <Search size={14} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
+            <label htmlFor={notebookSearchInputId} className="sr-only">
+              {t('studio.notebookSearchAria')}
+            </label>
+            <input
+              id={notebookSearchInputId}
+              data-testid="notebook-search-input"
+              type="search"
+              value={notebookSearchQuery}
+              onChange={(e) => setNotebookSearchQuery(e.target.value)}
+              placeholder={t('studio.notebookSearchPlaceholder')}
+              className="flex-1 min-w-0 min-h-touch border-0 bg-transparent text-xs text-text outline-none placeholder:text-text-muted"
+            />
+            {notebookSearchQuery.length > 0 && (
+              <button
+                type="button"
+                data-testid="notebook-search-clear"
+                aria-label={t('studio.notebookSearchClearAria')}
+                onClick={() => setNotebookSearchQuery('')}
+                className="min-w-touch min-h-touch -mr-1.5 inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+              >
+                <X size={14} strokeWidth={2} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Filtri categoria (contatori allineati ai filtri attivi) + filtro rapido Posizione + Export */}
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip
             active={notebookSectionFilter === 'all'}
@@ -2648,23 +2833,23 @@ export function StudioWorkspacePanel({
             data-testid="notebook-filter-highlights"
             onClick={() => setNotebookSectionFilter('highlights')}
           >
-            {t('studio.filterHighlightsChip', { count: baseNotebookHighlights.length })}
+            {t('studio.filterHighlightsChip', { count: filteredHighlights.length })}
           </Chip>
           <Chip
             active={notebookSectionFilter === 'cards'}
             data-testid="notebook-filter-cards"
             onClick={() => setNotebookSectionFilter('cards')}
           >
-            {t('studio.filterCardsChip', { count: activeBookCards.length })}
+            {t('studio.filterCardsChip', { count: filteredCards.length })}
           </Chip>
           <Chip
             active={notebookSectionFilter === 'notes'}
             data-testid="notebook-filter-notes"
             onClick={() => setNotebookSectionFilter('notes')}
           >
-            {t('studio.filterNotesChip', { count: baseNotebookNotes.length })}
+            {t('studio.filterNotesChip', { count: filteredNotes.length })}
           </Chip>
-          {documentId && (
+          {documentId && notebookSourceFilter !== 'project_notes' && (
             <Chip
               active={onlyCurrentPage}
               data-testid="notebook-filter-current-page"
@@ -2672,7 +2857,9 @@ export function StudioWorkspacePanel({
             >
               <MapPin size={12} strokeWidth={2} aria-hidden="true" />
               <span>
-                {t('studio.filterCurrentPageOnly', { unit: currentUnitContext.shortLabel })}
+                {renderKind === 'media'
+                  ? t('studio.filterCurrentMediaOnly', { unit: currentUnitContext.shortLabel })
+                  : t('studio.filterCurrentPageOnly', { unit: currentUnitContext.shortLabel })}
               </span>
             </Chip>
           )}
@@ -2681,21 +2868,23 @@ export function StudioWorkspacePanel({
               {activeBookCards.length > 0 && (
                 <a
                   data-testid={
-                    projectContext ? 'export-project-anki-link' : 'export-doc-anki-link'
+                    projectContext && !exportScopedToActiveDoc
+                      ? 'export-project-anki-link'
+                      : 'export-doc-anki-link'
                   }
                   href={buildAnkiExportUrl(
-                    projectContext
+                    projectContext && !exportScopedToActiveDoc
                       ? { format: 'apkg', projectId: projectContext.projectId }
                       : { format: 'apkg', documentId }
                   )}
                   download
                   aria-label={
-                    projectContext
+                    projectContext && !exportScopedToActiveDoc
                       ? t('ankiExport.notebookProjectAria')
                       : t('ankiExport.notebookDocumentAria')
                   }
                   title={
-                    projectContext
+                    projectContext && !exportScopedToActiveDoc
                       ? t('ankiExport.notebookProjectAria')
                       : t('ankiExport.notebookDocumentAria')
                   }
@@ -2706,21 +2895,23 @@ export function StudioWorkspacePanel({
               )}
               <a
                 data-testid={
-                  projectContext ? 'export-project-markdown-link' : 'export-doc-markdown-link'
+                  projectContext && !exportScopedToActiveDoc
+                    ? 'export-project-markdown-link'
+                    : 'export-doc-markdown-link'
                 }
                 href={
-                  projectContext
+                  projectContext && !exportScopedToActiveDoc
                     ? buildProjectMarkdownExportUrl(projectContext.projectId)
                     : buildDocumentMarkdownExportUrl(documentId)
                 }
                 download
                 aria-label={
-                  projectContext
+                  projectContext && !exportScopedToActiveDoc
                     ? t('projects.exportProjectMd')
                     : t('annotations.exportMarkdown')
                 }
                 title={
-                  projectContext
+                  projectContext && !exportScopedToActiveDoc
                     ? t('projects.exportProjectMd')
                     : t('annotations.exportMarkdown')
                 }
@@ -2733,30 +2924,32 @@ export function StudioWorkspacePanel({
         </div>
 
         {/* Sottolineature */}
-        {showHighlightsSection && (
+        {showHighlightsSection && notebookSourceFilter !== 'project_notes' && (
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Chip active={colorFilter === 'all'} onClick={() => onChangeColorFilter('all')}>
-                {t('annotations.filterAll')}
-              </Chip>
-              {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
-                <Chip
-                  key={col}
-                  active={colorFilter === col}
-                  onClick={() => onChangeColorFilter(col)}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="w-3 h-3 rounded-full inline-block shrink-0"
-                    style={{
-                      borderRadius: '9999px',
-                      backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
-                    }}
-                  />
-                  <span>{t(`annotations.colors.${col}`)}</span>
+            {(baseNotebookHighlights.length > 0 || colorFilter !== 'all') && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Chip active={colorFilter === 'all'} onClick={() => onChangeColorFilter('all')}>
+                  {t('annotations.filterAll')}
                 </Chip>
-              ))}
-            </div>
+                {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
+                  <Chip
+                    key={col}
+                    active={colorFilter === col}
+                    onClick={() => onChangeColorFilter(col)}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-3 h-3 rounded-full inline-block shrink-0"
+                      style={{
+                        borderRadius: '9999px',
+                        backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
+                      }}
+                    />
+                    <span>{t(`annotations.colors.${col}`)}</span>
+                  </Chip>
+                ))}
+              </div>
+            )}
 
             <span className="text-xs font-semibold text-text-muted">
               {t('annotations.tabHighlights', { count: filteredHighlights.length })}
@@ -2764,9 +2957,11 @@ export function StudioWorkspacePanel({
 
             {filteredHighlights.length === 0 ? (
               <p className="m-0 text-xs text-text-muted py-1.5">
-                {baseNotebookHighlights.length === 0
-                  ? t('annotations.emptyHighlights')
-                  : t('annotations.emptyColorHighlights')}
+                {normalizedNotebookSearch
+                  ? t('studio.notebookNoSearchMatches')
+                  : baseNotebookHighlights.length === 0
+                    ? t('annotations.emptyHighlights')
+                    : t('annotations.emptyColorHighlights')}
               </p>
             ) : (
               filteredHighlights.map((hl) => {
@@ -2781,71 +2976,84 @@ export function StudioWorkspacePanel({
                     : locLabel;
                 const isEditingHl = editingHlId === hl.id;
 
+                const triggerJumpHighlight = () => {
+                  if (projectContext && hl.documentTitle !== undefined) {
+                    projectContext.onJumpToProjectHighlight({
+                      id: hl.id,
+                      documentId: hl.documentId,
+                      documentTitle: hl.documentTitle,
+                      renderKind: hl.renderKind ?? renderKind,
+                      color: hl.color,
+                      locator: hl.locator,
+                      quote: hl.quote,
+                      note: hl.note ?? null,
+                      createdAt: hl.createdAt,
+                      updatedAt: hl.updatedAt,
+                    });
+                  } else {
+                    onJumpToHighlight(hl);
+                  }
+                };
+
                 return (
                   <div
                     key={hl.id}
-                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-2"
+                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5"
                   >
-                    <div className="flex items-start gap-2">
+                    {/* Riga 1: colore + posizione cliccabile | icone Modifica / Elimina */}
+                    <div className="flex items-center justify-between gap-1.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          if (projectContext && hl.documentTitle !== undefined) {
-                            projectContext.onJumpToProjectHighlight({
-                              id: hl.id,
-                              documentId: hl.documentId,
-                              documentTitle: hl.documentTitle,
-                              renderKind: hl.renderKind ?? renderKind,
-                              color: hl.color,
-                              locator: hl.locator,
-                              quote: hl.quote,
-                              note: hl.note ?? null,
-                              createdAt: hl.createdAt,
-                              updatedAt: hl.updatedAt,
-                            });
-                          } else {
-                            onJumpToHighlight(hl);
-                          }
-                        }}
-                        className="min-h-touch flex-grow flex items-start gap-2.5 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
+                        onClick={triggerJumpHighlight}
+                        className="min-h-touch flex-grow min-w-0 flex items-center gap-2 text-left bg-transparent border-0 px-0.5 cursor-pointer text-text-muted hover:text-ink"
                       >
                         <span
                           aria-hidden="true"
-                          className="w-3 h-3 rounded-full shrink-0 mt-1"
+                          className="w-3 h-3 rounded-full shrink-0"
                           style={{ borderRadius: '9999px', backgroundColor: swatch }}
                         />
-                        <span className="flex flex-col gap-1 min-w-0">
-                          <span className="font-serif text-xs leading-relaxed">«{hl.quote}»</span>
-                          {!isEditingHl && hl.note && (
-                            <span className="text-xs text-text p-1.5 rounded bg-surface-muted">
-                              {hl.note}
-                            </span>
-                          )}
-                          <span className="text-[11px] text-text-muted">{fullHlLoc}</span>
+                        <span className="text-[11px] font-semibold truncate">
+                          {fullHlLoc || t('annotations.tabHighlights', { count: 1 })}
                         </span>
                       </button>
 
-                      <button
-                        type="button"
-                        aria-label={`${t('annotations.editNoteAria')} · ${fullHlLoc}`}
-                        onClick={() => {
-                          setEditingHlId(hl.id);
-                          setEditingHlNote(hl.note ?? '');
-                        }}
-                        className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
-                      >
-                        <Pencil size={15} strokeWidth={2} aria-hidden="true" />
-                      </button>
+                      <div className="flex items-center shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`${t('annotations.editNoteAria')} · ${fullHlLoc}`}
+                          onClick={() => {
+                            setEditingHlId(hl.id);
+                            setEditingHlNote(hl.note ?? '');
+                          }}
+                          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                        >
+                          <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                        </button>
 
-                      <Button
-                        variant="ghost"
-                        iconOnly
-                        aria-label={t('annotations.deleteHighlight')}
-                        onClick={() => onDeleteHighlight(hl.id)}
-                      >
-                        <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                      </Button>
+                        <Button
+                          variant="ghost"
+                          iconOnly
+                          aria-label={t('annotations.deleteHighlight')}
+                          onClick={() => onDeleteHighlight(hl.id)}
+                        >
+                          <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                        </Button>
+                      </div>
                     </div>
+
+                    {/* Riga 2 (fratello, 0 button annidati): citazione e nota a 100% larghezza */}
+                    <button
+                      type="button"
+                      onClick={triggerJumpHighlight}
+                      className="w-full min-h-touch flex flex-col gap-1.5 text-left bg-transparent border-0 px-0.5 py-0.5 cursor-pointer text-text"
+                    >
+                      <span className="font-serif text-xs leading-relaxed">«{hl.quote}»</span>
+                      {!isEditingHl && hl.note && (
+                        <span className="text-xs text-text p-1.5 rounded bg-surface-muted w-full">
+                          {hl.note}
+                        </span>
+                      )}
+                    </button>
 
                     {isEditingHl && (
                       <div className="flex flex-col gap-2 pt-1 border-t border-border">
@@ -2895,7 +3103,9 @@ export function StudioWorkspacePanel({
         )}
 
         {/* Flashcard salvate del libro / progetto (sempre consultabili e modificabili nel lettore!) */}
-        {showCardsSection && (notebookSectionFilter === 'cards' || activeBookCards.length > 0) && (
+        {showCardsSection &&
+          notebookSourceFilter !== 'project_notes' &&
+          (notebookSectionFilter === 'cards' || filteredCards.length > 0) && (
           <div className="pt-2 border-t border-border flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-text-muted">
@@ -2980,11 +3190,54 @@ export function StudioWorkspacePanel({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-start gap-1.5">
+                      <div className="flex flex-col gap-1">
+                        {/* Riga 1: posizione cliccabile | icone Modifica / Elimina */}
+                        <div className="flex items-center justify-between gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onJumpToCard?.(card)}
+                            className="min-h-touch flex-grow min-w-0 flex items-center text-left bg-transparent border-0 px-0.5 cursor-pointer text-[11px] font-semibold text-ink truncate"
+                          >
+                            <span className="truncate">
+                              {displayCardLoc ? `${displayCardLoc} ↗` : t('studio.filterCardsChip', { count: cardIdx + 1 })}
+                            </span>
+                          </button>
+
+                          <div className="flex items-center shrink-0">
+                            {onUpdateCard && (
+                              <button
+                                type="button"
+                                data-testid="notebook-edit-card-button"
+                                aria-label={`${t('studio.editCardAria')} ${cardIdx + 1}`}
+                                onClick={() => {
+                                  setEditingCardId(card.id);
+                                  setEditingCardFront(card.front);
+                                  setEditingCardBack(card.back);
+                                }}
+                                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                              >
+                                <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                              </button>
+                            )}
+
+                            {onDeleteCard && (
+                              <Button
+                                variant="ghost"
+                                iconOnly
+                                aria-label={`${t('studio.deleteCardAria')} ${cardIdx + 1}`}
+                                onClick={() => onDeleteCard(card.id)}
+                              >
+                                <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Riga 2 (fratello, 0 button annidati): fronte e retro a 100% larghezza */}
                         <button
                           type="button"
                           onClick={() => onJumpToCard?.(card)}
-                          className="min-h-touch flex-grow min-w-0 flex flex-col gap-1 text-left bg-transparent border-0 p-1 cursor-pointer text-text"
+                          className="w-full min-h-touch flex flex-col gap-1 text-left bg-transparent border-0 px-0.5 py-0.5 cursor-pointer text-text"
                         >
                           <span className="text-xs font-semibold text-text leading-snug">
                             {card.front}
@@ -2992,39 +3245,7 @@ export function StudioWorkspacePanel({
                           <span className="text-xs text-text-muted leading-relaxed line-clamp-3">
                             {card.back}
                           </span>
-                          {displayCardLoc && (
-                            <span className="text-[11px] font-semibold text-ink">
-                              {displayCardLoc} ↗
-                            </span>
-                          )}
                         </button>
-
-                        {onUpdateCard && (
-                          <button
-                            type="button"
-                            data-testid="notebook-edit-card-button"
-                            aria-label={`${t('studio.editCardAria')} ${cardIdx + 1}`}
-                            onClick={() => {
-                              setEditingCardId(card.id);
-                              setEditingCardFront(card.front);
-                              setEditingCardBack(card.back);
-                            }}
-                            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
-                          >
-                            <Pencil size={15} strokeWidth={2} aria-hidden="true" />
-                          </button>
-                        )}
-
-                        {onDeleteCard && (
-                          <Button
-                            variant="ghost"
-                            iconOnly
-                            aria-label={`${t('studio.deleteCardAria')} ${cardIdx + 1}`}
-                            onClick={() => onDeleteCard(card.id)}
-                          >
-                            <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                          </Button>
-                        )}
                       </div>
                     )}
                   </div>
@@ -3043,99 +3264,109 @@ export function StudioWorkspacePanel({
 
             {filteredNotes.length === 0 ? (
               <p className="m-0 text-xs text-text-muted py-1">
-                {t('documentDetail.tabs.emptyNotes')}
+                {normalizedNotebookSearch
+                  ? t('studio.notebookNoSearchMatches')
+                  : t('documentDetail.tabs.emptyNotes')}
               </p>
             ) : (
               filteredNotes.map(({ note: n, citation, cleanBody }, noteIdx) => {
                 const isEditing = editingNoteId === n.id;
                 const noteSourceSubtitle = projectContext
                   ? n.documentTitle || t('projects.noteScopeProject')
-                  : null;
+                  : t('studio.freeNoteLabel');
+                const noteHeaderLabel = citation
+                  ? projectContext && n.documentTitle
+                    ? `${n.documentTitle} · ${citation.label}`
+                    : citation.label
+                  : noteSourceSubtitle;
                 return (
                   <div
                     key={n.id}
                     data-testid="notebook-note-card"
-                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-2"
+                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5"
                   >
                     {isEditing ? (
-                      <>
-                        <textarea
-                          rows={3}
-                          data-testid="notebook-edit-note-textarea"
-                          aria-label={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
-                          value={editingNoteBody}
-                          onChange={(e) => setEditingNoteBody(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (
-                              (e.ctrlKey || e.metaKey) &&
-                              e.key === 'Enter' &&
-                              editingNoteBody.trim()
-                            ) {
-                              e.preventDefault();
-                              void onUpdateFreeNote(n, editingNoteBody.trim());
-                              setEditingNoteId(null);
-                            } else if (e.key === 'Escape') {
-                              e.preventDefault();
-                              setEditingNoteId(null);
-                            }
-                          }}
-                          className="p-2.5 rounded-md border border-border-strong bg-paper text-base sidebar:text-xs text-text resize-y"
-                        />
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setEditingNoteId(null)}
-                            className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
-                          >
-                            {t('studio.cancelInlineEdit')}
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="notebook-save-note-edit"
-                            disabled={!editingNoteBody.trim()}
-                            onClick={() => {
-                              void onUpdateFreeNote(n, editingNoteBody.trim());
-                              setEditingNoteId(null);
-                            }}
-                            className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            {t('studio.saveInlineEdit')}
-                          </button>
-                        </div>
-                      </>
+                      <NotebookNoteEditForm
+                        headerLabel={noteHeaderLabel}
+                        ariaLabel={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
+                        value={editingNoteBody}
+                        onChange={setEditingNoteBody}
+                        onCancel={() => setEditingNoteId(null)}
+                        onSave={() => {
+                          void onUpdateFreeNote(n, editingNoteBody.trim());
+                          setEditingNoteId(null);
+                        }}
+                      />
                     ) : (
-                      <div className="flex items-start justify-between gap-1.5">
-                        <div className="flex-grow min-w-0 flex flex-col gap-1.5 py-0.5">
-                          {citation ? (
-                            <div>
+                      <>
+                        {/* Riga 1: badge fonte/citazione o etichetta a sinistra | Modifica / Elimina a destra */}
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="min-w-0 flex-1 flex items-center">
+                            {citation ? (
                               <button
                                 type="button"
                                 data-testid="notebook-note-page-badge"
                                 onClick={() =>
                                   onJumpCitation(
-                                    n.documentId
+                                    !citation.sourceDocumentId && n.documentId
                                       ? { ...citation, sourceDocumentId: n.documentId }
                                       : citation
                                   )
                                 }
-                                className="min-h-touch min-w-touch px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
+                                className="min-h-touch min-w-touch max-w-full px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
                               >
-                                <MapPin size={12} strokeWidth={2} aria-hidden="true" />
-                                <span>
+                                <MapPin size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                                <span className="truncate">
                                   {projectContext && n.documentTitle
                                     ? `${n.documentTitle} · ${citation.label}`
                                     : citation.label}{' '}
                                   ↗
                                 </span>
                               </button>
-                            </div>
-                          ) : (
-                            noteSourceSubtitle && (
-                              <span className="text-[11px] font-medium text-text-muted">
+                            ) : projectContext && n.documentId && n.documentTitle && projectContext.onOpenProjectSource ? (
+                              <button
+                                type="button"
+                                data-testid="notebook-note-source-jump"
+                                aria-label={t('studio.openSourceNoteAria', { title: n.documentTitle })}
+                                onClick={() => projectContext.onOpenProjectSource?.(n.documentId)}
+                                className="min-h-touch min-w-touch max-w-full px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
+                              >
+                                <MapPin size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                                <span className="truncate">{n.documentTitle} ↗</span>
+                              </button>
+                            ) : (
+                              <span className="text-[11px] font-medium text-text-muted truncate px-0.5">
                                 {noteSourceSubtitle}
                               </span>
-                            )
-                          )}
+                            )}
+                          </div>
+
+                          <div className="flex items-center shrink-0">
+                            <button
+                              type="button"
+                              data-testid="notebook-edit-note-button"
+                              aria-label={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
+                              onClick={() => {
+                                setEditingNoteId(n.id);
+                                setEditingNoteBody(n.body);
+                              }}
+                              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                            >
+                              <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                            </button>
+                            <Button
+                              variant="ghost"
+                              iconOnly
+                              aria-label={t('annotations.deleteNoteAria')}
+                              onClick={() => onDeleteFreeNote(n.id)}
+                            >
+                              <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </div>
+
+                        {/* Riga 2: corpo Markdown a 100% larghezza sotto header e icone */}
+                        <div className="w-full min-w-0 px-0.5">
                           <MathMarkdownText
                             text={cleanBody}
                             className="text-xs"
@@ -3143,27 +3374,7 @@ export function StudioWorkspacePanel({
                             onJumpCitation={onJumpCitation}
                           />
                         </div>
-                        <button
-                          type="button"
-                          data-testid="notebook-edit-note-button"
-                          aria-label={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
-                          onClick={() => {
-                            setEditingNoteId(n.id);
-                            setEditingNoteBody(n.body);
-                          }}
-                          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
-                        >
-                          <Pencil size={15} strokeWidth={2} aria-hidden="true" />
-                        </button>
-                        <Button
-                          variant="ghost"
-                          iconOnly
-                          aria-label={t('annotations.deleteNoteAria')}
-                          onClick={() => onDeleteFreeNote(n.id)}
-                        >
-                          <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                        </Button>
-                      </div>
+                      </>
                     )}
                   </div>
                 );
@@ -3904,7 +4115,10 @@ export function StudioWorkspacePanel({
                       activeModalArtifact.payload as SummaryPayload,
                       activeModalArtifact.rangeLabel
                     );
-                    await onSaveAsNote(md, false);
+                    await onSaveAsNote(md, false, {
+                      scope: activeModalArtifact.projectId ? 'project' : 'document',
+                      documentId: activeModalArtifact.documentId,
+                    });
                     setSummarySavedIds((prev) => ({ ...prev, [activeModalArtifact.id]: true }));
                   }}
                 />
@@ -3916,7 +4130,12 @@ export function StudioWorkspacePanel({
                   rangeLabel={activeModalArtifact.rangeLabel}
                   citationSources={artifactCitationSources}
                   onJumpCitation={handleModalJumpCitation}
-                  onSaveAsMarkdownNote={(md) => onSaveAsNote(md, false)}
+                  onSaveAsMarkdownNote={(md) =>
+                    onSaveAsNote(md, false, {
+                      scope: activeModalArtifact.projectId ? 'project' : 'document',
+                      documentId: activeModalArtifact.documentId,
+                    })
+                  }
                 />
               )}
 
@@ -3962,7 +4181,10 @@ export function StudioWorkspacePanel({
                         activeModalArtifact.payload as FeynmanPayload,
                         activeModalArtifact.rangeLabel
                       );
-                      await onSaveAsNote(md, false);
+                      await onSaveAsNote(md, false, {
+                        scope: activeModalArtifact.projectId ? 'project' : 'document',
+                        documentId: activeModalArtifact.documentId,
+                      });
                       setFeynmanSavedIds((prev) => ({ ...prev, [activeModalArtifact.id]: true }));
                     } catch (err) {
                       setStudioError(
@@ -4299,6 +4521,7 @@ function SummaryArtifactBody({
       <div className="flex justify-end">
         <button
           type="button"
+          data-testid="studio-summary-save-note"
           onClick={() => void onSaveAsNote()}
           className="min-h-touch px-4 inline-flex items-center gap-1.5 rounded-md border border-ink bg-surface text-ink text-xs font-semibold cursor-pointer"
         >
@@ -4568,6 +4791,15 @@ function StudioScopeSelector({
             <Chip active={rangeMode === 'page'} onClick={() => onSelectMode('page')}>
               {currentModeLabel}
             </Chip>
+            {renderKind === 'media' && (
+              <Chip
+                data-testid="studio-mode-full-media"
+                active={rangeMode === 'full_media'}
+                onClick={() => onSelectMode('full_media')}
+              >
+                {t('studio.modeFullMedia')}
+              </Chip>
+            )}
             <Chip
               active={rangeMode === 'range' || rangeMode === 'chapter'}
               onClick={onStartRangeMode}
@@ -4900,6 +5132,76 @@ function FeynmanArtifactBody({
             {t('studio.feynmanCreateGapCards', { count: gapCards.length })}
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+function NotebookNoteEditForm({
+  headerLabel,
+  ariaLabel,
+  value,
+  onChange,
+  onCancel,
+  onSave,
+}: {
+  headerLabel: string;
+  ariaLabel: string;
+  value: string;
+  onChange: (next: string) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  const { t } = useI18n();
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useAutoGrowTextarea(textareaRef, value, {
+    minHeightPx: 140,
+    maxHeightPx: 360,
+  });
+
+  return (
+    <div className="flex flex-col gap-2">
+      {headerLabel && (
+        <span className="text-[11px] font-semibold text-text-muted truncate px-0.5">
+          {headerLabel}
+        </span>
+      )}
+      <textarea
+        ref={textareaRef}
+        rows={6}
+        data-testid="notebook-edit-note-textarea"
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && value.trim()) {
+            e.preventDefault();
+            onSave();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+        className="w-full p-2.5 rounded-md border border-border-strong bg-paper text-base sidebar:text-xs text-text leading-relaxed resize-y"
+      />
+      <div className="flex justify-end gap-1.5">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+        >
+          {t('studio.cancelInlineEdit')}
+        </button>
+        <button
+          type="button"
+          data-testid="notebook-save-note-edit"
+          disabled={!value.trim()}
+          onClick={onSave}
+          className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
+        >
+          {t('studio.saveInlineEdit')}
+        </button>
       </div>
     </div>
   );
