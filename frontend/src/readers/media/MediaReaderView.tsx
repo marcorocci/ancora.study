@@ -1193,6 +1193,12 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     persistDesktopPlayerHeight(clamped);
   }, []);
 
+  const summarizeActionLabel = activeChapter
+    ? t('media.summarizeChapterButton')
+    : nativeAudioFile
+      ? t('media.summarizeAudioButton')
+      : t('media.summarizeVideoButton');
+
   const transcriptContent = (
     <>
       {transcriptError && (
@@ -1343,8 +1349,11 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
         </section>
       ) : (
         <>
-          <div className="sticky top-0 z-10 pb-2 pt-0.5 bg-paper flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5 min-h-touch px-2.5 rounded-lg border border-border bg-surface focus-within:border-ink transition-colors">
+          <div
+            data-testid="media-transcript-toolbar"
+            className="sticky top-0 z-10 pb-2 pt-0.5 bg-paper flex items-center gap-2"
+          >
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 min-h-touch px-2.5 rounded-lg border border-border bg-surface focus-within:border-ink transition-colors">
               <Search size={15} strokeWidth={2} className="text-text-muted shrink-0" aria-hidden="true" />
               <label htmlFor={transcriptSearchInputId} className="sr-only">
                 {t('media.searchTranscriptAria')}
@@ -1381,6 +1390,24 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 </button>
               )}
             </div>
+
+            <button
+              type="button"
+              data-testid="media-summarize-chapter-btn"
+              disabled={segments.length === 0 || preparingSummary}
+              onClick={handleSummarizeCurrentChapter}
+              title={summarizeActionLabel}
+              className="min-h-touch min-w-touch px-2.5 sidebar:px-3 rounded-lg bg-surface hover:bg-surface-muted text-ink border border-border text-sm font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+            >
+              {preparingSummary ? (
+                <Loader2 size={15} strokeWidth={2} className="animate-spin shrink-0" aria-hidden="true" />
+              ) : (
+                <Sparkles size={15} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+              )}
+              <span className="whitespace-nowrap">
+                {preparingSummary ? t('media.preparingSummary') : summarizeActionLabel}
+              </span>
+            </button>
           </div>
 
           {isTranscriptSearchActive && !searchingTranscript && displayedSegments.length === 0 ? (
@@ -1814,19 +1841,20 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
             </section>
           </div>
 
-          {/* Barra controlli: Capitoli · Velocità · Solo audio · Compatta video (Video.dc.html, target >= 44px NF-30) */}
+          {/* Barra controlli compatta: Capitoli · Velocità · Solo audio · Compatta video · Icone YouTube (target >= 44px NF-30) */}
           <div
+            data-testid="media-player-controls-bar"
             className={
               embedded
-                ? 'w-full max-w-[720px] mx-auto flex flex-wrap items-center gap-2 px-3 sidebar:px-5 py-2.5'
-                : 'flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-border'
+                ? 'w-full max-w-[720px] mx-auto flex flex-wrap items-center gap-1.5 px-3 sidebar:px-5 py-2'
+                : 'flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-border'
             }
           >
             <button
               type="button"
               data-testid="media-chapters-button"
               onClick={() => setChaptersSheetOpen(true)}
-              className="min-h-touch min-w-touch flex-grow basis-[140px] max-w-full overflow-hidden flex items-center gap-1.5 px-3 bg-surface text-text border border-border rounded-lg text-sm font-medium cursor-pointer"
+              className="min-h-touch min-w-[84px] flex-grow basis-[84px] max-w-full overflow-hidden flex items-center gap-1.5 px-2.5 bg-surface text-text border border-border rounded-lg text-sm font-medium cursor-pointer"
             >
               <ListIcon size={16} strokeWidth={2} className="shrink-0 text-ink" aria-hidden="true" />
               <span className="truncate">
@@ -1864,7 +1892,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   </button>
                   <span
                     data-testid="media-collapsed-time-pill"
-                    className="pr-3 text-xs font-semibold tabular-nums"
+                    className="pr-2.5 text-xs font-semibold tabular-nums"
                   >
                     {effectiveDurationMs > 0
                       ? `${formatTimestampMs(currentTimeMs)} / ${formatTimestampMs(effectiveDurationMs)}`
@@ -1879,7 +1907,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               data-testid="media-speed-button"
               aria-label={t('media.speedAria', { speed: speedLabel })}
               onClick={() => setSpeedIdx((idx) => (idx + 1) % PLAYBACK_SPEEDS.length)}
-              className="min-h-touch min-w-touch px-3 bg-surface text-text border border-border rounded-lg text-sm font-semibold cursor-pointer shrink-0 tabular-nums"
+              className="min-h-touch min-w-touch px-2.5 bg-surface text-text border border-border rounded-lg text-sm font-semibold cursor-pointer shrink-0 tabular-nums"
             >
               {speedLabel}
             </button>
@@ -1889,10 +1917,21 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 type="button"
                 data-testid="media-audio-only-button"
                 aria-pressed={audioOnly}
+                aria-label={embedded && playerCollapsed ? t('media.audioOnly') : undefined}
                 disabled={offlineLockedToAudioOnly}
-                title={offlineLockedToAudioOnly ? t('offline.videoOfflineAudioOnlyHint') : undefined}
+                title={
+                  offlineLockedToAudioOnly
+                    ? t('offline.videoOfflineAudioOnlyHint')
+                    : embedded && playerCollapsed
+                      ? t('media.audioOnly')
+                      : undefined
+                }
                 onClick={handleToggleAudioOnly}
-                className={`min-h-touch min-w-touch flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium shrink-0 border ${
+                className={`${
+                  embedded && playerCollapsed
+                    ? 'w-touch h-touch justify-center'
+                    : 'min-h-touch min-w-touch px-2.5 gap-1.5'
+                } inline-flex items-center rounded-lg text-sm font-medium shrink-0 border ${
                   offlineLockedToAudioOnly
                     ? 'bg-ink-solid text-on-ink border-ink-solid opacity-75 cursor-not-allowed'
                     : audioOnly
@@ -1901,7 +1940,9 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 }`}
               >
                 <Headphones size={16} strokeWidth={2} aria-hidden="true" />
-                <span>{t('media.audioOnly')}</span>
+                {!(embedded && playerCollapsed) && (
+                  <span className="whitespace-nowrap">{t('media.audioOnly')}</span>
+                )}
               </button>
             )}
 
@@ -1913,7 +1954,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 aria-label={playerCollapsed ? t('media.expandPlayer') : t('media.collapsePlayer')}
                 title={playerCollapsed ? t('media.expandPlayer') : t('media.collapsePlayer')}
                 onClick={() => setPlayerCollapsed((v) => !v)}
-                className={`min-h-touch min-w-touch inline-flex items-center justify-center gap-1.5 px-2.5 sidebar:px-3 rounded-lg text-sm font-medium shrink-0 border cursor-pointer ${
+                className={`min-h-touch min-w-touch inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-sm font-medium shrink-0 border cursor-pointer ${
                   playerCollapsed
                     ? 'bg-ink-solid text-on-ink border-ink-solid'
                     : 'bg-surface text-text border-border hover:bg-surface-muted'
@@ -1924,7 +1965,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                 ) : (
                   <ChevronUp size={16} strokeWidth={2} aria-hidden="true" />
                 )}
-                <span className="hidden sidebar:inline">
+                <span className="hidden sidebar:inline whitespace-nowrap">
                   {playerCollapsed ? t('media.expandPlayer') : t('media.collapsePlayer')}
                 </span>
               </button>
@@ -1937,19 +1978,21 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="media-open-youtube-btn"
-                  className="min-h-touch min-w-touch px-3 rounded-lg bg-surface text-text border border-border hover:bg-surface-muted text-sm font-medium inline-flex items-center gap-1.5 no-underline shrink-0"
+                  aria-label={t('media.openOnYoutubeButton')}
+                  title={t('media.openOnYoutubeButton')}
+                  className="w-touch h-touch rounded-lg bg-surface text-ink border border-border hover:bg-surface-muted inline-flex items-center justify-center no-underline shrink-0"
                 >
-                  <ExternalLink size={15} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
-                  <span>{t('media.openOnYoutubeButton')}</span>
+                  <ExternalLink size={16} strokeWidth={2} aria-hidden="true" />
                 </a>
                 <button
                   type="button"
                   data-testid="media-youtube-troubleshoot-btn"
+                  aria-label={t('media.youtubeHelpButton')}
+                  title={t('media.youtubeHelpButton')}
                   onClick={() => setYoutubeHelpOpen(true)}
-                  className="min-h-touch min-w-touch px-3 rounded-lg bg-surface text-text border border-border hover:bg-surface-muted text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className="w-touch h-touch rounded-lg bg-surface text-ink border border-border hover:bg-surface-muted inline-flex items-center justify-center cursor-pointer shrink-0"
                 >
-                  <HelpCircle size={15} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
-                  <span>{t('media.youtubeHelpButton')}</span>
+                  <HelpCircle size={16} strokeWidth={2} aria-hidden="true" />
                 </button>
               </>
             )}
@@ -2030,12 +2073,12 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
           )}
         </div>
 
-        {/* Colonna Trascrizione sincronizzata + Barra inferiore Riassumi */}
+        {/* Colonna Trascrizione sincronizzata a tutta altezza (senza footer inferiore) */}
         <div
           className={
             embedded
-              ? 'flex-1 min-h-0 flex flex-col justify-between overflow-hidden'
-              : 'flex-grow min-h-0 flex flex-col justify-between'
+              ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
+              : 'flex-grow min-h-0 flex flex-col'
           }
         >
           {embedded ? (
@@ -2061,54 +2104,11 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               aria-label={t('media.transcriptAria')}
               onMouseUp={handleTranscriptMouseUp}
               onTouchEnd={handleTranscriptMouseUp}
-              className="flex-grow overflow-y-auto px-2.5 py-2 pb-20 flex flex-col gap-0.5"
+              className="flex-grow overflow-y-auto px-2.5 py-2 pb-6 flex flex-col gap-0.5"
             >
               {transcriptContent}
             </main>
           )}
-
-          {/* Barra inferiore: suggerimento selezione + pulsante Riassumi capitolo (Video.dc.html righe 81-85, F-79) */}
-          <footer
-            className={
-              embedded
-                ? 'shrink-0 px-3 sidebar:px-5 py-2 bg-surface-muted border-t border-border'
-                : 'sticky bottom-0 px-4 py-2.5 bg-surface-muted border-t border-border flex items-center gap-3'
-            }
-          >
-            <div
-              className={
-                embedded
-                  ? 'w-full max-w-[720px] mx-auto flex items-center gap-3'
-                  : 'w-full flex items-center gap-3'
-              }
-            >
-              <span className="flex-grow text-xs text-text-muted leading-snug">
-                {t('media.selectionFooterHint')}
-              </span>
-              <button
-                type="button"
-                data-testid="media-summarize-chapter-btn"
-                disabled={segments.length === 0 || preparingSummary}
-                onClick={handleSummarizeCurrentChapter}
-                className="min-h-touch px-3.5 rounded-lg bg-ink-solid text-on-ink border-0 text-base-sm font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-              >
-                {preparingSummary ? (
-                  <Loader2 size={16} strokeWidth={2} className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
-                )}
-                <span>
-                  {preparingSummary
-                    ? t('media.preparingSummary')
-                    : activeChapter
-                      ? t('media.summarizeChapterButton')
-                      : nativeAudioFile
-                        ? t('media.summarizeAudioButton')
-                        : t('media.summarizeVideoButton')}
-                </span>
-              </button>
-            </div>
-          </footer>
         </div>
       </div>
 

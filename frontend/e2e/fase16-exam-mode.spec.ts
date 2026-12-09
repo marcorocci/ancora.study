@@ -488,9 +488,14 @@ test.describe('Fase 16 — Modalità Esame (F-160..F-165, NF-30..NF-33)', () => 
       const viewportWidth = page.viewportSize()?.width ?? 1280;
       const isDesktop = viewportWidth >= 1024;
 
-      // 1. Apri il workspace progetto -> il PDF invia automaticamente il TOC
+      // 1. Apri il workspace progetto -> ingresso unico Esame nell'header (stato ghost, nessun doppione in Sorgenti) e invio automatico TOC
       await page.goto(`/projects/${projectId}`);
       await expect(page.getByTestId('project-header-exam-link')).toBeVisible();
+      await expect(page.getByTestId('project-header-exam-link')).toHaveAttribute(
+        'data-exam-active',
+        'false'
+      );
+      await expect(page.getByTestId('project-sources-exam-link')).toHaveCount(0);
       await expect.poll(() => tocSavedCount).toBeGreaterThanOrEqual(1);
       await assertTouchTargetsAndAxe(page);
 
@@ -517,9 +522,15 @@ test.describe('Fase 16 — Modalità Esame (F-160..F-165, NF-30..NF-33)', () => 
       await page.emulateMedia({ colorScheme: 'light' });
       await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
 
-      // 5. Clic su Capitolo Due -> torna al progetto su ?doc=...&page=2 e verifica termometro sull'Indice
+      // 5. Clic su Capitolo Due -> torna al progetto su ?doc=...&page=2 e verifica stato attivo pillola Esame + termometro sull'Indice
       await page.getByTestId(`exam-chapter-${docId}-p:2`).click();
       await expect(page).toHaveURL(new RegExp(`/projects/${projectId}`));
+      await expect(page.getByTestId('project-header-exam-link')).toHaveAttribute(
+        'data-exam-active',
+        'true'
+      );
+      await expect(page.getByTestId('project-sources-exam-link')).toHaveCount(0);
+      await assertTouchTargetsAndAxe(page);
 
       if (isDesktop) {
         await page.getByTestId('project-left-tab-toc').click();

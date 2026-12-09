@@ -779,17 +779,23 @@ describe('Fase 7 — Video, audio, trascrizioni, limiti pre-caricamento e canale
         ).toBeNull();
       });
 
-      // Verifica link esterno con minutaggio e foglio aiuto youtube-nocookie
-      expect(screen.getByTestId('media-open-youtube-btn')).toHaveAttribute(
+      // Verifica link esterno compatto con minutaggio, aria-label/title e foglio aiuto youtube-nocookie
+      const openYoutubeBtn = screen.getByTestId('media-open-youtube-btn');
+      expect(openYoutubeBtn).toHaveAttribute(
         'href',
         'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=45s'
       );
+      expect(openYoutubeBtn).toHaveAttribute('aria-label', 'Apri su YouTube');
+      expect(openYoutubeBtn.textContent?.trim()).toBe('');
       expect(screen.getByTestId('youtube-player-container')).toHaveAttribute(
         'data-youtube-host',
         'youtube'
       );
 
-      fireEvent.click(screen.getByTestId('media-youtube-troubleshoot-btn'));
+      const helpYoutubeBtn = screen.getByTestId('media-youtube-troubleshoot-btn');
+      expect(helpYoutubeBtn).toHaveAttribute('aria-label', 'Problemi col video?');
+      expect(helpYoutubeBtn.textContent?.trim()).toBe('');
+      fireEvent.click(helpYoutubeBtn);
       expect(await screen.findByTestId('media-youtube-help-sheet')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('media-youtube-nocookie-btn'));
 
@@ -1067,8 +1073,12 @@ describe('Fase 7 — Video, audio, trascrizioni, limiti pre-caricamento e canale
     expect(onPos).toHaveBeenCalledWith({ kind: 'media', start_ms: 1_860_000 }, expect.any(Number));
     await user.click(screen.getByTestId('media-transcript-search-clear'));
 
-    // 2. Bottone mostra «Riassumi video» (senza capitoli) e include anche il blocco oltre 30 min con [mm:ss]
+    // 2. Nessun footer inferiore sotto la trascrizione; «Riassumi video» vive inline nella barra di ricerca e include il blocco oltre 30 min con [mm:ss]
+    expect(screen.getByTestId('media-reader-root').querySelector('footer')).toBeNull();
+    const transcriptToolbar = screen.getByTestId('media-transcript-toolbar');
     const sumBtn = screen.getByTestId('media-summarize-chapter-btn');
+    expect(transcriptToolbar).toContainElement(searchInput);
+    expect(transcriptToolbar).toContainElement(sumBtn);
     expect(sumBtn).toHaveTextContent('Riassumi video');
     await user.click(sumBtn);
     await waitFor(() => {
