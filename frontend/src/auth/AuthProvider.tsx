@@ -39,6 +39,7 @@ export interface MeProfile {
   videoQuotaBytes: number;
   onboardingCompleted: boolean;
   googleLinked: boolean;
+  githubLinked?: boolean;
   youtubeLinked?: boolean;
   youtubeChannelTitle?: string | null;
   transcriptionConsentGranted?: boolean;
@@ -382,7 +383,7 @@ export function RedirectIfAuthenticated() {
   }
 
   if (user) {
-    return <Navigate to={resolveSafeReturnTo(location.state)} replace />;
+    return <Navigate to={resolveSafeReturnTo(location.state, '/')} replace />;
   }
 
   return <Outlet />;

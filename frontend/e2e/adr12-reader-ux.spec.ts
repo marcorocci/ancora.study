@@ -693,15 +693,28 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
 
     // 1a-bis. Player video: barra controlli YouTube su 1 sola riga (espansa e compatta), pill Play/Pausa interattivo e splitter desktop
     const assertControlBarSingleRow = async () => {
-      const chapBox = await page.getByTestId('media-chapters-button').boundingBox();
-      const speedBox = await page.getByTestId('media-speed-button').boundingBox();
-      const audioBox = await page.getByTestId('media-audio-only-button').boundingBox();
-      const collapseBox = await page.getByTestId('media-collapse-player-button').boundingBox();
-      const ytOpenBox = await page.getByTestId('media-open-youtube-btn').boundingBox();
-      const ytHelpBox = await page.getByTestId('media-youtube-troubleshoot-btn').boundingBox();
-      expect(chapBox && speedBox && audioBox && collapseBox && ytOpenBox && ytHelpBox).toBeTruthy();
-      for (const box of [speedBox!, audioBox!, collapseBox!, ytOpenBox!, ytHelpBox!]) {
-        expect(Math.abs(box.y - chapBox!.y)).toBeLessThanOrEqual(6);
+      const ids = [
+        'media-chapters-button',
+        'media-speed-button',
+        'media-audio-only-button',
+        'media-collapse-player-button',
+        'media-open-youtube-btn',
+        'media-youtube-troubleshoot-btn',
+      ];
+      for (const id of ids) {
+        await expect(page.getByTestId(id)).toBeVisible();
+      }
+      const ys = await page.evaluate((testIds) =>
+        testIds.map((id) => {
+          const el = document.querySelector(`[data-testid="${id}"]`);
+          return el ? el.getBoundingClientRect().top : null;
+        }),
+        ids
+      );
+      expect(ys.every((y) => typeof y === 'number')).toBe(true);
+      const baseY = ys[0] as number;
+      for (const y of ys.slice(1) as number[]) {
+        expect(Math.abs(y - baseY)).toBeLessThanOrEqual(6);
       }
     };
     await assertControlBarSingleRow();
@@ -721,6 +734,9 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     const ytContainer = page.getByTestId('youtube-player-container');
     const handle = page.getByTestId('media-player-resize-handle');
     await expect(handle).toBeVisible();
+    await expect
+      .poll(async () => Math.round((await ytContainer.boundingBox())?.height ?? 0))
+      .toBe(300);
     const beforeH = (await ytContainer.boundingBox())?.height ?? 0;
     const handleBox = await handle.boundingBox();
     expect(handleBox).not.toBeNull();
@@ -728,8 +744,9 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     await page.mouse.down();
     await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2 + 80, { steps: 5 });
     await page.mouse.up();
-    const afterH = (await ytContainer.boundingBox())?.height ?? 0;
-    expect(afterH).toBeGreaterThanOrEqual(beforeH + 50);
+    await expect
+      .poll(async () => (await ytContainer.boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(beforeH + 50);
     await handle.dblclick();
     await expect.poll(async () => Math.round((await ytContainer.boundingBox())?.height ?? 0)).toBe(300);
     await assertTouchTargetsAndAxe(page);

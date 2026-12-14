@@ -7,10 +7,14 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClientException;
+import study.ancora.common.error.ApiProblemException;
 import study.ancora.system.AppProperties;
 
 @RestController
@@ -62,13 +66,20 @@ public class GoogleAuthController {
     ) {
         String base = appProps.publicUrl().replaceAll("/+$", "");
         if (error != null && !error.isBlank()) {
-            return ResponseEntity.status(HttpStatus.FOUND)
-                    .location(URI.create(base + "/login?oauthError=cancelled"))
-                    .build();
+            googleOAuth.clearFlowState(servletReq.getSession(false));
+            return SocialAccountLinker.oauthErrorRedirect(base, "google", "cancelled");
         }
 
-        GoogleOAuthService.CallbackOutcome outcome =
-                googleOAuth.handleCallback(servletReq.getSession(true), code, state);
+        GoogleOAuthService.CallbackOutcome outcome;
+        try {
+            outcome = googleOAuth.handleCallback(servletReq.getSession(true), code, state);
+        } catch (ApiProblemException ex) {
+            return SocialAccountLinker.oauthErrorRedirect(base, "google", ex.getCode());
+        } catch (RestClientException ex) {
+            return SocialAccountLinker.oauthErrorRedirect(base, "google", "google-unavailable");
+        } catch (DataIntegrityViolationException | TransactionSystemException ex) {
+            return SocialAccountLinker.oauthErrorRedirect(base, "google", "retry");
+        }
         if (outcome.requiresConsentCompletion()) {
             return ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create(base + "/register/complete-google"))
@@ -77,7 +88,7 @@ public class GoogleAuthController {
 
         sessions.establishSession(outcome.user(), servletReq, servletRes);
         return ResponseEntity.status(HttpStatus.FOUND)
-                .location(URI.create(base + "/library"))
+                .location(URI.create(base + "/"))
                 .build();
     }
 

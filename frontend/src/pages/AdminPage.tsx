@@ -424,6 +424,82 @@ export default function AdminPage() {
                   </div>
                 </section>
 
+                {metrics.activationFunnel && (
+                  <section
+                    aria-labelledby="admin-funnel-heading"
+                    data-testid="admin-activation-funnel"
+                    className="bg-surface border border-border rounded-lg p-4 flex flex-col gap-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 id="admin-funnel-heading" className="m-0 text-base font-semibold text-text">
+                        {t('admin.funnel.title', { days: String(metrics.activationFunnel.windowDays) })}
+                      </h2>
+                      <span className="text-xs text-text-muted">{t('admin.funnel.subtitle')}</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3 rounded-lg bg-paper border border-border flex flex-col gap-1">
+                        <span className="text-xs text-text-muted">{t('admin.funnel.activation48h')}</span>
+                        <strong
+                          data-testid="admin-funnel-activation-48h"
+                          className="text-xl text-text tabular-nums"
+                        >
+                          {metrics.activationFunnel.activation48hPercent}%
+                        </strong>
+                        <span className="text-xs text-text-muted">
+                          {t('admin.funnel.cohortDetail', {
+                            done: String(metrics.activationFunnel.activatedWithin48hCount),
+                            total: String(metrics.activationFunnel.mature48hCohortCount),
+                          })}
+                        </span>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-paper border border-border flex flex-col gap-1">
+                        <span className="text-xs text-text-muted">{t('admin.funnel.retention7d')}</span>
+                        <strong
+                          data-testid="admin-funnel-retention-7d"
+                          className="text-xl text-text tabular-nums"
+                        >
+                          {metrics.activationFunnel.retentionDay7Percent}%
+                        </strong>
+                        <span className="text-xs text-text-muted">
+                          {t('admin.funnel.cohortDetail', {
+                            done: String(metrics.activationFunnel.retainedDay7Count),
+                            total: String(metrics.activationFunnel.mature7dCohortCount),
+                          })}
+                        </span>
+                      </div>
+                    </div>
+
+                    <ol className="m-0 p-0 list-none flex flex-col gap-2">
+                      {[
+                        { key: 'registered', label: t('admin.funnel.stepRegistered'), count: metrics.activationFunnel.registeredCount },
+                        { key: 'verified', label: t('admin.funnel.stepVerified'), count: metrics.activationFunnel.emailVerifiedCount },
+                        { key: 'document', label: t('admin.funnel.stepDocument'), count: metrics.activationFunnel.firstDocumentCount },
+                        { key: 'highlight', label: t('admin.funnel.stepHighlight'), count: metrics.activationFunnel.firstHighlightCount },
+                        { key: 'card', label: t('admin.funnel.stepCard'), count: metrics.activationFunnel.firstCardCount },
+                        { key: 'review', label: t('admin.funnel.stepReview'), count: metrics.activationFunnel.firstReviewCount },
+                      ].map((step) => {
+                        const base = metrics.activationFunnel!.registeredCount;
+                        const pct = base > 0 ? Math.round((step.count * 100) / base) : 0;
+                        return (
+                          <li key={step.key} className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between text-xs text-text">
+                              <span>{step.label}</span>
+                              <span className="font-semibold tabular-nums">
+                                {step.count} ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-1.5 rounded-pill bg-surface-muted overflow-hidden" aria-hidden="true">
+                              <div className="h-full bg-ink-solid" style={{ width: `${pct}%` }} />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </section>
+                )}
+
                 <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
                   <section
                     aria-labelledby="overview-jobs-heading"

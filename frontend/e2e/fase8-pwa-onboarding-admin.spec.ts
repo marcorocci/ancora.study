@@ -211,7 +211,7 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
       await expect(page.getByTestId('onboarding-step-indicator')).toHaveText('Passo 1 di 3');
       await assertTouchTargetsAndAxe(page);
 
-      await page.getByTestId('onboarding-next-button').click();
+      await page.getByTestId('onboarding-tour-button').click();
       await expect(page.getByTestId('onboarding-step-indicator')).toHaveText('Passo 2 di 3');
       await assertTouchTargetsAndAxe(page);
 

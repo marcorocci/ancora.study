@@ -95,6 +95,10 @@ public class SecurityConfig {
                                 "/api/v1/auth/google/callback",
                                 "/api/v1/auth/google/pending",
                                 "/api/v1/auth/google/complete",
+                                "/api/v1/auth/github",
+                                "/api/v1/auth/github/callback",
+                                "/api/v1/auth/github/pending",
+                                "/api/v1/auth/github/complete",
                                 "/api/v1/reminders/unsubscribe",
                                 "/api/v1/billing/webhooks/paddle",
                                 "/api/v1/billing/public-config"

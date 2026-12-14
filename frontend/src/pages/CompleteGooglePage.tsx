@@ -13,7 +13,9 @@ interface PendingGoogleDto {
   displayName: string | null;
 }
 
-export function CompleteGooglePage() {
+export type SocialProvider = 'google' | 'github';
+
+export function CompleteSocialPage({ provider = 'google' }: { provider?: SocialProvider }) {
   const { t, locale } = useI18n();
   const { refreshUser } = useAuth();
   const navigate = useNavigate();
@@ -24,23 +26,25 @@ export function CompleteGooglePage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const providerLabel = provider === 'github' ? 'GitHub' : 'Google';
+
   useEffect(() => {
-    void apiFetch<PendingGoogleDto>('/api/v1/auth/google/pending')
+    void apiFetch<PendingGoogleDto>(`/api/v1/auth/${provider}/pending`)
       .then((res) => setPendingInfo(res))
       .catch(() => setPendingInfo({ pending: false, email: null, displayName: null }));
-  }, []);
+  }, [provider]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setErrorMessage(null);
     setSubmitting(true);
     try {
-      await apiFetch<MeProfile>('/api/v1/auth/google/complete', {
+      await apiFetch<MeProfile>(`/api/v1/auth/${provider}/complete`, {
         method: 'POST',
         json: { ageConfirmed, termsAccepted, locale },
       });
       await refreshUser();
-      navigate('/library', { replace: true });
+      navigate('/', { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMessage(err.message);
@@ -57,7 +61,9 @@ export function CompleteGooglePage() {
       <AuthLayout>
         <div className="bg-surface border border-border rounded-xl p-5 flex flex-col gap-4">
           <h1 className="m-0 text-2xl font-bold">{t('auth.completeGoogle.title')}</h1>
-          <p className="m-0 text-base text-text-muted">{t('auth.completeGoogle.expired')}</p>
+          <p className="m-0 text-base text-text-muted">
+            {t('auth.completeGoogle.expiredProvider', { provider: providerLabel })}
+          </p>
           <Button variant="primary" asChild>
             <Link to="/login" className="no-underline">
               {t('auth.forgot.backToLogin')}
@@ -104,4 +110,8 @@ export function CompleteGooglePage() {
       </form>
     </AuthLayout>
   );
+}
+
+export function CompleteGooglePage() {
+  return <CompleteSocialPage provider="google" />;
 }

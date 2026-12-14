@@ -148,7 +148,24 @@ public final class AdminDtos {
     ) {
     }
 
-    // --- Metriche aggregate della beta e Registro di audit (F-90, F-94) ---
+    // --- Metriche aggregate della beta e Registro di audit (F-90, F-94, F-95) ---
+
+    public record ActivationFunnelDto(
+            int windowDays,
+            long registeredCount,
+            long emailVerifiedCount,
+            long firstDocumentCount,
+            long firstHighlightCount,
+            long firstCardCount,
+            long firstReviewCount,
+            long mature48hCohortCount,
+            long activatedWithin48hCount,
+            double activation48hPercent,
+            long mature7dCohortCount,
+            long retainedDay7Count,
+            double retentionDay7Percent
+    ) {
+    }
 
     public record BetaMetricsResponse(
             long totalUsers,
@@ -167,7 +184,8 @@ public final class AdminDtos {
             double monthlyProAiSpendUsd,
             long trialUsersCount,
             double todayTrialAiSpendUsd,
-            double monthlyTrialAiSpendUsd
+            double monthlyTrialAiSpendUsd,
+            ActivationFunnelDto activationFunnel
     ) {
     }
 

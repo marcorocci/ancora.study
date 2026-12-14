@@ -1,0 +1,5 @@
+{
+  "access_token": "gho_fixtureTokenSecret1234567890",
+  "scope": "user:email",
+  "token_type": "bearer"
+}

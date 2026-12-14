@@ -154,7 +154,7 @@ describe('Fase 8 — Primo avvio, Share Target PWA, Segnala un problema, Console
     expect(screen.getByTestId('onboarding-step-indicator')).toHaveTextContent('Passo 1 di 3');
     expect(screen.getByText('Carica il tuo primo libro o video')).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('onboarding-next-button'));
+    await user.click(screen.getByTestId('onboarding-tour-button'));
     expect(screen.getByTestId('onboarding-step-indicator')).toHaveTextContent('Passo 2 di 3');
     expect(screen.getByText('Sottolinea una frase')).toBeInTheDocument();
 

@@ -30,6 +30,16 @@
     "newPasswordLabel": "Nuova password",
     "orDivider": "oppure",
     "continueWithGoogle": "Continua con Google",
+    "continueWithGitHub": "Continua con GitHub",
+    "oauthErrors": {
+      "cancelled": "Accesso con {provider} annullato.",
+      "githubEmailUnverified": "Su GitHub imposta un'email primaria verificata (non @users.noreply.github.com) e riprova.",
+      "googleEmailUnverified": "L'email del tuo account Google non risulta verificata.",
+      "accountSuspended": "Questo account è stato sospeso.",
+      "invalidState": "Richiesta di accesso scaduta. Riprova.",
+      "retry": "Accesso non completato: riprova tra un istante.",
+      "unavailable": "Accesso con {provider} temporaneamente non disponibile. Riprova."
+    },
     "ageConsent": "Dichiaro di avere almeno 14 anni",
     "termsConsent": "Accetto i termini d'uso e ho letto l'informativa privacy",
     "privacyLink": "Informativa privacy",
@@ -71,12 +81,15 @@
       "successTitle": "Email confermata!",
       "successDescription": "Il tuo account è pronto: ora puoi caricare libri, documenti e video.",
       "errorTitle": "Link non valido o scaduto",
-      "goToApp": "Vai alla libreria"
+      "goToApp": "Vai alla libreria",
+      "uploadFirst": "Carica il primo contenuto",
+      "startOnboarding": "Inizia il primo avvio"
     },
     "completeGoogle": {
       "title": "Completa la creazione dell'account",
       "description": "Stai creando un nuovo account Ancora con {email}. Conferma le due dichiarazioni obbligatorie per continuare.",
       "expired": "La sessione di registrazione con Google è scaduta. Ripeti l'accesso.",
+      "expiredProvider": "La sessione di registrazione con {provider} è scaduta. Ripeti l'accesso.",
       "submit": "Completa e inizia"
     }
   },
@@ -124,6 +137,11 @@
           "name": "Google",
           "data": "Accesso con Google, sottotitoli dei video YouTube propri",
           "where": "Secondo le condizioni di Google"
+        },
+        "github": {
+          "name": "GitHub, Inc.",
+          "data": "Accesso con GitHub (ID account, nome, email primaria verificata; token non salvato)",
+          "where": "USA (EU-US Data Privacy Framework / Clausole Contrattuali Tipo di GitHub)"
         },
         "ai": {
           "name": "OpenAI, Anthropic, OpenRouter",
@@ -214,6 +232,7 @@
     "allItemsHeading": "Tutti i contenuti · {count}",
     "loadMore": "Mostra altri",
     "processingBadge": "In elaborazione",
+    "detailsButton": "Dettagli",
     "failedBadge": "Errore file",
     "unknownAuthor": "Documento",
     "noMatchesTitle": "Nessun contenuto corrisponde ai filtri",
@@ -256,6 +275,7 @@
       "errorMediaTooLong": "Il file supera la durata massima consentita di 2 ore per video e audio.",
       "errorMediaQuotaExceeded": "Spazio video e audio esaurito (5 GB nel piano Free, 50 GB nel Pro).",
       "errorSubtitleNeedsMedia": "Seleziona anche il file video o audio insieme ai sottotitoli .srt/.vtt.",
+      "uploadAlreadyInProgress": "È già in corso un altro caricamento. Attendi il termine e riprova.",
       "quotaDocsDynamic": "Documenti: {used} di {quota} GB · max 200 MB per file",
       "quotaMediaDynamic": "Video: {used} di {quota} GB · max 2 ore e 2 GB per file"
     },
@@ -535,6 +555,7 @@
     "themeDark": "Scuro",
     "aiConnectionsGroup": "AI e collegamenti",
     "googleAccount": "Account Google",
+    "githubAccount": "Account GitHub",
     "connected": "Collegato",
     "openRouter": "OpenRouter",
     "openAi": "OpenAI",
@@ -756,7 +777,9 @@
       "title": "Carica il tuo primo libro o video",
       "text": "PDF, EPUB, documenti Word, video e audio. Oppure incolla il link di un video YouTube.",
       "primary": "Scegli un file",
-      "secondaryYoutube": "Incolla un link YouTube"
+      "secondaryYoutube": "Incolla un link YouTube",
+      "showHowItWorks": "Prima mostrami come funziona",
+      "unverifiedNotice": "Conferma la tua email dal link ricevuto prima di caricare il primo file."
     },
     "step2": {
       "quotePrefix": "Una frase sottolineata e",
@@ -877,6 +900,19 @@
       "trialUsers": "Utenti prova AI",
       "trialSpendToday": "Spesa prova AI oggi (UTC)",
       "trialSpendMonth": "Spesa prova AI (30 gg)"
+    },
+    "funnel": {
+      "title": "Funnel di attivazione (ultimi {days} giorni)",
+      "subtitle": "Solo utenti non admin · dati aggregati",
+      "activation48h": "Attivazione entro 48 ore (target ≥ 35%)",
+      "retention7d": "Retention al giorno 7",
+      "cohortDetail": "{done} su {total} nella coorte matura",
+      "stepRegistered": "1. Iscritti",
+      "stepVerified": "2. Email verificata",
+      "stepDocument": "3. Primo contenuto",
+      "stepHighlight": "4. Prima sottolineatura",
+      "stepCard": "5. Prima carta",
+      "stepReview": "6. Primo ripasso"
     },
     "grantPro": "Concedi Pro",
     "revokePro": "Revoca Pro",

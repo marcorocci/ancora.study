@@ -415,14 +415,17 @@
     data-nosnippet
     aria-label="Informativa sui cookie e preferenze privacy"
     hidden
-    class="fixed bottom-0 inset-x-0 z-50 p-2.5 sidebar:p-4 pointer-events-none"
+    class="fixed bottom-0 inset-x-0 z-50 p-2 sidebar:p-4 pointer-events-none"
   >
-    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1.25rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-3.5 sidebar:p-5 pointer-events-auto flex flex-col gap-3">
-      <div class="flex items-start justify-between gap-3">
-        <div class="flex flex-col gap-1">
-          <h2 class="m-0 font-reading text-base sidebar:text-lg font-semibold text-text">Informativa sull’uso dei cookie e scelte di privacy</h2>
-          <p class="m-0 text-xs sidebar:text-sm leading-relaxed text-text-muted">
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-2.5 sidebar:p-5 pointer-events-auto flex flex-col gap-2 sidebar:gap-3">
+      <div class="flex items-start justify-between gap-2 sidebar:gap-3">
+        <div class="flex flex-col gap-1 min-w-0">
+          <h2 class="hidden sidebar:block m-0 font-reading text-lg font-semibold text-text">Informativa sull’uso dei cookie e scelte di privacy</h2>
+          <p class="hidden sidebar:block m-0 text-sm leading-relaxed text-text-muted">
             Sul sito pubblico <strong>ancora.study</strong> utilizziamo strumenti tecnici strettamente necessari per memorizzare la tua scelta e il tema grafico, e — <strong>solo previo tuo consenso</strong> — statistiche aggregate anonime ospitate in UE (Umami, senza cookie pubblicitari né profilazione). Chiudendo questo banner con la <strong>✕</strong> o scegliendo <strong>«Rifiuta»</strong> continuerai la navigazione esclusivamente con gli strumenti tecnici necessari. Per tutti i dettagli consulta l’<a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Informativa Privacy</a> e la <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+          <p class="sidebar:hidden m-0 text-[11px] leading-snug text-text-muted">
+            Usiamo strumenti tecnici necessari e, solo col tuo consenso, statistiche UE anonime (Umami). <strong>✕</strong> o <strong>Rifiuta</strong>: solo tecnici. <a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy</a> · <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
           </p>
         </div>
 
@@ -464,15 +467,15 @@
         </label>
       </div>
 
-      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti -->
-      <div class="flex flex-wrap items-center justify-end gap-2.5">
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti (1 riga compatta anche a 360 px) -->
+      <div class="flex flex-wrap items-center justify-end gap-1.5 sidebar:gap-2.5">
         <button
           type="button"
           id="cookie-customize-btn"
           data-testid="cookie-customize-btn"
           aria-expanded="false"
           aria-controls="cookie-customize-panel"
-          class="min-h-touch px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors mr-auto"
+          class="min-h-touch px-2.5 sidebar:px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors mr-auto whitespace-nowrap"
         >Personalizza</button>
 
         <button
@@ -480,21 +483,21 @@
           id="cookie-save-prefs-btn"
           data-testid="cookie-save-prefs-btn"
           hidden
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
         >Salva le mie scelte</button>
 
         <button
           type="button"
           id="cookie-reject-btn"
           data-testid="cookie-reject-btn"
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
         >Rifiuta</button>
 
         <button
           type="button"
           id="cookie-accept-btn"
           data-testid="cookie-accept-btn"
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-xs sidebar:text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors whitespace-nowrap"
         >Accetta tutti</button>
       </div>
     </div>

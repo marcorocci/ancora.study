@@ -1,0 +1,14 @@
+[
+  {
+    "email": "elena.nonverificata@esempio.it",
+    "primary": true,
+    "verified": false,
+    "visibility": "private"
+  },
+  {
+    "email": "secondaria.verificata@esempio.it",
+    "primary": false,
+    "verified": true,
+    "visibility": null
+  }
+]

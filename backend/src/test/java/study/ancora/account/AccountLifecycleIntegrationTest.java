@@ -373,7 +373,7 @@ class AccountLifecycleIntegrationTest {
                         .param("code", "code-matteo")
                         .param("state", matteoState))
                 .andExpect(status().isFound())
-                .andExpect(header().string("Location", "http://localhost:5173/library"))
+                .andExpect(header().string("Location", "http://localhost:5173/"))
                 .andReturn();
 
         Cookie unifiedSession = matteoCallback.getResponse().getCookie("ANCORA_SESSION");

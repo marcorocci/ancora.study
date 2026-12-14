@@ -155,6 +155,13 @@ ancora:
     token-url: ${GOOGLE_TOKEN_URL:https://oauth2.googleapis.com/token}
     userinfo-url: ${GOOGLE_USERINFO_URL:https://openidconnect.googleapis.com/v1/userinfo}
     redirect-uri: ${GOOGLE_REDIRECT_URI:https://app.ancora.study/api/v1/auth/google/callback}
+  github:
+    client-id: ${GITHUB_CLIENT_ID:}
+    client-secret: ${GITHUB_CLIENT_SECRET:}
+    auth-url: ${GITHUB_AUTH_URL:https://github.com/login/oauth/authorize}
+    token-url: ${GITHUB_TOKEN_URL:https://github.com/login/oauth/access_token}
+    api-base-url: ${GITHUB_API_BASE_URL:https://api.github.com}
+    redirect-uri: ${GITHUB_REDIRECT_URI:https://app.ancora.study/api/v1/auth/github/callback}
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:3900}
     public-endpoint: ${S3_PUBLIC_ENDPOINT:https://files.ancora.study}

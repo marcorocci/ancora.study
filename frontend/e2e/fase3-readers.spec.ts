@@ -481,12 +481,9 @@ test.describe('Fase 3 — Lettori PDF/Ebook, Range Slow 3G (200 MB < 8 s) e Sync
       );
       expect(readerChunksOnLibrary).toEqual([]);
 
-      await page.getByRole('link', { name: /Manuale Linearizzato 200 MB/ }).click();
-      await expect(page.getByRole('link', { name: 'Leggi ora' })).toBeVisible();
-
-      // 2. Avvia cronometro su Slow 3G (500 kbps, 350 ms RTT) per il PDF da 200 MB (NF-21, NF-26 < 8 s)
+      // 2. Avvia cronometro su Slow 3G (500 kbps, 350 ms RTT) cliccando la copertina -> apertura diretta lettore (F-65, NF-21, NF-26 < 8 s)
       const startTimeMs = Date.now();
-      await page.getByRole('link', { name: 'Leggi ora' }).click();
+      await page.getByRole('link', { name: /Manuale Linearizzato 200 MB/ }).click();
 
       await expect(page.getByTestId('pdf-reader-viewport')).toHaveAttribute(
         'data-first-page-ready',

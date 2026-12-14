@@ -327,8 +327,12 @@ test.describe('Fase 2 — Libreria, Caricamento, Tag e Scheda Libro (Mobile 390p
     await assertTouchTargetsAndAxe();
     await page.getByRole('button', { name: 'Chiudi' }).click();
 
-    // 4. Apre la scheda dettaglio libro (/documents/doc-e2e-1) (F-12)
-    await page.getByRole('link', { name: /Dispensa di Fisica/ }).click();
+    // 4. Apre la scheda dettaglio libro (/documents/doc-e2e-1) dal pulsante «Dettagli» (F-12, F-65)
+    await expect(page.getByRole('link', { name: /Dispensa di Fisica/ })).toHaveAttribute(
+      'href',
+      '/read/doc-e2e-1'
+    );
+    await page.getByTestId('library-details-link-doc-e2e-1').click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Dispensa di Fisica' })
     ).toBeVisible();
@@ -354,7 +358,7 @@ test.describe('Fase 2 — Libreria, Caricamento, Tag e Scheda Libro (Mobile 390p
     await page.getByRole('link', { name: 'Libreria' }).click();
     await expect(page.getByRole('link', { name: /Lezioni di Fisica Quantistica/ })).toBeVisible();
     await assertTouchTargetsAndAxe();
-    await page.getByRole('link', { name: /Lezioni di Fisica Quantistica/ }).click();
+    await page.getByTestId('library-details-link-doc-e2e-1').click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Lezioni di Fisica Quantistica' })
     ).toBeVisible();

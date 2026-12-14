@@ -866,6 +866,9 @@ public class AdminService {
         double todayTrialAiSpendUsd = Math.round(trialAiBudgetService.todayTrialAiSpendMicros() / 10_000.0) / 100.0;
         double monthlyTrialAiSpendUsd = Math.round(trialAiBudgetService.monthlyTrialAiSpendMicros() / 10_000.0) / 100.0;
 
+        // P0 Beta chiusa (F-95): funnel di attivazione aggregato 30 gg (solo role = 'user', coorti mature 48h/7g)
+        AdminDtos.ActivationFunnelDto activationFunnel = computeActivationFunnel(now);
+
         return new AdminDtos.BetaMetricsResponse(
                 totalUsers,
                 activeLast7d,
@@ -883,7 +886,129 @@ public class AdminService {
                 monthlyProAiSpendUsd,
                 trialUsersCount,
                 todayTrialAiSpendUsd,
-                monthlyTrialAiSpendUsd
+                monthlyTrialAiSpendUsd,
+                activationFunnel
+        );
+    }
+
+    private AdminDtos.ActivationFunnelDto computeActivationFunnel(Instant now) {
+        final int windowDays = 30;
+        Timestamp windowStart = Timestamp.from(now.minus(Duration.ofDays(windowDays)));
+        Timestamp mature48hCutoff = Timestamp.from(now.minus(Duration.ofHours(48)));
+        Timestamp mature7dCutoff = Timestamp.from(now.minus(Duration.ofDays(7)));
+
+        long registered = queryLong(
+                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ?",
+                windowStart
+        );
+        long emailVerified = queryLong(
+                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ? AND u.email_verified_at IS NOT NULL",
+                windowStart
+        );
+        long firstDocument = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user' AND u.created_at >= ?
+                  AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id)
+                """,
+                windowStart
+        );
+        // Include anche righe soft-deleted (deleted_at IS NOT NULL): l'azione di studio è avvenuta (ADR 0013)
+        long firstHighlight = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user' AND u.created_at >= ?
+                  AND EXISTS (SELECT 1 FROM highlights h WHERE h.user_id = u.id)
+                """,
+                windowStart
+        );
+        long firstCard = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user' AND u.created_at >= ?
+                  AND EXISTS (SELECT 1 FROM cards c WHERE c.user_id = u.id)
+                """,
+                windowStart
+        );
+        long firstReview = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user' AND u.created_at >= ?
+                  AND EXISTS (SELECT 1 FROM review_logs r WHERE r.user_id = u.id)
+                """,
+                windowStart
+        );
+
+        long mature48h = queryLong(
+                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ? AND u.created_at <= ?",
+                windowStart,
+                mature48hCutoff
+        );
+        long activated48h = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user'
+                  AND u.created_at >= ?
+                  AND u.created_at <= ?
+                  AND EXISTS (
+                      SELECT 1 FROM documents d
+                      WHERE d.user_id = u.id
+                        AND d.created_at <= u.created_at + INTERVAL '48 hours'
+                  )
+                  AND (
+                      EXISTS (
+                          SELECT 1 FROM highlights h
+                          WHERE h.user_id = u.id
+                            AND h.created_at <= u.created_at + INTERVAL '48 hours'
+                      )
+                      OR EXISTS (
+                          SELECT 1 FROM cards c
+                          WHERE c.user_id = u.id
+                            AND c.created_at <= u.created_at + INTERVAL '48 hours'
+                      )
+                  )
+                """,
+                windowStart,
+                mature48hCutoff
+        );
+        double activation48hPercent = mature48h > 0
+                ? roundOneDecimal((activated48h * 100.0) / mature48h)
+                : 0.0;
+
+        long mature7d = queryLong(
+                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ? AND u.created_at <= ?",
+                windowStart,
+                mature7dCutoff
+        );
+        long retained7d = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user'
+                  AND u.created_at >= ?
+                  AND u.created_at <= ?
+                  AND u.last_active_at >= u.created_at + INTERVAL '7 days'
+                """,
+                windowStart,
+                mature7dCutoff
+        );
+        double retention7dPercent = mature7d > 0
+                ? roundOneDecimal((retained7d * 100.0) / mature7d)
+                : 0.0;
+
+        return new AdminDtos.ActivationFunnelDto(
+                windowDays,
+                registered,
+                emailVerified,
+                firstDocument,
+                firstHighlight,
+                firstCard,
+                firstReview,
+                mature48h,
+                activated48h,
+                activation48hPercent,
+                mature7d,
+                retained7d,
+                retention7dPercent
         );
     }
 

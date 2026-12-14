@@ -123,7 +123,10 @@ public class AccountService {
 
         boolean isPro = entitlementService.isEffectivePro(user);
         OAuthAccountEntity googleOAuth = oauthRepository.findBestYouTubeGoogleAccount(userId).orElse(null);
-        boolean googleLinked = googleOAuth != null;
+        boolean googleLinked = oauthRepository.findAllByUserIdAndProviderOrderByUpdatedAtDesc(userId, "google")
+                .stream()
+                .anyMatch(row -> !SocialAccountLinker.isYouTubePlaceholderSubject(row.getSubject()));
+        boolean githubLinked = oauthRepository.existsByUserIdAndProvider(userId, "github");
         boolean youtubeLinked = googleOAuth != null
                 && googleOAuth.getScopes() != null
                 && googleOAuth.getScopes().contains("youtube")
@@ -143,6 +146,7 @@ public class AccountService {
                 entitlementService.videoQuotaBytes(user),
                 user.getOnboardingDoneAt() != null,
                 googleLinked,
+                githubLinked,
                 youtubeLinked,
                 youtubeLinked ? googleOAuth.getYoutubeChannelTitle() : null,
                 user.getTranscriptionConsentAt() != null,
@@ -274,6 +278,18 @@ public class AccountService {
             metadata.put("createdAt", user.getCreatedAt());
             metadata.put("exportedAt", exportedAt);
             metadata.put("settings", settings);
+            List<Map<String, Object>> linkedAccounts = oauthRepository.findAllByUserIdOrderByCreatedAtAsc(userId)
+                    .stream()
+                    .filter(row -> !SocialAccountLinker.isYouTubePlaceholderSubject(row.getSubject()))
+                    .map(row -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("provider", row.getProvider());
+                        item.put("email", row.getEmail());
+                        item.put("linkedAt", row.getCreatedAt());
+                        return item;
+                    })
+                    .toList();
+            metadata.put("linkedAccounts", linkedAccounts);
 
             writeZipEntry(zos, "account.json",
                     objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(metadata));

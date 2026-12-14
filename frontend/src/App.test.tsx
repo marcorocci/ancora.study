@@ -86,7 +86,7 @@ describe('Fase 0 — Navigazione principale, stati schermata e telemetria', () =
     expect(screen.getByRole('heading', { level: 1, name: 'Marco' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'English' }));
-    expect(screen.getByText('Free Plan')).toBeInTheDocument();
+    expect(await screen.findByText('Free Plan')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Dark' }));
     expect(document.documentElement.classList.contains('dark')).toBe(true);

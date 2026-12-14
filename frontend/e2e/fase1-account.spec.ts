@@ -20,6 +20,7 @@ test.describe('Fase 1 — Ciclo completo Account su Telefono e Desktop', () => {
 
     let loggedIn = false;
     let verified = false;
+    let onboardingCompleted = false;
 
     const currentUserPayload = () => ({
       id: '00000000-0000-0000-0000-000000000099',
@@ -33,8 +34,9 @@ test.describe('Fase 1 — Ciclo completo Account su Telefono e Desktop', () => {
       storageQuotaBytes: 2 * 1024 * 1024 * 1024,
       videoUsedBytes: 0,
       videoQuotaBytes: 5 * 1024 * 1024 * 1024,
-      onboardingCompleted: false,
+      onboardingCompleted,
       googleLinked: false,
+      githubLinked: false,
       createdAt: '2026-11-18T00:00:00Z',
     });
 
@@ -89,6 +91,16 @@ test.describe('Fase 1 — Ciclo completo Account su Telefono e Desktop', () => {
         verified = false;
         await route.fulfill({
           status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify(currentUserPayload()),
+        });
+        return;
+      }
+
+      if (url.endsWith('/api/v1/me/onboarding') && method === 'PUT') {
+        onboardingCompleted = true;
+        await route.fulfill({
+          status: 200,
           contentType: 'application/json',
           body: JSON.stringify(currentUserPayload()),
         });
@@ -193,10 +205,15 @@ test.describe('Fase 1 — Ciclo completo Account su Telefono e Desktop', () => {
     await page.getByRole('button', { name: 'Crea account' }).click();
     await expect(page.getByRole('alert')).toContainText('14 anni');
 
-    // 4. F-01 + F-07: Con entrambe le conferme la registrazione riesce ma mostra l'avviso email non verificata
+    // 4. F-01 + F-07 + F-64: Con entrambe le conferme la registrazione porta a /welcome con avviso email non verificata
     await page.getByRole('checkbox', { name: /almeno 14 anni/i }).click();
     await page.getByRole('checkbox', { name: /termini d'uso/i }).click();
     await page.getByRole('button', { name: 'Crea account' }).click();
+
+    await expect(page).toHaveURL(/\/welcome$/);
+    await expect(page.getByTestId('onboarding-unverified-alert')).toContainText(/Conferma la tua email/);
+    await assertTouchAndAxe();
+    await page.getByTestId('onboarding-skip-button').click();
 
     await expect(page.getByRole('heading', { level: 1, name: 'Libreria' })).toBeVisible();
     await expect(page.getByText(/Conferma la tua email/)).toBeVisible();
@@ -206,8 +223,9 @@ test.describe('Fase 1 — Ciclo completo Account su Telefono e Desktop', () => {
     await page.goto('/verify-email?token=valid-verify-token');
     await expect(page.getByRole('heading', { level: 1, name: 'Email confermata!' })).toBeVisible();
     await assertTouchAndAxe();
-    await page.getByRole('link', { name: 'Vai alla libreria' }).click();
+    await page.getByTestId('verify-email-next-cta').click();
     await expect(page.getByText(/Conferma la tua email/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Chiudi' }).click();
 
     // 6. F-02: Logout da Profilo e test Reset Password (F-03)
     await page.getByRole('link', { name: 'Profilo' }).click();

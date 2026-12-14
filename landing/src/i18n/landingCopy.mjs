@@ -171,6 +171,7 @@ export const LANDING_COPY = {
       fsrsHideBtn: 'Nascondi risposta',
       fsrsOpenBook: 'Apri nel libro · pag. 14 ↗ · Esportabile anche in Anki (.apkg / .tsv)',
       fsrsRatings: ['Ripeti · 10m', 'Difficile · 2g', 'Bene · 6g', 'Facile · 15g'],
+      fsrsFeedbackTemplate: 'Valutata «{rating}» — FSRS ha aggiornato il prossimo ripasso.',
       feynmanBadge: 'Metodo Feynman Inverso · Velo anti-sbirciata attivo',
       feynmanVeilTitle: 'Testo del capitolo oscurato per non sbirciare',
       feynmanVeilDesc:
@@ -462,6 +463,8 @@ export const LANDING_COPY = {
       title: 'Informativa sull’uso dei cookie e scelte di privacy',
       bodyHtml:
         'Sul sito pubblico <strong>ancora.study</strong> utilizziamo strumenti tecnici strettamente necessari per memorizzare la tua scelta e il tema grafico, e — <strong>solo previo tuo consenso</strong> — statistiche aggregate anonime ospitate in UE (Umami, senza cookie pubblicitari né profilazione). Chiudendo questo banner con la <strong>✕</strong> o scegliendo <strong>«Rifiuta»</strong> continuerai la navigazione esclusivamente con gli strumenti tecnici necessari. Per tutti i dettagli consulta l’<a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Informativa Privacy</a> e la <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.',
+      mobileBodyHtml:
+        'Usiamo strumenti tecnici necessari e, solo col tuo consenso, statistiche UE anonime (Umami). <strong>✕</strong> o <strong>Rifiuta</strong>: solo tecnici. <a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy</a> · <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.',
       closeAria: 'Chiudi e continua solo con i cookie tecnici strettamente necessari',
       rejectBtn: 'Rifiuta',
       acceptBtn: 'Accetta tutti',
@@ -650,6 +653,7 @@ export const LANDING_COPY = {
       fsrsHideBtn: 'Hide answer',
       fsrsOpenBook: 'Open in book · page 14 ↗ · Also exports natively to Anki (.apkg / .tsv)',
       fsrsRatings: ['Again · 10m', 'Hard · 2d', 'Good · 6d', 'Easy · 15d'],
+      fsrsFeedbackTemplate: 'Rated “{rating}” — FSRS scheduled your next review.',
       feynmanBadge: 'Reverse Feynman · Anti-peek veil active',
       feynmanVeilTitle: 'Chapter page hidden to prevent peeking',
       feynmanVeilDesc:
@@ -941,6 +945,8 @@ export const LANDING_COPY = {
       title: 'Cookie Policy & Privacy Preferences',
       bodyHtml:
         'On <strong>ancora.study</strong> we use strictly necessary technical storage to remember your privacy choice and visual theme, and—<strong>only with your explicit consent</strong>—anonymous aggregate EU-hosted analytics (Umami, with zero advertising or cross-site tracking cookies). Closing this banner with <strong>✕</strong> or clicking <strong>“Reject”</strong> continues with strictly necessary technical storage only. Read our <a href="/en/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy Policy</a> and <a href="/en/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.',
+      mobileBodyHtml:
+        'We use necessary storage and, only with consent, anonymous EU analytics (Umami). <strong>✕</strong> or <strong>Reject</strong>: necessary only. <a href="/en/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy</a> · <a href="/en/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.',
       closeAria: 'Close and continue with strictly necessary technical storage only',
       rejectBtn: 'Reject',
       acceptBtn: 'Accept all',

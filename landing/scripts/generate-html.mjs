@@ -524,24 +524,35 @@ ${s.mindmapBranches
             <div class="text-xs font-semibold text-text-muted">📖 ${escapeHtml(s.fsrsOpenBook)}</div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              id="demo-fsrs-toggle"
-              data-testid="demo-fsrs-toggle"
-              data-label-show="${escapeHtml(s.fsrsRevealBtn)}"
-              data-label-hide="${escapeHtml(s.fsrsHideBtn)}"
-              class="min-h-touch px-4 rounded-lg bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold cursor-pointer"
-            >${escapeHtml(s.fsrsRevealBtn)}</button>
+          <div class="flex flex-col gap-2 pt-1">
+            <div>
+              <button
+                type="button"
+                id="demo-fsrs-toggle"
+                data-testid="demo-fsrs-toggle"
+                data-label-show="${escapeHtml(s.fsrsRevealBtn)}"
+                data-label-hide="${escapeHtml(s.fsrsHideBtn)}"
+                class="min-h-touch px-4 rounded-lg bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold cursor-pointer"
+              >${escapeHtml(s.fsrsRevealBtn)}</button>
+            </div>
 
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div id="demo-fsrs-ratings" data-testid="demo-fsrs-ratings" hidden class="flex flex-wrap items-center gap-2">
               ${s.fsrsRatings
                 .map(
-                  (r) =>
-                    `<span class="px-2.5 py-1.5 rounded-lg border border-border bg-surface-muted text-xs font-medium text-text">${escapeHtml(r)}</span>`
+                  (r, idx) =>
+                    `<button type="button" data-demo-fsrs-rating="${escapeHtml(r)}" data-testid="demo-fsrs-rating-${idx}" aria-pressed="false" class="min-h-touch min-w-touch px-3 rounded-lg border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors">${escapeHtml(r)}</button>`
                 )
                 .join('')}
             </div>
+
+            <div
+              id="demo-fsrs-feedback"
+              data-testid="demo-fsrs-feedback"
+              data-template="${escapeHtml(s.fsrsFeedbackTemplate)}"
+              role="status"
+              hidden
+              class="p-3 rounded-xl border border-ink bg-ink-tint text-xs font-medium text-text"
+            ></div>
           </div>
         </div>
       </div>
@@ -735,14 +746,17 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
     data-nosnippet
     aria-label="${escapeHtml(cb.regionAria)}"
     hidden
-    class="fixed bottom-0 inset-x-0 z-50 p-2.5 sidebar:p-4 pointer-events-none"
+    class="fixed bottom-0 inset-x-0 z-50 p-2 sidebar:p-4 pointer-events-none"
   >
-    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1.25rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-3.5 sidebar:p-5 pointer-events-auto flex flex-col gap-3">
-      <div class="flex items-start justify-between gap-3">
-        <div class="flex flex-col gap-1">
-          <h2 class="m-0 font-reading text-base sidebar:text-lg font-semibold text-text">${escapeHtml(cb.title)}</h2>
-          <p class="m-0 text-xs sidebar:text-sm leading-relaxed text-text-muted">
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-2.5 sidebar:p-5 pointer-events-auto flex flex-col gap-2 sidebar:gap-3">
+      <div class="flex items-start justify-between gap-2 sidebar:gap-3">
+        <div class="flex flex-col gap-1 min-w-0">
+          <h2 class="hidden sidebar:block m-0 font-reading text-lg font-semibold text-text">${escapeHtml(cb.title)}</h2>
+          <p class="hidden sidebar:block m-0 text-sm leading-relaxed text-text-muted">
             ${cb.bodyHtml}
+          </p>
+          <p class="sidebar:hidden m-0 text-[11px] leading-snug text-text-muted">
+            ${cb.mobileBodyHtml}
           </p>
         </div>
 
@@ -784,15 +798,15 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
         </label>
       </div>
 
-      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti -->
-      <div class="flex flex-wrap items-center justify-end gap-2.5">
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti (1 riga compatta anche a 360 px) -->
+      <div class="flex flex-wrap items-center justify-end gap-1.5 sidebar:gap-2.5">
         <button
           type="button"
           id="cookie-customize-btn"
           data-testid="cookie-customize-btn"
           aria-expanded="false"
           aria-controls="cookie-customize-panel"
-          class="min-h-touch px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors mr-auto"
+          class="min-h-touch px-2.5 sidebar:px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors mr-auto whitespace-nowrap"
         >${escapeHtml(cb.customizeBtn)}</button>
 
         <button
@@ -800,21 +814,21 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
           id="cookie-save-prefs-btn"
           data-testid="cookie-save-prefs-btn"
           hidden
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
         >${escapeHtml(cb.savePrefsBtn)}</button>
 
         <button
           type="button"
           id="cookie-reject-btn"
           data-testid="cookie-reject-btn"
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
         >${escapeHtml(cb.rejectBtn)}</button>
 
         <button
           type="button"
           id="cookie-accept-btn"
           data-testid="cookie-accept-btn"
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-xs sidebar:text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors whitespace-nowrap"
         >${escapeHtml(cb.acceptBtn)}</button>
       </div>
     </div>
@@ -1614,7 +1628,7 @@ function renderSitemapXml() {
   // Concentra il crawl budget iniziale sulle 14 pagine editoriali principali (Home IT/EN + 12 guide verticali);
   // le pagine legali restano raggiungibili e indicizzabili dal footer senza diluire la sitemap.
   const entries = [
-    { it: '/', en: '/en/', lastMod: '2026-12-07' },
+    { it: '/', en: '/en/', lastMod: '2026-12-13' },
     ...Object.keys(GUIDES_COPY.it.pages).map((key) => ({
       it: GUIDES_COPY.it.pages[key].path,
       en: GUIDES_COPY.en.pages[key].path,

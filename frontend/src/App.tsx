@@ -51,8 +51,8 @@ const LazyForgotPasswordPage = lazy(() =>
 const LazyResetPasswordPage = lazy(() =>
   import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
 );
-const LazyCompleteGooglePage = lazy(() =>
-  import('./pages/CompleteGooglePage').then((m) => ({ default: m.CompleteGooglePage }))
+const LazyCompleteSocialPage = lazy(() =>
+  import('./pages/CompleteGooglePage').then((m) => ({ default: m.CompleteSocialPage }))
 );
 const LazyUnsubscribeRemindersPage = lazy(() =>
   import('./pages/UnsubscribeRemindersPage').then((m) => ({
@@ -179,7 +179,15 @@ export function AppRoutes() {
         path="/register/complete-google"
         element={
           <Suspense fallback={<LoadingState />}>
-            <LazyCompleteGooglePage />
+            <LazyCompleteSocialPage provider="google" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/register/complete-github"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyCompleteSocialPage provider="github" />
           </Suspense>
         }
       />

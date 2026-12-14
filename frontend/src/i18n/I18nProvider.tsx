@@ -7,13 +7,31 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import en from './locales/en.json';
 import it from './locales/it.json';
 
 export type Locale = 'it' | 'en';
 
 const STORAGE_KEY = 'ancora.locale';
-const DICTIONARIES: Record<Locale, Record<string, unknown>> = { it, en };
+let cachedEnDictionary: Record<string, unknown> | null = null;
+let enLoadPromise: Promise<Record<string, unknown>> | null = null;
+
+/**
+ * Caricamento lazy del dizionario inglese (NF-20, ADR 0013):
+ * mantiene il dizionario italiano nel bundle iniziale come fallback immediato
+ * e carica en.json in un chunk dedicato (pre-riscaldato anche per l'offline in F-141).
+ */
+export function preloadEnglishDictionary(): Promise<Record<string, unknown>> {
+  if (cachedEnDictionary) {
+    return Promise.resolve(cachedEnDictionary);
+  }
+  if (!enLoadPromise) {
+    enLoadPromise = import('./locales/en.json').then((mod) => {
+      cachedEnDictionary = mod.default as Record<string, unknown>;
+      return cachedEnDictionary;
+    });
+  }
+  return enLoadPromise;
+}
 
 function resolvePath(obj: Record<string, unknown>, path: string): string | undefined {
   let current: unknown = obj;
@@ -54,10 +72,30 @@ export function I18nProvider({
   initialLocale?: Locale;
 }) {
   const [locale, setLocaleState] = useState<Locale>(() => initialLocale ?? detectInitialLocale());
+  const [enDict, setEnDict] = useState<Record<string, unknown> | null>(() => cachedEnDictionary);
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
+
+  useEffect(() => {
+    if (locale !== 'en' || enDict) {
+      return;
+    }
+    let active = true;
+    void preloadEnglishDictionary()
+      .then((loaded) => {
+        if (active) {
+          setEnDict(loaded);
+        }
+      })
+      .catch(() => {
+        // Offline senza chunk inglese in cache: resta leggibile il fallback italiano
+      });
+    return () => {
+      active = false;
+    };
+  }, [locale, enDict]);
 
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);
@@ -68,8 +106,11 @@ export function I18nProvider({
 
   const t = useCallback(
     (key: string, params?: Record<string, string | number>) => {
+      const activeDict = locale === 'en' ? enDict : (it as Record<string, unknown>);
       const template =
-        resolvePath(DICTIONARIES[locale], key) ?? resolvePath(DICTIONARIES.it, key) ?? key;
+        (activeDict ? resolvePath(activeDict, key) : undefined) ??
+        resolvePath(it as Record<string, unknown>, key) ??
+        key;
       if (!params) {
         return template;
       }
@@ -78,7 +119,7 @@ export function I18nProvider({
         template
       );
     },
-    [locale]
+    [locale, enDict]
   );
 
   const value = useMemo(() => ({ locale, setLocale, t }), [locale, setLocale, t]);

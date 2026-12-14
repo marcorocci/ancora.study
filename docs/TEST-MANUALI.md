@@ -330,5 +330,30 @@ Questo documento raccoglie le verifiche manuali che Marco esegue alla fine di og
   - [ ] clicca **Esporta progetto (.md)** in fondo al Quaderno e verifica il file Markdown scaricato diviso per note di progetto, artefatti Studio e sezioni per singola fonte.
 - [ ] Vai in **Studio** (`/study`): verifica la riga filtro **Progetti**, seleziona il progetto appena studiato e avvia una sessione di ripasso FSRS limitata alle sole carte delle sue sorgenti (`F-116`).
 
+---
 
+## Percorso «Primo utente» e verifiche pre-beta (P0 — `F-09`, `F-64`, `F-65`, `F-95`, `ADR 0013`)
 
+Da eseguire a mano su un **telefono reale** (`360–390 px`) e su **desktop** in produzione prima di ogni annuncio o invito beta:
+
+- [ ] **Landing mobile (`https://ancora.study` e `/en/`):**
+  - [ ] Al primo caricamento il banner cookie resta compatto (`<= 200 px`) con i 3 pulsanti su 1 riga e lascia il pulsante principale **Crea account gratuito** interamente visibile sopra il banner.
+  - [ ] Nella demo interattiva (Tab 4 **Ripasso FSRS**), i 4 pulsanti di valutazione compaiono solo dopo **Mostra risposta** e cliccandone uno compare il riscontro immediato.
+  - [ ] Su `/privacy` e `/en/privacy` è presente la sezione GitHub con trasferimento extra-UE (DPF/SCC) e link di revoca; dopo il deploy della Home aggiornata, inviare il ping IndexNow (`docs/SEO-LANDING.md`).
+- [ ] **Accesso e registrazione (`https://app.ancora.study/register` e `/login`):**
+  - [ ] I pulsanti **Continua con Google** e **Continua con GitHub** (con loghi ufficiali) compaiono **sopra** il modulo email/password (`GET /api/v1/system/status` riporta entrambi `true`).
+  - [ ] Nuovo utente **GitHub** (con email primaria verificata non `noreply`): completa età `>= 14` anni e termini su `/register/complete-github` → atterra direttamente su `/welcome` già verificato e con crediti AI di prova attivi (`F-190`).
+  - [ ] Utente **GitHub** con sola email `@users.noreply.github.com` o primaria non verificata: torna su `/login` con messaggio chiaro (mai JSON) e nessun account creato.
+  - [ ] Nuovo utente **email**: dopo *Crea account* atterra su `/welcome` con l'avviso email non verificata e il tasto **Rinvia email** funzionante; riceve l'email reale da Mailgun UE (non in spam) e cliccando il link atterra su `/welcome` o `/library?openAdd=1`.
+- [ ] **Primo avvio guidato (`/welcome`, `F-64`):**
+  - [ ] Con account verificato, tocca **Scegli un file** (su iPhone Safari / Android Chrome / PWA): si apre il selettore file reale del dispositivo, scegli un PDF → la Libreria apre subito il foglio di caricamento mostrando l'avanzamento multipart.
+  - [ ] Il link **Prima mostrami come funziona** permette di vedere i passi 2 e 3 (sottolineature e flashcard).
+  - [ ] Dopo il completamento o *Salta*, riaprendo `/` il primo avvio non ricompare (`F-62`).
+- [ ] **Libreria: copertina → lettore e pulsante «Dettagli» (`F-65`):**
+  - [ ] Toccando la copertina di un PDF pronto si apre direttamente il lettore (`/read/:id`) in 1 tocco.
+  - [ ] Toccando **Dettagli** sulla card (sia in griglia sia in lista) si apre la scheda metadati/OCR/tag (`/documents/:id`).
+  - [ ] Un documento ancora *In elaborazione* o *Fallito* apre ancora la scheda al clic sulla copertina.
+- [ ] **Verifiche operative VPS e Funnel `/admin` (P0 #4 e #5, `F-95`):**
+  - [ ] **Mailgun UE:** email di verifica e reset password consegnate in posta in arrivo con SPF/DKIM/DMARC validi.
+  - [ ] **Web Push VAPID (`F-56`):** chiavi configurate in `infra/.env`, promemoria abilitato su PWA e notifica di prova ricevuta.
+  - [ ] **Funnel `/admin`:** crea almeno 1 sottolineatura, 1 flashcard e 1 ripasso con un account di prova non admin; apri `/admin` e verifica la card **Funnel di attivazione (ultimi 30 giorni)** con i 6 passi, la quota di attivazione a 48 ore e la retention a 7 giorni su coorti mature (zero email o ID esposti).

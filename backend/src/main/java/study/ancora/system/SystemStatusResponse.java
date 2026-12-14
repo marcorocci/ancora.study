@@ -18,6 +18,8 @@ public record SystemStatusResponse(
         List<String> supportedLocales,
         @Schema(description = "Indica se l'accesso con Google è configurato (F-06)")
         boolean googleOAuthEnabled,
+        @Schema(description = "Indica se l'accesso con GitHub è configurato (F-09)")
+        boolean githubOAuthEnabled,
         @Schema(description = "Timestamp UTC del server")
         Instant serverTime
 ) {

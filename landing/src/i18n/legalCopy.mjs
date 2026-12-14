@@ -1,12 +1,12 @@
 export const LEGAL_COPY = {
   it: {
     backHome: 'Torna alla home',
-    lastUpdated: 'Ultimo aggiornamento: 7 dicembre 2026',
+    lastUpdated: 'Ultimo aggiornamento: 13 dicembre 2026',
     openCookieModalBtn: 'Modifica le tue preferenze cookie ora',
     privacy: {
       metaTitle: 'Informativa Privacy (GDPR) — Ancora Study',
       metaDescription:
-        'Informativa Privacy GDPR e uso dati Google OAuth / YouTube API per Ancora Study (ancora.study e app.ancora.study) su server nell’Unione Europea.',
+        'Informativa Privacy GDPR su server UE, accesso Google/GitHub OAuth e YouTube API per Ancora Study (ancora.study e app.ancora.study).',
       title: 'Informativa sulla Privacy (GDPR) — Ancora Study',
       intro:
         'Ai sensi degli artt. 13 e 14 del Regolamento (UE) 2016/679 («GDPR») e del D.Lgs. 196/2003 (Codice in materia di protezione dei dati personali, come modificato dal D.Lgs. 101/2018), questa informativa descrive in dettaglio quali dati personali raccoglie, utilizza, conserva e protegge Ancora Study (ancora.study e app.ancora.study). Ogni utente accede esclusivamente ai propri file, progetti, sottolineature, note e flashcard.',
@@ -33,6 +33,14 @@ export const LEGAL_COPY = {
               label: 'Google Security Permissions',
               href: 'https://security.google.com/settings/security/permissions',
             },
+          ],
+        },
+        {
+          title: '3-bis. Accesso con GitHub (OAuth App e trasferimento extra-UE)',
+          body: 'Solo se scegli volontariamente «Continua con GitHub», Ancora Study avvia un flusso OAuth PKCE (scope minimo user:email) verso GitHub, Inc. (Stati Uniti) per leggere esclusivamente il tuo ID numerico immutabile, il nome pubblico del profilo e l’indirizzo email primario verificato (esclusi indirizzi @users.noreply.github.com). Il token di accesso GitHub viene usato una sola volta durante l’accesso e non viene mai salvato nel database, nella sessione né nei log. L’eventuale trasferimento dei dati di autenticazione verso gli USA avviene in conformità alle garanzie previste da GitHub (EU-US Data Privacy Framework e Clausole Contrattuali Tipo). Puoi revocare in qualsiasi momento l’autorizzazione dell’app dalle impostazioni GitHub; eliminando l’account Ancora Study il collegamento OAuth viene cancellato immediatamente.',
+          links: [
+            { label: 'GitHub Privacy Statement', href: 'https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement' },
+            { label: 'GitHub Authorized OAuth Apps', href: 'https://github.com/settings/applications' },
           ],
         },
         {
@@ -68,6 +76,11 @@ export const LEGAL_COPY = {
           'Secondo la Google Privacy Policy e i YouTube Terms of Service',
         ],
         [
+          'GitHub, Inc. (solo se scelto dall’utente)',
+          'Accesso OAuth con GitHub (scope user:email: ID numerico, nome, email primaria verificata; il token di accesso non viene mai salvato)',
+          'Stati Uniti (EU-US Data Privacy Framework / Clausole Contrattuali Tipo di GitHub)',
+        ],
+        [
           'OpenRouter, OpenAI, Anthropic (solo BYOK su richiesta)',
           'Passaggi di testo/immagini/audio inviati con chiave personale dell’utente',
           'Secondo l’informativa del provider scelto (anche extra-UE con garanzie SCC)',
@@ -95,6 +108,10 @@ export const LEGAL_COPY = {
         [
           'Token OAuth Google / YouTube',
           'Cancellazione e revoca immediata alla disconnessione dal Profilo o all’eliminazione dell’account',
+        ],
+        [
+          'Collegamento OAuth GitHub',
+          'Nessun token memorizzato; il riferimento (ID account e email) è cancellato immediatamente all’eliminazione dell’account',
         ],
         ['Sottolineature, note e carte cestinate', 'Rimozione definitiva dopo 30 giorni'],
         ['Account Free inattivi', 'Avviso email a 12 mesi; rimozione file dopo 13 mesi senza accessi'],
@@ -207,12 +224,12 @@ export const LEGAL_COPY = {
 
   en: {
     backHome: 'Back to home',
-    lastUpdated: 'Last updated: December 7, 2026',
+    lastUpdated: 'Last updated: December 13, 2026',
     openCookieModalBtn: 'Manage your cookie preferences now',
     privacy: {
       metaTitle: 'Privacy Policy (EU GDPR) — Ancora Study',
       metaDescription:
-        'EU GDPR Privacy Policy and Google OAuth / YouTube API data disclosure for Ancora Study (ancora.study and app.ancora.study), hosted in the EU.',
+        'EU GDPR Privacy Policy covering EU hosting, Google & GitHub OAuth sign-in, and YouTube API data for Ancora Study (ancora.study).',
       title: 'Privacy Policy (GDPR) — Ancora Study',
       intro:
         'Pursuant to Articles 13 and 14 of Regulation (EU) 2016/679 (“GDPR”) and the Italian Personal Data Protection Code (Legislative Decree 196/2003 as amended by Decree 101/2018), this policy details what personal data Ancora Study (ancora.study and app.ancora.study) collects, uses, stores, and protects. Every user sees strictly their own files, projects, highlights, notes, and flashcards.',
@@ -239,6 +256,14 @@ export const LEGAL_COPY = {
               label: 'Google Security Permissions',
               href: 'https://security.google.com/settings/security/permissions',
             },
+          ],
+        },
+        {
+          title: '3b. GitHub Sign-In (OAuth App & Non-EU Data Transfer)',
+          body: 'Only if you voluntarily choose “Continue with GitHub”, Ancora Study runs a PKCE OAuth flow (minimal user:email scope) with GitHub, Inc. (United States) strictly to read your immutable numeric account ID, public profile display name, and verified primary email address (excluding @users.noreply.github.com addresses). The GitHub access token is used once during sign-in and is never stored in our database, session, or logs. Authentication data transfers to the United States rely on GitHub’s safeguards (EU-US Data Privacy Framework and Standard Contractual Clauses). You can revoke the app authorization at any time in your GitHub settings; deleting your Ancora Study account immediately erases the OAuth link.',
+          links: [
+            { label: 'GitHub Privacy Statement', href: 'https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement' },
+            { label: 'GitHub Authorized OAuth Apps', href: 'https://github.com/settings/applications' },
           ],
         },
         {
@@ -274,6 +299,11 @@ export const LEGAL_COPY = {
           'Under Google Privacy Policy and YouTube Terms of Service',
         ],
         [
+          'GitHub, Inc. (only if chosen by user)',
+          'GitHub OAuth sign-in (user:email scope: numeric ID, display name, verified primary email; access token is never stored)',
+          'United States (EU-US Data Privacy Framework / GitHub Standard Contractual Clauses)',
+        ],
+        [
           'OpenRouter, OpenAI, Anthropic (BYOK on demand only)',
           'Text/image/audio excerpts sent on demand with your personal API key',
           'Under chosen provider terms (including outside EU under SCC safeguards)',
@@ -301,6 +331,10 @@ export const LEGAL_COPY = {
         [
           'Google / YouTube OAuth tokens',
           'Immediately revoked with Google and deleted upon disconnect in Profile or account deletion',
+        ],
+        [
+          'GitHub OAuth link',
+          'No access token stored; the link reference (account ID and email) is deleted immediately upon account deletion',
         ],
         ['Trashed highlights, notes & cards', 'Permanently purged after 30 days'],
         ['Inactive Free accounts', 'Email warning at 12 months; uploaded files removed after 13 months'],
