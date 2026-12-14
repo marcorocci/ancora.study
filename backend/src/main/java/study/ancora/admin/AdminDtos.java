@@ -163,8 +163,45 @@ public final class AdminDtos {
             double activation48hPercent,
             long mature7dCohortCount,
             long retainedDay7Count,
-            double retentionDay7Percent
+            double retentionDay7Percent,
+            long sampleDocumentCount,
+            long sampleEngagedCount,
+            long sampleToOwnDocumentCount
     ) {
+        public ActivationFunnelDto(
+                int windowDays,
+                long registeredCount,
+                long emailVerifiedCount,
+                long firstDocumentCount,
+                long firstHighlightCount,
+                long firstCardCount,
+                long firstReviewCount,
+                long mature48hCohortCount,
+                long activatedWithin48hCount,
+                double activation48hPercent,
+                long mature7dCohortCount,
+                long retainedDay7Count,
+                double retentionDay7Percent
+        ) {
+            this(
+                    windowDays,
+                    registeredCount,
+                    emailVerifiedCount,
+                    firstDocumentCount,
+                    firstHighlightCount,
+                    firstCardCount,
+                    firstReviewCount,
+                    mature48hCohortCount,
+                    activatedWithin48hCount,
+                    activation48hPercent,
+                    mature7dCohortCount,
+                    retainedDay7Count,
+                    retentionDay7Percent,
+                    0L,
+                    0L,
+                    0L
+            );
+        }
     }
 
     public record BetaMetricsResponse(

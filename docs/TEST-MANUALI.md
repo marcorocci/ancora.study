@@ -345,10 +345,12 @@ Da eseguire a mano su un **telefono reale** (`360–390 px`) e su **desktop** in
   - [ ] Nuovo utente **GitHub** (con email primaria verificata non `noreply`): completa età `>= 14` anni e termini su `/register/complete-github` → atterra direttamente su `/welcome` già verificato e con crediti AI di prova attivi (`F-190`).
   - [ ] Utente **GitHub** con sola email `@users.noreply.github.com` o primaria non verificata: torna su `/login` con messaggio chiaro (mai JSON) e nessun account creato.
   - [ ] Nuovo utente **email**: dopo *Crea account* atterra su `/welcome` con l'avviso email non verificata e il tasto **Rinvia email** funzionante; riceve l'email reale da Mailgun UE (non in spam) e cliccando il link atterra su `/welcome` o `/library?openAdd=1`.
-- [ ] **Primo avvio guidato (`/welcome`, `F-64`):**
-  - [ ] Con account verificato, tocca **Scegli un file** (su iPhone Safari / Android Chrome / PWA): si apre il selettore file reale del dispositivo, scegli un PDF → la Libreria apre subito il foglio di caricamento mostrando l'avanzamento multipart.
-  - [ ] Il link **Prima mostrami come funziona** permette di vedere i passi 2 e 3 (sottolineature e flashcard).
-  - [ ] Dopo il completamento o *Salta*, riaprendo `/` il primo avvio non ricompare (`F-62`).
+- [ ] **Primo avvio editoriale e Guida di esempio (`/welcome`, `F-64`, `F-66`, `ADR 0014`):**
+  - [ ] Verifica il marchio **Ancora**, il saluto con il tuo nome, il layout a 2 colonne su desktop (`1280 px`) / 1 colonna su telefono (`390 px`), l'anteprima viva del metodo in 3 momenti e (con account verificato e trial attivo) la voce *Crediti AI di prova già attivi*.
+  - [ ] Con account verificato, trascina un PDF nella dropzone su desktop o tocca **Scegli un file** (su iPhone Safari / Android Chrome / PWA): la Libreria apre subito il foglio di caricamento mostrando l'avanzamento multipart.
+  - [ ] Tocca **Prova la guida di esempio (2 min)** (anche con account non ancora verificato): in `< 2 s` si apre direttamente `/read/:id` sul PDF di 3 pagine con indice capitoli funzionante, seleziona una frase a pag. 1 per sottolinearla in ambra, crea una flashcard e verifica che in Libreria compaia il badge **Esempio** (eliminabile da *Dettagli*).
+  - [ ] Su Libreria vuota (dopo *Esplora prima la libreria* o dopo aver eliminato la guida), verifica la presenza del pulsante secondario **Apri la guida di esempio**.
+  - [ ] Dopo il completamento o *Esplora prima la libreria*, riaprendo `/` il primo avvio non ricompare (`F-62`).
 - [ ] **Libreria: copertina → lettore e pulsante «Dettagli» (`F-65`):**
   - [ ] Toccando la copertina di un PDF pronto si apre direttamente il lettore (`/read/:id`) in 1 tocco.
   - [ ] Toccando **Dettagli** sulla card (sia in griglia sia in lista) si apre la scheda metadati/OCR/tag (`/documents/:id`).

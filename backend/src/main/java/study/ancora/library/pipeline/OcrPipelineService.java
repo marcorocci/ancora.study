@@ -166,6 +166,29 @@ public class OcrPipelineService {
                         "Il documento richiesto non esiste nella tua libreria."
                 ));
 
+        if (doc.getSampleKey() != null && !doc.getSampleKey().isBlank()) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "sample-ocr-not-needed",
+                    "OCR non necessario sulla guida di esempio",
+                    "La guida di esempio contiene già testo nativo selezionabile e non richiede elaborazione OCR."
+            );
+        }
+
+        Boolean verified = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND status = 'active' AND email_verified_at IS NOT NULL)",
+                Boolean.class,
+                userId
+        );
+        if (!Boolean.TRUE.equals(verified)) {
+            throw new ApiProblemException(
+                    HttpStatus.FORBIDDEN,
+                    "email-not-verified",
+                    "Email non verificata",
+                    "Conferma il tuo indirizzo email prima di avviare l'OCR sui tuoi documenti."
+            );
+        }
+
         if (!"pdf".equalsIgnoreCase(doc.getRenderKind())) {
             throw new ApiProblemException(
                     HttpStatus.BAD_REQUEST,

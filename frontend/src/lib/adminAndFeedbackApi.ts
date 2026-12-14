@@ -80,6 +80,9 @@ export interface ActivationFunnel {
   mature7dCohortCount: number;
   retainedDay7Count: number;
   retentionDay7Percent: number;
+  sampleDocumentCount?: number;
+  sampleEngagedCount?: number;
+  sampleToOwnDocumentCount?: number;
 }
 
 export interface BetaMetrics {

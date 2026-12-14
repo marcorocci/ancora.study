@@ -1,5 +1,6 @@
 package study.ancora.library;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -66,6 +67,7 @@ public final class LibraryDtos {
             String ocrError,
             Instant ocrCompletedAt,
             int renderVersion,
+            @JsonProperty("isSample") boolean isSample,
             List<TagSummary> tags,
             Instant lastOpenedAt,
             Instant createdAt
@@ -153,6 +155,7 @@ public final class LibraryDtos {
                     doc.getOcrError(),
                     doc.getOcrCompletedAt(),
                     Math.max(1, doc.getRenderVersion()),
+                    doc.getSampleKey() != null && !doc.getSampleKey().isBlank(),
                     tags,
                     doc.getLastOpenedAt(),
                     doc.getCreatedAt()
@@ -217,6 +220,12 @@ public final class LibraryDtos {
     public record RequestOcrRequest(
             @Size(max = 32) String language,
             Boolean force
+    ) {
+    }
+
+    public record CreateSampleDocumentRequest(
+            @Size(max = 16) String locale,
+            Boolean completeOnboarding
     ) {
     }
 }

@@ -205,21 +205,14 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
         return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
       });
 
-      // 2. Primo avvio guidato in 3 passi + WCAG AA e touch target >= 44px (F-62)
+      // 2. Benvenuto editoriale a schermata unica + WCAG AA e touch target >= 44px (F-62, F-64, F-66)
       await page.goto('/');
       await expect(page).toHaveURL(/\/welcome$/);
-      await expect(page.getByTestId('onboarding-step-indicator')).toHaveText('Passo 1 di 3');
+      await expect(page.getByTestId('onboarding-welcome-heading')).toContainText('Benvenuto su Ancora');
+      await expect(page.getByTestId('onboarding-sample-button')).toBeVisible();
       await assertTouchTargetsAndAxe(page);
 
-      await page.getByTestId('onboarding-tour-button').click();
-      await expect(page.getByTestId('onboarding-step-indicator')).toHaveText('Passo 2 di 3');
-      await assertTouchTargetsAndAxe(page);
-
-      await page.getByTestId('onboarding-next-button').click();
-      await expect(page.getByTestId('onboarding-step-indicator')).toHaveText('Passo 3 di 3');
-      await assertTouchTargetsAndAxe(page);
-
-      await page.getByTestId('onboarding-finish-button').click();
+      await page.getByTestId('onboarding-skip-button').click();
       await expect(page).toHaveURL(/\/library$/);
 
       // Riaprendo la start_url '/' non mostra più il primo avvio (F-62)

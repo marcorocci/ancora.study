@@ -105,6 +105,9 @@ public class DocumentEntity {
     @Column(name = "render_version", nullable = false)
     private int renderVersion = 1;
 
+    @Column(name = "sample_key", length = 32)
+    private String sampleKey;
+
     @Column(name = "last_opened_at")
     private Instant lastOpenedAt;
 
@@ -363,6 +366,14 @@ public class DocumentEntity {
 
     public void setRenderVersion(int renderVersion) {
         this.renderVersion = renderVersion;
+    }
+
+    public String getSampleKey() {
+        return sampleKey;
+    }
+
+    public void setSampleKey(String sampleKey) {
+        this.sampleKey = sampleKey;
     }
 
     public Instant getLastOpenedAt() {

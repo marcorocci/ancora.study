@@ -104,6 +104,11 @@ public class DocumentChunkService {
     }
 
     @Transactional
+    public void indexSampleChunks(UUID userId, UUID documentId, String searchConfig, List<ChunkSeed> seeds) {
+        replaceDocumentChunks(userId, documentId, searchConfig, seeds);
+    }
+
+    @Transactional
     public void indexMediaTranscriptChunks(UUID userId, UUID documentId, String searchConfig) {
         List<TranscriptSegRow> segments = jdbcTemplate.query(
                 """

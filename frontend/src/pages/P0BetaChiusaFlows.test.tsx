@@ -340,6 +340,9 @@ describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding, Copertina->Lettore
               mature7dCohortCount: 6,
               retainedDay7Count: 3,
               retentionDay7Percent: 50.0,
+              sampleDocumentCount: 6,
+              sampleEngagedCount: 4,
+              sampleToOwnDocumentCount: 2,
             },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -357,5 +360,196 @@ describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding, Copertina->Lettore
     expect(screen.getByTestId('admin-funnel-activation-48h')).toHaveTextContent('62.5%');
     expect(screen.getByTestId('admin-funnel-retention-7d')).toHaveTextContent('50%');
     expect(screen.getByText('5 su 8 nella coorte matura')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-funnel-sample-opened')).toHaveTextContent('6');
+    expect(screen.getByTestId('admin-funnel-sample-engaged')).toHaveTextContent('4');
+    expect(screen.getByTestId('admin-funnel-sample-converted')).toHaveTextContent('2');
+    expect(screen.getByTestId('admin-funnel-sample-stopped')).toHaveTextContent(
+      '4 fermati solo alla guida (33% passati a un file proprio)'
+    );
+  });
+
+  it('F_66_editorialWelcomeShowsGreetingTrialBadge_opensSampleGuide_andHandlesErrorsAndEmptyLibrary', async () => {
+    let samplePayload: Record<string, unknown> | null = null;
+    let meRefreshCalls = 0;
+    let failSample = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/v1/billing/status')) {
+        return new Response(
+          JSON.stringify({
+            effectivePro: false,
+            plan: 'free',
+            trialBudget: { enabled: true, status: 'available' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/api/v1/documents/sample') && method === 'POST') {
+        samplePayload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        if (failSample) {
+          return new Response('<html>502 Bad Gateway</html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            id: 'doc-sample-1',
+            title: 'Guida rapida ad Ancora',
+            author: 'Ancora Study',
+            language: 'it',
+            originalFormat: 'pdf',
+            renderKind: 'pdf',
+            category: 'document',
+            hasCover: true,
+            sizeBytes: 18_432,
+            pageCount: 3,
+            progress: 0,
+            status: 'ready',
+            error: null,
+            isSample: true,
+            tags: [],
+            lastOpenedAt: null,
+            createdAt: '2026-12-14T09:00:00Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/api/v1/me')) {
+        meRefreshCalls += 1;
+        return new Response(
+          JSON.stringify({ ...VERIFIED_NEW_USER, onboardingCompleted: true, storageUsedBytes: 18_432 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/v1/documents')) {
+        return new Response(JSON.stringify({ items: [], nextCursor: null, totalCount: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/v1/tags') || url.includes('/api/v1/projects')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const user = userEvent.setup();
+    renderRealApp('/welcome', VERIFIED_NEW_USER);
+
+    expect(await screen.findByTestId('onboarding-welcome-heading')).toHaveTextContent(
+      'Benvenuto su Ancora, Elena'
+    );
+    expect(await screen.findByTestId('onboarding-trial-badge')).toBeInTheDocument();
+
+    // 1. Risposta non JSON / incompleta (captive portal) -> alert chiaro senza navigare
+    failSample = true;
+    await user.click(screen.getByTestId('onboarding-sample-button'));
+    expect(await screen.findByTestId('onboarding-sample-error')).toBeInTheDocument();
+
+    // 2. Risposta valida -> chiama /api/v1/documents/sample, aggiorna /me e apre /read/doc-sample-1
+    failSample = false;
+    await user.click(screen.getByTestId('onboarding-sample-button'));
+    await waitFor(() => {
+      expect(samplePayload).toEqual({ locale: 'it', completeOnboarding: true });
+      expect(meRefreshCalls).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('F_66_libraryEmptyStateShowsSampleButton_andCardDisplaysSampleBadge', async () => {
+    let returnSampleCard = false;
+    let emptySampleCalled = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/v1/documents/sample') && method === 'POST') {
+        emptySampleCalled = true;
+        return new Response(
+          JSON.stringify({
+            id: 'doc-sample-empty',
+            title: 'Guida rapida ad Ancora',
+            originalFormat: 'pdf',
+            renderKind: 'pdf',
+            category: 'document',
+            hasCover: false,
+            sizeBytes: 18_000,
+            pageCount: 3,
+            progress: 0,
+            status: 'ready',
+            error: null,
+            isSample: true,
+            tags: [],
+            lastOpenedAt: null,
+            createdAt: '2026-12-14T09:00:00Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/v1/documents')) {
+        return new Response(
+          JSON.stringify({
+            items: returnSampleCard
+              ? [
+                  {
+                    id: 'doc-sample-badge',
+                    title: 'Guida rapida ad Ancora',
+                    author: 'Ancora Study',
+                    language: 'it',
+                    originalFormat: 'pdf',
+                    renderKind: 'pdf',
+                    category: 'document',
+                    sizeBytes: 18_000,
+                    pageCount: 3,
+                    status: 'ready',
+                    error: null,
+                    hasCover: false,
+                    progress: 0,
+                    isSample: true,
+                    tags: [],
+                    lastOpenedAt: null,
+                    createdAt: '2026-12-14T09:00:00Z',
+                  },
+                ]
+              : [],
+            nextCursor: null,
+            totalCount: returnSampleCard ? 1 : 0,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/v1/tags') || url.includes('/api/v1/projects')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const user = userEvent.setup();
+    const { unmount } = renderRealApp('/library', {
+      ...VERIFIED_NEW_USER,
+      onboardingCompleted: true,
+    });
+
+    const emptySampleBtn = await screen.findByTestId('library-empty-sample-btn');
+    await user.click(emptySampleBtn);
+    await waitFor(() => {
+      expect(emptySampleCalled).toBe(true);
+    });
+    unmount();
+
+    returnSampleCard = true;
+    renderRealApp('/library', { ...VERIFIED_NEW_USER, onboardingCompleted: true });
+    expect(await screen.findByTestId('doc-sample-badge-doc-sample-badge')).toHaveTextContent(
+      'Esempio'
+    );
   });
 });

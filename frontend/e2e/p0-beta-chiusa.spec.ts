@@ -263,6 +263,9 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
               mature7dCohortCount: 10,
               retainedDay7Count: 6,
               retentionDay7Percent: 60.0,
+              sampleDocumentCount: 8,
+              sampleEngagedCount: 5,
+              sampleToOwnDocumentCount: 3,
             },
           }),
         });
@@ -313,6 +316,10 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
 
     await expect(page).toHaveURL(/\/welcome$/);
     await expect(page.getByTestId('onboarding-root')).toBeVisible();
+    await expect(page.getByTestId('onboarding-welcome-heading')).toHaveText(
+      'Benvenuto su Ancora, Elena'
+    );
+    await expect(page.getByTestId('onboarding-sample-button')).toBeVisible();
     await assertTouchTargetsAndAxe(page);
 
     await page.getByTestId('onboarding-file-input').setInputFiles({
@@ -332,12 +339,203 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
     await page.getByTestId('library-details-link-doc-p0-ready').click();
     await expect(page).toHaveURL(/\/documents\/doc-p0-ready$/);
 
-    // 4. F-95: Funnel di attivazione in /admin
+    // 4. F-95: Funnel di attivazione in /admin + percorso separato guida di esempio (ADR 0014)
     role = 'admin';
     await page.goto('/admin');
     await expect(page.getByTestId('admin-activation-funnel')).toBeVisible();
     await expect(page.getByTestId('admin-funnel-activation-48h')).toHaveText('60%');
     await expect(page.getByTestId('admin-funnel-retention-7d')).toHaveText('60%');
+    await expect(page.getByTestId('admin-funnel-sample-opened')).toHaveText('8');
+    await expect(page.getByTestId('admin-funnel-sample-engaged')).toHaveText('5');
+    await expect(page.getByTestId('admin-funnel-sample-converted')).toHaveText('3');
+    await expect(page.getByTestId('admin-funnel-sample-stopped')).toContainText(
+      '5 fermati solo alla guida (38% passati a un file proprio)'
+    );
+    await assertTouchTargetsAndAxe(page);
+
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('F_66_editorialWelcomeSampleGuideFlow_libraryBadge_andEmptyLibrarySampleButton', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (
+        msg.type() === 'error' &&
+        !msg.text().startsWith('Failed to load resource: the server responded with a status of 40')
+      ) {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => consoleErrors.push(err.message));
+
+    let onboardingCompleted = false;
+    let sampleCreated = false;
+
+    const profile = () => ({
+      id: '00000000-0000-0000-0000-000000000888',
+      email: 'marco.beta@esempio.it',
+      displayName: 'Marco Rossi',
+      emailVerified: true,
+      locale: 'it',
+      role: 'user',
+      plan: 'free',
+      storageUsedBytes: sampleCreated ? 18_432 : 0,
+      storageQuotaBytes: 2 * 1024 * 1024 * 1024,
+      videoUsedBytes: 0,
+      videoQuotaBytes: 5 * 1024 * 1024 * 1024,
+      onboardingCompleted,
+      googleLinked: true,
+      githubLinked: false,
+      createdAt: '2026-12-14T09:00:00Z',
+    });
+
+    const sampleDoc = {
+      id: 'doc-sample-e2e',
+      title: 'Guida rapida ad Ancora',
+      author: 'Ancora Study',
+      language: 'it',
+      originalFormat: 'pdf',
+      renderKind: 'pdf',
+      category: 'document',
+      sizeBytes: 18_432,
+      pageCount: 3,
+      status: 'ready',
+      error: null,
+      hasCover: false,
+      progress: 0,
+      isSample: true,
+      tags: [],
+      lastOpenedAt: null,
+      createdAt: '2026-12-14T09:05:00Z',
+    };
+
+    await page.route('**/api/v1/**', async (route) => {
+      const url = new URL(route.request().url());
+      const path = url.pathname;
+      const method = route.request().method();
+
+      if (path === '/api/v1/me' && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(profile()),
+        });
+        return;
+      }
+
+      if (path === '/api/v1/billing/status' && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            effectivePro: false,
+            plan: 'free',
+            trialBudget: { enabled: true, status: 'available' },
+          }),
+        });
+        return;
+      }
+
+      if (path === '/api/v1/documents/sample' && method === 'POST') {
+        sampleCreated = true;
+        onboardingCompleted = true;
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify(sampleDoc),
+        });
+        return;
+      }
+
+      if (path === '/api/v1/documents' && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: sampleCreated ? [sampleDoc] : [],
+            nextCursor: null,
+            totalCount: sampleCreated ? 1 : 0,
+          }),
+        });
+        return;
+      }
+
+      if (path === '/api/v1/documents/doc-sample-e2e' && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(sampleDoc),
+        });
+        return;
+      }
+
+      if (path === '/api/v1/documents/doc-sample-e2e/content-url') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            url: `${url.origin}/fake-sample.pdf`,
+            renderKind: 'pdf',
+            originalFormat: 'pdf',
+            sizeBytes: 18_432,
+            expiresAt: '2026-12-14T11:00:00Z',
+          }),
+        });
+        return;
+      }
+
+      if (path === '/api/v1/tags' || path === '/api/v1/projects') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        return;
+      }
+
+      if (path === '/api/v1/review/stats') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ dueTodayCount: 0, reviewedLast30Days: 0 }),
+        });
+        return;
+      }
+
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.route('**/fake-sample.pdf', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/pdf',
+        body: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>\nendobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n190\n%%EOF'),
+      });
+    });
+
+    // 1. /welcome editoriale: saluto con nome, badge trial AI, 3 momenti e WCAG 2.1 AA
+    await page.goto('/welcome');
+    await expect(page.getByTestId('onboarding-welcome-heading')).toHaveText(
+      'Benvenuto su Ancora, Marco'
+    );
+    await expect(page.getByTestId('onboarding-trial-badge')).toBeVisible();
+    await assertTouchTargetsAndAxe(page);
+
+    // 2. Clic «Prova la guida di esempio (2 min)» -> apre direttamente /read/doc-sample-e2e
+    await page.getByTestId('onboarding-sample-button').click();
+    await expect(page).toHaveURL(/\/read\/doc-sample-e2e$/);
+
+    // 3. In Libreria compare la card con badge «Esempio» e clic -> lettore
+    await page.goto('/library');
+    await expect(page.getByTestId('doc-sample-badge-doc-sample-e2e')).toHaveText('Esempio');
+    await expect(page.getByTestId('library-card-open-doc-sample-e2e')).toHaveAttribute(
+      'href',
+      '/read/doc-sample-e2e'
+    );
+    await assertTouchTargetsAndAxe(page);
+
+    // 4. Se l'utente svuota la Libreria, lo stato vuoto offre «Apri la guida di esempio»
+    sampleCreated = false;
+    await page.reload();
+    await expect(page.getByTestId('library-empty-sample-btn')).toBeVisible();
     await assertTouchTargetsAndAxe(page);
 
     expect(consoleErrors).toEqual([]);

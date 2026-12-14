@@ -611,6 +611,15 @@ public class AdminService {
                         "Il documento segnalato non esiste."
                 ));
 
+        if (doc.getSampleKey() != null && !doc.getSampleKey().isBlank()) {
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "sample-takedown-not-allowed",
+                    "Operazione non consentita sulla guida di esempio",
+                    "La guida di esempio integrata in Ancora non può essere oggetto di una richiesta di rimozione."
+            );
+        }
+
         Instant now = Instant.now(clock);
         if (doc.getHiddenAt() == null) {
             doc.setHiddenAt(now);
@@ -809,13 +818,13 @@ public class AdminService {
                 ? roundOneDecimal(reviewsLast7d / (reviewActiveUsers7d * 7.0))
                 : 0.0;
 
-        long readyDocuments = queryLong("SELECT COUNT(*) FROM documents WHERE status = 'ready' AND hidden_at IS NULL");
+        long readyDocuments = queryLong("SELECT COUNT(*) FROM documents WHERE status = 'ready' AND hidden_at IS NULL AND sample_key IS NULL");
         long docsWithHighlight = queryLong(
                 """
                 SELECT COUNT(DISTINCT d.id)
                 FROM documents d
                 JOIN highlights h ON h.document_id = d.id AND h.deleted_at IS NULL
-                WHERE d.status = 'ready' AND d.hidden_at IS NULL
+                WHERE d.status = 'ready' AND d.hidden_at IS NULL AND d.sample_key IS NULL
                 """
         );
         double documentsWithHighlightPercent = readyDocuments > 0
@@ -827,8 +836,8 @@ public class AdminService {
                 ? roundOneDecimal((onboardedUsers * 100.0) / totalUsers)
                 : 0.0;
 
-        long totalDocs = queryLong("SELECT COUNT(*) FROM documents");
-        long failedDocs = queryLong("SELECT COUNT(*) FROM documents WHERE status = 'failed'");
+        long totalDocs = queryLong("SELECT COUNT(*) FROM documents WHERE sample_key IS NULL");
+        long failedDocs = queryLong("SELECT COUNT(*) FROM documents WHERE status = 'failed' AND sample_key IS NULL");
         double failedProcessingPercent = totalDocs > 0
                 ? roundOneDecimal((failedDocs * 100.0) / totalDocs)
                 : 0.0;
@@ -905,11 +914,12 @@ public class AdminService {
                 "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ? AND u.email_verified_at IS NOT NULL",
                 windowStart
         );
+        // Funnel principale sui contenuti propri dell'utente (sample_key IS NULL) per monotonia (ADR 0014)
         long firstDocument = queryLong(
                 """
                 SELECT COUNT(*) FROM users u
                 WHERE u.role = 'user' AND u.created_at >= ?
-                  AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id)
+                  AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NULL)
                 """,
                 windowStart
         );
@@ -918,7 +928,11 @@ public class AdminService {
                 """
                 SELECT COUNT(*) FROM users u
                 WHERE u.role = 'user' AND u.created_at >= ?
-                  AND EXISTS (SELECT 1 FROM highlights h WHERE h.user_id = u.id)
+                  AND EXISTS (
+                      SELECT 1 FROM highlights h
+                      JOIN documents d ON d.id = h.document_id
+                      WHERE h.user_id = u.id AND d.sample_key IS NULL
+                  )
                 """,
                 windowStart
         );
@@ -926,7 +940,11 @@ public class AdminService {
                 """
                 SELECT COUNT(*) FROM users u
                 WHERE u.role = 'user' AND u.created_at >= ?
-                  AND EXISTS (SELECT 1 FROM cards c WHERE c.user_id = u.id)
+                  AND EXISTS (
+                      SELECT 1 FROM cards c
+                      JOIN documents d ON d.id = c.document_id
+                      WHERE c.user_id = u.id AND d.sample_key IS NULL
+                  )
                 """,
                 windowStart
         );
@@ -934,7 +952,12 @@ public class AdminService {
                 """
                 SELECT COUNT(*) FROM users u
                 WHERE u.role = 'user' AND u.created_at >= ?
-                  AND EXISTS (SELECT 1 FROM review_logs r WHERE r.user_id = u.id)
+                  AND EXISTS (
+                      SELECT 1 FROM review_logs r
+                      JOIN cards c ON c.id = r.card_id
+                      JOIN documents d ON d.id = c.document_id
+                      WHERE r.user_id = u.id AND d.sample_key IS NULL
+                  )
                 """,
                 windowStart
         );
@@ -953,17 +976,22 @@ public class AdminService {
                   AND EXISTS (
                       SELECT 1 FROM documents d
                       WHERE d.user_id = u.id
+                        AND d.sample_key IS NULL
                         AND d.created_at <= u.created_at + INTERVAL '48 hours'
                   )
                   AND (
                       EXISTS (
                           SELECT 1 FROM highlights h
+                          JOIN documents d ON d.id = h.document_id
                           WHERE h.user_id = u.id
+                            AND d.sample_key IS NULL
                             AND h.created_at <= u.created_at + INTERVAL '48 hours'
                       )
                       OR EXISTS (
                           SELECT 1 FROM cards c
+                          JOIN documents d ON d.id = c.document_id
                           WHERE c.user_id = u.id
+                            AND d.sample_key IS NULL
                             AND c.created_at <= u.created_at + INTERVAL '48 hours'
                       )
                   )
@@ -995,6 +1023,45 @@ public class AdminService {
                 ? roundOneDecimal((retained7d * 100.0) / mature7d)
                 : 0.0;
 
+        // Percorso separato «Guida di esempio» (ADR 0014): chi la apre, chi ci interagisce e chi poi carica un proprio file
+        long sampleDocument = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user' AND u.created_at >= ?
+                  AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NOT NULL)
+                """,
+                windowStart
+        );
+        long sampleEngaged = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user' AND u.created_at >= ?
+                  AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NOT NULL)
+                  AND (
+                      EXISTS (
+                          SELECT 1 FROM highlights h
+                          JOIN documents d ON d.id = h.document_id
+                          WHERE h.user_id = u.id AND d.sample_key IS NOT NULL
+                      )
+                      OR EXISTS (
+                          SELECT 1 FROM cards c
+                          JOIN documents d ON d.id = c.document_id
+                          WHERE c.user_id = u.id AND d.sample_key IS NOT NULL
+                      )
+                  )
+                """,
+                windowStart
+        );
+        long sampleToOwnDocument = queryLong(
+                """
+                SELECT COUNT(*) FROM users u
+                WHERE u.role = 'user' AND u.created_at >= ?
+                  AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NOT NULL)
+                  AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NULL)
+                """,
+                windowStart
+        );
+
         return new AdminDtos.ActivationFunnelDto(
                 windowDays,
                 registered,
@@ -1008,7 +1075,10 @@ public class AdminService {
                 activation48hPercent,
                 mature7d,
                 retained7d,
-                retention7dPercent
+                retention7dPercent,
+                sampleDocument,
+                sampleEngaged,
+                sampleToOwnDocument
         );
     }
 

@@ -151,18 +151,15 @@ describe('Fase 8 — Primo avvio, Share Target PWA, Segnala un problema, Console
 
     renderWithAppProviders(REGULAR_USER, '/welcome');
 
-    expect(screen.getByTestId('onboarding-step-indicator')).toHaveTextContent('Passo 1 di 3');
-    expect(screen.getByText('Carica il tuo primo libro o video')).toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-welcome-heading')).toHaveTextContent(
+      'Benvenuto su Ancora, Beta'
+    );
+    expect(screen.getByText('1. Raccogli e sottolinea')).toBeInTheDocument();
+    expect(screen.getByText('2. Capisci senza perdere il filo')).toBeInTheDocument();
+    expect(screen.getByText('3. Ricorda nel tempo')).toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-sample-button')).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('onboarding-tour-button'));
-    expect(screen.getByTestId('onboarding-step-indicator')).toHaveTextContent('Passo 2 di 3');
-    expect(screen.getByText('Sottolinea una frase')).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('onboarding-next-button'));
-    expect(screen.getByTestId('onboarding-step-indicator')).toHaveTextContent('Passo 3 di 3');
-    expect(screen.getByText('Crea la tua prima carta')).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('onboarding-finish-button'));
+    await user.click(screen.getByTestId('onboarding-skip-button'));
 
     await waitFor(() => {
       expect(screen.getByTestId('library-dest')).toBeInTheDocument();

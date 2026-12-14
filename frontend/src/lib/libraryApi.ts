@@ -1,4 +1,4 @@
-import { apiFetch } from './api';
+import { ApiError, apiFetch } from './api';
 
 export interface TagSummary {
   id: string;
@@ -44,6 +44,7 @@ export interface DocumentItem {
   ocrError?: string | null;
   ocrCompletedAt?: string | null;
   renderVersion?: number;
+  isSample?: boolean;
   tags: TagSummary[];
   lastOpenedAt: string | null;
   createdAt: string;
@@ -158,6 +159,29 @@ export async function deleteDocument(id: string): Promise<void> {
   await apiFetch<void>(`/api/v1/documents/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+}
+
+export interface CreateSampleDocumentPayload {
+  locale?: 'it' | 'en' | string;
+  completeOnboarding?: boolean;
+}
+
+export async function createSampleDocumentApi(
+  payload: CreateSampleDocumentPayload = {}
+): Promise<DocumentItem> {
+  const res = await apiFetch<DocumentItem | undefined>('/api/v1/documents/sample', {
+    method: 'POST',
+    json: payload,
+    timeoutMs: 15_000,
+  });
+  if (!res || typeof res.id !== 'string' || !res.id) {
+    throw new ApiError(502, {
+      code: 'invalid-sample-response',
+      title: 'Risposta incompleta',
+      detail: 'Il server non ha restituito un documento di esempio valido.',
+    });
+  }
+  return res;
 }
 
 export async function requestDocumentOcr(
