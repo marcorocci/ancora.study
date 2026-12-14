@@ -157,6 +157,34 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     const batchPayloads: Array<Record<string, unknown>> = [];
     const aiActionPayloads: Array<Record<string, unknown>> = [];
     const docNotesCreated: Array<{ docId: string; body: string }> = [];
+    interface MockCard {
+      id: string;
+      documentId: string;
+      documentTitle: string;
+      highlightId: string | null;
+      type: 'qa' | 'cloze';
+      front: string;
+      back: string;
+      originQuote: string | null;
+      locator: { kind: 'media'; start_ms: number; quote?: string };
+      locationLabel: string;
+      due: string;
+      stability: null;
+      difficulty: null;
+      step: number;
+      elapsedDays: number;
+      scheduledDays: number;
+      reps: number;
+      lapses: number;
+      state: 'new';
+      lastReview: null;
+      createdAt: string;
+      updatedAt: string;
+      deletedAt: null;
+    }
+
+    const cardsStore: MockCard[] = [];
+    let cardSyncPushCount = 0;
     let projectNotesCreatedCount = 0;
     let transcriptSearchQuery = '';
 
@@ -309,7 +337,7 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
           body: JSON.stringify({
             projectId: 'proj-adr12',
             highlights: [],
-            cards: [],
+            cards: cardsStore,
             notes: notesStore,
           }),
         });
@@ -521,8 +549,21 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
         return;
       }
 
-      if (path.endsWith('/highlights') || path.endsWith('/cards')) {
+      if (path.endsWith('/highlights')) {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        return;
+      }
+
+      if (path === '/api/v1/cards' && method === 'GET') {
+        const docIdFilter = url.searchParams.get('documentId');
+        const list = docIdFilter
+          ? cardsStore.filter((c) => c.documentId === docIdFilter)
+          : cardsStore;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(list),
+        });
         return;
       }
 
@@ -537,7 +578,7 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
               highlights: [],
               notes: notesStore.filter((n) => n.documentId !== null),
               positions: [],
-              cards: [],
+              cards: cardsStore,
             }),
           });
           return;
@@ -550,10 +591,26 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
               action: string;
               entityId?: string;
               documentId?: string;
-              payload?: { body?: string };
+              payload?: {
+                body?: string;
+                type?: 'qa' | 'cloze';
+                front?: string;
+                back?: string;
+                originQuote?: string | null;
+                locator?: { kind: 'media'; start_ms: number; quote?: string };
+              };
             }>;
           };
           const ops = payload.operations ?? [];
+          const hasCardOp = ops.some((o) => o.entity === 'card');
+          if (hasCardOp) {
+            cardSyncPushCount += 1;
+            if (cardSyncPushCount === 1) {
+              // Ritardo realistico sulla prima push per verificare lo svuotamento completo dell'outbox su clic rapidi
+              await new Promise((r) => setTimeout(r, 80));
+            }
+          }
+          const touchedCards: MockCard[] = [];
           for (const op of ops) {
             if (op.entity === 'note' && op.action === 'upsert' && op.documentId) {
               const bodyText = op.payload?.body ?? '';
@@ -575,6 +632,44 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
                 });
               }
             }
+            if (op.entity === 'card' && op.action === 'upsert' && op.documentId && op.payload?.locator) {
+              const src = sources.find((s) => s.documentId === op.documentId);
+              const startSec = Math.max(0, Math.floor((op.payload.locator.start_ms ?? 0) / 1000));
+              const mm = String(Math.floor(startSec / 60)).padStart(2, '0');
+              const ss = String(startSec % 60).padStart(2, '0');
+              const savedCard: MockCard = {
+                id: op.entityId ?? `card-doc-${cardsStore.length + 1}`,
+                documentId: op.documentId,
+                documentTitle: src?.title ?? op.documentId,
+                highlightId: null,
+                type: op.payload.type === 'cloze' ? 'cloze' : 'qa',
+                front: op.payload.front ?? '',
+                back: op.payload.back ?? '',
+                originQuote: op.payload.originQuote ?? null,
+                locator: op.payload.locator,
+                locationLabel: `${mm}:${ss}`,
+                due: '2026-12-09T10:07:00Z',
+                stability: null,
+                difficulty: null,
+                step: 0,
+                elapsedDays: 0,
+                scheduledDays: 0,
+                reps: 0,
+                lapses: 0,
+                state: 'new',
+                lastReview: null,
+                createdAt: '2026-12-09T10:07:00Z',
+                updatedAt: '2026-12-09T10:07:00Z',
+                deletedAt: null,
+              };
+              const existingIdx = cardsStore.findIndex((c) => c.id === savedCard.id);
+              if (existingIdx >= 0) {
+                cardsStore[existingIdx] = savedCard;
+              } else {
+                cardsStore.unshift(savedCard);
+              }
+              touchedCards.push(savedCard);
+            }
           }
           await route.fulfill({
             status: 200,
@@ -582,10 +677,39 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
             body: JSON.stringify({
               serverTime: '2026-12-09T10:10:00Z',
               appliedOpIds: ops.map((o) => o.opId),
+              highlights: [],
+              notes: [],
+              positions: [],
+              cards: touchedCards,
             }),
           });
           return;
         }
+      }
+
+      if (path === '/api/v1/ai/cards/suggest' && method === 'POST') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            provider: 'openrouter',
+            model: 'openai/gpt-4o-mini',
+            responseLanguage: 'it',
+            cards: [
+              {
+                type: 'qa',
+                front: 'Come difendersi da prompt injection? [00:15]',
+                back: 'Isolare il contesto di sistema dai dati esterni.',
+              },
+              {
+                type: 'cloze',
+                front: 'Nei sistemi RAG va verificata la {{c1::fonte}} recuperata.',
+                back: 'fonte',
+              },
+            ],
+          }),
+        });
+        return;
       }
 
       if (path === '/api/v1/ai/estimate' && method === 'POST') {
@@ -785,8 +909,31 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     expect(docNotesCreated[0]?.body).toContain('[00:15]');
     expect(projectNotesCreatedCount).toBe(0);
 
-    // 2. QUADERNO: layout card unificato a 2 righe + modifica inline full-width + filtri e ricerca
+    // 1d. Crea flashcard dal riassunto del video (senza alcuna selezione testuale) e salvale tutte rapidamente -> devono comparire subito nel Quaderno del progetto!
+    await page.getByTestId('ai-suggest-cards-button').click();
+    await expect(page.getByTestId('ai-proposed-cards')).toBeVisible();
+    await expect(page.getByTestId('ai-confirm-card-button')).toHaveCount(2);
+    await page.getByTestId('ai-confirm-card-button').first().click();
+    await expect(page.getByTestId('ai-confirm-card-button')).toHaveCount(1);
+    await page.getByTestId('ai-confirm-card-button').first().click();
+    await expect(page.getByTestId('ai-proposed-cards')).toHaveCount(0);
+
+    await expect.poll(() => cardsStore.length).toBe(2);
+    expect(cardsStore.every((c) => c.documentId === 'vid-1' && c.locator.kind === 'media')).toBe(
+      true
+    );
+    expect(cardsStore.map((c) => c.locator.start_ms).sort((a, b) => a - b)).toEqual([0, 15_000]);
+
+    // 2. QUADERNO: carte generate dal riassunto video + layout card unificato a 2 righe + modifica inline full-width + filtri e ricerca
     await page.getByTestId('studio-tab-notebook').click();
+    await expect(page.getByTestId('notebook-filter-cards')).toContainText('Carte (2)');
+    await expect(page.getByTestId('notebook-card-item')).toHaveCount(2);
+    await expect(page.getByText('Come difendersi da prompt injection? [00:15]')).toBeVisible();
+    await expect(
+      page.getByText('Nei sistemi RAG va verificata la {{c1::fonte}} recuperata.')
+    ).toBeVisible();
+    await expect(page.getByTestId('export-project-anki-link')).toBeVisible();
+
     const firstNoteCard = page.getByTestId('notebook-note-card').first();
     await expect(firstNoteCard).toBeVisible();
     await expect(firstNoteCard.getByTestId('notebook-note-page-badge')).toContainText('00:00');
@@ -821,6 +968,11 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     await expect(page.getByText('Nota video aggiornata su prompt injection e RAG.')).toHaveCount(0);
 
     await page.getByTestId('notebook-source-active').click();
+    await expect(page.getByTestId('notebook-card-item')).toHaveCount(2);
+    await expect(page.getByTestId('export-doc-anki-link')).toHaveAttribute(
+      'href',
+      '/api/v1/cards/export?format=apkg&document=vid-1'
+    );
     await expect(page.getByTestId('export-doc-markdown-link')).toHaveAttribute(
       'href',
       '/api/v1/documents/vid-1/export.md'
@@ -839,6 +991,7 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
 
     await page.getByTestId('reader-ai-button').click();
     await page.getByTestId('studio-tab-notebook').click();
+    await expect(page.getByTestId('notebook-card-item')).toHaveCount(2);
     const mobileCard = page.getByTestId('notebook-note-card').first();
     await expect(mobileCard).toBeVisible();
     await mobileCard.getByTestId('notebook-edit-note-button').click();

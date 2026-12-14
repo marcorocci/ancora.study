@@ -12,11 +12,14 @@ import {
   deleteHighlightOfflineFirst,
   deleteNoteOfflineFirst,
   getPendingOutboxCount,
+  loadCardsOfflineFirst,
   loadHighlightsOfflineFirst,
   loadNotesOfflineFirst,
+  saveCardOfflineFirst,
   saveHighlightOfflineFirst,
   saveNoteOfflineFirst,
   startOfflineAutoSync,
+  syncNow,
 } from '../lib/offlineSync';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import {
@@ -494,5 +497,215 @@ describe('Fase 4 — Ancore stabili, Menu Selezione, Coda Offline, Dettaglio e R
     } finally {
       host.remove();
     }
+  });
+
+  it('NF_25_saveCardOfflineFirstRapidBurstDrainsAllOutboxBatchesAndPreservesLocalCardsOnSyncFailure', async () => {
+    const serverCards: Array<{
+      id: string;
+      documentId: string;
+      documentTitle: string;
+      highlightId: string | null;
+      type: 'qa' | 'cloze';
+      front: string;
+      back: string;
+      originQuote: string | null;
+      locator: { kind: 'media'; start_ms: number; quote?: string };
+      locationLabel: string;
+      due: string;
+      stability: null;
+      difficulty: null;
+      step: number;
+      elapsedDays: number;
+      scheduledDays: number;
+      reps: number;
+      lapses: number;
+      state: 'new';
+      lastReview: null;
+      createdAt: string;
+      updatedAt: string;
+      deletedAt: null;
+    }> = [];
+    let pushCallCount = 0;
+    let releaseFirstPush!: () => void;
+    const firstPushStarted = new Promise<void>((resolve) => {
+      releaseFirstPush = resolve;
+    });
+    let firstPushGate!: () => void;
+    const holdFirstPush = new Promise<void>((resolve) => {
+      firstPushGate = resolve;
+    });
+    let failSync = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/api/v1/sync') && method === 'POST') {
+        if (failSync) {
+          return new Response(JSON.stringify({ code: 'server-error' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        pushCallCount += 1;
+        const callNum = pushCallCount;
+        const parsed = JSON.parse(String(init?.body)) as {
+          operations: Array<{
+            opId: string;
+            entity: string;
+            action: string;
+            entityId: string;
+            documentId: string;
+            payload: {
+              type: 'qa' | 'cloze';
+              front: string;
+              back: string;
+              originQuote?: string | null;
+              locator: { kind: 'media'; start_ms: number; quote?: string };
+            };
+            clientUpdatedAt: string;
+          }>;
+        };
+        if (callNum === 1) {
+          releaseFirstPush();
+          await holdFirstPush;
+        }
+        const touched = [];
+        for (const op of parsed.operations) {
+          if (op.entity === 'card' && op.action === 'upsert') {
+            const card = {
+              id: op.entityId,
+              documentId: op.documentId,
+              documentTitle: 'Lezione Video 1',
+              highlightId: null,
+              type: op.payload.type,
+              front: op.payload.front,
+              back: op.payload.back,
+              originQuote: op.payload.originQuote ?? null,
+              locator: op.payload.locator,
+              locationLabel: '00:15',
+              due: op.clientUpdatedAt,
+              stability: null,
+              difficulty: null,
+              step: 0,
+              elapsedDays: 0,
+              scheduledDays: 0,
+              reps: 0,
+              lapses: 0,
+              state: 'new' as const,
+              lastReview: null,
+              createdAt: op.clientUpdatedAt,
+              updatedAt: op.clientUpdatedAt,
+              deletedAt: null,
+            };
+            const existingIdx = serverCards.findIndex((c) => c.id === card.id);
+            if (existingIdx >= 0) {
+              serverCards[existingIdx] = card;
+            } else {
+              serverCards.push(card);
+            }
+            touched.push(card);
+          }
+        }
+        return new Response(
+          JSON.stringify({
+            serverTime: '2026-12-14T18:00:00Z',
+            appliedOpIds: parsed.operations.map((o) => o.opId),
+            highlights: [],
+            notes: [],
+            positions: [],
+            cards: touched,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/v1/sync') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            serverTime: '2026-12-14T18:00:01Z',
+            hasMore: false,
+            highlights: [],
+            notes: [],
+            positions: [],
+            cards: serverCards,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/v1/cards') && method === 'GET') {
+        return new Response(JSON.stringify(serverCards), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response('[]', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    // Salva carta 1 -> avvia POST /api/v1/sync e resta in volo
+    const card1 = await saveCardOfflineFirst({
+      userId: TEST_USER.id,
+      documentId: 'vid-burst-1',
+      documentTitle: 'Lezione Video 1',
+      type: 'qa',
+      front: 'Domanda 1 dal video',
+      back: 'Risposta 1',
+      locator: { kind: 'media', start_ms: 15_000 },
+    });
+    await firstPushStarted;
+
+    // Mentre il primo flush è in volo, salva rapidamente carte 2 e 3
+    const card2 = await saveCardOfflineFirst({
+      userId: TEST_USER.id,
+      documentId: 'vid-burst-1',
+      documentTitle: 'Lezione Video 1',
+      type: 'qa',
+      front: 'Domanda 2 dal video',
+      back: 'Risposta 2',
+      locator: { kind: 'media', start_ms: 30_000 },
+    });
+    const card3 = await saveCardOfflineFirst({
+      userId: TEST_USER.id,
+      documentId: 'vid-burst-1',
+      documentTitle: 'Lezione Video 1',
+      type: 'cloze',
+      front: 'Isolamento {{c1::contesto}} nel prompt',
+      back: 'contesto',
+      locator: { kind: 'media', start_ms: 45_000 },
+    });
+
+    firstPushGate();
+
+    await waitFor(async () => {
+      expect(await getPendingOutboxCount(TEST_USER.id)).toBe(0);
+    });
+    expect(serverCards.map((c) => c.id)).toEqual(
+      expect.arrayContaining([card1.id, card2.id, card3.id])
+    );
+
+    const loaded = await loadCardsOfflineFirst(TEST_USER.id, 'vid-burst-1');
+    expect(loaded).toHaveLength(3);
+
+    // Se un successivo POST /api/v1/sync fallisce, loadCardsOfflineFirst non deve mai cancellare la carta locale pendente
+    failSync = true;
+    const card4 = await saveCardOfflineFirst({
+      userId: TEST_USER.id,
+      documentId: 'vid-burst-1',
+      documentTitle: 'Lezione Video 1',
+      type: 'qa',
+      front: 'Domanda 4 durante errore rete',
+      back: 'Risposta 4',
+      locator: { kind: 'media', start_ms: 60_000 },
+    });
+    await syncNow(TEST_USER.id);
+    expect(await getPendingOutboxCount(TEST_USER.id)).toBe(1);
+
+    const loadedWithPending = await loadCardsOfflineFirst(TEST_USER.id, 'vid-burst-1');
+    expect(loadedWithPending.map((c) => c.id)).toContain(card4.id);
   });
 });

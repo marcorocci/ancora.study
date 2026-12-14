@@ -455,4 +455,175 @@ describe('Fase 5 — Chiavi BYOK, Traduzione Selezione con Cache e Pannello AI S
 
     expect(await screen.findByText(/9z8x/)).toBeInTheDocument();
   });
+
+  it('F_46_tutorSuggestCardsFromVideoSummarySavesWithoutSelectionAndPassesOriginMeta', async () => {
+    const user = userEvent.setup();
+    const suggestPayloads: Array<{ documentId: string; quote: string }> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.endsWith('/api/v1/ai/estimate')) {
+        return new Response(
+          JSON.stringify({
+            wordCount: 320,
+            chunkCount: 1,
+            chunked: false,
+            estimatedInputTokens: 420,
+            estimatedOutputTokens: 250,
+            estimatedCostUsd: 0.0002,
+            provider: 'openrouter',
+            model: 'openai/gpt-4o-mini',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.endsWith('/api/v1/ai/actions')) {
+        return createSseStreamResponse([
+          'event: meta\ndata: {"requestId":"req-vid-1","action":"chapter_summary","provider":"openrouter","providerLabel":"OpenRouter","model":"openai/gpt-4o-mini","responseLanguage":"it","passageUsed":"Lezione 1 · Sicurezza AI","chunkCount":1}\n\n',
+          'event: delta\ndata: {"delta":"- Isolamento del contesto contro prompt injection [00:15]\\n- Verifica delle fonti RAG [31:00]"}\n\n',
+          'event: done\ndata: {"requestId":"req-vid-1","inputTokens":120,"outputTokens":40,"status":"succeeded"}\n\n',
+        ]);
+      }
+
+      if (url.endsWith('/api/v1/ai/cards/suggest')) {
+        suggestPayloads.push(JSON.parse(String(init?.body)) as { documentId: string; quote: string });
+        return new Response(
+          JSON.stringify({
+            provider: 'openrouter',
+            model: 'openai/gpt-4o-mini',
+            responseLanguage: 'it',
+            cards: [
+              {
+                type: 'qa',
+                front: 'Cosa protegge dalla prompt injection? [00:15]',
+                back: 'Separare istruzioni di sistema e dati utente.',
+              },
+              {
+                type: 'cloze',
+                front: 'Nei sistemi RAG si verifica sempre la {{c1::provenienza}} delle fonti.',
+                back: 'provenienza',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const onConfirmCard = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('save-failed'))
+      .mockResolvedValueOnce(undefined);
+
+    render(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <AiPanelContent
+            documentId="vid-1"
+            documentLanguage="it"
+            chapterTitle="Lezione 1 · Sicurezza AI"
+            currentUnitTag="[00:00]"
+            tutorScope={{
+              renderKind: 'media',
+              mode: 'full_media',
+              label: 'Intero video (40:00)',
+              wordCount: 320,
+              extracting: false,
+              guardrailError: null,
+              rangeFrom: 0,
+              rangeTo: 40,
+              totalUnits: 2400,
+              highlightsCount: 0,
+              activeChapterRange: null,
+              projectId: 'proj-video-1',
+              projectAiEnabledCount: 2,
+              onSelectMode: () => {},
+              onChangeRange: () => {},
+            }}
+            selectedQuote={null}
+            initialAction="chapter_summary"
+            actionTriggerId={1}
+            aiKeys={{
+              keys: [
+                {
+                  provider: 'openrouter',
+                  last4: '4f2a',
+                  verifiedAt: '2026-12-14T00:00:00Z',
+                  updatedAt: '2026-12-14T00:00:00Z',
+                },
+              ],
+              defaultProvider: 'openrouter',
+              defaultModel: 'openai/gpt-4o-mini',
+            }}
+            defaultResponseLanguage="ui"
+            getActiveSectionText={() =>
+              '[00:00] Introduzione alla sicurezza dei modelli linguistici.\n[00:15] Difesa da prompt injection.'
+            }
+            onSaveAsNote={vi.fn().mockResolvedValue(undefined)}
+            onConfirmCard={onConfirmCard}
+            onClose={() => {}}
+            compactStudioMode
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('ai-stream-output')).toHaveTextContent('prompt injection');
+
+    // Genera flashcard dal riassunto del video senza alcuna selezione testuale
+    await user.click(screen.getByTestId('ai-suggest-cards-button'));
+    expect(await screen.findByTestId('ai-proposed-cards')).toBeInTheDocument();
+    expect(suggestPayloads).toHaveLength(1);
+    expect(suggestPayloads[0]?.documentId).toBe('vid-1');
+    expect(suggestPayloads[0]?.quote).toContain('prompt injection');
+
+    // Salva carta 1 (con citazione inline [00:15]) -> rimossa solo dopo resolve
+    const confirmBtnsBefore = screen.getAllByTestId('ai-confirm-card-button');
+    expect(confirmBtnsBefore).toHaveLength(2);
+    await user.click(confirmBtnsBefore[0]!);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('ai-confirm-card-button')).toHaveLength(1);
+    });
+    expect(onConfirmCard).toHaveBeenNthCalledWith(
+      1,
+      'qa',
+      'Cosa protegge dalla prompt injection? [00:15]',
+      'Separare istruzioni di sistema e dati utente.',
+      expect.objectContaining({
+        attachedToSelection: false,
+        scope: 'document',
+        documentId: 'vid-1',
+        citation: '[00:15]',
+      })
+    );
+
+    // Carta 2: se onConfirmCard fallisce, la carta resta visibile e compare l'errore
+    await user.click(screen.getByTestId('ai-confirm-card-button'));
+    expect(await screen.findByTestId('ai-error-banner')).toBeInTheDocument();
+    expect(screen.getAllByTestId('ai-confirm-card-button')).toHaveLength(1);
+
+    // Riprova carta 2 (eredita [00:00] dal riassunto video) -> salvata e rimossa
+    await user.click(screen.getByTestId('ai-confirm-card-button'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('ai-proposed-cards')).toBeNull();
+    });
+    expect(onConfirmCard).toHaveBeenNthCalledWith(
+      3,
+      'cloze',
+      'Nei sistemi RAG si verifica sempre la {{c1::provenienza}} delle fonti.',
+      'provenienza',
+      expect.objectContaining({
+        attachedToSelection: false,
+        scope: 'document',
+        documentId: 'vid-1',
+        citation: '[00:00]',
+      })
+    );
+  });
 });
