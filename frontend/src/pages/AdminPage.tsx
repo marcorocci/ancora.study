@@ -497,6 +497,73 @@ export default function AdminPage() {
                         );
                       })}
                     </ol>
+
+                    {/* Percorso separato «Guida di esempio» (ADR 0014): visibilità su chi prova il demo e chi converte */}
+                    {(() => {
+                      const opened = metrics.activationFunnel.sampleDocumentCount ?? 0;
+                      const engaged = metrics.activationFunnel.sampleEngagedCount ?? 0;
+                      const converted = metrics.activationFunnel.sampleToOwnDocumentCount ?? 0;
+                      const stopped = Math.max(0, opened - converted);
+                      const convPct = opened > 0 ? Math.round((converted * 100) / opened) : 0;
+                      return (
+                        <div
+                          data-testid="admin-funnel-sample-section"
+                          className="pt-3 border-t border-divider flex flex-col gap-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="m-0 text-sm font-semibold text-text">
+                              {t('admin.funnel.sampleSectionTitle', {
+                                days: String(metrics.activationFunnel.windowDays),
+                              })}
+                            </h3>
+                            <span
+                              data-testid="admin-funnel-sample-stopped"
+                              className="text-xs text-text-muted"
+                            >
+                              {t('admin.funnel.sampleStoppedHere', {
+                                stopped: String(stopped),
+                                pct: String(convPct),
+                              })}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div className="p-2.5 rounded-lg bg-paper border border-border flex flex-col gap-0.5">
+                              <span className="text-xs text-text-muted">
+                                {t('admin.funnel.sampleOpened')}
+                              </span>
+                              <strong
+                                data-testid="admin-funnel-sample-opened"
+                                className="text-lg text-text tabular-nums"
+                              >
+                                {opened}
+                              </strong>
+                            </div>
+                            <div className="p-2.5 rounded-lg bg-paper border border-border flex flex-col gap-0.5">
+                              <span className="text-xs text-text-muted">
+                                {t('admin.funnel.sampleEngaged')}
+                              </span>
+                              <strong
+                                data-testid="admin-funnel-sample-engaged"
+                                className="text-lg text-text tabular-nums"
+                              >
+                                {engaged}
+                              </strong>
+                            </div>
+                            <div className="p-2.5 rounded-lg bg-paper border border-border flex flex-col gap-0.5">
+                              <span className="text-xs text-text-muted">
+                                {t('admin.funnel.sampleConverted')}
+                              </span>
+                              <strong
+                                data-testid="admin-funnel-sample-converted"
+                                className="text-lg text-text tabular-nums"
+                              >
+                                {converted}
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </section>
                 )}
 

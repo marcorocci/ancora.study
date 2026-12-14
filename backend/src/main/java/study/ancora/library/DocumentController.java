@@ -27,10 +27,16 @@ public class DocumentController {
 
     private final LibraryService libraryService;
     private final OcrPipelineService ocrPipelineService;
+    private final SampleDocumentService sampleDocumentService;
 
-    public DocumentController(LibraryService libraryService, OcrPipelineService ocrPipelineService) {
+    public DocumentController(
+            LibraryService libraryService,
+            OcrPipelineService ocrPipelineService,
+            SampleDocumentService sampleDocumentService
+    ) {
         this.libraryService = libraryService;
         this.ocrPipelineService = ocrPipelineService;
+        this.sampleDocumentService = sampleDocumentService;
     }
 
     @GetMapping
@@ -56,6 +62,23 @@ public class DocumentController {
                 cursor,
                 limit
         );
+    }
+
+    @PostMapping("/sample")
+    @Operation(summary = "Crea o restituisce in modo idempotente la guida PDF di esempio di 3 pagine pronta subito nel lettore (F-66, NF-07)")
+    public ResponseEntity<LibraryDtos.DocumentResponse> createOrGetSample(
+            @Valid @RequestBody(required = false) LibraryDtos.CreateSampleDocumentRequest body
+    ) {
+        String requestedLocale = body != null ? body.locale() : null;
+        boolean completeOnboarding = body != null && Boolean.TRUE.equals(body.completeOnboarding());
+        SampleDocumentService.SampleDocumentResult result = sampleDocumentService.createOrGetWelcomeSample(
+                CurrentUser.requireUserId(),
+                requestedLocale,
+                completeOnboarding
+        );
+        return ResponseEntity
+                .status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(result.document());
     }
 
     @GetMapping("/{id}")

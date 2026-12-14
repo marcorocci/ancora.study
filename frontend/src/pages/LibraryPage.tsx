@@ -42,6 +42,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/ui/ScreenSta
 import { useI18n } from '../i18n/I18nProvider';
 import { ApiError } from '../lib/api';
 import {
+  createSampleDocumentApi,
   createTag,
   type DocumentItem,
   deleteTag,
@@ -124,7 +125,7 @@ const SUPPORTED_FORMATS = [
 ] as const;
 
 export function LibraryPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { user, isOfflineSession, refreshUser } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -136,6 +137,31 @@ export function LibraryPage() {
   const [offlineCoverUrls, setOfflineCoverUrls] = useState<Record<string, string>>({});
   const [activeDownloads, setActiveDownloads] = useState<Record<string, number>>({});
   const [offlineErrorBanner, setOfflineErrorBanner] = useState<string | null>(null);
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const [sampleError, setSampleError] = useState<string | null>(null);
+
+  const handleOpenSampleGuide = async () => {
+    if (sampleLoading || isOffline) {
+      return;
+    }
+    setSampleLoading(true);
+    setSampleError(null);
+    try {
+      const sampleDoc = await createSampleDocumentApi({
+        locale,
+        completeOnboarding: false,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        refreshUser(),
+      ]);
+      navigate(`/read/${encodeURIComponent(sampleDoc.id)}`);
+    } catch (err) {
+      setSampleError(err instanceof ApiError ? err.message : t('onboarding.sampleErrorFallback'));
+    } finally {
+      setSampleLoading(false);
+    }
+  };
 
   useEffect(() => {
     const onOnline = () => setNetworkOffline(false);
@@ -1239,17 +1265,47 @@ export function LibraryPage() {
             </div>
           </div>
         ) : (
-          <EmptyState
-            icon={<BookOpen size={22} strokeWidth={2} aria-hidden="true" />}
-            title={t('library.emptyTitle')}
-            description={t('library.emptyDescription')}
-            action={
-              <Button variant="primary" onClick={() => setAddSheetOpen(true)}>
-                <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
-                <span>{t('library.emptyAction')}</span>
-              </Button>
-            }
-          />
+          <div className="flex flex-col gap-3">
+            {sampleError && (
+              <div
+                role="alert"
+                data-testid="library-empty-sample-error"
+                className="p-3 rounded-lg bg-surface border border-danger-border text-danger text-base-sm"
+              >
+                {sampleError}
+              </div>
+            )}
+            <EmptyState
+              icon={<BookOpen size={22} strokeWidth={2} aria-hidden="true" />}
+              title={t('library.emptyTitle')}
+              description={t('library.emptyDescription')}
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <Button variant="primary" onClick={() => setAddSheetOpen(true)}>
+                    <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+                    <span>{t('library.emptyAction')}</span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    data-testid="library-empty-sample-btn"
+                    disabled={sampleLoading}
+                    onClick={() => void handleOpenSampleGuide()}
+                  >
+                    {sampleLoading ? (
+                      <Loader2 size={17} strokeWidth={2} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <BookOpen size={17} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    <span>
+                      {sampleLoading
+                        ? t('library.emptySampleLoading')
+                        : t('library.emptySampleAction')}
+                    </span>
+                  </Button>
+                </div>
+              }
+            />
+          </div>
         )
       ) : (
         <div className="flex flex-col gap-6">
@@ -1889,6 +1945,15 @@ function GridDocumentCard({
         className="min-h-touch flex flex-col gap-1.5 no-underline text-text"
       >
         <div className="aspect-[2/3] w-full rounded-md overflow-hidden relative bg-surface border border-border">
+          {doc.isSample && !isProcessing && !isFailed && (
+            <span
+              data-testid={`doc-sample-badge-${doc.id}`}
+              className="absolute top-1.5 left-1.5 z-10 inline-flex items-center px-2 py-0.5 rounded-pill text-[11px] font-semibold shadow-raised"
+              style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+            >
+              {t('library.sampleBadge')}
+            </span>
+          )}
           {!canQuickOffline && isOfflineAvailable && !isProcessing && !isFailed && (
             <span
               data-testid={`doc-offline-badge-${doc.id}`}
@@ -2053,6 +2118,15 @@ function ListDocumentRow({
         <div className="flex-grow min-w-0 flex flex-col gap-0.5">
           <span className="flex items-center gap-2 min-w-0">
             <span id={titleId} className="text-base font-semibold truncate">{doc.title}</span>
+            {doc.isSample && !isProcessing && !isFailed && (
+              <span
+                data-testid={`doc-sample-badge-${doc.id}`}
+                className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-pill text-[11px] font-semibold"
+                style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+              >
+                {t('library.sampleBadge')}
+              </span>
+            )}
             {isOfflineAvailable && !isProcessing && !isFailed && (
               <span
                 data-testid={`doc-offline-badge-${doc.id}`}

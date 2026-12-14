@@ -228,7 +228,7 @@ public class LibraryService {
                        d.media_source, d.youtube_video_id, d.source_url, d.duration_ms,
                        d.audio_key, d.video_low_key, d.transcript_status, d.transcript_source,
                        d.ocr_status, d.ocr_language, d.ocr_pages_missing_text, d.ocr_force,
-                       d.ocr_error, d.ocr_completed_at, d.render_version,
+                       d.ocr_error, d.ocr_completed_at, d.render_version, d.sample_key,
                        d.last_opened_at, d.created_at, d.updated_at,
                        COALESCE(rp.progress, 0.0) AS reading_progress,
                        rp.locator::text AS reading_locator_json
@@ -272,6 +272,7 @@ public class LibraryService {
             OffsetDateTime ocrCompleted = rs.getObject("ocr_completed_at", OffsetDateTime.class);
             d.setOcrCompletedAt(ocrCompleted != null ? ocrCompleted.toInstant() : null);
             d.setRenderVersion(rs.getInt("render_version"));
+            d.setSampleKey(rs.getString("sample_key"));
             OffsetDateTime lastOpened = rs.getObject("last_opened_at", OffsetDateTime.class);
             d.setLastOpenedAt(lastOpened != null ? lastOpened.toInstant() : null);
             OffsetDateTime createdAt = rs.getObject("created_at", OffsetDateTime.class);
@@ -510,22 +511,25 @@ public class LibraryService {
         UUID userId = doc.getUserId();
         UUID documentId = doc.getId();
 
-        List<ObjectIdentifier> s3Objects = new ArrayList<>();
+        Set<String> uniqueKeys = new LinkedHashSet<>();
         if (doc.getOriginalKey() != null && !doc.getOriginalKey().isBlank()) {
-            s3Objects.add(ObjectIdentifier.builder().key(doc.getOriginalKey()).build());
+            uniqueKeys.add(doc.getOriginalKey());
         }
         if (doc.getRenderKey() != null && !doc.getRenderKey().isBlank()) {
-            s3Objects.add(ObjectIdentifier.builder().key(doc.getRenderKey()).build());
+            uniqueKeys.add(doc.getRenderKey());
         }
         if (doc.getCoverKey() != null && !doc.getCoverKey().isBlank()) {
-            s3Objects.add(ObjectIdentifier.builder().key(doc.getCoverKey()).build());
+            uniqueKeys.add(doc.getCoverKey());
         }
         if (doc.getAudioKey() != null && !doc.getAudioKey().isBlank()) {
-            s3Objects.add(ObjectIdentifier.builder().key(doc.getAudioKey()).build());
+            uniqueKeys.add(doc.getAudioKey());
         }
         if (doc.getVideoLowKey() != null && !doc.getVideoLowKey().isBlank()) {
-            s3Objects.add(ObjectIdentifier.builder().key(doc.getVideoLowKey()).build());
+            uniqueKeys.add(doc.getVideoLowKey());
         }
+        List<ObjectIdentifier> s3Objects = uniqueKeys.stream()
+                .map(k -> ObjectIdentifier.builder().key(k).build())
+                .toList();
 
         if (!s3Objects.isEmpty()) {
             try {

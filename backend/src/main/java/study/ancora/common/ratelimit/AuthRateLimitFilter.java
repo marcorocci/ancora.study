@@ -82,6 +82,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 case "/api/v1/auth/password/forgot",
                         "/api/v1/auth/verify/resend" -> rateLimitService.checkForgotPassword(clientIp);
                 case "/api/v1/uploads",
+                        "/api/v1/documents/sample",
                         "/api/v1/media/youtube",
                         "/api/v1/media/youtube/playlist/preview",
                         "/api/v1/media/youtube/playlist/import",
