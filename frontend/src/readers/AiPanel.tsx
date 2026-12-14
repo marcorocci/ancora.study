@@ -44,7 +44,10 @@ import {
   type VisualSnipCapture,
 } from '../lib/aiApi';
 import { ApiError } from '../lib/api';
-import type { ParsedStudioCitation } from '../lib/studioApi';
+import {
+  extractNoteContextCitation,
+  type ParsedStudioCitation,
+} from '../lib/studioApi';
 import type { CardType } from '../lib/studyApi';
 import { MathMarkdownText } from './MathMarkdownText';
 
@@ -61,6 +64,15 @@ export interface SaveAiNoteOptions {
   scope?: 'document' | 'project';
   documentId?: string | null;
   unitCitation?: string;
+}
+
+export interface ConfirmAiCardOptions {
+  attachedToSelection?: boolean;
+  scope?: 'document' | 'project';
+  documentId?: string | null;
+  citation?: string | null;
+  parsedCitation?: ParsedStudioCitation | null;
+  originQuote?: string | null;
 }
 
 export interface ActiveChapterRangeInfo {
@@ -125,7 +137,12 @@ interface AiPanelProps {
     attachToSelection: boolean,
     options?: SaveAiNoteOptions
   ) => Promise<void>;
-  onConfirmCard?: (type: CardType, front: string, back: string) => Promise<void>;
+  onConfirmCard?: (
+    type: CardType,
+    front: string,
+    back: string,
+    options?: ConfirmAiCardOptions
+  ) => Promise<void>;
   onClose: () => void;
   hideHeader?: boolean;
   compactStudioMode?: boolean;
@@ -240,7 +257,23 @@ export function AiPanelContent({
   } | null>(null);
 
   const [suggestingCards, setSuggestingCards] = useState(false);
-  const [proposedCards, setProposedCards] = useState<ProposedCardDto[]>([]);
+  const [proposedCards, setProposedCards] = useState<
+    Array<
+      ProposedCardDto & {
+        clientId: string;
+        meta: {
+          attachedToSelection: boolean;
+          scope: 'document' | 'project';
+          documentId: string | null;
+          citation: string | null;
+          parsedCitation: ParsedStudioCitation | null;
+          originQuote: string | null;
+        };
+      }
+    >
+  >([]);
+  const [savingCardIds, setSavingCardIds] = useState<Record<string, boolean>>({});
+  const proposedCardSeqRef = useRef(0);
 
   useEffect(() => {
     if (selectedQuote) {
@@ -551,22 +584,53 @@ export function AiPanelContent({
 
   const handleSuggestCards = useCallback(
     async (customQuote?: string) => {
+      const attachedToSelection = Boolean(customQuote || selectedQuote);
       const sourceText = customQuote ?? selectedQuote ?? responseText.trim();
-      if (!hasAnyKey || !activeProvider || !sourceText || !documentId) {
+      const targetDocId = (!attachedToSelection ? activeStreamDocId : undefined) || documentId;
+      if (!hasAnyKey || !activeProvider || !sourceText || !targetDocId) {
         return;
       }
+      const streamScope: 'document' | 'project' = attachedToSelection
+        ? 'document'
+        : activeStreamScope;
+      const responseCitation = !attachedToSelection
+        ? extractNoteContextCitation(responseText, citationSources).citation
+        : null;
+      const fallbackCitation = attachedToSelection
+        ? (currentUnitTag ?? null)
+        : (activeStreamCitation ??
+          (responseCitation ? `[${responseCitation.label}]` : null) ??
+          (streamScope === 'document' ? (currentUnitTag ?? null) : null));
+      const fallbackParsedCitation = !attachedToSelection && !activeStreamCitation
+        ? responseCitation
+        : null;
+
       setErrorText(null);
       setSuggestingCards(true);
       try {
         const res = await suggestFlashcards({
-          documentId,
+          documentId: targetDocId,
           quote: sourceText.slice(0, 4000),
           context: getActiveSectionText(),
           responseLanguage: replyLangMode,
           provider: activeProvider,
           model: selectedModel || undefined,
         });
-        setProposedCards(res.cards);
+        const batchId = ++proposedCardSeqRef.current;
+        setProposedCards(
+          res.cards.map((card, idx) => ({
+            ...card,
+            clientId: `ai-card-${batchId}-${idx}`,
+            meta: {
+              attachedToSelection,
+              scope: streamScope,
+              documentId: targetDocId,
+              citation: fallbackCitation,
+              parsedCitation: fallbackParsedCitation,
+              originQuote: sourceText.slice(0, 500),
+            },
+          }))
+        );
         if (activeProvider === 'trial') {
           onRefreshAiKeys?.();
         }
@@ -582,6 +646,11 @@ export function AiPanelContent({
     },
     [
       activeProvider,
+      activeStreamCitation,
+      activeStreamDocId,
+      activeStreamScope,
+      citationSources,
+      currentUnitTag,
       documentId,
       getActiveSectionText,
       hasAnyKey,
@@ -1529,9 +1598,13 @@ export function AiPanelContent({
               <span className="text-xs font-semibold text-text-muted">
                 {t('ai.proposedCardsTitle')}
               </span>
-              {proposedCards.map((card, index) => (
+              {proposedCards.map((card, index) => {
+                const isSavingCard = Boolean(savingCardIds[card.clientId]);
+                const canSaveCard =
+                  !isSavingCard && Boolean(card.front.trim()) && Boolean(card.back.trim());
+                return (
                 <div
-                  key={`${card.type}-${index}`}
+                  key={card.clientId}
                   className="p-2.5 rounded-md bg-surface border border-border flex flex-col gap-2"
                 >
                   <input
@@ -1541,7 +1614,7 @@ export function AiPanelContent({
                     onChange={(e) => {
                       const val = e.target.value;
                       setProposedCards((prev) =>
-                        prev.map((c, idx) => (idx === index ? { ...c, front: val } : c))
+                        prev.map((c) => (c.clientId === card.clientId ? { ...c, front: val } : c))
                       );
                     }}
                     className="min-h-touch px-2.5 rounded-md border border-border-strong bg-paper text-xs font-medium text-text"
@@ -1553,7 +1626,7 @@ export function AiPanelContent({
                     onChange={(e) => {
                       const val = e.target.value;
                       setProposedCards((prev) =>
-                        prev.map((c, idx) => (idx === index ? { ...c, back: val } : c))
+                        prev.map((c) => (c.clientId === card.clientId ? { ...c, back: val } : c))
                       );
                     }}
                     className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
@@ -1561,36 +1634,87 @@ export function AiPanelContent({
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
+                      disabled={isSavingCard}
                       onClick={() =>
-                        setProposedCards((prev) => prev.filter((_, idx) => idx !== index))
+                        setProposedCards((prev) =>
+                          prev.filter((c) => c.clientId !== card.clientId)
+                        )
                       }
-                      className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                      className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer disabled:opacity-50"
                     >
                       {t('ai.discardCard')}
                     </button>
                     <button
                       type="button"
                       data-testid={isModalView ? undefined : 'ai-confirm-card-button'}
+                      disabled={!canSaveCard}
                       onClick={() => {
-                        const normalizedType: CardType = card.type === 'cloze' ? 'cloze' : 'qa';
-                        if (onConfirmCard) {
-                          void onConfirmCard(normalizedType, card.front, card.back);
-                        } else {
-                          void onSaveAsNote(
-                            `Q: ${card.front}\nA: ${card.back}`,
-                            Boolean(selectedQuote)
-                          );
+                        if (!canSaveCard) {
+                          return;
                         }
-                        setProposedCards((prev) => prev.filter((_, idx) => idx !== index));
+                        const normalizedType: CardType = card.type === 'cloze' ? 'cloze' : 'qa';
+                        const trimmedFront = card.front.trim();
+                        const trimmedBack = card.back.trim();
+                        const inlineCit = extractNoteContextCitation(
+                          `${trimmedFront} ${trimmedBack}`,
+                          citationSources
+                        ).citation;
+                        const confirmOptions: ConfirmAiCardOptions = {
+                          attachedToSelection: card.meta.attachedToSelection,
+                          scope: card.meta.scope,
+                          documentId: card.meta.documentId,
+                          citation: inlineCit ? `[${inlineCit.label}]` : card.meta.citation,
+                          parsedCitation: inlineCit ?? card.meta.parsedCitation,
+                          originQuote: card.meta.originQuote,
+                        };
+                        setSavingCardIds((prev) => ({ ...prev, [card.clientId]: true }));
+                        setErrorText(null);
+                        void (async () => {
+                          try {
+                            if (onConfirmCard) {
+                              await onConfirmCard(
+                                normalizedType,
+                                trimmedFront,
+                                trimmedBack,
+                                confirmOptions
+                              );
+                            } else {
+                              await onSaveAsNote(
+                                `Q: ${trimmedFront}\nA: ${trimmedBack}`,
+                                Boolean(selectedQuote)
+                              );
+                            }
+                            setProposedCards((prev) =>
+                              prev.filter((c) => c.clientId !== card.clientId)
+                            );
+                          } catch (err) {
+                            setErrorCode(err instanceof ApiError ? err.code : null);
+                            setErrorText(
+                              err instanceof ApiError
+                                ? describeAiError(err, t, locale)
+                                : t('states.errorDefault')
+                            );
+                          } finally {
+                            setSavingCardIds((prev) => {
+                              if (!prev[card.clientId]) {
+                                return prev;
+                              }
+                              const next = { ...prev };
+                              delete next[card.clientId];
+                              return next;
+                            });
+                          }
+                        })();
                       }}
-                      className="min-h-touch px-3 rounded-md border-0 text-xs font-semibold cursor-pointer"
+                      className="min-h-touch px-3 rounded-md border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
                       style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
                     >
                       {onConfirmCard ? t('ai.saveCardButton') : t('ai.saveCardAsNote')}
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

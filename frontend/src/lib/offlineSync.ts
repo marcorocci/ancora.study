@@ -545,7 +545,92 @@ export async function getPendingOutboxCount(userId: string): Promise<number> {
   return memoryFallbackOutbox.filter((o) => o.userId === userId).length;
 }
 
+const MAX_OUTBOX_FLUSH_ROUNDS = 10;
+
 let activeFlushPromise: Promise<boolean> | null = null;
+let activeFlushUserId: string | null = null;
+
+async function drainPendingOutbox(userId: string): Promise<boolean> {
+  const db = getOfflineDb();
+  let pushedAny = false;
+
+  for (let round = 0; round < MAX_OUTBOX_FLUSH_ROUNDS; round++) {
+    const pendingOps = db
+      ? await db.outbox.where('userId').equals(userId).sortBy('seq')
+      : memoryFallbackOutbox.filter((o) => o.userId === userId);
+    if (pendingOps.length === 0) {
+      break;
+    }
+
+    pushedAny = true;
+    const pushRes = await pushSyncOperationsApi(
+      pendingOps.map((op) => ({
+        opId: op.opId,
+        entity: op.entity,
+        action: op.action,
+        entityId: op.entityId,
+        documentId: op.documentId,
+        payload: op.payload,
+        clientUpdatedAt: op.clientUpdatedAt,
+      }))
+    );
+
+    const appliedSet = new Set(pushRes.appliedOpIds);
+    if (db) {
+      const seqsToRemove = pendingOps
+        .filter((o) => appliedSet.has(o.opId) && typeof o.seq === 'number')
+        .map((o) => o.seq as number);
+      if (seqsToRemove.length > 0) {
+        await db.outbox.bulkDelete(seqsToRemove);
+      }
+    } else {
+      for (let i = memoryFallbackOutbox.length - 1; i >= 0; i--) {
+        const item = memoryFallbackOutbox[i];
+        if (item && item.userId === userId && appliedSet.has(item.opId)) {
+          memoryFallbackOutbox.splice(i, 1);
+        }
+      }
+    }
+
+    for (const hl of pushRes.highlights ?? []) {
+      await putLocalHighlight({ ...hl, userId });
+    }
+    for (const n of pushRes.notes ?? []) {
+      await putLocalNote({ ...n, userId });
+    }
+    for (const p of pushRes.positions ?? []) {
+      await putLocalReadingPosition(userId, p);
+    }
+    for (const c of pushRes.cards ?? []) {
+      await putLocalCard({ ...c, userId });
+    }
+
+    if (appliedSet.size === 0) {
+      break;
+    }
+  }
+
+  return pushedAny;
+}
+
+/**
+ * Svuota la coda offline dell'utente se sono presenti mutazioni pendenti; restituisce `true`
+ * solo quando non restano operazioni locali non ancora inviate al server.
+ */
+export async function ensureOutboxFlushed(userId: string): Promise<boolean> {
+  if (!userId) {
+    return true;
+  }
+  const pending = await getPendingOutboxCount(userId);
+  if (pending === 0) {
+    return true;
+  }
+  const synced = await syncNow(userId);
+  if (!synced) {
+    return false;
+  }
+  return (await getPendingOutboxCount(userId)) === 0;
+}
 
 /**
  * Invia la coda offline (`POST /api/v1/sync`) e scarica TUTTE le pagine di novità
@@ -560,62 +645,19 @@ export async function syncNow(userId: string): Promise<boolean> {
     return false;
   }
   if (activeFlushPromise) {
-    return activeFlushPromise;
+    const sameUser = activeFlushUserId === userId;
+    const prevOk = await activeFlushPromise;
+    if (sameUser && (!prevOk || (await getPendingOutboxCount(userId)) === 0)) {
+      return prevOk;
+    }
+    return syncNow(userId);
   }
 
+  activeFlushUserId = userId;
   activeFlushPromise = (async () => {
     try {
       const db = getOfflineDb();
-      const pendingOps = db
-        ? await db.outbox.where('userId').equals(userId).sortBy('seq')
-        : memoryFallbackOutbox.filter((o) => o.userId === userId);
-
-      let hasChanges = false;
-
-      if (pendingOps.length > 0) {
-        hasChanges = true;
-        const pushRes = await pushSyncOperationsApi(
-          pendingOps.map((op) => ({
-            opId: op.opId,
-            entity: op.entity,
-            action: op.action,
-            entityId: op.entityId,
-            documentId: op.documentId,
-            payload: op.payload,
-            clientUpdatedAt: op.clientUpdatedAt,
-          }))
-        );
-
-        const appliedSet = new Set(pushRes.appliedOpIds);
-        if (db) {
-          const seqsToRemove = pendingOps
-            .filter((o) => appliedSet.has(o.opId) && typeof o.seq === 'number')
-            .map((o) => o.seq as number);
-          if (seqsToRemove.length > 0) {
-            await db.outbox.bulkDelete(seqsToRemove);
-          }
-        } else {
-          for (let i = memoryFallbackOutbox.length - 1; i >= 0; i--) {
-            const item = memoryFallbackOutbox[i];
-            if (item && item.userId === userId && appliedSet.has(item.opId)) {
-              memoryFallbackOutbox.splice(i, 1);
-            }
-          }
-        }
-
-        for (const hl of pushRes.highlights) {
-          await putLocalHighlight({ ...hl, userId });
-        }
-        for (const n of pushRes.notes) {
-          await putLocalNote({ ...n, userId });
-        }
-        for (const p of pushRes.positions ?? []) {
-          await putLocalReadingPosition(userId, p);
-        }
-        for (const c of pushRes.cards ?? []) {
-          await putLocalCard({ ...c, userId });
-        }
-      }
+      let hasChanges = await drainPendingOutbox(userId);
 
       // Pull paginato con cursore composito (F-142): continua finché hasMore === false
       const existingMeta = db
@@ -684,6 +726,11 @@ export async function syncNow(userId: string): Promise<boolean> {
         }
       }
 
+      // Svuota eventuali nuove mutazioni accodate durante il pull delta prima di notificare la UI
+      if (await drainPendingOutbox(userId)) {
+        hasChanges = true;
+      }
+
       if (hasChanges) {
         notifySyncListeners();
       }
@@ -692,6 +739,7 @@ export async function syncNow(userId: string): Promise<boolean> {
       return false;
     } finally {
       activeFlushPromise = null;
+      activeFlushUserId = null;
     }
   })();
 
@@ -706,17 +754,16 @@ export async function loadHighlightsOfflineFirst(
   const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
   if (isOnline) {
     try {
-      const pending = await getPendingOutboxCount(userId);
-      if (pending > 0) {
-        await syncNow(userId);
-      }
-      const remote = await fetchDocumentHighlightsApi(documentId, color);
-      if (!color) {
-        for (const hl of remote) {
-          await putLocalHighlight({ ...hl, userId });
+      const flushed = await ensureOutboxFlushed(userId);
+      if (flushed) {
+        const remote = await fetchDocumentHighlightsApi(documentId, color);
+        if (!color) {
+          for (const hl of remote) {
+            await putLocalHighlight({ ...hl, userId });
+          }
         }
+        return remote;
       }
-      return remote;
     } catch {
       // Rete assente o caduta: restituisce la copia locale da IndexedDB
     }
@@ -740,15 +787,14 @@ export async function loadNotesOfflineFirst(
   const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
   if (isOnline) {
     try {
-      const pending = await getPendingOutboxCount(userId);
-      if (pending > 0) {
-        await syncNow(userId);
+      const flushed = await ensureOutboxFlushed(userId);
+      if (flushed) {
+        const remote = await fetchDocumentNotesApi(documentId);
+        for (const n of remote) {
+          await putLocalNote({ ...n, userId });
+        }
+        return remote;
       }
-      const remote = await fetchDocumentNotesApi(documentId);
-      for (const n of remote) {
-        await putLocalNote({ ...n, userId });
-      }
-      return remote;
     } catch {
       // Fallback locale IndexedDB
     }
@@ -903,15 +949,14 @@ export async function loadCardsOfflineFirst(
   const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
   if (isOnline) {
     try {
-      const pending = await getPendingOutboxCount(userId);
-      if (pending > 0) {
-        await syncNow(userId);
+      const flushed = await ensureOutboxFlushed(userId);
+      if (flushed) {
+        const remote = await fetchCardsApi({ documentId });
+        for (const c of remote) {
+          await putLocalCard({ ...c, userId });
+        }
+        return remote;
       }
-      const remote = await fetchCardsApi({ documentId });
-      for (const c of remote) {
-        await putLocalCard({ ...c, userId });
-      }
-      return remote;
     } catch {
       // Fallback locale IndexedDB
     }

@@ -85,6 +85,7 @@ import {
   deleteCardOfflineFirst,
   deleteHighlightOfflineFirst,
   deleteNoteOfflineFirst,
+  ensureOutboxFlushed,
   loadCardsOfflineFirst,
   loadHighlightsOfflineFirst,
   loadLocalReadingPosition,
@@ -132,7 +133,7 @@ import {
 } from '../lib/projectsApi';
 import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi';
 import { type CardItem, type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
-import type { SaveAiNoteOptions } from '../readers/AiPanel';
+import type { ConfirmAiCardOptions, SaveAiNoteOptions } from '../readers/AiPanel';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
 import type {
   LocalOfflineTranscriptData,
@@ -285,6 +286,7 @@ export function ReaderPage() {
   const projectMetaBtnRef = useRef<HTMLButtonElement | null>(null);
   const projectTitleInputRef = useRef<HTMLInputElement | null>(null);
   const projectMutationSeqRef = useRef<number>(0);
+  const projectNotebookSeqRef = useRef<number>(0);
   const mediaChapterTextRef = useRef<string>('');
   const pendingSaveRef = useRef<{ locator: ReadingLocator; progress: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -730,17 +732,34 @@ export function ReaderPage() {
     }
   }, [doc, isOffline, readerOfflineRemoving, userId]);
 
+  const mutateProjectNotebook = useCallback(
+    (updater: (prev: ProjectNotebookDto) => ProjectNotebookDto) => {
+      projectNotebookSeqRef.current += 1;
+      setProjectNotebook(updater);
+    },
+    []
+  );
+
   const refreshProjectNotebook = useCallback(async () => {
     if (!projectId) {
       return;
     }
     try {
+      if (userId) {
+        const flushed = await ensureOutboxFlushed(userId);
+        if (!flushed) {
+          return;
+        }
+      }
+      const seq = ++projectNotebookSeqRef.current;
       const nb = await fetchProjectNotebookApi(projectId);
-      setProjectNotebook(nb);
+      if (projectNotebookSeqRef.current === seq) {
+        setProjectNotebook(nb);
+      }
     } catch {
       // Mantiene stato corrente del quaderno progetto
     }
-  }, [projectId]);
+  }, [projectId, userId]);
 
   const refreshAnnotations = useCallback(
     async (immediateSecondary = false) => {
@@ -1359,17 +1378,24 @@ export function ReaderPage() {
 
     const requestedDocParam = searchParams.get('doc');
 
-    Promise.all([
-      fetchProjectApi(projectId),
-      fetchProjectNotebookApi(projectId),
-      userId ? loadReaderPrefsOfflineFirst(userId) : fetchReaderPrefs(),
-    ])
+    const loadInitialProject = async () => {
+      if (userId) {
+        await ensureOutboxFlushed(userId);
+      }
+      return Promise.all([
+        fetchProjectApi(projectId),
+        fetchProjectNotebookApi(projectId),
+        userId ? loadReaderPrefsOfflineFirst(userId) : fetchReaderPrefs(),
+      ]);
+    };
+
+    loadInitialProject()
       .then(async ([projData, nbData, prefsData]) => {
         if (cancelled) {
           return;
         }
         setProject(projData);
-        setProjectNotebook(nbData);
+        mutateProjectNotebook(() => nbData);
         setPrefs(prefsData);
 
         const initialDocId =
@@ -2389,7 +2415,7 @@ export function ReaderPage() {
       setHighlights((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
     }
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         highlights: prev.highlights.map((h) =>
           h.id === updated.id ? { ...h, note: updated.note, updatedAt: updated.updatedAt } : h
@@ -2406,7 +2432,7 @@ export function ReaderPage() {
     setEditingHighlight(null);
     setHighlights((prev) => prev.filter((h) => h.id !== targetId));
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         highlights: prev.highlights.filter((h) => h.id !== targetId),
       }));
@@ -2538,12 +2564,12 @@ export function ReaderPage() {
         return;
       }
       const created = await createProjectNoteApi(projectId, body.trim());
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         notes: [created, ...prev.notes.filter((n) => n.id !== created.id)],
       }));
     },
-    [projectId]
+    [mutateProjectNotebook, projectId]
   );
 
   const handleSaveAiResponseAsNote = async (
@@ -2603,7 +2629,7 @@ export function ReaderPage() {
       const targetDocTitle =
         project?.sources.find((s) => s.documentId === targetDocId)?.title ??
         (targetDocId === id ? (doc?.title ?? null) : null);
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         notes: [
           {
@@ -2619,6 +2645,123 @@ export function ReaderPage() {
         ],
       }));
     }
+  };
+
+  const resolveCardTargetAndLocator = (params: {
+    front: string;
+    citation?: string | null;
+    parsedCitation?: ParsedStudioCitation | null;
+    sourceDocumentId?: string | null;
+    preferCitationSource?: boolean;
+    preferActiveSnip?: boolean;
+  }): {
+    targetDocId: string;
+    targetTitle: string;
+    locator: HighlightLocator;
+  } | null => {
+    const citationSources = project
+      ? [
+          ...project.sources.filter((s) => s.aiEnabled),
+          ...project.sources.filter((s) => !s.aiEnabled),
+        ].map((s) => ({ documentId: s.documentId, title: s.title }))
+      : undefined;
+    const parsed =
+      params.parsedCitation ?? parseStudioCitation(params.citation, citationSources);
+    const targetDocId = params.preferCitationSource
+      ? parsed?.sourceDocumentId ||
+        params.sourceDocumentId ||
+        id ||
+        project?.sources[0]?.documentId ||
+        ''
+      : params.sourceDocumentId ||
+        parsed?.sourceDocumentId ||
+        id ||
+        project?.sources[0]?.documentId ||
+        '';
+    if (!targetDocId) {
+      return null;
+    }
+
+    const matchedSource = project?.sources.find((s) => s.documentId === targetDocId);
+    const targetTitle =
+      targetDocId === doc?.id ? doc.title : (matchedSource?.title ?? doc?.title ?? '');
+    const targetRenderKind: 'pdf' | 'ebook' | 'media' =
+      targetDocId === doc?.id
+        ? doc.renderKind === 'media'
+          ? 'media'
+          : doc.renderKind === 'pdf' || doc.originalFormat === 'pdf'
+            ? 'pdf'
+            : 'ebook'
+        : matchedSource
+          ? matchedSource.renderKind === 'media'
+            ? 'media'
+            : matchedSource.renderKind === 'pdf' || matchedSource.originalFormat === 'pdf'
+              ? 'pdf'
+              : 'ebook'
+          : 'pdf';
+
+    let locator: HighlightLocator;
+    if (
+      params.preferActiveSnip &&
+      activeSnip &&
+      targetRenderKind === 'pdf' &&
+      targetDocId === id &&
+      !parsed
+    ) {
+      locator = {
+        kind: 'pdf',
+        page: Math.max(1, activeSnip.pageNumber),
+        quote: { prefix: '', exact: params.front, suffix: '' },
+        rects: [],
+      };
+    } else if (targetRenderKind === 'media') {
+      const startSec =
+        parsed?.kind === 'media'
+          ? parsed.seconds
+          : targetDocId === id
+            ? currentMediaSeconds
+            : 0;
+      const safeStartMs = Number.isFinite(startSec)
+        ? Math.max(0, Math.round(startSec * 1000))
+        : 0;
+      locator = {
+        kind: 'media',
+        start_ms: safeStartMs,
+        quote: params.front,
+      };
+    } else if (targetRenderKind === 'pdf') {
+      const targetPage =
+        parsed?.kind === 'page'
+          ? parsed.page
+          : targetDocId === id
+            ? Math.max(1, currentPdfPage)
+            : 1;
+      locator = {
+        kind: 'pdf',
+        page: Math.max(1, targetPage),
+        quote: { prefix: '', exact: params.front, suffix: '' },
+        rects: [],
+      };
+    } else {
+      const secIdx =
+        parsed?.kind === 'section'
+          ? parsed.sectionIndex
+          : targetDocId === id
+            ? Math.max(0, currentEbookSection)
+            : 0;
+      const safeSecIdx = Math.max(0, secIdx);
+      const spineStep = (safeSecIdx + 1) * 2;
+      const validCurrentCfi =
+        targetDocId === id && currentEbookCfi.startsWith('epubcfi(') ? currentEbookCfi : null;
+      locator = {
+        kind: 'ebook',
+        cfi: validCurrentCfi ?? `epubcfi(/6/${spineStep}!/4/2)`,
+        section: safeSecIdx,
+        chapterTitle: targetDocId === id ? locationLabel || undefined : undefined,
+      };
+    }
+
+    return { targetDocId, targetTitle, locator };
   };
 
   const handleSaveQuickCardFromSelection = async (
@@ -2652,7 +2795,7 @@ export function ReaderPage() {
     });
     setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         cards: [saved, ...prev.cards.filter((c) => c.id !== saved.id)],
       }));
@@ -2663,37 +2806,104 @@ export function ReaderPage() {
     void queryClient.invalidateQueries({ queryKey: ['document', id] });
   };
 
-  const handleConfirmAiCard = async (cardType: CardType, front: string, back: string) => {
-    if (!userId || !id || !doc || !aiSelectionContext) {
+  const handleConfirmAiCard = async (
+    cardType: CardType,
+    front: string,
+    back: string,
+    options?: ConfirmAiCardOptions
+  ) => {
+    if (!userId) {
       return;
     }
-    const enrichedLocator =
-      aiSelectionContext.locator.kind === 'ebook' &&
-      locationLabel &&
-      !aiSelectionContext.locator.chapterTitle
-        ? { ...aiSelectionContext.locator, chapterTitle: locationLabel }
-        : aiSelectionContext.locator;
+
+    const activeSelection =
+      options?.attachedToSelection !== false &&
+      id &&
+      (!options?.documentId || options.documentId === id)
+        ? (aiSelectionContext ??
+          (editingHighlight
+            ? {
+                quote: editingHighlight.quote,
+                locator: editingHighlight.locator,
+                existingHighlightId: editingHighlight.id,
+              }
+            : pendingSelection
+              ? {
+                  quote: pendingSelection.quote,
+                  locator: pendingSelection.locator,
+                }
+              : null))
+        : null;
+
+    if (activeSelection && id && doc) {
+      const enrichedLocator =
+        activeSelection.locator.kind === 'ebook' &&
+        locationLabel &&
+        !activeSelection.locator.chapterTitle
+          ? { ...activeSelection.locator, chapterTitle: locationLabel }
+          : activeSelection.locator;
+
+      const saved = await saveCardOfflineFirst({
+        userId,
+        documentId: id,
+        documentTitle: doc.title,
+        highlightId: activeSelection.existingHighlightId ?? null,
+        type: cardType,
+        front,
+        back,
+        originQuote: activeSelection.quote,
+        locator: enrichedLocator,
+      });
+      setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+      if (isProjectMode) {
+        mutateProjectNotebook((prev) => ({
+          ...prev,
+          cards: [saved, ...prev.cards.filter((c) => c.id !== saved.id)],
+        }));
+      }
+      void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['document', id] });
+      return;
+    }
+
+    const resolved = resolveCardTargetAndLocator({
+      front,
+      citation: options?.citation,
+      parsedCitation: options?.parsedCitation,
+      sourceDocumentId: options?.documentId,
+      preferCitationSource: options?.scope === 'project',
+      preferActiveSnip: true,
+    });
+    if (!resolved) {
+      return;
+    }
+
+    const originQuote =
+      options?.originQuote?.trim() ||
+      (options?.citation ? `${front} ${options.citation}` : front);
 
     const saved = await saveCardOfflineFirst({
       userId,
-      documentId: id,
-      documentTitle: doc.title,
-      highlightId: aiSelectionContext.existingHighlightId ?? null,
+      documentId: resolved.targetDocId,
+      documentTitle: resolved.targetTitle,
+      highlightId: null,
       type: cardType,
       front,
       back,
-      originQuote: aiSelectionContext.quote,
-      locator: enrichedLocator,
+      originQuote,
+      locator: resolved.locator,
     });
-    setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    if (resolved.targetDocId === id) {
+      setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    }
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         cards: [saved, ...prev.cards.filter((c) => c.id !== saved.id)],
       }));
     }
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: ['document', id] });
+    void queryClient.invalidateQueries({ queryKey: ['document', resolved.targetDocId] });
   };
 
   const handleSaveStudioCard = async (params: {
@@ -2706,106 +2916,37 @@ export function ReaderPage() {
     if (!userId) {
       return;
     }
-    const citationSources = project
-      ? [
-          ...project.sources.filter((s) => s.aiEnabled),
-          ...project.sources.filter((s) => !s.aiEnabled),
-        ].map((s) => ({ documentId: s.documentId, title: s.title }))
-      : undefined;
-    const parsed = parseStudioCitation(params.citation, citationSources);
-    const targetDocId =
-      params.sourceDocumentId || parsed?.sourceDocumentId || id || project?.sources[0]?.documentId || '';
-    if (!targetDocId) {
+    const resolved = resolveCardTargetAndLocator({
+      front: params.front,
+      citation: params.citation,
+      sourceDocumentId: params.sourceDocumentId,
+    });
+    if (!resolved) {
       return;
-    }
-
-    const matchedSource = project?.sources.find((s) => s.documentId === targetDocId);
-    const targetTitle =
-      targetDocId === doc?.id
-        ? doc.title
-        : (matchedSource?.title ?? doc?.title ?? '');
-    const targetRenderKind: 'pdf' | 'ebook' | 'media' =
-      targetDocId === doc?.id
-        ? doc.renderKind === 'media'
-          ? 'media'
-          : doc.renderKind === 'pdf' || doc.originalFormat === 'pdf'
-            ? 'pdf'
-            : 'ebook'
-        : matchedSource
-          ? matchedSource.renderKind === 'media'
-            ? 'media'
-            : matchedSource.renderKind === 'pdf' || matchedSource.originalFormat === 'pdf'
-              ? 'pdf'
-              : 'ebook'
-          : 'pdf';
-
-    let locator: HighlightLocator;
-    if (targetRenderKind === 'media') {
-      const startSec =
-        parsed?.kind === 'media'
-          ? parsed.seconds
-          : targetDocId === id
-            ? currentMediaSeconds
-            : 0;
-      locator = {
-        kind: 'media',
-        start_ms: Math.max(0, startSec * 1000),
-        quote: params.front,
-      };
-    } else if (targetRenderKind === 'pdf') {
-      const targetPage =
-        parsed?.kind === 'page'
-          ? parsed.page
-          : targetDocId === id
-            ? Math.max(1, currentPdfPage)
-            : 1;
-      locator = {
-        kind: 'pdf',
-        page: targetPage,
-        quote: { prefix: '', exact: params.front, suffix: '' },
-        rects: [],
-      };
-    } else {
-      const secIdx =
-        parsed?.kind === 'section'
-          ? parsed.sectionIndex
-          : targetDocId === id
-            ? Math.max(0, currentEbookSection)
-            : 0;
-      const spineStep = (secIdx + 1) * 2;
-      locator = {
-        kind: 'ebook',
-        cfi:
-          targetDocId === id && currentEbookCfi
-            ? currentEbookCfi
-            : `epubcfi(/6/${spineStep}!/4/2)`,
-        section: secIdx,
-        chapterTitle: targetDocId === id ? locationLabel || undefined : undefined,
-      };
     }
 
     const saved = await saveCardOfflineFirst({
       userId,
-      documentId: targetDocId,
-      documentTitle: targetTitle,
+      documentId: resolved.targetDocId,
+      documentTitle: resolved.targetTitle,
       highlightId: null,
       type: params.type,
       front: params.front,
       back: params.back,
       originQuote: params.citation ? `${params.front} ${params.citation}` : params.front,
-      locator,
+      locator: resolved.locator,
     });
-    if (targetDocId === id) {
+    if (resolved.targetDocId === id) {
       setCards((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
     }
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         cards: [saved, ...prev.cards.filter((c) => c.id !== saved.id)],
       }));
     }
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: ['document', targetDocId] });
+    void queryClient.invalidateQueries({ queryKey: ['document', resolved.targetDocId] });
   };
 
   const handleUpdateBookCard = async (card: CardItem, nextFront: string, nextBack: string) => {
@@ -2829,7 +2970,7 @@ export function ReaderPage() {
       setCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
     }
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         cards: prev.cards.map((c) => (c.id === updated.id ? updated : c)),
       }));
@@ -2843,7 +2984,7 @@ export function ReaderPage() {
     }
     setCards((prev) => prev.filter((c) => c.id !== cardId));
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         cards: prev.cards.filter((c) => c.id !== cardId),
       }));
@@ -2906,7 +3047,7 @@ export function ReaderPage() {
     });
     setNotes((prev) => [created, ...prev.filter((n) => n.id !== created.id)]);
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         notes: [
           {
@@ -2938,7 +3079,7 @@ export function ReaderPage() {
         method: 'PATCH',
         json: { body: nextBody.trim() },
       });
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         notes: prev.notes.map((n) =>
           n.id === note.id ? { ...n, body: updated.body, updatedAt: updated.updatedAt } : n
@@ -2961,7 +3102,7 @@ export function ReaderPage() {
       setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     }
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         notes: prev.notes.map((n) =>
           n.id === updated.id ? { ...n, body: updated.body, updatedAt: updated.updatedAt } : n
@@ -2979,7 +3120,7 @@ export function ReaderPage() {
       : undefined;
     setNotes((prev) => prev.filter((x) => x.id !== noteId));
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         notes: prev.notes.filter((x) => x.id !== noteId),
       }));
@@ -2999,7 +3140,7 @@ export function ReaderPage() {
     }
     setHighlights((prev) => prev.filter((x) => x.id !== highlightId));
     if (isProjectMode) {
-      setProjectNotebook((prev) => ({
+      mutateProjectNotebook((prev) => ({
         ...prev,
         highlights: prev.highlights.filter((x) => x.id !== highlightId),
       }));

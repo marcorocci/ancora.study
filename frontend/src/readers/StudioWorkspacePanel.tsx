@@ -95,6 +95,7 @@ import { buildAnkiExportUrl, type CardItem, type CardType } from '../lib/studyAp
 import {
   type ActiveChapterRangeInfo,
   AiPanelContent,
+  type ConfirmAiCardOptions,
   type SaveAiNoteOptions,
   type TutorScopeControl,
   type TutorScopeMode,
@@ -241,7 +242,12 @@ interface StudioWorkspacePanelProps {
     attachToSelection: boolean,
     options?: SaveAiNoteOptions
   ) => Promise<void>;
-  onConfirmCard: (type: CardType, front: string, back: string) => Promise<void>;
+  onConfirmCard: (
+    type: CardType,
+    front: string,
+    back: string,
+    options?: ConfirmAiCardOptions
+  ) => Promise<void>;
   onSaveStudioCard: (params: {
     type: CardType;
     front: string;
