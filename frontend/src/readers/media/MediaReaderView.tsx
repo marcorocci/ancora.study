@@ -279,6 +279,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   const lastSavedSecRef = useRef(-1);
   const loadingInitialTranscriptRef = useRef(false);
   const resizeDragRef = useRef<{ startY: number; startH: number } | null>(null);
+  const resizeDragCleanupRef = useRef<(() => void) | null>(null);
 
   const isYouTube = doc.mediaSource === 'youtube' && Boolean(doc.youtubeVideoId);
   const nativeAudioFile = isAudioOnlyFormat(doc.originalFormat);
@@ -314,7 +315,7 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
 
   const updateResizedHeightFromClientY = useCallback((clientY: number) => {
     const drag = resizeDragRef.current;
-    if (!drag) {
+    if (!drag || !Number.isFinite(clientY)) {
       return;
     }
     const rootHeight = rootContainerRef.current?.clientHeight ?? 0;
@@ -328,6 +329,8 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
   }, []);
 
   const finishPlayerResizeDrag = useCallback(() => {
+    resizeDragCleanupRef.current?.();
+    resizeDragCleanupRef.current = null;
     if (!resizeDragRef.current) {
       return;
     }
@@ -336,22 +339,39 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     persistDesktopPlayerHeight(playerHeightPxRef.current);
   }, []);
 
-  useEffect(() => {
-    if (!isResizingPlayer) {
-      return;
-    }
-    const handlePointerMove = (ev: PointerEvent) => {
-      updateResizedHeightFromClientY(ev.clientY);
-    };
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', finishPlayerResizeDrag);
-    window.addEventListener('pointercancel', finishPlayerResizeDrag);
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', finishPlayerResizeDrag);
-      window.removeEventListener('pointercancel', finishPlayerResizeDrag);
-    };
-  }, [finishPlayerResizeDrag, isResizingPlayer, updateResizedHeightFromClientY]);
+  const startPlayerResizeDrag = useCallback(
+    (clientY: number) => {
+      if (!Number.isFinite(clientY)) {
+        return;
+      }
+      resizeDragCleanupRef.current?.();
+      resizeDragCleanupRef.current = null;
+      resizeDragRef.current = { startY: clientY, startH: playerHeightPxRef.current };
+      if (typeof window !== 'undefined') {
+        const handlePointerMove = (ev: PointerEvent) => {
+          updateResizedHeightFromClientY(ev.clientY);
+        };
+        window.addEventListener('pointermove', handlePointerMove);
+        window.addEventListener('pointerup', finishPlayerResizeDrag);
+        window.addEventListener('pointercancel', finishPlayerResizeDrag);
+        resizeDragCleanupRef.current = () => {
+          window.removeEventListener('pointermove', handlePointerMove);
+          window.removeEventListener('pointerup', finishPlayerResizeDrag);
+          window.removeEventListener('pointercancel', finishPlayerResizeDrag);
+        };
+      }
+      setIsResizingPlayer(true);
+    },
+    [finishPlayerResizeDrag, updateResizedHeightFromClientY]
+  );
+
+  useEffect(
+    () => () => {
+      resizeDragCleanupRef.current?.();
+      resizeDragCleanupRef.current = null;
+    },
+    []
+  );
 
   useEffect(() => {
     if (offlineLockedToAudioOnly && !audioOnly) {
@@ -2040,13 +2060,12 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
               title={t('media.resizePlayerAria')}
               onPointerDown={(e) => {
                 e.preventDefault();
-                resizeDragRef.current = { startY: e.clientY, startH: playerHeightPxRef.current };
+                startPlayerResizeDrag(e.clientY);
                 try {
                   e.currentTarget.setPointerCapture?.(e.pointerId);
                 } catch {
                   // Ignora in browser/test senza pointerId attivo
                 }
-                setIsResizingPlayer(true);
               }}
               onPointerMove={(e) => {
                 if (resizeDragRef.current) {

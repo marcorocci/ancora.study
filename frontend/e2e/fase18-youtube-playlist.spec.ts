@@ -589,6 +589,11 @@ test.describe('Fase 18 — Importazione Playlist YouTube & Sottotitoli Multipli 
       ]);
 
       await expect(page.getByTestId('batch-subtitles-submit')).toBeEnabled();
+      expect(
+        await page
+          .getByTestId('batch-subtitles-submit')
+          .evaluate((el) => window.getComputedStyle(el).opacity)
+      ).toBe('1');
       await assertTouchTargetsAndAxe(page);
       await page.getByTestId('batch-subtitles-submit').click();
       await expect(page.getByText(/Sottotitoli salvati per 2 lezioni/i)).toBeVisible();
