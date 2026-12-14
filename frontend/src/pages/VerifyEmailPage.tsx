@@ -9,7 +9,7 @@ import { ApiError, apiFetch } from '../lib/api';
 
 export function VerifyEmailPage() {
   const { t } = useI18n();
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') ?? '';
 
@@ -63,8 +63,14 @@ export function VerifyEmailPage() {
             <h1 className="m-0 text-2xl font-bold">{t('auth.verify.successTitle')}</h1>
             <p className="m-0 text-base text-text-muted">{t('auth.verify.successDescription')}</p>
             <Button variant="primary" asChild className="w-full">
-              <Link to="/library" className="no-underline">
-                {t('auth.verify.goToApp')}
+              <Link
+                to={user && !user.onboardingCompleted ? '/welcome' : '/library?openAdd=1'}
+                data-testid="verify-email-next-cta"
+                className="no-underline"
+              >
+                {user && !user.onboardingCompleted
+                  ? t('auth.verify.startOnboarding')
+                  : t('auth.verify.uploadFirst')}
               </Link>
             </Button>
           </>

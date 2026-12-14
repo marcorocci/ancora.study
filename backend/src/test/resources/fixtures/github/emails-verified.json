@@ -1,0 +1,14 @@
+[
+  {
+    "email": "98765432+octo-studente@users.noreply.github.com",
+    "primary": false,
+    "verified": true,
+    "visibility": null
+  },
+  {
+    "email": "elena.github@esempio.it",
+    "primary": true,
+    "verified": true,
+    "visibility": "private"
+  }
+]

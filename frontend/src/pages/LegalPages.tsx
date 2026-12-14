@@ -84,6 +84,11 @@ export function PrivacyPage() {
       where: t('legal.privacy.providers.google.where'),
     },
     {
+      name: t('legal.privacy.providers.github.name'),
+      data: t('legal.privacy.providers.github.data'),
+      where: t('legal.privacy.providers.github.where'),
+    },
+    {
       name: t('legal.privacy.providers.ai.name'),
       data: t('legal.privacy.providers.ai.data'),
       where: t('legal.privacy.providers.ai.where'),

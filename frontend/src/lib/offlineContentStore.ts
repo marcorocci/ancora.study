@@ -568,6 +568,7 @@ export async function warmReaderChunksForKind(renderKind: string): Promise<boole
       import('../readers/StudioWorkspacePanel'),
       import('../pages/ReviewSessionPage'),
       import('../pages/SearchPage').catch(() => undefined),
+      import('../i18n/locales/en.json').catch(() => undefined),
     ];
     if (key === 'pdf') {
       const pdfReaderPromise = import('../readers/pdf/PdfReaderView');

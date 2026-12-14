@@ -64,6 +64,8 @@ import {
   MAX_MEDIA_FILE_BYTES,
   probeClientMediaDurationSeconds,
 } from '../lib/mediaApi';
+import { consumePendingUploadFiles } from '../lib/pendingUploadHandoff';
+import { FILE_ACCEPT } from '../lib/uploadFormats';
 import { type UploadProgressInfo, uploadFileMultipart } from '../lib/multipartUpload';
 import { isOfflineNow } from '../lib/offlineSession';
 import {
@@ -120,9 +122,6 @@ const SUPPORTED_FORMATS = [
   'ogg',
   'youtube',
 ] as const;
-
-const FILE_ACCEPT =
-  '.pdf,.epub,.mobi,.azw3,.fb2,.cbz,.docx,.odt,.rtf,.txt,.md,.markdown,.html,.htm,.mp4,.webm,.mov,.mp3,.m4a,.wav,.ogg,.opus,.srt,.vtt';
 
 export function LibraryPage() {
   const { t } = useI18n();
@@ -376,6 +375,8 @@ export function LibraryPage() {
   const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [retryableFile, setRetryableFile] = useState<File | null>(null);
+  const [retryableSubtitle, setRetryableSubtitle] = useState<File | null>(null);
+  const handoffConsumedRef = useRef(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [addingLink, setAddingLink] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -534,6 +535,7 @@ export function LibraryPage() {
 
     setUploading(true);
     setRetryableFile(file);
+    setRetryableSubtitle(companionSubtitle ?? null);
     setUploadProgress({ percent: 0, uploadedParts: 0, totalParts: 1, resumed: false });
 
     try {
@@ -545,6 +547,7 @@ export function LibraryPage() {
         subtitleContent,
       });
       setRetryableFile(null);
+      setRetryableSubtitle(null);
       setUploadProgress(null);
       setAddSheetOpen(false);
       await Promise.all([
@@ -561,11 +564,10 @@ export function LibraryPage() {
     }
   };
 
-  const handleSelectedFileList = (fileList: FileList | null | undefined) => {
-    if (!fileList || fileList.length === 0) {
+  const handleSelectedFiles = (files: File[]) => {
+    if (files.length === 0) {
       return;
     }
-    const files = Array.from(fileList);
     const subtitle = files.find((f) => isSubtitleFilename(f.name)) ?? null;
     const primary = files.find((f) => !isSubtitleFilename(f.name)) ?? files[0];
     if (!primary || isSubtitleFilename(primary.name)) {
@@ -574,6 +576,36 @@ export function LibraryPage() {
     }
     void startFileUpload(primary, subtitle);
   };
+
+  const handleSelectedFileList = (fileList: FileList | null | undefined) => {
+    if (!fileList || fileList.length === 0) {
+      return;
+    }
+    handleSelectedFiles(Array.from(fileList));
+  };
+
+  // F-64: consuma una sola volta i file scelti nel primo avvio (/welcome), aprendo il pannello upload
+  useEffect(() => {
+    if (handoffConsumedRef.current) {
+      return;
+    }
+    const handedOff = consumePendingUploadFiles();
+    if (!handedOff || handedOff.length === 0) {
+      return;
+    }
+    handoffConsumedRef.current = true;
+    setAddSheetOpen(true);
+    if (!isEmailVerified) {
+      setUploadError(t('library.addSheet.unverifiedWarning'));
+      return;
+    }
+    if (uploading) {
+      setUploadError(t('library.addSheet.uploadAlreadyInProgress'));
+      return;
+    }
+    handleSelectedFiles(handedOff);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     handleSelectedFileList(e.target.files);
@@ -1452,7 +1484,7 @@ export function LibraryPage() {
               <div>
                 <Button
                   variant="secondary"
-                  onClick={() => void startFileUpload(retryableFile)}
+                  onClick={() => void startFileUpload(retryableFile, retryableSubtitle)}
                   disabled={uploading}
                 >
                   {t('library.addSheet.retryUpload')}
@@ -1818,6 +1850,11 @@ function GridDocumentCard({
   const isFailed = doc.status === 'failed';
   const isYouTube =
     doc.mediaSource === 'youtube' || doc.originalFormat?.toLowerCase() === 'youtube';
+  const isReadyToOpen = doc.status === 'ready' && (!isOffline || isOfflineAvailable);
+  const primaryHref = isReadyToOpen
+    ? `/read/${encodeURIComponent(doc.id)}`
+    : `/documents/${encodeURIComponent(doc.id)}`;
+  const titleId = `library-grid-title-${doc.id}`;
   const isDownloading = typeof downloadPercent === 'number';
   const canQuickOffline =
     !isProcessing && !isFailed && !isYouTube && !isOffline && Boolean(onToggleOffline);
@@ -1847,7 +1884,8 @@ function GridDocumentCard({
   return (
     <div className="relative flex flex-col gap-1.5 group">
       <Link
-        to={`/documents/${encodeURIComponent(doc.id)}`}
+        to={primaryHref}
+        data-testid={`library-card-open-${doc.id}`}
         className="min-h-touch flex flex-col gap-1.5 no-underline text-text"
       >
         <div className="aspect-[2/3] w-full rounded-md overflow-hidden relative bg-surface border border-border">
@@ -1891,7 +1929,10 @@ function GridDocumentCard({
             </div>
           )}
         </div>
-        <span className="text-base-sm font-semibold leading-snug line-clamp-2 group-hover:text-ink">
+        <span
+          id={titleId}
+          className="text-base-sm font-semibold leading-snug line-clamp-2 group-hover:text-ink"
+        >
           {doc.title}
         </span>
         <span className="text-sm text-text-muted truncate">{subtitle}</span>
@@ -1900,6 +1941,16 @@ function GridDocumentCard({
             <span className="block h-1 bg-[#F2B544]" style={{ width: `${pct}%` }} />
           </span>
         )}
+      </Link>
+
+      <Link
+        to={`/documents/${encodeURIComponent(doc.id)}`}
+        data-testid={`library-details-link-${doc.id}`}
+        aria-describedby={titleId}
+        className="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-ink no-underline hover:bg-surface-muted transition-colors"
+      >
+        <Info size={14} strokeWidth={2} aria-hidden="true" />
+        <span>{t('library.detailsButton')}</span>
       </Link>
 
       {canQuickOffline && (
@@ -1955,6 +2006,11 @@ function ListDocumentRow({
   const isFailed = doc.status === 'failed';
   const isYouTube =
     doc.mediaSource === 'youtube' || doc.originalFormat?.toLowerCase() === 'youtube';
+  const isReadyToOpen = doc.status === 'ready' && (!isOffline || isOfflineAvailable);
+  const primaryHref = isReadyToOpen
+    ? `/read/${encodeURIComponent(doc.id)}`
+    : `/documents/${encodeURIComponent(doc.id)}`;
+  const titleId = `library-list-title-${doc.id}`;
   const isDownloading = typeof downloadPercent === 'number';
   const canQuickOffline =
     !isProcessing && !isFailed && !isYouTube && !isOffline && Boolean(onToggleOffline);
@@ -1971,7 +2027,8 @@ function ListDocumentRow({
   return (
     <div className="min-h-touch flex items-center gap-2 p-2.5 rounded-lg bg-surface border border-border hover:border-border-strong transition-colors">
       <Link
-        to={`/documents/${encodeURIComponent(doc.id)}`}
+        to={primaryHref}
+        data-testid={`library-card-open-${doc.id}`}
         className="min-h-touch flex-grow min-w-0 flex items-center gap-3.5 no-underline text-text"
       >
         <div className="w-12 h-16 shrink-0 rounded overflow-hidden bg-surface-muted border border-border flex items-center justify-center">
@@ -1995,7 +2052,7 @@ function ListDocumentRow({
 
         <div className="flex-grow min-w-0 flex flex-col gap-0.5">
           <span className="flex items-center gap-2 min-w-0">
-            <span className="text-base font-semibold truncate">{doc.title}</span>
+            <span id={titleId} className="text-base font-semibold truncate">{doc.title}</span>
             {isOfflineAvailable && !isProcessing && !isFailed && (
               <span
                 data-testid={`doc-offline-badge-${doc.id}`}
@@ -2028,6 +2085,16 @@ function ListDocumentRow({
             </div>
           )}
         </div>
+      </Link>
+
+      <Link
+        to={`/documents/${encodeURIComponent(doc.id)}`}
+        data-testid={`library-details-link-${doc.id}`}
+        aria-describedby={titleId}
+        className="shrink-0 min-h-touch min-w-touch px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-ink no-underline hover:bg-surface-muted transition-colors"
+      >
+        <Info size={14} strokeWidth={2} aria-hidden="true" />
+        <span>{t('library.detailsButton')}</span>
       </Link>
 
       {canQuickOffline && (

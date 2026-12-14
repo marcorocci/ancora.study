@@ -312,38 +312,46 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  const updateResizedHeightFromClientY = useCallback((clientY: number) => {
+    const drag = resizeDragRef.current;
+    if (!drag) {
+      return;
+    }
+    const rootHeight = rootContainerRef.current?.clientHeight ?? 0;
+    const dynamicMax =
+      rootHeight > 480
+        ? Math.min(MAX_DESKTOP_PLAYER_HEIGHT, Math.max(240, rootHeight - 220))
+        : MAX_DESKTOP_PLAYER_HEIGHT;
+    const next = clampDesktopPlayerHeight(drag.startH + (clientY - drag.startY), dynamicMax);
+    playerHeightPxRef.current = next;
+    setPlayerHeightPx(next);
+  }, []);
+
+  const finishPlayerResizeDrag = useCallback(() => {
+    if (!resizeDragRef.current) {
+      return;
+    }
+    resizeDragRef.current = null;
+    setIsResizingPlayer(false);
+    persistDesktopPlayerHeight(playerHeightPxRef.current);
+  }, []);
+
   useEffect(() => {
     if (!isResizingPlayer) {
       return;
     }
     const handlePointerMove = (ev: PointerEvent) => {
-      const drag = resizeDragRef.current;
-      if (!drag) {
-        return;
-      }
-      const rootHeight = rootContainerRef.current?.clientHeight ?? 0;
-      const dynamicMax =
-        rootHeight > 480
-          ? Math.min(MAX_DESKTOP_PLAYER_HEIGHT, Math.max(240, rootHeight - 220))
-          : MAX_DESKTOP_PLAYER_HEIGHT;
-      const next = clampDesktopPlayerHeight(drag.startH + (ev.clientY - drag.startY), dynamicMax);
-      playerHeightPxRef.current = next;
-      setPlayerHeightPx(next);
-    };
-    const finishDrag = () => {
-      resizeDragRef.current = null;
-      setIsResizingPlayer(false);
-      persistDesktopPlayerHeight(playerHeightPxRef.current);
+      updateResizedHeightFromClientY(ev.clientY);
     };
     window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', finishDrag);
-    window.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('pointerup', finishPlayerResizeDrag);
+    window.addEventListener('pointercancel', finishPlayerResizeDrag);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', finishDrag);
-      window.removeEventListener('pointercancel', finishDrag);
+      window.removeEventListener('pointerup', finishPlayerResizeDrag);
+      window.removeEventListener('pointercancel', finishPlayerResizeDrag);
     };
-  }, [isResizingPlayer]);
+  }, [finishPlayerResizeDrag, isResizingPlayer, updateResizedHeightFromClientY]);
 
   useEffect(() => {
     if (offlineLockedToAudioOnly && !audioOnly) {
@@ -2039,6 +2047,17 @@ const MediaReaderView = forwardRef<MediaReaderHandle, MediaReaderViewProps>(func
                   // Ignora in browser/test senza pointerId attivo
                 }
                 setIsResizingPlayer(true);
+              }}
+              onPointerMove={(e) => {
+                if (resizeDragRef.current) {
+                  updateResizedHeightFromClientY(e.clientY);
+                }
+              }}
+              onPointerUp={() => {
+                finishPlayerResizeDrag();
+              }}
+              onPointerCancel={() => {
+                finishPlayerResizeDrag();
               }}
               onDoubleClick={() => applyResizedHeight(DEFAULT_DESKTOP_PLAYER_HEIGHT)}
               onKeyDown={(e) => {

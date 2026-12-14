@@ -214,15 +214,43 @@ function wireInteractiveWorkspaceShowcase(): void {
   // Flashcard FSRS interattiva nel Tab 4
   const fsrsToggle = document.getElementById('demo-fsrs-toggle');
   const fsrsAnswer = document.getElementById('demo-fsrs-answer');
+  const fsrsRatingsWrap = document.getElementById('demo-fsrs-ratings');
+  const fsrsFeedback = document.getElementById('demo-fsrs-feedback');
+  const fsrsRatingBtns = document.querySelectorAll<HTMLButtonElement>('[data-demo-fsrs-rating]');
   if (fsrsToggle && fsrsAnswer) {
     fsrsToggle.addEventListener('click', () => {
       const willShow = fsrsAnswer.hidden;
       fsrsAnswer.hidden = !willShow;
+      if (fsrsRatingsWrap) fsrsRatingsWrap.hidden = !willShow;
+      if (!willShow && fsrsFeedback) {
+        fsrsFeedback.hidden = true;
+        fsrsRatingBtns.forEach((b) => {
+          b.setAttribute('aria-pressed', 'false');
+          b.classList.remove('border-ink', 'bg-ink-tint', 'text-ink');
+        });
+      }
       fsrsToggle.textContent = willShow
         ? (fsrsToggle.dataset.labelHide ?? '')
         : (fsrsToggle.dataset.labelShow ?? '');
     });
   }
+  fsrsRatingBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rating = btn.dataset.demoFsrsRating ?? '';
+      fsrsRatingBtns.forEach((other) => {
+        const selected = other === btn;
+        other.setAttribute('aria-pressed', String(selected));
+        other.classList.toggle('border-ink', selected);
+        other.classList.toggle('bg-ink-tint', selected);
+        other.classList.toggle('text-ink', selected);
+      });
+      if (fsrsFeedback) {
+        const tpl = fsrsFeedback.dataset.template ?? '{rating}';
+        fsrsFeedback.textContent = tpl.replace('{rating}', rating);
+        fsrsFeedback.hidden = false;
+      }
+    });
+  });
 
   // Velo anti-sbirciata interattivo e salto citazione nel Tab 5 (Metodo Feynman)
   const feynmanVeil = document.getElementById('demo-feynman-veil');

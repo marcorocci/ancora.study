@@ -4,13 +4,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpSession;
 import java.io.Serial;
 import java.io.Serializable;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -37,8 +33,8 @@ public class GoogleOAuthService {
 
     private final GoogleOAuthProperties properties;
     private final UserRepository userRepository;
-    private final UserSettingsRepository settingsRepository;
     private final OAuthAccountRepository oauthRepository;
+    private final SocialAccountLinker socialLinker;
     private final TokenHasher tokenHasher;
     private final EncryptionService encryptionService;
     private final RestClient restClient;
@@ -47,8 +43,8 @@ public class GoogleOAuthService {
     public GoogleOAuthService(
             GoogleOAuthProperties properties,
             UserRepository userRepository,
-            UserSettingsRepository settingsRepository,
             OAuthAccountRepository oauthRepository,
+            SocialAccountLinker socialLinker,
             TokenHasher tokenHasher,
             EncryptionService encryptionService,
             RestClient.Builder restClientBuilder,
@@ -56,11 +52,11 @@ public class GoogleOAuthService {
     ) {
         this.properties = properties;
         this.userRepository = userRepository;
-        this.settingsRepository = settingsRepository;
         this.oauthRepository = oauthRepository;
+        this.socialLinker = socialLinker;
         this.tokenHasher = tokenHasher;
         this.encryptionService = encryptionService;
-        this.restClient = restClientBuilder.build();
+        this.restClient = SocialAccountLinker.buildTimeoutRestClient(restClientBuilder);
         this.clock = clock;
     }
 
@@ -81,7 +77,7 @@ public class GoogleOAuthService {
 
         String state = tokenHasher.generateRawToken();
         String codeVerifier = tokenHasher.generateRawToken();
-        String codeChallenge = computeS256Challenge(codeVerifier);
+        String codeChallenge = SocialAccountLinker.computeS256Challenge(codeVerifier);
         boolean preConfirmed = ageConfirmed && termsAccepted;
 
         session.setAttribute(
@@ -108,6 +104,12 @@ public class GoogleOAuthService {
                 .toUriString();
     }
 
+    public void clearFlowState(HttpSession session) {
+        if (session != null) {
+            session.removeAttribute(SESSION_OAUTH_FLOW);
+        }
+    }
+
     @Transactional
     public CallbackOutcome handleCallback(HttpSession session, String code, String state) {
         Instant now = Instant.now(clock);
@@ -116,7 +118,7 @@ public class GoogleOAuthService {
 
         if (!(rawFlow instanceof OAuthFlowState flow)
                 || state == null
-                || !flow.state().equals(state)
+                || !SocialAccountLinker.constantTimeEquals(flow.state(), state)
                 || flow.expiresAt().isBefore(now)
                 || code == null
                 || code.isBlank()) {
@@ -164,25 +166,16 @@ public class GoogleOAuthService {
                             "Account non trovato",
                             "L'account collegato non esiste più."
                     ));
-            ensureActive(user);
+            SocialAccountLinker.ensureActive(user);
             updateRefreshTokenIfPresent(existingOAuth, tokenResponse.refreshToken(), tokenResponse.scope(), now);
-            touchActive(user, now);
+            socialLinker.touchActive(user, now);
             return new CallbackOutcome(user, false);
         }
 
         // 2. Account esistente con la stessa email verificata -> unificazione (F-06)
         UserEntity existingUser = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
         if (existingUser != null) {
-            ensureActive(existingUser);
-            if (existingUser.getEmailVerifiedAt() == null) {
-                // Evita pre-account takeover se qualcuno aveva registrato l'email senza verificarla
-                existingUser.setPasswordHash(null);
-                existingUser.setEmailVerifiedAt(now);
-            }
-            if (existingUser.getDisplayName() == null && userInfo.name() != null && !userInfo.name().isBlank()) {
-                existingUser.setDisplayName(truncate(userInfo.name(), 120));
-            }
-            touchActive(existingUser, now);
+            socialLinker.linkExistingUserOnVerifiedSocial(existingUser, userInfo.name(), now);
             saveOAuthLink(existingUser.getId(), userInfo.sub(), normalizedEmail, tokenResponse.refreshToken(), now);
             return new CallbackOutcome(existingUser, false);
         }
@@ -258,13 +251,12 @@ public class GoogleOAuthService {
 
         UserEntity existing = userRepository.findByEmailIgnoreCase(pending.email()).orElse(null);
         if (existing != null) {
-            ensureActive(existing);
-            touchActive(existing, now);
+            socialLinker.linkExistingUserOnVerifiedSocial(existing, pending.displayName(), now);
             saveOAuthLinkRaw(existing.getId(), pending.subject(), pending.email(), pending.ciphertext(), pending.nonce(), now);
             return existing;
         }
 
-        UserEntity user = createBaseGoogleUserEntity(pending.email(), pending.displayName(), locale, now);
+        UserEntity user = socialLinker.createBaseSocialUser(pending.email(), pending.displayName(), locale, now);
         saveOAuthLinkRaw(user.getId(), pending.subject(), pending.email(), pending.ciphertext(), pending.nonce(), now);
         return user;
     }
@@ -277,41 +269,8 @@ public class GoogleOAuthService {
             String refreshToken,
             Instant now
     ) {
-        UserEntity user = createBaseGoogleUserEntity(email, displayName, locale, now);
+        UserEntity user = socialLinker.createBaseSocialUser(email, displayName, locale, now);
         saveOAuthLink(user.getId(), subject, email, refreshToken, now);
-        return user;
-    }
-
-    private UserEntity createBaseGoogleUserEntity(
-            String email,
-            String displayName,
-            String locale,
-            Instant now
-    ) {
-        UserEntity user = new UserEntity();
-        user.setId(UUID.randomUUID());
-        user.setEmail(email);
-        user.setDisplayName(displayName != null && !displayName.isBlank()
-                ? truncate(displayName.trim(), 120)
-                : AuthService.defaultDisplayName(email));
-        user.setEmailVerifiedAt(now);
-        user.setLocale(locale);
-        user.setRole("user");
-        user.setStatus("active");
-        user.setPlan("free");
-        user.setAgeConfirmedAt(now);
-        user.setTermsAcceptedAt(now);
-        user.setLastActiveAt(now);
-        user.setCreatedAt(now);
-        user.setUpdatedAt(now);
-        userRepository.save(user);
-
-        UserSettingsEntity settings = new UserSettingsEntity();
-        settings.setUserId(user.getId());
-        settings.setTranslateTo(locale);
-        settings.setUpdatedAt(now);
-        settingsRepository.save(settings);
-
         return user;
     }
 
@@ -396,24 +355,6 @@ public class GoogleOAuthService {
         }
     }
 
-    private void touchActive(UserEntity user, Instant now) {
-        user.setLastActiveAt(now);
-        user.setInactivityWarnedAt(null);
-        user.setInactivityFilesPurgedAt(null);
-        userRepository.save(user);
-    }
-
-    private static void ensureActive(UserEntity user) {
-        if (!"active".equalsIgnoreCase(user.getStatus())) {
-            throw new ApiProblemException(
-                    HttpStatus.FORBIDDEN,
-                    "account-suspended",
-                    "Account sospeso",
-                    "Questo account è stato sospeso."
-            );
-        }
-    }
-
     private GoogleTokenResponse exchangeCode(String code, String codeVerifier) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("code", code);
@@ -447,20 +388,6 @@ public class GoogleOAuthService {
                 .headers(h -> h.setBearerAuth(accessToken))
                 .retrieve()
                 .body(GoogleUserInfo.class);
-    }
-
-    private static String computeS256Challenge(String verifier) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(verifier.getBytes(StandardCharsets.US_ASCII));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 non disponibile", ex);
-        }
-    }
-
-    private static String truncate(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max);
     }
 
     public record CallbackOutcome(UserEntity user, boolean requiresConsentCompletion) {

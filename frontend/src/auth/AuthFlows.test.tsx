@@ -85,8 +85,14 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
       if (url.endsWith('/api/v1/auth/verify')) {
         return new Response(null, { status: 204 });
       }
+      if (url.endsWith('/api/v1/me/onboarding')) {
+        return new Response(JSON.stringify({ ...UNVERIFIED_USER, onboardingCompleted: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.endsWith('/api/v1/me')) {
-        return new Response(JSON.stringify({ ...UNVERIFIED_USER, emailVerified: true }), {
+        return new Response(JSON.stringify({ ...UNVERIFIED_USER, onboardingCompleted: true }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -103,8 +109,14 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     await user.click(screen.getByRole('checkbox', { name: /termini d'uso/i }));
     await user.click(screen.getByRole('button', { name: 'Crea account' }));
 
-    expect(await screen.findByText(/Conferma la tua email/)).toBeInTheDocument();
+    // F-64: la registrazione porta subito al primo avvio (/welcome) con avviso email non verificata
+    expect(await screen.findByTestId('onboarding-unverified-alert')).toHaveTextContent(
+      /Conferma la tua email/
+    );
     expect(fetchSpy).toHaveBeenCalled();
+
+    await user.click(screen.getByTestId('onboarding-skip-button'));
+    expect(await screen.findByText(/Conferma la tua email/)).toBeInTheDocument();
 
     // Verifica F-01 nel pannello Aggiungi
     await user.click(await screen.findByRole('button', { name: 'Aggiungi il primo contenuto' }));
@@ -141,6 +153,18 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
       if (url.endsWith('/api/v1/me') && init?.method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
+      if (url.endsWith('/api/v1/me/onboarding')) {
+        return new Response(
+          JSON.stringify({
+            ...UNVERIFIED_USER,
+            email: 'google@esempio.it',
+            emailVerified: true,
+            googleLinked: true,
+            onboardingCompleted: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
       if (url.endsWith('/api/v1/me')) {
         return new Response(
           JSON.stringify({ ...UNVERIFIED_USER, email: 'google@esempio.it', emailVerified: true, googleLinked: true }),
@@ -167,6 +191,9 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     await user.click(screen.getByRole('checkbox', { name: /termini d'uso/i }));
     await user.click(screen.getByRole('button', { name: 'Completa e inizia' }));
 
+    // F-64: nuovo utente Google atterra su /welcome, salta e raggiunge la Libreria
+    expect(await screen.findByTestId('onboarding-root')).toBeInTheDocument();
+    await user.click(screen.getByTestId('onboarding-skip-button'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Libreria' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'Profilo' }));

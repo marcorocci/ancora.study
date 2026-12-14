@@ -69,6 +69,22 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     expect(acceptBox).not.toBeNull();
     expect(Math.abs(rejectBox!.height - acceptBox!.height)).toBeLessThanOrEqual(1.5);
 
+    // P0: su telefono (390 px) il banner cookie resta compatto (<= 200 px) e lascia la CTA hero sopra il banner;
+    // su desktop (1280 px) la navbar resta su 1 riga (<= 72 px)
+    const viewportWidth = page.viewportSize()?.width ?? 1280;
+    const bannerCardBox = await page.locator('#cookie-banner > div').boundingBox();
+    const heroCtaBox = await page.getByTestId('hero-register-cta').boundingBox();
+    const headerBox = await page.locator('header').boundingBox();
+    expect(bannerCardBox).not.toBeNull();
+    expect(heroCtaBox).not.toBeNull();
+    expect(headerBox).not.toBeNull();
+    if (viewportWidth < 768) {
+      expect(bannerCardBox!.height).toBeLessThanOrEqual(200);
+      expect(heroCtaBox!.y + heroCtaBox!.height).toBeLessThanOrEqual(bannerCardBox!.y);
+    } else {
+      expect(headerBox!.height).toBeLessThanOrEqual(72);
+    }
+
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
 
@@ -172,10 +188,15 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await page.getByTestId('demo-quiz-correct').click();
     await expect(page.locator('#demo-quiz-feedback')).toContainText('Esatto!');
 
-    // Tab 4 (Ripasso FSRS & Anki interattivo)
+    // Tab 4 (Ripasso FSRS & Anki interattivo: pulsanti valutazione reali mostrati solo dopo Mostra risposta)
     await page.getByTestId('demo-tab-fsrs').click();
+    await expect(page.getByTestId('demo-fsrs-ratings')).toBeHidden();
     await page.getByTestId('demo-fsrs-toggle').click();
     await expect(page.locator('#demo-fsrs-answer')).toBeVisible();
+    await expect(page.getByTestId('demo-fsrs-ratings')).toBeVisible();
+    await page.getByTestId('demo-fsrs-rating-2').click();
+    await expect(page.getByTestId('demo-fsrs-feedback')).toContainText('Bene · 6g');
+    await assertLandingAccessibilityAndTouchTargets(page);
 
     // Tab 5 (Metodo Feynman Inverso: velo anti-sbirciata + salto citazione)
     await page.getByTestId('demo-tab-feynman').click();
@@ -231,11 +252,16 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await expect(page.locator('main')).toContainText('YouTube API Services');
     await expect(page.locator('main')).toContainText('Google API Services User Data Policy');
     await expect(page.locator('main')).toContainText('Limited Use');
+    await expect(page.locator('main')).toContainText('GitHub, Inc.');
+    await expect(page.locator('main')).toContainText('Data Privacy Framework');
     await expect(
       page.locator('main a[href="https://policies.google.com/privacy"]')
     ).toBeVisible();
     await expect(
       page.locator('main a[href="https://security.google.com/settings/security/permissions"]')
+    ).toBeVisible();
+    await expect(
+      page.locator('main a[href="https://github.com/settings/applications"]')
     ).toBeVisible();
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
@@ -250,11 +276,16 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await expect(page.locator('main')).toContainText('YouTube API Services');
     await expect(page.locator('main')).toContainText('Google API Services User Data Policy');
     await expect(page.locator('main')).toContainText('Limited Use');
+    await expect(page.locator('main')).toContainText('GitHub, Inc.');
+    await expect(page.locator('main')).toContainText('Data Privacy Framework');
     await expect(
       page.locator('main a[href="https://policies.google.com/privacy"]')
     ).toBeVisible();
     await expect(
       page.locator('main a[href="https://security.google.com/settings/security/permissions"]')
+    ).toBeVisible();
+    await expect(
+      page.locator('main a[href="https://github.com/settings/applications"]')
     ).toBeVisible();
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
@@ -468,5 +499,33 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     const indexNowRes = await request.get('/8f3c2a91e4b7d605a2c8f19e3b74d5a0.txt');
     expect(indexNowRes.status()).toBe(200);
     expect((await indexNowRes.text()).trim()).toBe('8f3c2a91e4b7d605a2c8f19e3b74d5a0');
+  });
+
+  test('p0_mobile360_cookieBannerCompactAndHeroCtaAboveFold_itAndEn', async ({ browser }) => {
+    for (const path of ['/', '/en/']) {
+      const ctx = await browser.newContext({
+        viewport: { width: 360, height: 800 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      const page = await ctx.newPage();
+      await page.goto(path);
+      await expect(page.getByTestId('cookie-banner')).toBeVisible();
+      const bannerBox = await page.locator('#cookie-banner > div').boundingBox();
+      const rejectBox = await page.getByTestId('cookie-reject-btn').boundingBox();
+      const acceptBox = await page.getByTestId('cookie-accept-btn').boundingBox();
+      const customBox = await page.getByTestId('cookie-customize-btn').boundingBox();
+      expect(bannerBox).not.toBeNull();
+      expect(rejectBox).not.toBeNull();
+      expect(acceptBox).not.toBeNull();
+      expect(customBox).not.toBeNull();
+      // Anche a 360 px i 3 pulsanti restano sulla stessa riga e il banner resta <= 200 px
+      expect(bannerBox!.height).toBeLessThanOrEqual(200);
+      expect(Math.abs(rejectBox!.y - acceptBox!.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(customBox!.y - rejectBox!.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(rejectBox!.height - acceptBox!.height)).toBeLessThanOrEqual(1.5);
+      await assertLandingAccessibilityAndTouchTargets(page);
+      await ctx.close();
+    }
   });
 });

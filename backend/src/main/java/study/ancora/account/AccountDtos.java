@@ -28,6 +28,7 @@ public final class AccountDtos {
             long videoQuotaBytes,
             boolean onboardingCompleted,
             boolean googleLinked,
+            boolean githubLinked,
             boolean youtubeLinked,
             String youtubeChannelTitle,
             boolean transcriptionConsentGranted,

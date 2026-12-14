@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { I18nProvider, useI18n } from './I18nProvider';
@@ -64,7 +64,9 @@ describe('NF-32 Internazionalizzazione IT/EN', () => {
     await user.click(screen.getByRole('button', { name: 'EN' }));
 
     expect(document.documentElement.lang).toBe('en');
-    expect(screen.getByTestId('tagline')).toHaveTextContent('Read, highlight, remember.');
+    await waitFor(() => {
+      expect(screen.getByTestId('tagline')).toHaveTextContent('Read, highlight, remember.');
+    });
     expect(window.localStorage.getItem('ancora.locale')).toBe('en');
   });
 });

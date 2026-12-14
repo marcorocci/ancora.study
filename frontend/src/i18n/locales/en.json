@@ -30,6 +30,16 @@
     "newPasswordLabel": "New password",
     "orDivider": "or",
     "continueWithGoogle": "Continue with Google",
+    "continueWithGitHub": "Continue with GitHub",
+    "oauthErrors": {
+      "cancelled": "{provider} sign-in was cancelled.",
+      "githubEmailUnverified": "Set a verified primary email on GitHub (not @users.noreply.github.com) and try again.",
+      "googleEmailUnverified": "Your Google account email is not verified.",
+      "accountSuspended": "This account has been suspended.",
+      "invalidState": "Sign-in request expired. Please try again.",
+      "retry": "Sign-in could not be completed: please try again.",
+      "unavailable": "{provider} sign-in is temporarily unavailable. Please try again."
+    },
     "ageConsent": "I confirm that I am at least 14 years old",
     "termsConsent": "I accept the terms of use and have read the privacy policy",
     "privacyLink": "Privacy policy",
@@ -71,12 +81,15 @@
       "successTitle": "Email confirmed!",
       "successDescription": "Your account is ready: you can now upload books, documents, and videos.",
       "errorTitle": "Invalid or expired link",
-      "goToApp": "Go to library"
+      "goToApp": "Go to library",
+      "uploadFirst": "Upload your first item",
+      "startOnboarding": "Start quick setup"
     },
     "completeGoogle": {
       "title": "Complete your account",
       "description": "You are creating a new Ancora account with {email}. Please confirm the two required statements to continue.",
       "expired": "Your Google sign-up session expired. Please try signing in again.",
+      "expiredProvider": "Your {provider} sign-up session expired. Please try signing in again.",
       "submit": "Complete and start"
     }
   },
@@ -124,6 +137,11 @@
           "name": "Google",
           "data": "Google sign-in, captions of your own YouTube videos",
           "where": "Under Google's terms"
+        },
+        "github": {
+          "name": "GitHub, Inc.",
+          "data": "GitHub sign-in (account ID, name, verified primary email; access token never stored)",
+          "where": "USA (EU-US Data Privacy Framework / GitHub Standard Contractual Clauses)"
         },
         "ai": {
           "name": "OpenAI, Anthropic, OpenRouter",
@@ -214,6 +232,7 @@
     "allItemsHeading": "All items · {count}",
     "loadMore": "Load more",
     "processingBadge": "Processing",
+    "detailsButton": "Details",
     "failedBadge": "File error",
     "unknownAuthor": "Document",
     "noMatchesTitle": "No items match your filters",
@@ -256,6 +275,7 @@
       "errorMediaTooLong": "This file exceeds the 2-hour maximum duration limit for video and audio.",
       "errorMediaQuotaExceeded": "Not enough video storage space left (5 GB on Free, 50 GB on Pro).",
       "errorSubtitleNeedsMedia": "Select the video or audio file together with the .srt/.vtt subtitle file.",
+      "uploadAlreadyInProgress": "Another upload is already in progress. Please wait and try again.",
       "quotaDocsDynamic": "Documents: {used} of {quota} GB · max 200 MB per file",
       "quotaMediaDynamic": "Video: {used} of {quota} GB · max 2 hours and 2 GB per file"
     },
@@ -535,6 +555,7 @@
     "themeDark": "Dark",
     "aiConnectionsGroup": "AI & integrations",
     "googleAccount": "Google account",
+    "githubAccount": "GitHub account",
     "connected": "Connected",
     "openRouter": "OpenRouter",
     "openAi": "OpenAI",
@@ -756,7 +777,9 @@
       "title": "Upload your first book or video",
       "text": "PDF, EPUB, Word documents, video, and audio. Or paste a YouTube video link.",
       "primary": "Choose a file",
-      "secondaryYoutube": "Paste a YouTube link"
+      "secondaryYoutube": "Paste a YouTube link",
+      "showHowItWorks": "Show me how it works first",
+      "unverifiedNotice": "Confirm your email from the link we sent you before uploading your first file."
     },
     "step2": {
       "quotePrefix": "A highlighted sentence",
@@ -877,6 +900,19 @@
       "trialUsers": "AI trial users",
       "trialSpendToday": "AI trial spend today (UTC)",
       "trialSpendMonth": "AI trial spend (30 days)"
+    },
+    "funnel": {
+      "title": "Activation funnel (last {days} days)",
+      "subtitle": "Non-admin users only · aggregated counts",
+      "activation48h": "48-hour activation (target ≥ 35%)",
+      "retention7d": "Day-7 retention",
+      "cohortDetail": "{done} of {total} in mature cohort",
+      "stepRegistered": "1. Signed up",
+      "stepVerified": "2. Email verified",
+      "stepDocument": "3. First item",
+      "stepHighlight": "4. First highlight",
+      "stepCard": "5. First card",
+      "stepReview": "6. First review"
     },
     "grantPro": "Grant Pro",
     "revokePro": "Revoke Pro",

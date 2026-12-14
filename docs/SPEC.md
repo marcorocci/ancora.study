@@ -88,8 +88,9 @@ Ogni requisito ha un ID e un criterio di accettazione verificabile. I valori num
 | F-04 | Eliminazione dell'account | Cancella righe nel database, file nello storage e indici; l'utente non può più accedere |
 | F-05 | Esportazione dei propri dati | Un archivio ZIP con note e sottolineature in Markdown e flashcard in CSV |
 | F-06 | Accesso con Google (OpenID Connect); il permesso su YouTube si chiede solo quando l'utente collega il canale (consenso incrementale) | Un account email e uno Google con la stessa email verificata diventano un solo account |
-| F-07 | Dichiarazione di avere almeno 14 anni alla registrazione, anche con Google | Senza la dichiarazione l'account non viene creato; data della dichiarazione salvata |
+| F-07 | Dichiarazione di avere almeno 14 anni alla registrazione, anche con Google o GitHub | Senza la dichiarazione l'account non viene creato; data della dichiarazione salvata |
 | F-08 | Gestione degli account Free inattivi: avviso dopo 12 mesi, cancellazione dei file dopo 13 mesi | Un lavoro giornaliero invia gli avvisi e cancella i file scaduti; un accesso azzera il conteggio |
+| F-09 | Accesso con GitHub (OAuth App con PKCE `S256`, scope `user:email`, verifica dello scope concesso) accanto a Google: legge `GET /user/emails?per_page=100` e accetta solo l'email `primary` **e** `verified`, mai un indirizzo `@users.noreply.github.com`; stesse regole di unificazione e anti-pre-account-takeover (`F-06`), età e termini (`F-07`) e crediti di prova (`F-191`); il token GitHub serve solo durante il callback e non viene mai salvato né loggato | Un utente GitHub con email primaria verificata entra già verificato; con email primaria non verificata o solo `noreply` torna al login con messaggio chiaro senza creare account; il token non compare mai in DB, sessione o log |
 
 ### Libreria e caricamento
 
@@ -207,6 +208,8 @@ Ogni requisito ha un ID e un criterio di accettazione verificabile. I valori num
 | --- | --- | --- |
 | F-62 | Primo avvio guidato: carica il primo libro o video, fai la prima sottolineatura, crea la prima carta | Si può saltare e non ricompare |
 | F-63 | Tasto Segnala un problema, con descrizione e screenshot facoltativo | La segnalazione arriva all'amministratore via email e resta nel database |
+| F-64 | Primo avvio nel percorso reale: parte subito dopo la registrazione e il primo accesso social (`RedirectIfAuthenticated` → `/`); nel passo 1 «Scegli un file» apre davvero il selettore file (`multiple`, formati supportati) e avvia il caricamento visibile nel pannello della Libreria; senza email verificata (`F-01`) spiega il motivo e offre «Rinvia email» protetto da rate limit; un link secondario consente di vedere le 2 slide su sottolineature e carte | Dopo la registrazione si arriva a `/welcome`; scelto un PDF, la Libreria apre il pannello di caricamento e mostra l'avanzamento; senza email verificata compare il messaggio e «Rinvia email» |
+| F-65 | In Libreria il clic su copertina o titolo di un contenuto pronto e leggibile (`status = ready` e, offline, scaricato) apre il lettore (`/read/:id`); la scheda (`/documents/:id`) resta accessibile da un pulsante «Dettagli» separato (`>= 44×44 px`, fuori dal `<Link>`); contenuti in elaborazione o falliti aprono ancora la scheda | Un clic sulla copertina di un PDF pronto apre `/read/:id`; «Dettagli» apre `/documents/:id` con area di tocco `>= 44×44 px` |
 
 ### Amministrazione
 
@@ -217,6 +220,7 @@ Ogni requisito ha un ID e un criterio di accettazione verificabile. I valori num
 | F-92 | Lavori falliti (conversioni, trascrizioni, ricodifiche) con errore e Riprova | Riprova rimette il lavoro in coda |
 | F-93 | Richieste di rimozione: registrazione, contenuto nascosto all'utente, notifica all'utente, decisione finale | Ogni passaggio resta tracciato con data |
 | F-94 | Cruscotto con le metriche della beta, solo dati aggregati | Nessun contenuto degli utenti visibile |
+| F-95 | Funnel di attivazione aggregato in `/admin` sugli utenti non admin (`role = 'user'`) iscritti negli ultimi 30 giorni: iscritti → email verificata → primo contenuto → prima sottolineatura → prima carta → primo ripasso → attivi al giorno 7 (`last_active_at >= created_at + 7g` su sotto-coorte matura `>= 7g`), più attivazione entro 48 ore (`>= 1` contenuto E (`>= 1` sottolineatura O `>= 1` carta) entro 48h su sotto-coorte matura `>= 48h`, obiettivo 35–40%) | `GET /admin/metrics` restituisce solo conteggi, denominatori di coorte matura e percentuali, mai email o ID; esclude gli admin |
 
 ### OCR dei PDF scansionati ed esportazione Anki (Fase 12, dopo l'MVP)
 
@@ -373,10 +377,10 @@ Quattro aree principali: Libreria, Studio, Cerca, Profilo. Sul telefono sono in 
 
 | Schermata | Contenuto | Note |
 | --- | --- | --- |
-| Accesso e registrazione | Email e password, Accedi con Google, dichiarazione dell'età (F-07), link a informativa e termini | Una sola colonna, anche su desktop |
-| Primo avvio | Tre passi: carica un libro o un video, fai una sottolineatura, crea una carta (F-62) | Saltabile |
-| Libreria | Copertine in griglia o lista con barra di avanzamento; filtri per tag, formato e tipo (libri, documenti, video); ordinamento; stato di elaborazione | Pulsante + per caricare un file o incollare un link YouTube o di un file |
-| Dettaglio contenuto | Metadati, tag, sottolineature e carte collegate, Leggi o Guarda, Esporta | Si apre dalla libreria |
+| Accesso e registrazione | Pulsanti «Continua con Google» e «Continua con GitHub» in cima (se configurati), poi email e password, dichiarazione dell'età (F-07), link a informativa e termini | Una sola colonna, anche su desktop |
+| Primo avvio | Passo 1 operativo con «Scegli un file» funzionante e link «Prima mostrami come funziona» verso le 2 slide su sottolineature e carte (F-62, F-64) | Saltabile |
+| Libreria | Copertine in griglia o lista con barra di avanzamento; clic su copertina pronta → lettore, pulsante «Dettagli» → scheda (F-65); filtri per tag, formato e tipo; ordinamento; stato di elaborazione | Pulsante + per caricare un file o incollare un link YouTube o di un file |
+| Dettaglio contenuto | Metadati, tag, sottolineature e carte collegate, Leggi o Guarda, Esporta | Si apre dal pulsante «Dettagli» della card (o cliccando contenuti in elaborazione/falliti) |
 | Lettore PDF ed ebook | Su telefono a schermo intero con barre a scomparsa e fogli dal basso; su desktop (`>= 1024 px`) workspace a 3 colonne senza popup modali: sinistra indice + ricerca, centro libro + popover `Aa`, destra Studio AI + Quaderno | Menu a comparsa sulla selezione del testo |
 | Lettore video | Player in alto (a sinistra su desktop), trascrizione sotto (al centro/destra) con la riga corrente evidenziata; capitoli, velocità, solo audio, Studio AI sul range di trascrizione | Stesso menu di selezione dei libri |
 | Pannello AI e Studio | Foglio dal basso sul telefono, colonna persistente a destra su desktop (`Studio AI` + `Quaderno`); selettore esplicito del range, Riassunto, Mappa interattiva, Mazzo Flashcard e Mini-Quiz, oltre alle azioni in streaming con Stop | Mostra sempre range/passaggio usato e stima preventiva |
@@ -412,6 +416,7 @@ Qui c'è cosa devono contenere i documenti legali e come l'app li applica; i tes
 | Storage esterno per i backup | Backup cifrati | UE |
 | Mailgun | Indirizzo email e testo delle email di servizio | Regione UE |
 | Google | Accesso con Google, metadati ed elenchi di video e playlist YouTube pubbliche o non in lista (`YouTube Data API v3`), sottotitoli dei video YouTube propri | Secondo le condizioni di Google |
+| GitHub, Inc. | Accesso con GitHub (OAuth App `user:email`: ID account, nome, email primaria verificata; token non salvato) | USA (EU-US Data Privacy Framework / Clausole Contrattuali Tipo di GitHub) |
 | OpenAI, Anthropic, OpenRouter | Passaggi di testo e audio inviati su richiesta, con la chiave dell'utente | Secondo le condizioni del provider, anche fuori UE |
 | OpenRouter e OpenAI (Piano Pro) | Passaggi di testo e audio inviati su richiesta con le chiavi server di Ancora (F-154, F-155) | Secondo le condizioni del provider, anche fuori UE |
 | Paddle.com Market Ltd (Piano Pro) | Pagamenti, IVA e fatture; Ancora non riceve mai i dati della carta | Come Merchant of Record |
@@ -549,7 +554,9 @@ Tutte le rotte sono sotto `/api/v1` e sono descritte in OpenAPI (springdoc). Gli
 
 | Metodo e percorso | Scopo | Requisiti |
 | --- | --- | --- |
-| `GET /auth/google`, `GET /auth/google/callback` | Accesso con Google | F-06 |
+| `GET /system/status` | Stato pubblico dell'istanza, lingue e flag `googleOAuthEnabled` / `githubOAuthEnabled` | F-06, F-09, NF-32, NF-41 |
+| `GET /auth/google`, `GET /auth/google/callback`, `GET /auth/google/pending`, `POST /auth/google/complete` | Accesso OpenID Connect con Google e completamento consenso età/termini | F-06, F-07 |
+| `GET /auth/github`, `GET /auth/github/callback`, `GET /auth/github/pending`, `POST /auth/github/complete` | Accesso OAuth PKCE con GitHub (email primaria verificata) e completamento consenso età/termini | F-07, F-09 |
 | `POST /integrations/youtube`, `DELETE /integrations/youtube` | Collega o scollega il canale YouTube (consenso incrementale) | F-71, NF-14 |
 | `POST /media/youtube` | Aggiunge un video dal link; se il video è dell'utente, scarica i sottotitoli ufficiali | F-70, F-71 |
 | `POST /media/youtube/playlist/preview`, `POST /media/youtube/playlist/import` | Anteprima senza scritture e importazione selettiva (max 100 per richiesta) di playlist YouTube pubbliche o non in lista in un Progetto o in Libreria | F-180, F-181, F-182, F-184 |
@@ -567,7 +574,7 @@ Tutte le rotte sono sotto `/api/v1` e sono descritte in OpenAPI (springdoc). Gli
 | GET /admin/feedback, PATCH /admin/feedback/{id} | Segnalazioni e loro stato | F-91 |
 | GET /admin/jobs?status=failed, POST /admin/jobs/{id}/retry | Lavori falliti e nuovo tentativo | F-92 |
 | GET /admin/takedowns, POST /admin/takedowns, PATCH /admin/takedowns/{id} | Richieste di rimozione | F-93 |
-| GET /admin/metrics | Metriche aggregate della beta | F-94 |
+| GET /admin/metrics | Metriche aggregate della beta e funnel di attivazione 30 gg / 48h / 7g | F-94, F-95 |
 | POST /translate | Traduce la selezione: corpo con documentId, text, from, to; risposta con traduzione, definizione (parola singola) e motore usato | F-36 |
 | `GET /documents/{id}/studio/artifacts` | Elenco degli artefatti Studio AI salvati per il contenuto | F-106 |
 | `POST /documents/{id}/studio/generate` | Genera sul range delimitato riassunto, mappa concettuale, mazzo flashcard (proposte), mini-quiz o Verifica Feynman | F-101–F-106, F-170–F-174, NF-46 |

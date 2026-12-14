@@ -132,6 +132,7 @@ describe('examApi & offlineSession helpers (F-160..F-165, I2, I6, I9, B3)', () =
     expect(resolveSafeReturnTo({ from: '/login' })).toBe('/library');
     expect(resolveSafeReturnTo({ from: '/register' })).toBe('/library');
     expect(resolveSafeReturnTo(null)).toBe('/library');
+    expect(resolveSafeReturnTo(null, '/')).toBe('/');
   });
 
   it('formatLocalIsoDateUsesLocalCalendarComponentsAndBadgeClassesUseAccessibleTokens', () => {

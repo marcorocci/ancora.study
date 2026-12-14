@@ -66,6 +66,22 @@ export interface TakedownItem {
   closedAt: string | null;
 }
 
+export interface ActivationFunnel {
+  windowDays: number;
+  registeredCount: number;
+  emailVerifiedCount: number;
+  firstDocumentCount: number;
+  firstHighlightCount: number;
+  firstCardCount: number;
+  firstReviewCount: number;
+  mature48hCohortCount: number;
+  activatedWithin48hCount: number;
+  activation48hPercent: number;
+  mature7dCohortCount: number;
+  retainedDay7Count: number;
+  retentionDay7Percent: number;
+}
+
 export interface BetaMetrics {
   totalUsers: number;
   activeUsersLast7Days: number;
@@ -84,6 +100,7 @@ export interface BetaMetrics {
   trialUsersCount?: number;
   todayTrialAiSpendUsd?: number;
   monthlyTrialAiSpendUsd?: number;
+  activationFunnel?: ActivationFunnel;
 }
 
 export interface AuditLogItem {

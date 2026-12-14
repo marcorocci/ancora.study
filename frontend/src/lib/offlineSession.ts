@@ -47,6 +47,7 @@ function sanitizeProfileForOfflineCache(profile: MeProfile): MeProfile {
     videoQuotaBytes: Number(profile.videoQuotaBytes) || 0,
     onboardingCompleted: Boolean(profile.onboardingCompleted),
     googleLinked: Boolean(profile.googleLinked),
+    githubLinked: Boolean(profile.githubLinked),
     youtubeLinked: Boolean(profile.youtubeLinked),
     youtubeChannelTitle: profile.youtubeChannelTitle ?? null,
     transcriptionConsentGranted: Boolean(profile.transcriptionConsentGranted),

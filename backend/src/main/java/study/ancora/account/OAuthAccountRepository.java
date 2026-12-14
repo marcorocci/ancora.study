@@ -13,6 +13,8 @@ public interface OAuthAccountRepository extends JpaRepository<OAuthAccountEntity
 
     List<OAuthAccountEntity> findAllByUserIdAndProviderOrderByUpdatedAtDesc(UUID userId, String provider);
 
+    List<OAuthAccountEntity> findAllByUserIdOrderByCreatedAtAsc(UUID userId);
+
     boolean existsByUserIdAndProvider(UUID userId, String provider);
 
     /**

@@ -213,6 +213,26 @@ Dopo il primo avvio (Capitolo 6):
 
 **Per lo sviluppo sul PC** non usare questo client: crea un secondo client `Ancora Local` nello stesso progetto (vedi `README.md`, «Continua con Google in locale»). Così il secret di produzione non finisce sul PC e gli URI locali non stanno nel client di produzione.
 
+### 3.4-bis GitHub — Accesso con GitHub (`F-09`, OAuth App PKCE)
+
+L'accesso con GitHub è gratuito (`0 €`), non richiede revisione esterna e permette agli utenti provenienti da GitHub/LinkedIn di entrare già verificati (usando solo lo scope minimo `user:email`, senza mai salvare il token di accesso).
+
+1. Vai su [GitHub Settings → Developer settings → OAuth Apps](https://github.com/settings/developers) e premi **New OAuth App**.
+2. Compila i campi per la **produzione**:
+   - **Application name:** `Ancora Study`
+   - **Homepage URL:** `https://ancora.study`
+   - **Authorization callback URL:** `https://app.ancora.study/api/v1/auth/github/callback`
+   - *(Per lo sviluppo in locale crea una **seconda OAuth App** separata `Ancora Local` con callback `http://127.0.0.1:3000/api/v1/auth/github/callback`, così il segreto di produzione non esce mai dalla VPS.)*
+3. Premi **Register application**, poi **Generate a new client secret** e copia `Client ID` e `Client Secret`.
+4. Inseriscili in `/opt/ancora/infra/.env`:
+   ```env
+   GITHUB_CLIENT_ID=<client-id>
+   GITHUB_CLIENT_SECRET=<client-secret>
+   ```
+   Non serve impostare `GITHUB_REDIRECT_URI`: `docker-compose.yml` lo ricava da `APP_PUBLIC_URL` (`${APP_PUBLIC_URL}/api/v1/auth/github/callback`).
+5. Ricrea `backend-api` (vedi §4.3, `docker compose up -d --force-recreate backend-api`) e verifica con `curl -s https://app.ancora.study/api/v1/system/status`: deve riportare `"githubOAuthEnabled":true`.
+   - *Nota self-hosting:* se `GOOGLE_CLIENT_ID` o `GITHUB_CLIENT_ID` sono vuoti, il relativo pulsante viene nascosto automaticamente nella schermata di login/registrazione.
+
 ### 3.5 Google Cloud — YouTube Data API v3 per sottotitoli del proprio canale (`F-70`, `F-71`, `NF-14`)
 
 Ancora rispetta rigorosamente i Termini di Servizio di YouTube (`NF-14`): i video YouTube vengono riprodotti solo tramite il player incorporato ufficiale (senza mai scaricare flussi audio/video dai server YouTube) e le API ufficiali `captions.list` / `captions.download` vengono interrogate **solo** per i video caricati sul canale personale dell'utente che ha collegato il proprio canale.
@@ -276,6 +296,7 @@ Genera ciascun segreto con i seguenti comandi e incollalo nella relativa riga di
 | `GLITCHTIP_SECRET_KEY` | Chiave segreta Django di GlitchTip | `openssl rand -hex 32` |
 | `UMAMI_APP_SECRET` | Segreto applicativo di Umami | `openssl rand -hex 32` |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Coppia di chiavi P-256 in Base64URL per i promemoria Web Push (`F-56`) | `npx --yes web-push generate-vapid-keys --json` |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Credenziali OAuth App GitHub per «Continua con GitHub» (`F-09`) | Creati al Capitolo 3.4-bis |
 | `YOUTUBE_API_KEY` | Chiave ristretta a *YouTube Data API v3* per metadati, capitoli nella descrizione e importazione playlist pubbliche/non in lista (`F-70`, `F-79`, `F-180`) | Creata al Capitolo 3.5 |
 | `MAX_PARALLEL_FFMPEG` | Tetto massimo di lavori `ffmpeg` in parallelo a bassa priorità `nice` (`NF-45`, predefinito `2`) | Già impostata a `2` in `.env.example` |
 | `MAX_PARALLEL_OCR` / `OCR_JOBS_PER_PROCESS` | Tetto massimo di lavori `ocrmypdf` paralleli (`1`, `nice -n 15`, `OMP_THREAD_LIMIT=1`) e thread interni per processo (`1`) per proteggere CPU/RAM (`NF-45`) | Già impostate a `1` in `.env.example` |
@@ -651,14 +672,15 @@ curl -fsSI https://ancora.study/terms | head -n 1
 # 5. HTTPS + HSTS + Health pubblico dell'app tramite Apache (atteso: HTTP/2 200 + strict-transport-security)
 curl -fsSI https://app.ancora.study/actuator/health
 
-# 6. Stato API v1 pubblico (googleOAuthEnabled: true se GOOGLE_CLIENT_ID è configurato)
+# 6. Stato API v1 pubblico (googleOAuthEnabled e githubOAuthEnabled: true se configurati)
 curl -fsS https://app.ancora.study/api/v1/system/status && echo
 ```
 
 Inoltre verifica dal tuo telefono su `https://app.ancora.study`:
-1. Registrazione con email → ricezione entro pochi secondi dell'email firmata DKIM da `noreply@ancora.study` (Mailgun UE) → clic sul link → scomparsa del banner di verifica.
+1. Registrazione con email → ricezione entro pochi secondi dell'email firmata DKIM da `noreply@ancora.study` (Mailgun UE, non in spam) → atterraggio su `/welcome` con avviso verifica e tasto «Rinvia email» → clic sul link email → scomparsa del banner di verifica.
 2. Recupero password da `/forgot-password` → ricezione link valido 1 ora → cambio password riuscito.
-3. Pulsante **Continua con Google** → redirect a Google → ritorno su `/library` (o `/register/complete-google` per un nuovo indirizzo Google).
+3. Pulsanti **Continua con Google** e **Continua con GitHub** in cima a `/login` e `/register` → redirect al provider → ritorno su `/` (`/welcome` per un nuovo utente dopo `/register/complete-google` o `/register/complete-github`, oppure Libreria/Studio per un utente esistente).
+   - *(Verifica P0 #5 prima della beta chiusa)* Controlla anche la consegna reale delle notifiche Web Push (`VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`, §4.2) abilitando il promemoria in **Profilo** su PWA installata.
 4. **Caricamento e pipeline documenti (`F-10`–`F-15`, `NF-05`, `NF-08`):**
    - Premi **+ Aggiungi** → **Carica un file** e seleziona un PDF e un DOCX/EPUB: la barra di avanzamento invia i blocchi direttamente a `https://files.ancora.study` tramite URL firmati S3; entro pochi secondi `backend-worker` porta il documento a stato `ready` con miniatura WebP visibile in Libreria.
    - Verifica che provando ad aprire direttamente un oggetto su `https://files.ancora.study/ancora-files/...` **senza** i parametri di firma compaia `403 Forbidden` (`NF-05`).

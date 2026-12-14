@@ -696,6 +696,16 @@ export function ProfilePage() {
             </span>
           </div>
 
+          <div
+            data-testid="profile-github-account"
+            className="min-h-touch flex items-center justify-between px-3.5 text-base border-b border-divider"
+          >
+            <span>{t('profile.githubAccount')}</span>
+            <span className="text-base-sm text-text-muted">
+              {user?.githubLinked ? t('profile.connected') : t('profile.notConfigured')}
+            </span>
+          </div>
+
           {PROVIDERS.map((prov) => {
             const connectedKey = keysByProvider[prov.id];
             return (

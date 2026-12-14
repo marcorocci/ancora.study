@@ -11,6 +11,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GitHubOAuthProperties;
 import study.ancora.account.GoogleOAuthProperties;
 
 @RestController
@@ -21,17 +22,20 @@ public class SystemController {
 
     private final AppProperties appProperties;
     private final GoogleOAuthProperties googleProperties;
+    private final GitHubOAuthProperties githubProperties;
     private final Environment environment;
     private final Clock clock;
 
     public SystemController(
             AppProperties appProperties,
             GoogleOAuthProperties googleProperties,
+            GitHubOAuthProperties githubProperties,
             Environment environment,
             Clock clock
     ) {
         this.appProperties = appProperties;
         this.googleProperties = googleProperties;
+        this.githubProperties = githubProperties;
         this.environment = environment;
         this.clock = clock;
     }
@@ -39,7 +43,7 @@ public class SystemController {
     @GetMapping("/status")
     @Operation(
             summary = "Stato e metadati pubblici dell'istanza",
-            description = "Restituisce versione, profili attivi, supporto Google OAuth e lingue (NF-32, NF-41)."
+            description = "Restituisce versione, profili attivi, supporto Google/GitHub OAuth e lingue (F-06, F-09, NF-32, NF-41)."
     )
     public SystemStatusResponse status() {
         String[] activeProfiles = environment.getActiveProfiles();
@@ -54,6 +58,7 @@ public class SystemController {
                 profiles,
                 appProperties.supportedLocales(),
                 googleProperties.isConfigured(),
+                githubProperties.isConfigured(),
                 Instant.now(clock)
         );
     }

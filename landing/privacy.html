@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Informativa Privacy (GDPR) — Ancora Study</title>
-  <meta name="description" content="Informativa Privacy GDPR e uso dati Google OAuth / YouTube API per Ancora Study (ancora.study e app.ancora.study) su server nell’Unione Europea." />
+  <meta name="description" content="Informativa Privacy GDPR su server UE, accesso Google/GitHub OAuth e YouTube API per Ancora Study (ancora.study e app.ancora.study)." />
   <link rel="canonical" href="https://ancora.study/privacy" />
   <link rel="alternate" hreflang="it" href="https://ancora.study/privacy" />
   <link rel="alternate" hreflang="en" href="https://ancora.study/en/privacy" />
@@ -17,7 +17,7 @@
   <meta property="og:locale" content="it_IT" />
   <meta property="og:locale:alternate" content="en_US" />
   <meta property="og:title" content="Informativa Privacy (GDPR) — Ancora Study" />
-  <meta property="og:description" content="Informativa Privacy GDPR e uso dati Google OAuth / YouTube API per Ancora Study (ancora.study e app.ancora.study) su server nell’Unione Europea." />
+  <meta property="og:description" content="Informativa Privacy GDPR su server UE, accesso Google/GitHub OAuth e YouTube API per Ancora Study (ancora.study e app.ancora.study)." />
   <meta property="og:url" content="https://ancora.study/privacy" />
   <meta property="og:image" content="https://ancora.study/og-cover.png" />
   <meta property="og:image:type" content="image/png" />
@@ -26,7 +26,7 @@
   <meta property="og:image:alt" content="Ancora Study — Workspace a 3 colonne per studiare PDF con OCR, EPUB e videolezioni con Metodo Feynman, Modalità Esame e flashcard FSRS" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Informativa Privacy (GDPR) — Ancora Study" />
-  <meta name="twitter:description" content="Informativa Privacy GDPR e uso dati Google OAuth / YouTube API per Ancora Study (ancora.study e app.ancora.study) su server nell’Unione Europea." />
+  <meta name="twitter:description" content="Informativa Privacy GDPR su server UE, accesso Google/GitHub OAuth e YouTube API per Ancora Study (ancora.study e app.ancora.study)." />
   <meta name="twitter:image" content="https://ancora.study/og-cover.png" />
   <meta name="twitter:image:alt" content="Ancora Study — Workspace a 3 colonne per studiare PDF con OCR, EPUB e videolezioni con Metodo Feynman, Modalità Esame e flashcard FSRS" />
   <script>(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
@@ -136,7 +136,7 @@
     <article class="rounded-2xl border border-border bg-surface p-6 sidebar:p-10 shadow-card flex flex-col gap-6">
       <header class="flex flex-col gap-1.5 border-b border-divider pb-5">
         <h1 class="m-0 font-reading text-3xl sidebar:text-4xl font-semibold text-text">Informativa sulla Privacy (GDPR) — Ancora Study</h1>
-        <span class="text-xs text-text-muted">Ultimo aggiornamento: 7 dicembre 2026</span>
+        <span class="text-xs text-text-muted">Ultimo aggiornamento: 13 dicembre 2026</span>
       </header>
 
       <p class="m-0 text-base leading-relaxed text-text">Ai sensi degli artt. 13 e 14 del Regolamento (UE) 2016/679 («GDPR») e del D.Lgs. 196/2003 (Codice in materia di protezione dei dati personali, come modificato dal D.Lgs. 101/2018), questa informativa descrive in dettaglio quali dati personali raccoglie, utilizza, conserva e protegge Ancora Study (ancora.study e app.ancora.study). Ogni utente accede esclusivamente ai propri file, progetti, sottolineature, note e flashcard.</p>
@@ -158,6 +158,14 @@
             <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer" class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors">YouTube Terms of Service <span aria-hidden="true">↗</span></a>
             <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer" class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors">Google API Services User Data Policy <span aria-hidden="true">↗</span></a>
             <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer" class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors">Google Security Permissions <span aria-hidden="true">↗</span></a>
+          </div>
+        </section>
+        <section class="flex flex-col gap-2">
+          <h2 class="m-0 font-reading text-xl font-semibold text-text">3-bis. Accesso con GitHub (OAuth App e trasferimento extra-UE)</h2>
+          <p class="m-0 text-sm sidebar:text-base leading-relaxed text-text-muted">Solo se scegli volontariamente «Continua con GitHub», Ancora Study avvia un flusso OAuth PKCE (scope minimo user:email) verso GitHub, Inc. (Stati Uniti) per leggere esclusivamente il tuo ID numerico immutabile, il nome pubblico del profilo e l’indirizzo email primario verificato (esclusi indirizzi @users.noreply.github.com). Il token di accesso GitHub viene usato una sola volta durante l’accesso e non viene mai salvato nel database, nella sessione né nei log. L’eventuale trasferimento dei dati di autenticazione verso gli USA avviene in conformità alle garanzie previste da GitHub (EU-US Data Privacy Framework e Clausole Contrattuali Tipo). Puoi revocare in qualsiasi momento l’autorizzazione dell’app dalle impostazioni GitHub; eliminando l’account Ancora Study il collegamento OAuth viene cancellato immediatamente.</p>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer" class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors">GitHub Privacy Statement <span aria-hidden="true">↗</span></a>
+            <a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer" class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors">GitHub Authorized OAuth Apps <span aria-hidden="true">↗</span></a>
           </div>
         </section>
         <section class="flex flex-col gap-2">
@@ -207,6 +215,9 @@
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Google / YouTube API Services (solo se scelto dall’utente)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Google Sign-In (openid, email, profile) e lettura sola-lettura dei sottotitoli del proprio canale YouTube (youtube.force-ssl), secondo Google API Services User Data Policy (Limited Use)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Secondo la Google Privacy Policy e i YouTube Terms of Service</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">GitHub, Inc. (solo se scelto dall’utente)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Accesso OAuth con GitHub (scope user:email: ID numerico, nome, email primaria verificata; il token di accesso non viene mai salvato)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Stati Uniti (EU-US Data Privacy Framework / Clausole Contrattuali Tipo di GitHub)</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">OpenRouter, OpenAI, Anthropic (solo BYOK su richiesta)</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Passaggi di testo/immagini/audio inviati con chiave personale dell’utente</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Secondo l’informativa del provider scelto (anche extra-UE con garanzie SCC)</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
@@ -242,6 +253,9 @@
           </tr>
           <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Token OAuth Google / YouTube</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Cancellazione e revoca immediata alla disconnessione dal Profilo o all’eliminazione dell’account</td>
+          </tr>
+          <tr class="border-b border-divider last:border-b-0">
+            <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Collegamento OAuth GitHub</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Nessun token memorizzato; il riferimento (ID account e email) è cancellato immediatamente all’eliminazione dell’account</td>
           </tr>
           <tr class="border-b border-divider last:border-b-0">
             <td class="p-2.5 sidebar:p-3 align-top font-medium text-text">Sottolineature, note e carte cestinate</td><td class="p-2.5 sidebar:p-3 align-top text-text-muted">Rimozione definitiva dopo 30 giorni</td>
@@ -332,14 +346,17 @@
     data-nosnippet
     aria-label="Informativa sui cookie e preferenze privacy"
     hidden
-    class="fixed bottom-0 inset-x-0 z-50 p-2.5 sidebar:p-4 pointer-events-none"
+    class="fixed bottom-0 inset-x-0 z-50 p-2 sidebar:p-4 pointer-events-none"
   >
-    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1.25rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-3.5 sidebar:p-5 pointer-events-auto flex flex-col gap-3">
-      <div class="flex items-start justify-between gap-3">
-        <div class="flex flex-col gap-1">
-          <h2 class="m-0 font-reading text-base sidebar:text-lg font-semibold text-text">Informativa sull’uso dei cookie e scelte di privacy</h2>
-          <p class="m-0 text-xs sidebar:text-sm leading-relaxed text-text-muted">
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-2.5 sidebar:p-5 pointer-events-auto flex flex-col gap-2 sidebar:gap-3">
+      <div class="flex items-start justify-between gap-2 sidebar:gap-3">
+        <div class="flex flex-col gap-1 min-w-0">
+          <h2 class="hidden sidebar:block m-0 font-reading text-lg font-semibold text-text">Informativa sull’uso dei cookie e scelte di privacy</h2>
+          <p class="hidden sidebar:block m-0 text-sm leading-relaxed text-text-muted">
             Sul sito pubblico <strong>ancora.study</strong> utilizziamo strumenti tecnici strettamente necessari per memorizzare la tua scelta e il tema grafico, e — <strong>solo previo tuo consenso</strong> — statistiche aggregate anonime ospitate in UE (Umami, senza cookie pubblicitari né profilazione). Chiudendo questo banner con la <strong>✕</strong> o scegliendo <strong>«Rifiuta»</strong> continuerai la navigazione esclusivamente con gli strumenti tecnici necessari. Per tutti i dettagli consulta l’<a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Informativa Privacy</a> e la <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+          <p class="sidebar:hidden m-0 text-[11px] leading-snug text-text-muted">
+            Usiamo strumenti tecnici necessari e, solo col tuo consenso, statistiche UE anonime (Umami). <strong>✕</strong> o <strong>Rifiuta</strong>: solo tecnici. <a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy</a> · <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
           </p>
         </div>
 
@@ -381,15 +398,15 @@
         </label>
       </div>
 
-      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti -->
-      <div class="flex flex-wrap items-center justify-end gap-2.5">
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti (1 riga compatta anche a 360 px) -->
+      <div class="flex flex-wrap items-center justify-end gap-1.5 sidebar:gap-2.5">
         <button
           type="button"
           id="cookie-customize-btn"
           data-testid="cookie-customize-btn"
           aria-expanded="false"
           aria-controls="cookie-customize-panel"
-          class="min-h-touch px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors mr-auto"
+          class="min-h-touch px-2.5 sidebar:px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors mr-auto whitespace-nowrap"
         >Personalizza</button>
 
         <button
@@ -397,21 +414,21 @@
           id="cookie-save-prefs-btn"
           data-testid="cookie-save-prefs-btn"
           hidden
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
         >Salva le mie scelte</button>
 
         <button
           type="button"
           id="cookie-reject-btn"
           data-testid="cookie-reject-btn"
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
         >Rifiuta</button>
 
         <button
           type="button"
           id="cookie-accept-btn"
           data-testid="cookie-accept-btn"
-          class="min-h-touch px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-xs sidebar:text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors whitespace-nowrap"
         >Accetta tutti</button>
       </div>
     </div>
