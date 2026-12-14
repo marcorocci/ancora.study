@@ -1097,6 +1097,17 @@ describe('Fase 7 — Video, audio, trascrizioni, limiti pre-caricamento e canale
 
     const resizeHandle = screen.getByTestId('media-player-resize-handle');
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '300');
+    // Verifica anche il trascinamento sincrono via window pointermove/pointerup senza setPointerCapture
+    fireEvent(
+      resizeHandle,
+      new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientY: 200 })
+    );
+    fireEvent(window, new MouseEvent('pointermove', { clientY: 280 }));
+    fireEvent(window, new MouseEvent('pointerup', { clientY: 280 }));
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '380');
+    expect(window.localStorage.getItem('ancora.media.playerHeightPx')).toBe('380');
+    fireEvent.doubleClick(resizeHandle);
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '300');
     fireEvent.keyDown(resizeHandle, { key: 'ArrowDown' });
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '324');
     expect(window.localStorage.getItem('ancora.media.playerHeightPx')).toBe('324');
