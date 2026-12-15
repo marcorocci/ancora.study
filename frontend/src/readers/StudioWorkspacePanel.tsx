@@ -1,10 +1,14 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUp,
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   Eye,
   EyeOff,
   FileDown,
@@ -15,6 +19,7 @@ import {
   Loader2,
   MapPin,
   Maximize2,
+  Minimize2,
   Pencil,
   Search,
   Settings2,
@@ -138,6 +143,50 @@ const PROVIDER_DISPLAY: Record<AiRequestProvider, string> = {
 };
 
 const STUDIO_TOOL_PREFS_STORAGE_KEY = 'ancora_studio_tool_prefs_v1';
+const LONG_NOTE_CHAR_THRESHOLD = 240;
+const LONG_NOTE_LINE_THRESHOLD = 4;
+const LONG_CARD_CHAR_THRESHOLD = 160;
+
+function isLongNotebookNote(cleanBody: string): boolean {
+  const trimmed = cleanBody.trim();
+  if (trimmed.length > LONG_NOTE_CHAR_THRESHOLD) {
+    return true;
+  }
+  const nonEmptyLines = trimmed.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  return nonEmptyLines.length >= LONG_NOTE_LINE_THRESHOLD;
+}
+
+function isLongNotebookHighlight(quote: string, note?: string | null): boolean {
+  const q = quote.trim();
+  const n = (note ?? '').trim();
+  if (isLongNotebookNote(q) || (n.length > 0 && isLongNotebookNote(n))) {
+    return true;
+  }
+  return n.length > 0 && q.length + n.length > 260;
+}
+
+function isLongNotebookCard(front: string, back: string): boolean {
+  const f = front.trim();
+  const b = back.trim();
+  if (f.length > LONG_CARD_CHAR_THRESHOLD || b.length > LONG_CARD_CHAR_THRESHOLD) {
+    return true;
+  }
+  const backLines = b.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  return backLines.length >= LONG_NOTE_LINE_THRESHOLD;
+}
+
+function formatCollapsedNotePreview(cleanBody: string): string {
+  return cleanBody
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '• ')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\r?\n{2,}/g, ' · ')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 interface StoredStudioToolPrefs {
   summaryStyle: SummaryStyleOption;
@@ -264,6 +313,8 @@ interface StudioWorkspacePanelProps {
   onDeleteHighlight: (highlightId: string) => void;
   onClose: () => void;
   hideCloseButton?: boolean;
+  panelExpanded?: boolean;
+  onTogglePanelExpanded?: () => void;
   isOffline?: boolean;
   feynmanVeilActive?: boolean;
   onRequestFeynmanVeil?: (covered: boolean) => void;
@@ -324,6 +375,8 @@ export function StudioWorkspacePanel({
   onDeleteHighlight,
   onClose,
   hideCloseButton = false,
+  panelExpanded = false,
+  onTogglePanelExpanded,
   isOffline = false,
   feynmanVeilActive = false,
   onRequestFeynmanVeil,
@@ -335,6 +388,7 @@ export function StudioWorkspacePanel({
   const freeNoteInputId = useId();
   const notebookSearchInputId = useId();
   const settingsModelSelectId = useId();
+  const exportMenuId = useId();
 
   const keyList = Array.isArray(aiKeys?.keys) ? aiKeys.keys : [];
   const aiKeysLoaded = aiKeys !== null;
@@ -435,6 +489,21 @@ export function StudioWorkspacePanel({
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingCardFront, setEditingCardFront] = useState('');
   const [editingCardBack, setEditingCardBack] = useState('');
+  const [expandedNoteIds, setExpandedNoteIds] = useState<Record<string, boolean>>({});
+  const [expandedHighlightIds, setExpandedHighlightIds] = useState<Record<string, boolean>>({});
+  const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
+  const [collapsedNotebookSections, setCollapsedNotebookSections] = useState<{
+    highlights: boolean;
+    cards: boolean;
+    notes: boolean;
+  }>({ highlights: false, cards: false, notes: false });
+  const notebookHighlightsBodyId = useId();
+  const notebookCardsBodyId = useId();
+  const notebookNotesBodyId = useId();
+  const knownNoteIdsRef = useRef<Set<string>>(new Set());
+  const expandNextCreatedNoteRef = useRef(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   useAutoGrowTextarea(freeNoteTextareaRef, freeNoteDraft, {
     minHeightPx: 44,
@@ -1600,12 +1669,31 @@ export function StudioWorkspacePanel({
     [currentUnit, renderKind]
   );
 
+  const handleSaveAsNoteWithAutoExpand = useCallback(
+    async (noteBody: string, attachToSelection: boolean, options?: SaveAiNoteOptions) => {
+      expandNextCreatedNoteRef.current = true;
+      setCollapsedNotebookSections((prev) =>
+        attachToSelection
+          ? prev.highlights
+            ? { ...prev, highlights: false }
+            : prev
+          : prev.notes
+            ? { ...prev, notes: false }
+            : prev
+      );
+      await onSaveAsNote(noteBody, attachToSelection, options);
+    },
+    [onSaveAsNote]
+  );
+
   const submitNotebookFreeNote = async () => {
     const trimmed = freeNoteDraft.trim();
     if (!trimmed) {
       return;
     }
     setFreeNoteDraft('');
+    expandNextCreatedNoteRef.current = true;
+    setCollapsedNotebookSections((prev) => (prev.notes ? { ...prev, notes: false } : prev));
     if (projectContext && (!attachNoteToCurrentUnit || !documentId)) {
       await projectContext.onAddProjectNote(trimmed);
     } else {
@@ -1816,6 +1904,74 @@ export function StudioWorkspacePanel({
     projectContext && notebookSourceFilter === 'active' && documentId
   );
 
+  // Auto-espande le note appena create nella sessione corrente senza espandere quelle storiche al caricamento
+  useEffect(() => {
+    const currentIds = new Set(baseNotebookNotes.map((n) => n.id));
+    if (expandNextCreatedNoteRef.current) {
+      const addedIds: string[] = [];
+      for (const n of baseNotebookNotes) {
+        if (!knownNoteIdsRef.current.has(n.id)) {
+          addedIds.push(n.id);
+        }
+      }
+      if (addedIds.length > 0) {
+        expandNextCreatedNoteRef.current = false;
+        setExpandedNoteIds((prev) => {
+          const next = { ...prev };
+          for (const idItem of addedIds) {
+            next[idItem] = true;
+          }
+          return next;
+        });
+      }
+    }
+    knownNoteIdsRef.current = currentIds;
+  }, [baseNotebookNotes]);
+
+  useEffect(() => {
+    setExportMenuOpen(false);
+  }, [activeTab, documentId, notebookSourceFilter]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) {
+      return;
+    }
+    const handlePointerDownOutside = (ev: PointerEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(ev.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleEscapeCapture = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setExportMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDownOutside);
+    window.addEventListener('keydown', handleEscapeCapture, true);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDownOutside);
+      window.removeEventListener('keydown', handleEscapeCapture, true);
+    };
+  }, [exportMenuOpen]);
+
+  const dueCardsCount = useMemo(() => {
+    const nowIso = new Date().toISOString();
+    return activeBookCards.filter((c) => !c.due || c.due <= nowIso).length;
+  }, [activeBookCards]);
+
+  const isProjectScopedReview = Boolean(projectContext && !exportScopedToActiveDoc);
+  const practiceReviewHref = isProjectScopedReview
+    ? `/review?project=${encodeURIComponent(projectContext!.projectId)}`
+    : documentId
+      ? `/review?document=${encodeURIComponent(documentId)}`
+      : null;
+  const canShowPracticeLink =
+    dueCardsCount > 0 &&
+    Boolean(practiceReviewHref) &&
+    !(isOffline && isProjectScopedReview);
+
   const totalNotebookCount =
     baseNotebookHighlights.length + activeBookCards.length + baseNotebookNotes.length;
 
@@ -1914,8 +2070,12 @@ export function StudioWorkspacePanel({
     notebookSectionFilter === 'all' || notebookSectionFilter === 'notes';
 
   return (
-    <div className="flex flex-col gap-3 flex-1 min-h-0 h-full overflow-hidden relative text-text">
-      {/* Barra superiore a 3 tab senza duplicazioni: Studio | Tutor | Quaderno + ⚙️ + Chiudi */}
+    <div
+      className={`flex flex-col gap-3 flex-1 min-h-0 h-full overflow-hidden relative text-text ${
+        panelExpanded ? 'max-w-[820px] w-full mx-auto' : ''
+      }`}
+    >
+      {/* Barra superiore a 3 tab senza duplicazioni: Studio | Tutor | Quaderno + Espandi + ⚙️ + Chiudi */}
       <div className="flex items-center gap-1 pb-2 border-b border-border shrink-0">
         <div
           role="tablist"
@@ -1976,6 +2136,28 @@ export function StudioWorkspacePanel({
               : t('studio.tabNotebookShort')}
           </button>
         </div>
+
+        {onTogglePanelExpanded && (
+          <button
+            type="button"
+            data-testid="studio-panel-expand-toggle"
+            aria-label={panelExpanded ? t('studio.restorePanelAria') : t('studio.expandPanelAria')}
+            title={panelExpanded ? t('studio.restorePanelAria') : t('studio.expandPanelAria')}
+            aria-pressed={panelExpanded}
+            onClick={onTogglePanelExpanded}
+            className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border-0 cursor-pointer shrink-0 ${
+              panelExpanded
+                ? 'bg-surface-muted text-ink'
+                : 'bg-transparent text-text-muted hover:text-text'
+            }`}
+          >
+            {panelExpanded ? (
+              <Minimize2 size={17} strokeWidth={2} aria-hidden="true" />
+            ) : (
+              <Maximize2 size={17} strokeWidth={2} aria-hidden="true" />
+            )}
+          </button>
+        )}
 
         <button
           type="button"
@@ -2743,7 +2925,7 @@ export function StudioWorkspacePanel({
           externalReplyLang={overrideReplyLang}
           getActiveSectionText={() => effectiveTutorText || getActiveSectionText()}
           getChapterSummaryText={getChapterSummaryText ?? getActiveSectionText}
-          onSaveAsNote={onSaveAsNote}
+          onSaveAsNote={handleSaveAsNoteWithAutoExpand}
           onConfirmCard={onConfirmCard}
           onClose={onClose}
           hideHeader
@@ -2762,40 +2944,151 @@ export function StudioWorkspacePanel({
             : 'hidden'
         }
       >
-        <div className="flex flex-col gap-3.5 flex-1 min-h-0 overflow-y-auto pr-0.5 relative">
-        {/* Se in modalità Progetto, selettore rapido fonte (Tutte le fonti / Solo fonte aperta / Note progetto) */}
-        {projectContext && (
-          <div className="flex flex-wrap items-center gap-1.5 pb-1 border-b border-border">
-            <Chip
-              data-testid="notebook-source-all"
-              active={notebookSourceFilter === 'all'}
-              onClick={() => setNotebookSourceFilter('all')}
-            >
-              {t('projects.notebookAllSources')}
-            </Chip>
-            {documentId && (
-              <Chip
-                data-testid="notebook-source-active"
-                active={notebookSourceFilter === 'active'}
-                onClick={() => setNotebookSourceFilter('active')}
-              >
-                {t('projects.notebookActiveSourceOnly')}
-              </Chip>
+        {/* Testata fissa Quaderno: selettore fonte (se Progetto) + menu compatto «Esporta ▾» sempre fisso a destra */}
+        {(projectContext || documentId) && (
+          <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-border shrink-0 relative z-20">
+            {projectContext ? (
+              <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+                <Chip
+                  data-testid="notebook-source-all"
+                  active={notebookSourceFilter === 'all'}
+                  onClick={() => setNotebookSourceFilter('all')}
+                >
+                  {t('projects.notebookAllSources')}
+                </Chip>
+                {documentId && (
+                  <Chip
+                    data-testid="notebook-source-active"
+                    active={notebookSourceFilter === 'active'}
+                    onClick={() => setNotebookSourceFilter('active')}
+                  >
+                    {t('projects.notebookActiveSourceOnly')}
+                  </Chip>
+                )}
+                {generalProjectNotesCount > 0 && (
+                  <Chip
+                    data-testid="notebook-source-project-notes"
+                    active={notebookSourceFilter === 'project_notes'}
+                    onClick={() => setNotebookSourceFilter('project_notes')}
+                  >
+                    {t('projects.notebookProjectNotesOnly', {
+                      count: String(generalProjectNotesCount),
+                    })}
+                  </Chip>
+                )}
+              </div>
+            ) : (
+              <span className="min-h-touch inline-flex items-center text-xs font-semibold text-text-muted truncate">
+                {t('annotations.panelTitle')}
+              </span>
             )}
-            {generalProjectNotesCount > 0 && (
-              <Chip
-                data-testid="notebook-source-project-notes"
-                active={notebookSourceFilter === 'project_notes'}
-                onClick={() => setNotebookSourceFilter('project_notes')}
+
+            <div ref={exportMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                data-testid="notebook-export-menu-button"
+                aria-expanded={exportMenuOpen}
+                aria-controls={exportMenuId}
+                title={t('studio.notebookExportMenuAria')}
+                onClick={() => setExportMenuOpen((v) => !v)}
+                className={`min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                  exportMenuOpen
+                    ? 'border-ink bg-surface-muted text-ink'
+                    : 'border-border bg-surface text-text hover:bg-surface-muted'
+                }`}
               >
-                {t('projects.notebookProjectNotesOnly', {
-                  count: String(generalProjectNotesCount),
-                })}
-              </Chip>
-            )}
+                <FileDown size={15} strokeWidth={2} aria-hidden="true" />
+                <span>{t('studio.notebookExportButton')}</span>
+                <ChevronDown
+                  size={14}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  className={exportMenuOpen ? 'rotate-180' : undefined}
+                />
+              </button>
+
+              {exportMenuOpen && (
+                <div
+                  id={exportMenuId}
+                  data-testid="notebook-export-menu"
+                  role="region"
+                  aria-label={t('studio.notebookExportMenuAria')}
+                  className="absolute right-0 top-full mt-1.5 z-30 w-[236px] max-w-[calc(100vw-2rem)] rounded-xl border border-border-strong bg-paper shadow-floating p-1.5 flex flex-col gap-1"
+                >
+                  <span className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-text-muted">
+                    {projectContext && !exportScopedToActiveDoc
+                      ? t('studio.notebookExportScopeProject')
+                      : t('studio.notebookExportScopeDocument')}
+                  </span>
+                  <a
+                    data-testid={
+                      projectContext && !exportScopedToActiveDoc
+                        ? 'export-project-markdown-link'
+                        : 'export-doc-markdown-link'
+                    }
+                    href={
+                      projectContext && !exportScopedToActiveDoc
+                        ? buildProjectMarkdownExportUrl(projectContext.projectId)
+                        : buildDocumentMarkdownExportUrl(documentId)
+                    }
+                    download
+                    title={
+                      projectContext && !exportScopedToActiveDoc
+                        ? t('projects.exportProjectMd')
+                        : t('annotations.exportMarkdown')
+                    }
+                    onClick={() => setExportMenuOpen(false)}
+                    className="min-h-touch px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-left no-underline text-text hover:bg-surface-muted transition-colors"
+                  >
+                    <FileDown size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex flex-col">
+                      <span className="text-xs font-semibold text-text">
+                        {t('studio.notebookExportMarkdownTitle')}
+                      </span>
+                      <span className="text-[11px] text-text-muted">
+                        {t('studio.notebookExportMarkdownSub')}
+                      </span>
+                    </span>
+                  </a>
+                  {activeBookCards.length > 0 && (
+                    <a
+                      data-testid={
+                        projectContext && !exportScopedToActiveDoc
+                          ? 'export-project-anki-link'
+                          : 'export-doc-anki-link'
+                      }
+                      href={buildAnkiExportUrl(
+                        projectContext && !exportScopedToActiveDoc
+                          ? { format: 'apkg', projectId: projectContext.projectId }
+                          : { format: 'apkg', documentId }
+                      )}
+                      download
+                      title={
+                        projectContext && !exportScopedToActiveDoc
+                          ? t('ankiExport.notebookProjectAria')
+                          : t('ankiExport.notebookDocumentAria')
+                      }
+                      onClick={() => setExportMenuOpen(false)}
+                      className="min-h-touch px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-left no-underline text-text hover:bg-surface-muted transition-colors"
+                    >
+                      <Layers size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 flex flex-col">
+                        <span className="text-xs font-semibold text-text">
+                          {t('studio.notebookExportAnkiTitle')}
+                        </span>
+                        <span className="text-[11px] text-text-muted">
+                          {t('studio.notebookExportAnkiSub', { count: activeBookCards.length })}
+                        </span>
+                      </span>
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
+        <div className="flex flex-col gap-3.5 flex-1 min-h-0 overflow-y-auto pr-0.5 relative">
         {/* Ricerca rapida nel Quaderno (sottolineature, carte e note) */}
         {(totalNotebookCount > 0 || notebookSearchQuery.length > 0) && (
           <div className="flex items-center gap-1.5 min-h-touch px-2.5 rounded-lg border border-border bg-surface focus-within:border-ink transition-colors">
@@ -2826,7 +3119,7 @@ export function StudioWorkspacePanel({
           </div>
         )}
 
-        {/* Filtri categoria (contatori allineati ai filtri attivi) + filtro rapido Posizione + Export */}
+        {/* Filtri categoria (contatori allineati ai filtri attivi) + filtro rapido Posizione */}
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip
             active={notebookSectionFilter === 'all'}
@@ -2837,21 +3130,32 @@ export function StudioWorkspacePanel({
           <Chip
             active={notebookSectionFilter === 'highlights'}
             data-testid="notebook-filter-highlights"
-            onClick={() => setNotebookSectionFilter('highlights')}
+            onClick={() => {
+              setNotebookSectionFilter('highlights');
+              setCollapsedNotebookSections((prev) =>
+                prev.highlights ? { ...prev, highlights: false } : prev
+              );
+            }}
           >
             {t('studio.filterHighlightsChip', { count: filteredHighlights.length })}
           </Chip>
           <Chip
             active={notebookSectionFilter === 'cards'}
             data-testid="notebook-filter-cards"
-            onClick={() => setNotebookSectionFilter('cards')}
+            onClick={() => {
+              setNotebookSectionFilter('cards');
+              setCollapsedNotebookSections((prev) => (prev.cards ? { ...prev, cards: false } : prev));
+            }}
           >
             {t('studio.filterCardsChip', { count: filteredCards.length })}
           </Chip>
           <Chip
             active={notebookSectionFilter === 'notes'}
             data-testid="notebook-filter-notes"
-            onClick={() => setNotebookSectionFilter('notes')}
+            onClick={() => {
+              setNotebookSectionFilter('notes');
+              setCollapsedNotebookSections((prev) => (prev.notes ? { ...prev, notes: false } : prev));
+            }}
           >
             {t('studio.filterNotesChip', { count: filteredNotes.length })}
           </Chip>
@@ -2869,525 +3173,737 @@ export function StudioWorkspacePanel({
               </span>
             </Chip>
           )}
-          {(projectContext || documentId) && (
-            <div className="ml-auto flex items-center gap-1.5">
-              {activeBookCards.length > 0 && (
-                <a
-                  data-testid={
-                    projectContext && !exportScopedToActiveDoc
-                      ? 'export-project-anki-link'
-                      : 'export-doc-anki-link'
-                  }
-                  href={buildAnkiExportUrl(
-                    projectContext && !exportScopedToActiveDoc
-                      ? { format: 'apkg', projectId: projectContext.projectId }
-                      : { format: 'apkg', documentId }
-                  )}
-                  download
-                  aria-label={
-                    projectContext && !exportScopedToActiveDoc
-                      ? t('ankiExport.notebookProjectAria')
-                      : t('ankiExport.notebookDocumentAria')
-                  }
-                  title={
-                    projectContext && !exportScopedToActiveDoc
-                      ? t('ankiExport.notebookProjectAria')
-                      : t('ankiExport.notebookDocumentAria')
-                  }
-                  className="min-h-touch px-2.5 inline-flex items-center justify-center rounded-pill bg-surface text-text border border-border text-xs font-semibold no-underline hover:bg-surface-muted"
-                >
-                  {t('ankiExport.notebookButtonLabel')}
-                </a>
-              )}
-              <a
-                data-testid={
-                  projectContext && !exportScopedToActiveDoc
-                    ? 'export-project-markdown-link'
-                    : 'export-doc-markdown-link'
-                }
-                href={
-                  projectContext && !exportScopedToActiveDoc
-                    ? buildProjectMarkdownExportUrl(projectContext.projectId)
-                    : buildDocumentMarkdownExportUrl(documentId)
-                }
-                download
-                aria-label={
-                  projectContext && !exportScopedToActiveDoc
-                    ? t('projects.exportProjectMd')
-                    : t('annotations.exportMarkdown')
-                }
-                title={
-                  projectContext && !exportScopedToActiveDoc
-                    ? t('projects.exportProjectMd')
-                    : t('annotations.exportMarkdown')
-                }
-                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-pill bg-surface text-text-muted hover:text-text border border-border no-underline hover:bg-surface-muted"
-              >
-                <FileDown size={16} strokeWidth={2} aria-hidden="true" />
-              </a>
-            </div>
-          )}
         </div>
 
         {/* Sottolineature */}
-        {showHighlightsSection && notebookSourceFilter !== 'project_notes' && (
-          <div className="flex flex-col gap-2">
-            {(baseNotebookHighlights.length > 0 || colorFilter !== 'all') && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Chip active={colorFilter === 'all'} onClick={() => onChangeColorFilter('all')}>
-                  {t('annotations.filterAll')}
-                </Chip>
-                {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
-                  <Chip
-                    key={col}
-                    active={colorFilter === col}
-                    onClick={() => onChangeColorFilter(col)}
+        {showHighlightsSection &&
+          notebookSourceFilter !== 'project_notes' &&
+          (() => {
+            const isHighlightsBodyOpen =
+              normalizedNotebookSearch.length > 0 || !collapsedNotebookSections.highlights;
+            return (
+              <div className="flex flex-col gap-2">
+                {normalizedNotebookSearch.length > 0 ? (
+                  <span className="text-xs font-semibold text-text-muted py-1">
+                    {t('annotations.tabHighlights', { count: filteredHighlights.length })}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="notebook-section-toggle-highlights"
+                    aria-expanded={isHighlightsBodyOpen}
+                    aria-controls={notebookHighlightsBodyId}
+                    title={
+                      isHighlightsBodyOpen
+                        ? t('studio.toggleSectionCollapseTitle')
+                        : t('studio.toggleSectionExpandTitle')
+                    }
+                    onClick={() =>
+                      setCollapsedNotebookSections((prev) => ({
+                        ...prev,
+                        highlights: !prev.highlights,
+                      }))
+                    }
+                    className="self-start min-h-touch min-w-touch -ml-1.5 px-1.5 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-xs font-semibold text-text-muted hover:text-text hover:bg-surface-muted cursor-pointer"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="w-3 h-3 rounded-full inline-block shrink-0"
-                      style={{
-                        borderRadius: '9999px',
-                        backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
-                      }}
-                    />
-                    <span>{t(`annotations.colors.${col}`)}</span>
-                  </Chip>
-                ))}
-              </div>
-            )}
+                    {isHighlightsBodyOpen ? (
+                      <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                    ) : (
+                      <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    <span>{t('annotations.tabHighlights', { count: filteredHighlights.length })}</span>
+                  </button>
+                )}
 
-            <span className="text-xs font-semibold text-text-muted">
-              {t('annotations.tabHighlights', { count: filteredHighlights.length })}
-            </span>
-
-            {filteredHighlights.length === 0 ? (
-              <p className="m-0 text-xs text-text-muted py-1.5">
-                {normalizedNotebookSearch
-                  ? t('studio.notebookNoSearchMatches')
-                  : baseNotebookHighlights.length === 0
-                    ? t('annotations.emptyHighlights')
-                    : t('annotations.emptyColorHighlights')}
-              </p>
-            ) : (
-              filteredHighlights.map((hl) => {
-                const swatch =
-                  HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
-                const locLabel = describeHighlightLocation(hl.locator, (p) =>
-                  t('reader.searchPageResult', { page: p })
-                );
-                const fullHlLoc =
-                  projectContext && hl.documentTitle
-                    ? `${hl.documentTitle}${locLabel ? ` · ${locLabel}` : ''}`
-                    : locLabel;
-                const isEditingHl = editingHlId === hl.id;
-
-                const triggerJumpHighlight = () => {
-                  if (projectContext && hl.documentTitle !== undefined) {
-                    projectContext.onJumpToProjectHighlight({
-                      id: hl.id,
-                      documentId: hl.documentId,
-                      documentTitle: hl.documentTitle,
-                      renderKind: hl.renderKind ?? renderKind,
-                      color: hl.color,
-                      locator: hl.locator,
-                      quote: hl.quote,
-                      note: hl.note ?? null,
-                      createdAt: hl.createdAt,
-                      updatedAt: hl.updatedAt,
-                    });
-                  } else {
-                    onJumpToHighlight(hl);
-                  }
-                };
-
-                return (
-                  <div
-                    key={hl.id}
-                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5"
-                  >
-                    {/* Riga 1: colore + posizione cliccabile | icone Modifica / Elimina */}
-                    <div className="flex items-center justify-between gap-1.5">
-                      <button
-                        type="button"
-                        onClick={triggerJumpHighlight}
-                        className="min-h-touch flex-grow min-w-0 flex items-center gap-2 text-left bg-transparent border-0 px-0.5 cursor-pointer text-text-muted hover:text-ink"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="w-3 h-3 rounded-full shrink-0"
-                          style={{ borderRadius: '9999px', backgroundColor: swatch }}
-                        />
-                        <span className="text-[11px] font-semibold truncate">
-                          {fullHlLoc || t('annotations.tabHighlights', { count: 1 })}
-                        </span>
-                      </button>
-
-                      <div className="flex items-center shrink-0">
-                        <button
-                          type="button"
-                          aria-label={`${t('annotations.editNoteAria')} · ${fullHlLoc}`}
-                          onClick={() => {
-                            setEditingHlId(hl.id);
-                            setEditingHlNote(hl.note ?? '');
-                          }}
-                          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
-                        >
-                          <Pencil size={15} strokeWidth={2} aria-hidden="true" />
-                        </button>
-
-                        <Button
-                          variant="ghost"
-                          iconOnly
-                          aria-label={t('annotations.deleteHighlight')}
-                          onClick={() => onDeleteHighlight(hl.id)}
-                        >
-                          <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Riga 2 (fratello, 0 button annidati): citazione e nota a 100% larghezza */}
-                    <button
-                      type="button"
-                      onClick={triggerJumpHighlight}
-                      className="w-full min-h-touch flex flex-col gap-1.5 text-left bg-transparent border-0 px-0.5 py-0.5 cursor-pointer text-text"
-                    >
-                      <span className="font-serif text-xs leading-relaxed">«{hl.quote}»</span>
-                      {!isEditingHl && hl.note && (
-                        <span className="text-xs text-text p-1.5 rounded bg-surface-muted w-full">
-                          {hl.note}
-                        </span>
-                      )}
-                    </button>
-
-                    {isEditingHl && (
-                      <div className="flex flex-col gap-2 pt-1 border-t border-border">
-                        <textarea
-                          rows={2}
-                          aria-label={t('annotations.notePlaceholder')}
-                          value={editingHlNote}
-                          onChange={(e) => setEditingHlNote(e.target.value)}
-                          onKeyDown={(e) => {
-                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                              e.preventDefault();
-                              void onUpdateHighlightNote(hl, editingHlNote);
-                              setEditingHlId(null);
-                            } else if (e.key === 'Escape') {
-                              e.preventDefault();
-                              setEditingHlId(null);
-                            }
-                          }}
-                          className="p-2.5 rounded-md border border-border-strong bg-paper text-base sidebar:text-xs text-text resize-y"
-                        />
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setEditingHlId(null)}
-                            className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                {isHighlightsBodyOpen && (
+                  <div id={notebookHighlightsBodyId} className="flex flex-col gap-2">
+                    {(baseNotebookHighlights.length > 0 || colorFilter !== 'all') && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Chip active={colorFilter === 'all'} onClick={() => onChangeColorFilter('all')}>
+                          {t('annotations.filterAll')}
+                        </Chip>
+                        {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => (
+                          <Chip
+                            key={col}
+                            active={colorFilter === col}
+                            onClick={() => onChangeColorFilter(col)}
                           >
-                            {t('studio.cancelInlineEdit')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void onUpdateHighlightNote(hl, editingHlNote);
-                              setEditingHlId(null);
-                            }}
-                            className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer"
-                          >
-                            {t('studio.saveInlineEdit')}
-                          </button>
-                        </div>
+                            <span
+                              aria-hidden="true"
+                              className="w-3 h-3 rounded-full inline-block shrink-0"
+                              style={{
+                                borderRadius: '9999px',
+                                backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
+                              }}
+                            />
+                            <span>{t(`annotations.colors.${col}`)}</span>
+                          </Chip>
+                        ))}
                       </div>
                     )}
+
+                    {filteredHighlights.length === 0 ? (
+                      <p className="m-0 text-xs text-text-muted py-1.5">
+                        {normalizedNotebookSearch
+                          ? t('studio.notebookNoSearchMatches')
+                          : baseNotebookHighlights.length === 0
+                            ? t('annotations.emptyHighlights')
+                            : t('annotations.emptyColorHighlights')}
+                      </p>
+                    ) : (
+                      filteredHighlights.map((hl) => {
+                        const swatch =
+                          HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
+                        const locLabel = describeHighlightLocation(hl.locator, (p) =>
+                          t('reader.searchPageResult', { page: p })
+                        );
+                        const fullHlLoc =
+                          projectContext && hl.documentTitle
+                            ? `${hl.documentTitle}${locLabel ? ` · ${locLabel}` : ''}`
+                            : locLabel;
+                        const isEditingHl = editingHlId === hl.id;
+                        const isLongHl = isLongNotebookHighlight(hl.quote, hl.note);
+                        const isHlExpanded =
+                          !isLongHl ||
+                          normalizedNotebookSearch.length > 0 ||
+                          Boolean(expandedHighlightIds[hl.id]);
+
+                        const triggerJumpHighlight = () => {
+                          if (projectContext && hl.documentTitle !== undefined) {
+                            projectContext.onJumpToProjectHighlight({
+                              id: hl.id,
+                              documentId: hl.documentId,
+                              documentTitle: hl.documentTitle,
+                              renderKind: hl.renderKind ?? renderKind,
+                              color: hl.color,
+                              locator: hl.locator,
+                              quote: hl.quote,
+                              note: hl.note ?? null,
+                              createdAt: hl.createdAt,
+                              updatedAt: hl.updatedAt,
+                            });
+                          } else {
+                            onJumpToHighlight(hl);
+                          }
+                        };
+
+                        return (
+                          <div
+                            key={hl.id}
+                            data-testid="notebook-highlight-card"
+                            className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5"
+                          >
+                            {/* Riga 1: colore + posizione cliccabile | icone Modifica / Elimina */}
+                            <div className="flex items-center justify-between gap-1.5">
+                              <button
+                                type="button"
+                                onClick={triggerJumpHighlight}
+                                className="min-h-touch flex-grow min-w-0 flex items-center gap-2 text-left bg-transparent border-0 px-0.5 cursor-pointer text-text-muted hover:text-ink"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="w-3 h-3 rounded-full shrink-0"
+                                  style={{ borderRadius: '9999px', backgroundColor: swatch }}
+                                />
+                                <span className="text-[11px] font-semibold truncate">
+                                  {fullHlLoc || t('annotations.tabHighlights', { count: 1 })}
+                                </span>
+                              </button>
+
+                              <div className="flex items-center shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`${t('annotations.editNoteAria')} · ${fullHlLoc}`}
+                                  onClick={() => {
+                                    setEditingHlId(hl.id);
+                                    setEditingHlNote(hl.note ?? '');
+                                  }}
+                                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                                >
+                                  <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                                </button>
+
+                                <Button
+                                  variant="ghost"
+                                  iconOnly
+                                  aria-label={t('annotations.deleteHighlight')}
+                                  onClick={() => onDeleteHighlight(hl.id)}
+                                >
+                                  <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                                </Button>
+                              </div>
+                            </div>
+
+                            {/* Riga 2 (fratello, 0 button annidati): citazione e nota a 100% larghezza */}
+                            <button
+                              type="button"
+                              onClick={triggerJumpHighlight}
+                              className="w-full min-h-touch flex flex-col gap-1.5 text-left bg-transparent border-0 px-0.5 py-0.5 cursor-pointer text-text"
+                            >
+                              <span
+                                data-testid={
+                                  !isHlExpanded && isLongNotebookNote(hl.quote)
+                                    ? 'notebook-highlight-collapsed-quote'
+                                    : undefined
+                                }
+                                className={`font-serif text-xs leading-relaxed break-words ${
+                                  !isHlExpanded ? 'line-clamp-3' : ''
+                                }`}
+                              >
+                                «{hl.quote}»
+                              </span>
+                              {!isEditingHl && hl.note && (
+                                <span
+                                  data-testid={
+                                    !isHlExpanded ? 'notebook-highlight-collapsed-preview' : undefined
+                                  }
+                                  className={`text-xs text-text p-1.5 rounded bg-surface-muted w-full break-words ${
+                                    !isHlExpanded ? 'line-clamp-3' : 'whitespace-pre-wrap'
+                                  }`}
+                                >
+                                  {isHlExpanded ? hl.note : formatCollapsedNotePreview(hl.note)}
+                                </span>
+                              )}
+                            </button>
+
+                            {!isEditingHl && isLongHl && normalizedNotebookSearch.length === 0 && (
+                              <button
+                                type="button"
+                                data-testid="notebook-highlight-toggle-expand"
+                                aria-expanded={isHlExpanded}
+                                onClick={() =>
+                                  setExpandedHighlightIds((prev) => ({
+                                    ...prev,
+                                    [hl.id]: !isHlExpanded,
+                                  }))
+                                }
+                                className="self-start min-h-touch min-w-touch px-2 -mt-1 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-xs font-semibold text-ink hover:bg-surface-muted cursor-pointer"
+                              >
+                                {isHlExpanded ? (
+                                  <>
+                                    <ChevronUp size={14} strokeWidth={2} aria-hidden="true" />
+                                    <span>{t('studio.collapseNoteButton')}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                                    <span>{t('studio.expandNoteButton')}</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+
+                            {isEditingHl && (
+                              <div className="flex flex-col gap-2 pt-1 border-t border-border">
+                                <textarea
+                                  rows={2}
+                                  aria-label={t('annotations.notePlaceholder')}
+                                  value={editingHlNote}
+                                  onChange={(e) => setEditingHlNote(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                      e.preventDefault();
+                                      void onUpdateHighlightNote(hl, editingHlNote);
+                                      setExpandedHighlightIds((prev) => ({ ...prev, [hl.id]: true }));
+                                      setEditingHlId(null);
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setEditingHlId(null);
+                                    }
+                                  }}
+                                  className="p-2.5 rounded-md border border-border-strong bg-paper text-base sidebar:text-xs text-text resize-y"
+                                />
+                                <div className="flex justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingHlId(null)}
+                                    className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                                  >
+                                    {t('studio.cancelInlineEdit')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void onUpdateHighlightNote(hl, editingHlNote);
+                                      setExpandedHighlightIds((prev) => ({ ...prev, [hl.id]: true }));
+                                      setEditingHlId(null);
+                                    }}
+                                    className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer"
+                                  >
+                                    {t('studio.saveInlineEdit')}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
-                );
-              })
-            )}
-          </div>
-        )}
+                )}
+              </div>
+            );
+          })()}
 
         {/* Flashcard salvate del libro / progetto (sempre consultabili e modificabili nel lettore!) */}
         {showCardsSection &&
           notebookSourceFilter !== 'project_notes' &&
-          (notebookSectionFilter === 'cards' || filteredCards.length > 0) && (
-          <div className="pt-2 border-t border-border flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-text-muted">
-                {t('studio.filterCardsChip', { count: filteredCards.length })}
-              </span>
-              {activeBookCards.length > 0 && (
-                <button
-                  type="button"
-                  data-testid="notebook-open-saved-cards-modal"
-                  onClick={() => setOpenViewer({ type: 'saved_cards' })}
-                  className="min-h-touch px-2.5 rounded-md bg-transparent border-0 text-xs font-semibold text-ink cursor-pointer inline-flex items-center gap-1"
-                >
-                  <Maximize2 size={13} strokeWidth={2} aria-hidden="true" />
-                  <span>{t('studio.reviewDeckButton')}</span>
-                </button>
-              )}
-            </div>
-
-            {filteredCards.length === 0 ? (
-              <p className="m-0 text-xs text-text-muted py-1">{t('studio.emptyBookCards')}</p>
-            ) : (
-              filteredCards.map((card, cardIdx) => {
-                const isEditingC = editingCardId === card.id;
-                const cardLocLabel =
-                  card.locationLabel ||
-                  describeHighlightLocation(card.locator, (p) =>
-                    t('reader.searchPageResult', { page: p })
-                  );
-                const displayCardLoc =
-                  projectContext && card.documentTitle
-                    ? `${card.documentTitle}${cardLocLabel ? ` · ${cardLocLabel}` : ''}`
-                    : cardLocLabel;
-
-                return (
-                  <div
-                    key={card.id}
-                    data-testid="notebook-card-item"
-                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-2"
-                  >
-                    {isEditingC ? (
-                      <div className="flex flex-col gap-2">
-                        <input
-                          type="text"
-                          data-testid="notebook-edit-card-front"
-                          aria-label={`${t('ai.cardFrontLabel')} ${cardIdx + 1}`}
-                          value={editingCardFront}
-                          onChange={(e) => setEditingCardFront(e.target.value)}
-                          className="min-h-touch px-2.5 rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
-                        />
-                        <textarea
-                          rows={2}
-                          data-testid="notebook-edit-card-back"
-                          aria-label={`${t('ai.cardBackLabel')} ${cardIdx + 1}`}
-                          value={editingCardBack}
-                          onChange={(e) => setEditingCardBack(e.target.value)}
-                          className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
-                        />
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setEditingCardId(null)}
-                            className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
-                          >
-                            {t('studio.cancelInlineEdit')}
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="notebook-save-card-edit"
-                            disabled={!editingCardFront.trim() || !editingCardBack.trim()}
-                            onClick={() => {
-                              void onUpdateCard?.(
-                                card,
-                                editingCardFront.trim(),
-                                editingCardBack.trim()
-                              );
-                              setEditingCardId(null);
-                            }}
-                            className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            {t('studio.saveInlineEdit')}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-1">
-                        {/* Riga 1: posizione cliccabile | icone Modifica / Elimina */}
-                        <div className="flex items-center justify-between gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onJumpToCard?.(card)}
-                            className="min-h-touch flex-grow min-w-0 flex items-center text-left bg-transparent border-0 px-0.5 cursor-pointer text-[11px] font-semibold text-ink truncate"
-                          >
-                            <span className="truncate">
-                              {displayCardLoc ? `${displayCardLoc} ↗` : t('studio.filterCardsChip', { count: cardIdx + 1 })}
-                            </span>
-                          </button>
-
-                          <div className="flex items-center shrink-0">
-                            {onUpdateCard && (
-                              <button
-                                type="button"
-                                data-testid="notebook-edit-card-button"
-                                aria-label={`${t('studio.editCardAria')} ${cardIdx + 1}`}
-                                onClick={() => {
-                                  setEditingCardId(card.id);
-                                  setEditingCardFront(card.front);
-                                  setEditingCardBack(card.back);
-                                }}
-                                className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
-                              >
-                                <Pencil size={15} strokeWidth={2} aria-hidden="true" />
-                              </button>
-                            )}
-
-                            {onDeleteCard && (
-                              <Button
-                                variant="ghost"
-                                iconOnly
-                                aria-label={`${t('studio.deleteCardAria')} ${cardIdx + 1}`}
-                                onClick={() => onDeleteCard(card.id)}
-                              >
-                                <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Riga 2 (fratello, 0 button annidati): fronte e retro a 100% larghezza */}
-                        <button
-                          type="button"
-                          onClick={() => onJumpToCard?.(card)}
-                          className="w-full min-h-touch flex flex-col gap-1 text-left bg-transparent border-0 px-0.5 py-0.5 cursor-pointer text-text"
-                        >
-                          <span className="text-xs font-semibold text-text leading-snug">
-                            {card.front}
-                          </span>
-                          <span className="text-xs text-text-muted leading-relaxed line-clamp-3">
-                            {card.back}
-                          </span>
-                        </button>
-                      </div>
+          (notebookSectionFilter === 'cards' || filteredCards.length > 0) &&
+          (() => {
+            const isCardsBodyOpen =
+              normalizedNotebookSearch.length > 0 || !collapsedNotebookSections.cards;
+            return (
+              <div className="pt-2 border-t border-border flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {normalizedNotebookSearch.length > 0 ? (
+                    <span className="text-xs font-semibold text-text-muted py-1">
+                      {t('studio.filterCardsChip', { count: filteredCards.length })}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="notebook-section-toggle-cards"
+                      aria-expanded={isCardsBodyOpen}
+                      aria-controls={notebookCardsBodyId}
+                      title={
+                        isCardsBodyOpen
+                          ? t('studio.toggleSectionCollapseTitle')
+                          : t('studio.toggleSectionExpandTitle')
+                      }
+                      onClick={() =>
+                        setCollapsedNotebookSections((prev) => ({
+                          ...prev,
+                          cards: !prev.cards,
+                        }))
+                      }
+                      className="min-h-touch min-w-touch -ml-1.5 px-1.5 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-xs font-semibold text-text-muted hover:text-text hover:bg-surface-muted cursor-pointer"
+                    >
+                      {isCardsBodyOpen ? (
+                        <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                      ) : (
+                        <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+                      )}
+                      <span>{t('studio.filterCardsChip', { count: filteredCards.length })}</span>
+                    </button>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeBookCards.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="notebook-open-saved-cards-modal"
+                        onClick={() => setOpenViewer({ type: 'saved_cards' })}
+                        className="min-h-touch px-2.5 rounded-md bg-transparent border-0 text-xs font-semibold text-ink cursor-pointer inline-flex items-center gap-1 hover:bg-surface-muted"
+                      >
+                        <Maximize2 size={13} strokeWidth={2} aria-hidden="true" />
+                        <span>{t('studio.reviewDeckButton')}</span>
+                      </button>
+                    )}
+                    {canShowPracticeLink && practiceReviewHref && (
+                      <Link
+                        to={practiceReviewHref}
+                        data-testid="notebook-start-review-link"
+                        title={
+                          isProjectScopedReview
+                            ? t('studio.notebookPracticeProjectAria', { count: dueCardsCount })
+                            : t('studio.notebookPracticeDocumentAria', { count: dueCardsCount })
+                        }
+                        className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink hover:bg-ink-hover text-xs font-semibold no-underline inline-flex items-center gap-1 transition-colors"
+                      >
+                        <span>{t('studio.notebookPracticeCardsButton', { count: dueCardsCount })}</span>
+                        <ArrowRight size={13} strokeWidth={2} aria-hidden="true" />
+                      </Link>
                     )}
                   </div>
-                );
-              })
-            )}
-          </div>
-        )}
+                </div>
+
+                {isCardsBodyOpen && (
+                  <div id={notebookCardsBodyId} className="flex flex-col gap-2">
+                    {filteredCards.length === 0 ? (
+                      <p className="m-0 text-xs text-text-muted py-1">{t('studio.emptyBookCards')}</p>
+                    ) : (
+                      filteredCards.map((card, cardIdx) => {
+                        const isEditingC = editingCardId === card.id;
+                        const isLongCard = isLongNotebookCard(card.front, card.back);
+                        const isCardExpanded =
+                          !isLongCard ||
+                          normalizedNotebookSearch.length > 0 ||
+                          Boolean(expandedCardIds[card.id]);
+                        const cardLocLabel =
+                          card.locationLabel ||
+                          describeHighlightLocation(card.locator, (p) =>
+                            t('reader.searchPageResult', { page: p })
+                          );
+                        const displayCardLoc =
+                          projectContext && card.documentTitle
+                            ? `${card.documentTitle}${cardLocLabel ? ` · ${cardLocLabel}` : ''}`
+                            : cardLocLabel;
+
+                        return (
+                          <div
+                            key={card.id}
+                            data-testid="notebook-card-item"
+                            className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-2"
+                          >
+                            {isEditingC ? (
+                              <div className="flex flex-col gap-2">
+                                <input
+                                  type="text"
+                                  data-testid="notebook-edit-card-front"
+                                  aria-label={`${t('ai.cardFrontLabel')} ${cardIdx + 1}`}
+                                  value={editingCardFront}
+                                  onChange={(e) => setEditingCardFront(e.target.value)}
+                                  className="min-h-touch px-2.5 rounded-md border border-border-strong bg-paper text-xs font-semibold text-text"
+                                />
+                                <textarea
+                                  rows={2}
+                                  data-testid="notebook-edit-card-back"
+                                  aria-label={`${t('ai.cardBackLabel')} ${cardIdx + 1}`}
+                                  value={editingCardBack}
+                                  onChange={(e) => setEditingCardBack(e.target.value)}
+                                  className="p-2 rounded-md border border-border-strong bg-paper text-xs text-text resize-none"
+                                />
+                                <div className="flex justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingCardId(null)}
+                                    className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+                                  >
+                                    {t('studio.cancelInlineEdit')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid="notebook-save-card-edit"
+                                    disabled={!editingCardFront.trim() || !editingCardBack.trim()}
+                                    onClick={() => {
+                                      void onUpdateCard?.(
+                                        card,
+                                        editingCardFront.trim(),
+                                        editingCardBack.trim()
+                                      );
+                                      setExpandedCardIds((prev) => ({ ...prev, [card.id]: true }));
+                                      setEditingCardId(null);
+                                    }}
+                                    className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {t('studio.saveInlineEdit')}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col gap-1">
+                                {/* Riga 1: posizione cliccabile | icone Modifica / Elimina */}
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => onJumpToCard?.(card)}
+                                    className="min-h-touch flex-grow min-w-0 flex items-center text-left bg-transparent border-0 px-0.5 cursor-pointer text-[11px] font-semibold text-ink truncate"
+                                  >
+                                    <span className="truncate">
+                                      {displayCardLoc
+                                        ? `${displayCardLoc} ↗`
+                                        : t('studio.filterCardsChip', { count: cardIdx + 1 })}
+                                    </span>
+                                  </button>
+
+                                  <div className="flex items-center shrink-0">
+                                    {onUpdateCard && (
+                                      <button
+                                        type="button"
+                                        data-testid="notebook-edit-card-button"
+                                        aria-label={`${t('studio.editCardAria')} ${cardIdx + 1}`}
+                                        onClick={() => {
+                                          setEditingCardId(card.id);
+                                          setEditingCardFront(card.front);
+                                          setEditingCardBack(card.back);
+                                        }}
+                                        className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                                      >
+                                        <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                                      </button>
+                                    )}
+
+                                    {onDeleteCard && (
+                                      <Button
+                                        variant="ghost"
+                                        iconOnly
+                                        aria-label={`${t('studio.deleteCardAria')} ${cardIdx + 1}`}
+                                        onClick={() => onDeleteCard(card.id)}
+                                      >
+                                        <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Riga 2 (fratello, 0 button annidati): fronte e retro a 100% larghezza */}
+                                <button
+                                  type="button"
+                                  onClick={() => onJumpToCard?.(card)}
+                                  className="w-full min-h-touch flex flex-col gap-1 text-left bg-transparent border-0 px-0.5 py-0.5 cursor-pointer text-text"
+                                >
+                                  <span
+                                    className={`text-xs font-semibold text-text leading-snug break-words ${
+                                      !isCardExpanded ? 'line-clamp-3' : 'whitespace-pre-wrap'
+                                    }`}
+                                  >
+                                    {card.front}
+                                  </span>
+                                  <span
+                                    data-testid={
+                                      !isCardExpanded ? 'notebook-card-collapsed-back' : undefined
+                                    }
+                                    className={`text-xs text-text-muted leading-relaxed break-words ${
+                                      !isCardExpanded ? 'line-clamp-3' : 'whitespace-pre-wrap'
+                                    }`}
+                                  >
+                                    {card.back}
+                                  </span>
+                                </button>
+
+                                {isLongCard && normalizedNotebookSearch.length === 0 && (
+                                  <button
+                                    type="button"
+                                    data-testid="notebook-card-toggle-expand"
+                                    aria-expanded={isCardExpanded}
+                                    onClick={() =>
+                                      setExpandedCardIds((prev) => ({
+                                        ...prev,
+                                        [card.id]: !isCardExpanded,
+                                      }))
+                                    }
+                                    className="self-start min-h-touch min-w-touch px-2 -mt-1 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-xs font-semibold text-ink hover:bg-surface-muted cursor-pointer"
+                                  >
+                                    {isCardExpanded ? (
+                                      <>
+                                        <ChevronUp size={14} strokeWidth={2} aria-hidden="true" />
+                                        <span>{t('studio.collapseNoteButton')}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                                        <span>{t('studio.expandNoteButton')}</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
         {/* Note libere (elenco scorrevole; il composer resta sempre fissato in basso!) */}
-        {showNotesSection && (
-          <div className="pt-2 border-t border-border flex flex-col gap-2.5">
-            <span className="text-xs font-semibold text-text-muted">
-              {t('annotations.tabNotes', { count: filteredNotes.length })}
-            </span>
-
-            {filteredNotes.length === 0 ? (
-              <p className="m-0 text-xs text-text-muted py-1">
-                {normalizedNotebookSearch
-                  ? t('studio.notebookNoSearchMatches')
-                  : t('documentDetail.tabs.emptyNotes')}
-              </p>
-            ) : (
-              filteredNotes.map(({ note: n, citation, cleanBody }, noteIdx) => {
-                const isEditing = editingNoteId === n.id;
-                const noteSourceSubtitle = projectContext
-                  ? n.documentTitle || t('projects.noteScopeProject')
-                  : t('studio.freeNoteLabel');
-                const noteHeaderLabel = citation
-                  ? projectContext && n.documentTitle
-                    ? `${n.documentTitle} · ${citation.label}`
-                    : citation.label
-                  : noteSourceSubtitle;
-                return (
-                  <div
-                    key={n.id}
-                    data-testid="notebook-note-card"
-                    className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5"
+        {showNotesSection &&
+          (() => {
+            const isNotesBodyOpen =
+              normalizedNotebookSearch.length > 0 || !collapsedNotebookSections.notes;
+            return (
+              <div className="pt-2 border-t border-border flex flex-col gap-2.5">
+                {normalizedNotebookSearch.length > 0 ? (
+                  <span className="text-xs font-semibold text-text-muted py-1">
+                    {t('annotations.tabNotes', { count: filteredNotes.length })}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="notebook-section-toggle-notes"
+                    aria-expanded={isNotesBodyOpen}
+                    aria-controls={notebookNotesBodyId}
+                    title={
+                      isNotesBodyOpen
+                        ? t('studio.toggleSectionCollapseTitle')
+                        : t('studio.toggleSectionExpandTitle')
+                    }
+                    onClick={() =>
+                      setCollapsedNotebookSections((prev) => ({
+                        ...prev,
+                        notes: !prev.notes,
+                      }))
+                    }
+                    className="self-start min-h-touch min-w-touch -ml-1.5 px-1.5 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-xs font-semibold text-text-muted hover:text-text hover:bg-surface-muted cursor-pointer"
                   >
-                    {isEditing ? (
-                      <NotebookNoteEditForm
-                        headerLabel={noteHeaderLabel}
-                        ariaLabel={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
-                        value={editingNoteBody}
-                        onChange={setEditingNoteBody}
-                        onCancel={() => setEditingNoteId(null)}
-                        onSave={() => {
-                          void onUpdateFreeNote(n, editingNoteBody.trim());
-                          setEditingNoteId(null);
-                        }}
-                      />
+                    {isNotesBodyOpen ? (
+                      <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
                     ) : (
-                      <>
-                        {/* Riga 1: badge fonte/citazione o etichetta a sinistra | Modifica / Elimina a destra */}
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div className="min-w-0 flex-1 flex items-center">
-                            {citation ? (
-                              <button
-                                type="button"
-                                data-testid="notebook-note-page-badge"
-                                onClick={() =>
-                                  onJumpCitation(
-                                    !citation.sourceDocumentId && n.documentId
-                                      ? { ...citation, sourceDocumentId: n.documentId }
-                                      : citation
-                                  )
-                                }
-                                className="min-h-touch min-w-touch max-w-full px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
-                              >
-                                <MapPin size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
-                                <span className="truncate">
-                                  {projectContext && n.documentTitle
-                                    ? `${n.documentTitle} · ${citation.label}`
-                                    : citation.label}{' '}
-                                  ↗
-                                </span>
-                              </button>
-                            ) : projectContext && n.documentId && n.documentTitle && projectContext.onOpenProjectSource ? (
-                              <button
-                                type="button"
-                                data-testid="notebook-note-source-jump"
-                                aria-label={t('studio.openSourceNoteAria', { title: n.documentTitle })}
-                                onClick={() => projectContext.onOpenProjectSource?.(n.documentId)}
-                                className="min-h-touch min-w-touch max-w-full px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
-                              >
-                                <MapPin size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
-                                <span className="truncate">{n.documentTitle} ↗</span>
-                              </button>
+                      <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    <span>{t('annotations.tabNotes', { count: filteredNotes.length })}</span>
+                  </button>
+                )}
+
+                {isNotesBodyOpen && (
+                  <div id={notebookNotesBodyId} className="flex flex-col gap-2.5">
+                    {filteredNotes.length === 0 ? (
+                      <p className="m-0 text-xs text-text-muted py-1">
+                        {normalizedNotebookSearch
+                          ? t('studio.notebookNoSearchMatches')
+                          : t('documentDetail.tabs.emptyNotes')}
+                      </p>
+                    ) : (
+                      filteredNotes.map(({ note: n, citation, cleanBody }, noteIdx) => {
+                        const isEditing = editingNoteId === n.id;
+                        const isLongNote = isLongNotebookNote(cleanBody);
+                        const isNoteExpanded =
+                          !isLongNote ||
+                          normalizedNotebookSearch.length > 0 ||
+                          Boolean(expandedNoteIds[n.id]);
+                        const noteSourceSubtitle = projectContext
+                          ? n.documentTitle || t('projects.noteScopeProject')
+                          : t('studio.freeNoteLabel');
+                        const noteHeaderLabel = citation
+                          ? projectContext && n.documentTitle
+                            ? `${n.documentTitle} · ${citation.label}`
+                            : citation.label
+                          : noteSourceSubtitle;
+                        return (
+                          <div
+                            key={n.id}
+                            data-testid="notebook-note-card"
+                            className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5"
+                          >
+                            {isEditing ? (
+                              <NotebookNoteEditForm
+                                headerLabel={noteHeaderLabel}
+                                ariaLabel={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
+                                value={editingNoteBody}
+                                onChange={setEditingNoteBody}
+                                onCancel={() => setEditingNoteId(null)}
+                                onSave={() => {
+                                  void onUpdateFreeNote(n, editingNoteBody.trim());
+                                  setExpandedNoteIds((prev) => ({ ...prev, [n.id]: true }));
+                                  setEditingNoteId(null);
+                                }}
+                              />
                             ) : (
-                              <span className="text-[11px] font-medium text-text-muted truncate px-0.5">
-                                {noteSourceSubtitle}
-                              </span>
+                              <>
+                                {/* Riga 1: badge fonte/citazione o etichetta a sinistra | Modifica / Elimina a destra */}
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <div className="min-w-0 flex-1 flex items-center">
+                                    {citation ? (
+                                      <button
+                                        type="button"
+                                        data-testid="notebook-note-page-badge"
+                                        onClick={() =>
+                                          onJumpCitation(
+                                            !citation.sourceDocumentId && n.documentId
+                                              ? { ...citation, sourceDocumentId: n.documentId }
+                                              : citation
+                                          )
+                                        }
+                                        className="min-h-touch min-w-touch max-w-full px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
+                                      >
+                                        <MapPin size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                                        <span className="truncate">
+                                          {projectContext && n.documentTitle
+                                            ? `${n.documentTitle} · ${citation.label}`
+                                            : citation.label}{' '}
+                                          ↗
+                                        </span>
+                                      </button>
+                                    ) : projectContext && n.documentId && n.documentTitle && projectContext.onOpenProjectSource ? (
+                                      <button
+                                        type="button"
+                                        data-testid="notebook-note-source-jump"
+                                        aria-label={t('studio.openSourceNoteAria', { title: n.documentTitle })}
+                                        onClick={() => projectContext.onOpenProjectSource?.(n.documentId)}
+                                        className="min-h-touch min-w-touch max-w-full px-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted text-[11px] font-semibold text-ink cursor-pointer"
+                                      >
+                                        <MapPin size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                                        <span className="truncate">{n.documentTitle} ↗</span>
+                                      </button>
+                                    ) : (
+                                      <span className="text-[11px] font-medium text-text-muted truncate px-0.5">
+                                        {noteSourceSubtitle}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center shrink-0">
+                                    <button
+                                      type="button"
+                                      data-testid="notebook-edit-note-button"
+                                      aria-label={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
+                                      onClick={() => {
+                                        setEditingNoteId(n.id);
+                                        setEditingNoteBody(n.body);
+                                      }}
+                                      className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                                    >
+                                      <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+                                    </button>
+                                    <Button
+                                      variant="ghost"
+                                      iconOnly
+                                      aria-label={t('annotations.deleteNoteAria')}
+                                      onClick={() => onDeleteFreeNote(n.id)}
+                                    >
+                                      <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                                    </Button>
+                                  </div>
+                                </div>
+
+                                {/* Riga 2: anteprima compatta 3 righe su note lunghe chiuse, oppure corpo Markdown completo */}
+                                <div className="w-full min-w-0 px-0.5">
+                                  {isNoteExpanded ? (
+                                    <MathMarkdownText
+                                      text={cleanBody}
+                                      className="text-xs"
+                                      citationSources={citationSources}
+                                      onJumpCitation={onJumpCitation}
+                                    />
+                                  ) : (
+                                    <p
+                                      data-testid="notebook-note-collapsed-preview"
+                                      className="m-0 text-xs leading-relaxed text-text line-clamp-3 break-words"
+                                    >
+                                      {formatCollapsedNotePreview(cleanBody)}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {isLongNote && normalizedNotebookSearch.length === 0 && (
+                                  <button
+                                    type="button"
+                                    data-testid="notebook-note-toggle-expand"
+                                    aria-expanded={isNoteExpanded}
+                                    onClick={() =>
+                                      setExpandedNoteIds((prev) => ({
+                                        ...prev,
+                                        [n.id]: !isNoteExpanded,
+                                      }))
+                                    }
+                                    className="self-start min-h-touch min-w-touch px-2 -mt-1 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-xs font-semibold text-ink hover:bg-surface-muted cursor-pointer"
+                                  >
+                                    {isNoteExpanded ? (
+                                      <>
+                                        <ChevronUp size={14} strokeWidth={2} aria-hidden="true" />
+                                        <span>{t('studio.collapseNoteButton')}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                                        <span>{t('studio.expandNoteButton')}</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
-
-                          <div className="flex items-center shrink-0">
-                            <button
-                              type="button"
-                              data-testid="notebook-edit-note-button"
-                              aria-label={`${t('annotations.editNoteAria')} ${noteIdx + 1}`}
-                              onClick={() => {
-                                setEditingNoteId(n.id);
-                                setEditingNoteBody(n.body);
-                              }}
-                              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
-                            >
-                              <Pencil size={15} strokeWidth={2} aria-hidden="true" />
-                            </button>
-                            <Button
-                              variant="ghost"
-                              iconOnly
-                              aria-label={t('annotations.deleteNoteAria')}
-                              onClick={() => onDeleteFreeNote(n.id)}
-                            >
-                              <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                            </Button>
-                          </div>
-                        </div>
-
-                        {/* Riga 2: corpo Markdown a 100% larghezza sotto header e icone */}
-                        <div className="w-full min-w-0 px-0.5">
-                          <MathMarkdownText
-                            text={cleanBody}
-                            className="text-xs"
-                            citationSources={citationSources}
-                            onJumpCitation={onJumpCitation}
-                          />
-                        </div>
-                      </>
+                        );
+                      })
                     )}
                   </div>
-                );
-              })
-            )}
-          </div>
-        )}
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Composer Quaderno fissato in basso (parità visiva col Tutor: auto-grow, 16px mobile, Ctrl+Invio) */}
@@ -4121,7 +4637,7 @@ export function StudioWorkspacePanel({
                       activeModalArtifact.payload as SummaryPayload,
                       activeModalArtifact.rangeLabel
                     );
-                    await onSaveAsNote(md, false, {
+                    await handleSaveAsNoteWithAutoExpand(md, false, {
                       scope: activeModalArtifact.projectId ? 'project' : 'document',
                       documentId: activeModalArtifact.documentId,
                     });
@@ -4137,7 +4653,7 @@ export function StudioWorkspacePanel({
                   citationSources={artifactCitationSources}
                   onJumpCitation={handleModalJumpCitation}
                   onSaveAsMarkdownNote={(md) =>
-                    onSaveAsNote(md, false, {
+                    handleSaveAsNoteWithAutoExpand(md, false, {
                       scope: activeModalArtifact.projectId ? 'project' : 'document',
                       documentId: activeModalArtifact.documentId,
                     })
@@ -4187,7 +4703,7 @@ export function StudioWorkspacePanel({
                         activeModalArtifact.payload as FeynmanPayload,
                         activeModalArtifact.rangeLabel
                       );
-                      await onSaveAsNote(md, false, {
+                      await handleSaveAsNoteWithAutoExpand(md, false, {
                         scope: activeModalArtifact.projectId ? 'project' : 'document',
                         documentId: activeModalArtifact.documentId,
                       });

@@ -119,12 +119,13 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
       transcriptSource: idx < 4 ? 'pasted' : null,
     }));
 
+    let lastActiveDocumentId = 'vid-1';
     const buildProject = () => ({
       id: 'proj-adr12',
       title: 'Playlist Sicurezza AI (100 video)',
       description: 'Corso completo',
       color: 'ink',
-      lastActiveDocumentId: 'vid-1',
+      lastActiveDocumentId,
       sourceCount: sources.length,
       aiEnabledCount: sources.filter((s) => s.aiEnabled).length,
       sources,
@@ -142,6 +143,29 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
       updatedAt: string;
     }
 
+    const highlightsStore = [
+      {
+        id: 'hl-long-adr15',
+        documentId: 'vid-1',
+        documentTitle: 'Lezione 1 · Sicurezza AI',
+        renderKind: 'media' as const,
+        color: 'yellow' as const,
+        locator: {
+          kind: 'media' as const,
+          start_ms: 15_000,
+          quote: 'La difesa in profondità nei sistemi LLM separa istruzioni attendibili dai contenuti esterni.',
+        },
+        quote: 'La difesa in profondità nei sistemi LLM separa istruzioni attendibili dai contenuti esterni.',
+        note:
+          'Spiegazione AI ancorata alla sottolineatura:\n' +
+          '- Separazione dei ruoli di sistema e dati utente.\n' +
+          '- Verifica dell’origine di ogni frammento RAG.\n' +
+          '- Controllo rigoroso dei permessi con CHIAVE_HL_ADR15.',
+        createdAt: '2026-12-09T09:00:30Z',
+        updatedAt: '2026-12-09T09:00:30Z',
+      },
+    ];
+
     const notesStore: MockNote[] = [
       {
         id: 'note-proj-general',
@@ -151,6 +175,20 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
         body: 'Sintesi trasversale generale del corso sicurezza.',
         createdAt: '2026-12-09T09:01:00Z',
         updatedAt: '2026-12-09T09:01:00Z',
+      },
+      {
+        id: 'note-long-seed',
+        documentId: 'vid-1',
+        documentTitle: 'Lezione 1 · Sicurezza AI',
+        projectId: null,
+        body:
+          '[00:15] Schema esteso delle difese nei sistemi RAG e sicurezza LLM:\n' +
+          '- Isolamento rigoroso tra istruzioni di sistema e dati non fidati provenienti dalle fonti.\n' +
+          '- Validazione strutturata delle citazioni e tracciamento deterministico degli allegati.\n' +
+          '- Controllo accessi multi-tenant con verifica ownership su ogni query al database.\n' +
+          'Riferimento chiave per test collapse: CHIAVE_COLLAPSE_ADR15.',
+        createdAt: '2026-12-09T09:02:00Z',
+        updatedAt: '2026-12-09T09:02:00Z',
       },
     ];
 
@@ -330,13 +368,35 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
         return;
       }
 
+      const singleSourcePatchMatch = /^\/api\/v1\/projects\/proj-adr12\/sources\/(vid-\d+)$/.exec(
+        path
+      );
+      if (singleSourcePatchMatch?.[1] && method === 'PATCH') {
+        const targetId = singleSourcePatchMatch[1];
+        const body = req.postDataJSON() as { aiEnabled?: boolean; markActive?: boolean };
+        if (typeof body.aiEnabled === 'boolean') {
+          sources = sources.map((s) =>
+            s.documentId === targetId ? { ...s, aiEnabled: body.aiEnabled as boolean } : s
+          );
+        }
+        if (body.markActive) {
+          lastActiveDocumentId = targetId;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(buildProject()),
+        });
+        return;
+      }
+
       if (path === '/api/v1/projects/proj-adr12/notebook' && method === 'GET') {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
             projectId: 'proj-adr12',
-            highlights: [],
+            highlights: highlightsStore,
             cards: cardsStore,
             notes: notesStore,
           }),
@@ -699,7 +759,7 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
               {
                 type: 'qa',
                 front: 'Come difendersi da prompt injection? [00:15]',
-                back: 'Isolare il contesto di sistema dai dati esterni.',
+                back: 'Isolare rigorosamente le istruzioni di sistema dai dati non fidati esterni, applicare principi di privilegio minimo sui tool collegati, validare gli output strutturati e tracciare sempre la provenienza delle citazioni RAG.',
               },
               {
                 type: 'cloze',
@@ -782,6 +842,10 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
 
     await page.getByTestId('project-sources-only-active-ai').click();
     await expect(page.getByTestId('project-sources-ai-counter')).toContainText('Contesto AI · 1/6');
+    await expect(page.getByTestId('project-sources-only-active-ai')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     await expect(page.getByTestId('project-sources-toggle-all-ai')).toHaveAttribute(
       'aria-checked',
       'mixed'
@@ -791,6 +855,36 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
       documentIds: ['vid-1'],
       exclusive: true,
     });
+
+    // ADR 0015: «Solo aperta» resta attivo al cambio sorgente (vid-2) e ritorna su vid-1; spunta manuale lo disattiva
+    await page.getByTestId('project-source-open-vid-2').click();
+    await expect(page.getByTestId('project-source-open-vid-2')).toHaveAttribute('aria-current', 'true');
+    await expect.poll(() => batchPayloads.length).toBe(3);
+    expect(batchPayloads[2]).toEqual({
+      aiEnabled: true,
+      documentIds: ['vid-2'],
+      exclusive: true,
+    });
+    await expect(page.getByTestId('project-source-ai-toggle-vid-2')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('project-source-ai-toggle-vid-1')).toHaveAttribute('aria-pressed', 'false');
+
+    await page.getByTestId('project-source-open-vid-1').click();
+    await expect(page.getByTestId('project-source-open-vid-1')).toHaveAttribute('aria-current', 'true');
+    await expect.poll(() => batchPayloads.length).toBe(4);
+    expect(batchPayloads[3]).toEqual({
+      aiEnabled: true,
+      documentIds: ['vid-1'],
+      exclusive: true,
+    });
+    await expect(page.getByText('Introduzione alla sicurezza dei modelli linguistici.')).toBeVisible();
+
+    // Disattiva «Solo aperta» con secondo clic (0 chiamate HTTP extra)
+    await page.getByTestId('project-sources-only-active-ai').click();
+    await expect(page.getByTestId('project-sources-only-active-ai')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    expect(batchPayloads).toHaveLength(4);
 
     const sourceFilter = page.getByTestId('project-sources-filter-input');
     await sourceFilter.fill('Lezione 2');
@@ -924,7 +1018,7 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     );
     expect(cardsStore.map((c) => c.locator.start_ms).sort((a, b) => a - b)).toEqual([0, 15_000]);
 
-    // 2. QUADERNO: carte generate dal riassunto video + layout card unificato a 2 righe + modifica inline full-width + filtri e ricerca
+    // 2. QUADERNO: carte generate dal riassunto video + Ripassa diretto + Esporta popover + Note collassabili + divisore & espansione pannello destro
     await page.getByTestId('studio-tab-notebook').click();
     await expect(page.getByTestId('notebook-filter-cards')).toContainText('Carte (2)');
     await expect(page.getByTestId('notebook-card-item')).toHaveCount(2);
@@ -932,7 +1026,103 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     await expect(
       page.getByText('Nei sistemi RAG va verificata la {{c1::fonte}} recuperata.')
     ).toBeVisible();
-    await expect(page.getByTestId('export-project-anki-link')).toBeVisible();
+
+    // ADR 0015: link diretto Ripassa (2) verso FSRS di progetto + menu fisso Esporta
+    const reviewLink = page.getByTestId('notebook-start-review-link');
+    await expect(reviewLink).toBeVisible();
+    await expect(reviewLink).toContainText('Ripassa (2)');
+    await expect(reviewLink).toHaveAttribute('href', '/review?project=proj-adr12');
+
+    await page.getByTestId('notebook-export-menu-button').click();
+    await expect(page.getByTestId('notebook-export-menu')).toBeVisible();
+    await expect(page.getByTestId('export-project-markdown-link')).toHaveAttribute(
+      'href',
+      '/api/v1/projects/proj-adr12/export.md'
+    );
+    await expect(page.getByTestId('export-project-anki-link')).toHaveAttribute(
+      'href',
+      '/api/v1/cards/export?format=apkg&project=proj-adr12'
+    );
+    await assertTouchTargetsAndAxe(page);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('notebook-export-menu')).toHaveCount(0);
+
+    // ADR 0015: nota lunga, sottolineatura lunga e sezioni richiudibili (accordion)
+    const longHlCard = page.getByTestId('notebook-highlight-card').first();
+    await expect(longHlCard).toBeVisible();
+    await expect(longHlCard.getByTestId('notebook-highlight-collapsed-preview')).toBeVisible();
+    const toggleHlBtn = longHlCard.getByTestId('notebook-highlight-toggle-expand');
+    await expect(toggleHlBtn).toHaveAttribute('aria-expanded', 'false');
+    await toggleHlBtn.click();
+    await expect(toggleHlBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(longHlCard).toContainText('CHIAVE_HL_ADR15');
+    await toggleHlBtn.click();
+    await expect(toggleHlBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Chiude e riapre la sezione Carte (Ripassa resta visibile nella testata!) + espande retro lungo flashcard
+    const cardExpandBtn = page.getByTestId('notebook-card-toggle-expand');
+    await expect(cardExpandBtn).toHaveAttribute('aria-expanded', 'false');
+    await cardExpandBtn.click();
+    await expect(cardExpandBtn).toHaveAttribute('aria-expanded', 'true');
+    await cardExpandBtn.click();
+    await expect(cardExpandBtn).toHaveAttribute('aria-expanded', 'false');
+
+    const cardsAccordionBtn = page.getByTestId('notebook-section-toggle-cards');
+    await cardsAccordionBtn.click();
+    await expect(cardsAccordionBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('notebook-card-item')).toHaveCount(0);
+    await expect(page.getByTestId('notebook-start-review-link')).toBeVisible();
+    await cardsAccordionBtn.click();
+    await expect(cardsAccordionBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('notebook-card-item')).toHaveCount(2);
+
+    const longNoteCard = page
+      .getByTestId('notebook-note-card')
+      .filter({ hasText: 'Schema esteso delle difese' });
+    await expect(longNoteCard).toBeVisible();
+    await expect(longNoteCard.getByTestId('notebook-note-collapsed-preview')).toBeVisible();
+    const toggleExpandBtn = longNoteCard.getByTestId('notebook-note-toggle-expand');
+    await expect(toggleExpandBtn).toHaveAttribute('aria-expanded', 'false');
+    await toggleExpandBtn.click();
+    await expect(toggleExpandBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(longNoteCard).toContainText('CHIAVE_COLLAPSE_ADR15');
+    await toggleExpandBtn.click();
+    await expect(toggleExpandBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // ADR 0015: divisore verticale desktop (drag sinistra allarga, doppio clic ripristina 384px) + espansione pannello destro verso Fonti
+    const rightAside = page.getByTestId('ai-desktop-sidebar');
+    const rightResizer = page.getByTestId('right-panel-resizer');
+    await expect(rightResizer).toBeVisible();
+    const initialAsideW = Math.round((await rightAside.boundingBox())?.width ?? 0);
+    expect(initialAsideW).toBeGreaterThanOrEqual(380);
+    expect(initialAsideW).toBeLessThanOrEqual(390);
+    const resizerBox = await rightResizer.boundingBox();
+    expect(resizerBox).not.toBeNull();
+    await page.mouse.move(resizerBox!.x + resizerBox!.width / 2, resizerBox!.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(resizerBox!.x - 100, resizerBox!.y + 120, { steps: 6 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => Math.round((await rightAside.boundingBox())?.width ?? 0))
+      .toBeGreaterThanOrEqual(initialAsideW + 70);
+    await rightResizer.dblclick();
+    await expect
+      .poll(async () => Math.round((await rightAside.boundingBox())?.width ?? 0))
+      .toBe(384);
+
+    // Espansione full-width verso sinistra: colonna Fonti visibile, <main> montato con inert+aria-hidden, 0 violazioni axe, Escape ripristina
+    await page.getByTestId('studio-panel-expand-toggle').click();
+    await expect(rightAside).toHaveAttribute('data-expanded', 'true');
+    await expect(page.getByTestId('reader-left-column')).toBeVisible();
+    await expect
+      .poll(async () => Math.round((await rightAside.boundingBox())?.width ?? 0))
+      .toBeGreaterThanOrEqual(900);
+    await assertTouchTargetsAndAxe(page);
+    await page.keyboard.press('Escape');
+    await expect(rightAside).toHaveAttribute('data-expanded', 'false');
+    await expect
+      .poll(async () => Math.round((await rightAside.boundingBox())?.width ?? 0))
+      .toBe(384);
 
     const firstNoteCard = page.getByTestId('notebook-note-card').first();
     await expect(firstNoteCard).toBeVisible();
@@ -962,13 +1152,18 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     await page.getByTestId('notebook-save-note-edit').click();
     await expect(page.getByText('Nota video aggiornata su prompt injection e RAG.')).toBeVisible();
 
-    // Filtri Quaderno: Note progetto, Solo fonte aperta (allinea link export), Cerca nel Quaderno
+    // Filtri Quaderno: Note progetto, Solo fonte aperta (allinea link export e Ripassa), Cerca nel Quaderno (auto-espande nota lunga)
     await page.getByTestId('notebook-source-project-notes').click();
     await expect(page.getByText('Sintesi trasversale generale del corso sicurezza.')).toBeVisible();
     await expect(page.getByText('Nota video aggiornata su prompt injection e RAG.')).toHaveCount(0);
 
     await page.getByTestId('notebook-source-active').click();
     await expect(page.getByTestId('notebook-card-item')).toHaveCount(2);
+    await expect(page.getByTestId('notebook-start-review-link')).toHaveAttribute(
+      'href',
+      '/review?document=vid-1'
+    );
+    await page.getByTestId('notebook-export-menu-button').click();
     await expect(page.getByTestId('export-doc-anki-link')).toHaveAttribute(
       'href',
       '/api/v1/cards/export?format=apkg&document=vid-1'
@@ -977,6 +1172,9 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
       'href',
       '/api/v1/documents/vid-1/export.md'
     );
+    await page.keyboard.press('Escape');
+    await page.getByTestId('notebook-search-input').fill('CHIAVE_COLLAPSE_ADR15');
+    await expect(page.getByText(/CHIAVE_COLLAPSE_ADR15/)).toBeVisible();
     await page.getByTestId('notebook-search-input').fill('aggiornata');
     await expect(page.getByText('Nota video aggiornata su prompt injection e RAG.')).toBeVisible();
 
@@ -992,6 +1190,14 @@ test.describe('ADR 0012 — Ottimizzazione UX/UI del Lettore (Progetti 100+ vide
     await page.getByTestId('reader-ai-button').click();
     await page.getByTestId('studio-tab-notebook').click();
     await expect(page.getByTestId('notebook-card-item')).toHaveCount(2);
+    await expect(page.getByTestId('studio-panel-expand-toggle')).toHaveCount(0);
+    await page.getByTestId('notebook-export-menu-button').click();
+    await expect(page.getByTestId('notebook-export-menu')).toBeVisible();
+    await assertTouchTargetsAndAxe(page);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('notebook-export-menu')).toHaveCount(0);
+    // Il BottomSheet mobile deve rimanere aperto dopo Escape sul menu Esporta
+    await expect(page.getByTestId('studio-notebook-view')).toBeVisible();
     const mobileCard = page.getByTestId('notebook-note-card').first();
     await expect(mobileCard).toBeVisible();
     await mobileCard.getByTestId('notebook-edit-note-button').click();
