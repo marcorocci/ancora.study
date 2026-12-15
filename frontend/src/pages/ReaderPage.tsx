@@ -35,7 +35,9 @@ import {
 } from 'lucide-react';
 import {
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   lazy,
+  type PointerEvent as ReactPointerEvent,
   Suspense,
   useCallback,
   useEffect,
@@ -257,6 +259,97 @@ const CHROME_PALETTES = {
   },
 } as const;
 
+const MIN_RIGHT_PANEL_WIDTH = 360;
+const DEFAULT_RIGHT_PANEL_WIDTH = 384;
+const MAX_RIGHT_PANEL_WIDTH = 680;
+const MIN_CENTER_READER_WIDTH = 440;
+const RIGHT_PANEL_WIDTH_STORAGE_KEY = 'ancora_right_panel_width_v1';
+
+function readSavedRightPanelWidth(): number | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(RIGHT_PANEL_WIDTH_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    if (
+      Number.isFinite(parsed) &&
+      parsed >= MIN_RIGHT_PANEL_WIDTH &&
+      parsed <= MAX_RIGHT_PANEL_WIDTH
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Ignora errori storage
+  }
+  return null;
+}
+
+function saveRightPanelWidth(width: number | null): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    if (width === null) {
+      window.localStorage.removeItem(RIGHT_PANEL_WIDTH_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(RIGHT_PANEL_WIDTH_STORAGE_KEY, String(Math.round(width)));
+    }
+  } catch {
+    // Ignora errori quota storage
+  }
+}
+
+function getRightPanelMaxWidth(viewportWidth: number, isLeftPanelOpen: boolean): number {
+  const leftWidth = isLeftPanelOpen ? 264 : 0;
+  return Math.min(
+    MAX_RIGHT_PANEL_WIDTH,
+    Math.max(MIN_RIGHT_PANEL_WIDTH, viewportWidth - leftWidth - MIN_CENTER_READER_WIDTH)
+  );
+}
+
+function clampRightPanelWidth(
+  rawWidth: number,
+  viewportWidth: number,
+  isLeftPanelOpen: boolean
+): number {
+  const maxWidth = getRightPanelMaxWidth(viewportWidth, isLeftPanelOpen);
+  return Math.min(maxWidth, Math.max(MIN_RIGHT_PANEL_WIDTH, Math.round(rawWidth)));
+}
+
+function getOnlyActiveStorageKey(projectId: string): string {
+  return `ancora_project_only_active_ai_${projectId}`;
+}
+
+function readFollowActiveSourcePref(projectId: string): boolean {
+  if (!projectId || typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(getOnlyActiveStorageKey(projectId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeFollowActiveSourcePref(projectId: string, enabled: boolean): void {
+  if (!projectId || typeof window === 'undefined') {
+    return;
+  }
+  try {
+    if (enabled) {
+      window.localStorage.setItem(getOnlyActiveStorageKey(projectId), '1');
+    } else {
+      window.localStorage.removeItem(getOnlyActiveStorageKey(projectId));
+    }
+  } catch {
+    // Ignora errori quota storage
+  }
+}
+
 export function ReaderPage() {
   const { id: routeDocId = '', projectId = '' } = useParams();
   const isProjectMode = Boolean(projectId);
@@ -278,6 +371,14 @@ export function ReaderPage() {
   const ebookRef = useRef<EbookReaderHandle | null>(null);
   const mediaRef = useRef<MediaReaderHandle | null>(null);
   const readerMainRef = useRef<HTMLElement | null>(null);
+  const rightPanelAsideRef = useRef<HTMLElement | null>(null);
+  const rightPanelResizeDragRef = useRef<{
+    startX: number;
+    startWidth: number;
+    latestWidth: number;
+    onMove: (ev: PointerEvent) => void;
+    onUp: () => void;
+  } | null>(null);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const aaPopoverRef = useRef<HTMLElement | null>(null);
@@ -309,6 +410,9 @@ export function ReaderPage() {
   const [leftColumnTab, setLeftColumnTab] = useState<'sources' | 'toc'>('sources');
   const [projectSourceFilterQuery, setProjectSourceFilterQuery] = useState<string>('');
   const [onlyReadyTranscriptSources, setOnlyReadyTranscriptSources] = useState<boolean>(false);
+  const [followActiveSource, setFollowActiveSource] = useState<boolean>(false);
+  const followActiveSourceRef = useRef<boolean>(false);
+  followActiveSourceRef.current = followActiveSource;
   const [sourcesModalOpen, setSourcesModalOpen] = useState<boolean>(false);
   const [batchSubtitlesOpen, setBatchSubtitlesOpen] = useState<boolean>(false);
   const [editingProjectTitle, setEditingProjectTitle] = useState<boolean>(false);
@@ -356,6 +460,9 @@ export function ReaderPage() {
   const [isThreeColumnDesktop, setIsThreeColumnDesktop] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
   );
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
   const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(
     () =>
       typeof window !== 'undefined' &&
@@ -364,6 +471,11 @@ export function ReaderPage() {
   const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
   );
+  const [rightPanelWidthPx, setRightPanelWidthPx] = useState<number | null>(() =>
+    readSavedRightPanelWidth()
+  );
+  const [isResizingRightPanel, setIsResizingRightPanel] = useState<boolean>(false);
+  const [rightPanelExpanded, setRightPanelExpanded] = useState<boolean>(false);
   const [rightPanelTab, setRightPanelTab] = useState<WorkspaceRightTab>('ai');
   const [externalRangePreset, setExternalRangePreset] = useState<ExternalRangePreset | null>(null);
 
@@ -817,11 +929,189 @@ export function ReaderPage() {
 
   useEffect(() => {
     const onResize = () => {
-      setIsThreeColumnDesktop(window.innerWidth >= 1024);
+      const nextWidth = window.innerWidth;
+      setViewportWidth(nextWidth);
+      setIsThreeColumnDesktop(nextWidth >= 1024);
+      if (nextWidth < 1024) {
+        setRightPanelExpanded(false);
+      }
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  const isRightPanelVisibleDesktop = isThreeColumnDesktop && rightPanelOpen && !focusMode;
+  const isRightPanelExpandedActive = isRightPanelVisibleDesktop && rightPanelExpanded;
+  const rightPanelMaxWidth = getRightPanelMaxWidth(viewportWidth, leftPanelOpen);
+  const effectiveRightPanelWidth =
+    rightPanelWidthPx !== null
+      ? clampRightPanelWidth(rightPanelWidthPx, viewportWidth, leftPanelOpen)
+      : DEFAULT_RIGHT_PANEL_WIDTH;
+
+  useEffect(() => {
+    const mainEl = readerMainRef.current as (HTMLElement & { inert?: boolean }) | null;
+    if (!mainEl) {
+      return;
+    }
+    mainEl.inert = isRightPanelExpandedActive;
+  }, [isRightPanelExpandedActive]);
+
+  const finishRightPanelResizeDrag = useCallback((commit: boolean) => {
+    const active = rightPanelResizeDragRef.current;
+    if (!active) {
+      return;
+    }
+    rightPanelResizeDragRef.current = null;
+    window.removeEventListener('pointermove', active.onMove);
+    window.removeEventListener('pointerup', active.onUp);
+    window.removeEventListener('pointercancel', active.onUp);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    setIsResizingRightPanel(false);
+    if (commit) {
+      saveRightPanelWidth(active.latestWidth);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      finishRightPanelResizeDrag(false);
+    };
+  }, [finishRightPanelResizeDrag]);
+
+  const handleRightPanelResizerPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) {
+        return;
+      }
+      if (!Number.isFinite(e.clientX)) {
+        return;
+      }
+      e.preventDefault();
+      finishRightPanelResizeDrag(false);
+      const startWidth =
+        rightPanelAsideRef.current?.getBoundingClientRect().width || effectiveRightPanelWidth;
+      const startX = e.clientX;
+      const onMove = (ev: PointerEvent) => {
+        if (!Number.isFinite(ev.clientX)) {
+          return;
+        }
+        const drag = rightPanelResizeDragRef.current;
+        if (!drag) {
+          return;
+        }
+        const delta = drag.startX - ev.clientX;
+        const clamped = clampRightPanelWidth(
+          drag.startWidth + delta,
+          window.innerWidth,
+          leftPanelOpen
+        );
+        drag.latestWidth = clamped;
+        setRightPanelWidthPx(clamped);
+      };
+      const onUp = () => {
+        finishRightPanelResizeDrag(true);
+      };
+      rightPanelResizeDragRef.current = {
+        startX,
+        startWidth,
+        latestWidth: clampRightPanelWidth(startWidth, window.innerWidth, leftPanelOpen),
+        onMove,
+        onUp,
+      };
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      setIsResizingRightPanel(true);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [effectiveRightPanelWidth, finishRightPanelResizeDrag, leftPanelOpen]
+  );
+
+  const handleResetRightPanelWidth = useCallback(() => {
+    setRightPanelWidthPx(null);
+    saveRightPanelWidth(null);
+  }, []);
+
+  const handleRightPanelResizerKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const next = clampRightPanelWidth(
+          effectiveRightPanelWidth + 24,
+          viewportWidth,
+          leftPanelOpen
+        );
+        setRightPanelWidthPx(next);
+        saveRightPanelWidth(next);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const next = clampRightPanelWidth(
+          effectiveRightPanelWidth - 24,
+          viewportWidth,
+          leftPanelOpen
+        );
+        setRightPanelWidthPx(next);
+        saveRightPanelWidth(next);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setRightPanelWidthPx(MIN_RIGHT_PANEL_WIDTH);
+        saveRightPanelWidth(MIN_RIGHT_PANEL_WIDTH);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setRightPanelWidthPx(rightPanelMaxWidth);
+        saveRightPanelWidth(rightPanelMaxWidth);
+      } else if (e.key === 'Enter' || e.key === '0') {
+        e.preventDefault();
+        handleResetRightPanelWidth();
+      }
+    },
+    [
+      effectiveRightPanelWidth,
+      handleResetRightPanelWidth,
+      leftPanelOpen,
+      rightPanelMaxWidth,
+      viewportWidth,
+    ]
+  );
+
+  const setFollowActiveSourceAndPersist = useCallback(
+    (next: boolean) => {
+      followActiveSourceRef.current = next;
+      setFollowActiveSource(next);
+      if (projectId) {
+        writeFollowActiveSourcePref(projectId, next);
+      }
+    },
+    [projectId]
+  );
+
+  const reconcileFollowActiveSource = useCallback(
+    (projData: ProjectItem, activeDocId: string) => {
+      const savedPref = readFollowActiveSourcePref(projData.id);
+      if (!savedPref) {
+        followActiveSourceRef.current = false;
+        setFollowActiveSource(false);
+        return;
+      }
+      if (projData.sources.length <= 1) {
+        setFollowActiveSourceAndPersist(false);
+        return;
+      }
+      const activeSrc = projData.sources.find((s) => s.documentId === activeDocId);
+      const matchesExclusiveActive = Boolean(
+        activeSrc && activeSrc.aiEnabled && projData.aiEnabledCount === 1
+      );
+      if (matchesExclusiveActive) {
+        followActiveSourceRef.current = true;
+        setFollowActiveSource(true);
+      } else {
+        setFollowActiveSourceAndPersist(false);
+      }
+    },
+    [setFollowActiveSourceAndPersist]
+  );
 
   // Blocca lo scroll esterno di html/body mentre si è nel lettore (zero doppio slide su mobile)
   useEffect(() => {
@@ -918,6 +1208,7 @@ export function ReaderPage() {
 
   const handleSetPdfFitMode = useCallback(
     (nextFit: PdfFitMode) => {
+      setRightPanelExpanded(false);
       userChoseFitModeRef.current = true;
       setPdfFitMode(nextFit);
       setZoomScale(1);
@@ -928,6 +1219,7 @@ export function ReaderPage() {
 
   const handleSetZoomScale = useCallback(
     (nextScale: number, showMobileFeedback = false) => {
+      setRightPanelExpanded(false);
       const clamped = Math.min(3.5, Math.max(0.5, Number(nextScale.toFixed(2))));
       setZoomScale(clamped);
       persistPdfView(pdfFitMode, clamped);
@@ -1412,6 +1704,7 @@ export function ReaderPage() {
 
         prevActiveDocIdRef.current = initialDocId;
         setActiveProjectDocId(initialDocId);
+        reconcileFollowActiveSource(projData, initialDocId);
 
         if (initialDocId) {
           await applySourceDataToState(initialDocId, () => cancelled);
@@ -1487,6 +1780,7 @@ export function ReaderPage() {
       if (!isProjectMode || !projectId || !nextDocId) {
         return;
       }
+      setRightPanelExpanded(false);
       if (nextDocId === activeProjectDocId && doc?.id === nextDocId) {
         return;
       }
@@ -1502,9 +1796,64 @@ export function ReaderPage() {
       setSourceLoading(true);
       setActiveProjectDocId(nextDocId);
 
+      const seq = ++projectMutationSeqRef.current;
+      const shouldFollowActive = followActiveSourceRef.current;
+
+      if (shouldFollowActive) {
+        setProject((prev) => {
+          if (!prev) {
+            return prev;
+          }
+          const nextSources = prev.sources.map((s) => ({
+            ...s,
+            aiEnabled: s.documentId === nextDocId,
+          }));
+          return {
+            ...prev,
+            lastActiveDocumentId: nextDocId,
+            sources: nextSources,
+            aiEnabledCount: nextSources.filter((s) => s.aiEnabled).length,
+          };
+        });
+
+        void (async () => {
+          try {
+            const exclusiveUpdated = await batchPatchProjectSourcesAiApi(projectId, {
+              aiEnabled: true,
+              documentIds: [nextDocId],
+              exclusive: true,
+            });
+            if (projectMutationSeqRef.current !== seq) {
+              return;
+            }
+            setProject(exclusiveUpdated);
+            const activeUpdated = await patchProjectSourceApi(projectId, nextDocId, {
+              markActive: true,
+            });
+            if (projectMutationSeqRef.current === seq) {
+              setProject(activeUpdated);
+            }
+            void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
+          } catch {
+            if (projectMutationSeqRef.current === seq) {
+              void fetchProjectApi(projectId)
+                .then((fresh) => {
+                  if (projectMutationSeqRef.current === seq) {
+                    setProject(fresh);
+                  }
+                })
+                .catch(() => {});
+            }
+          }
+        })();
+        return;
+      }
+
       void patchProjectSourceApi(projectId, nextDocId, { markActive: true })
         .then((updated) => {
-          setProject(updated);
+          if (projectMutationSeqRef.current === seq) {
+            setProject(updated);
+          }
           void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY });
         })
         .catch(() => {});
@@ -1516,6 +1865,9 @@ export function ReaderPage() {
     async (sourceDocId: string, nextEnabled: boolean) => {
       if (!projectId) {
         return;
+      }
+      if (followActiveSourceRef.current) {
+        setFollowActiveSourceAndPersist(false);
       }
       const seq = ++projectMutationSeqRef.current;
       setProject((prev) => {
@@ -1551,7 +1903,7 @@ export function ReaderPage() {
         }
       }
     },
-    [projectId, queryClient]
+    [projectId, queryClient, setFollowActiveSourceAndPersist]
   );
 
   const handleBatchToggleProjectSourcesAi = useCallback(
@@ -1600,6 +1952,34 @@ export function ReaderPage() {
     },
     [projectId, queryClient]
   );
+
+  const handleToggleFollowActiveSource = useCallback(() => {
+    if (!projectId || !id) {
+      return;
+    }
+    if (followActiveSourceRef.current) {
+      setFollowActiveSourceAndPersist(false);
+      return;
+    }
+    setFollowActiveSourceAndPersist(true);
+    const activeSrc = project?.sources.find((s) => s.documentId === id);
+    const alreadyExclusiveActive = Boolean(
+      activeSrc && activeSrc.aiEnabled && project?.aiEnabledCount === 1
+    );
+    if (!alreadyExclusiveActive) {
+      void handleBatchToggleProjectSourcesAi({
+        aiEnabled: true,
+        documentIds: [id],
+        exclusive: true,
+      });
+    }
+  }, [
+    handleBatchToggleProjectSourcesAi,
+    id,
+    project,
+    projectId,
+    setFollowActiveSourceAndPersist,
+  ]);
 
   // Polling leggero se una sorgente appena caricata al volo nel progetto è ancora in elaborazione
   useEffect(() => {
@@ -1788,6 +2168,7 @@ export function ReaderPage() {
 
   const jumpToHighlightLocator = useCallback(
     (hl: HighlightItem) => {
+      setRightPanelExpanded(false);
       if (isProjectMode && hl.documentId && hl.documentId !== id) {
         pendingCrossSourceJumpRef.current = {
           docId: hl.documentId,
@@ -1812,6 +2193,7 @@ export function ReaderPage() {
 
   const handleJumpProjectHighlight = useCallback(
     (hl: ProjectHighlightItem) => {
+      setRightPanelExpanded(false);
       if (hl.documentId && hl.documentId !== id) {
         pendingCrossSourceJumpRef.current = {
           docId: hl.documentId,
@@ -1839,6 +2221,7 @@ export function ReaderPage() {
 
   const handleJumpStudioCitation = useCallback(
     (target: ParsedStudioCitation) => {
+      setRightPanelExpanded(false);
       setFeynmanVeilRequested(false);
       if (isProjectMode && target.sourceDocumentId && target.sourceDocumentId !== id) {
         pendingCrossSourceJumpRef.current = {
@@ -2056,6 +2439,13 @@ export function ReaderPage() {
           setEditingHighlightRect(null);
           setSettingsOpen(false);
           setProjectMetaOpen(false);
+        } else if (
+          rightPanelExpanded &&
+          typeof document !== 'undefined' &&
+          !document.querySelector('[role="dialog"]') &&
+          !document.querySelector('[data-testid="notebook-export-menu"]')
+        ) {
+          setRightPanelExpanded(false);
         } else if (focusMode) {
           setFocusMode(false);
         }
@@ -2097,15 +2487,25 @@ export function ReaderPage() {
 
       if (ev.key === 'f' || ev.key === 'F') {
         ev.preventDefault?.();
-        setFocusMode((v) => !v);
+        setFocusMode((v) => {
+          if (!v) {
+            setRightPanelExpanded(false);
+          }
+          return !v;
+        });
         return;
       }
 
       if (isPdfActive && (ev.key === 's' || ev.key === 'S')) {
         ev.preventDefault?.();
+        setRightPanelExpanded(false);
         setHandMode(false);
         setSettingsOpen(false);
         setSnipMode((v) => !v);
+        return;
+      }
+
+      if (isRightPanelExpandedActive) {
         return;
       }
 
@@ -2161,11 +2561,13 @@ export function ReaderPage() {
       focusMode,
       handleSetZoomScale,
       isProjectMode,
+      isRightPanelExpandedActive,
       isThreeColumnDesktop,
       pendingSelection,
       prefs.layout,
       prefs.pdfLayout,
       projectMetaOpen,
+      rightPanelExpanded,
       settingsOpen,
       snipMode,
       zoomScale,
@@ -2174,7 +2576,13 @@ export function ReaderPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
+      if (target?.closest('[role="separator"]')) {
+        return;
+      }
       if (
         target &&
         (target.tagName === 'INPUT' ||
@@ -2479,6 +2887,7 @@ export function ReaderPage() {
     (tab: WorkspaceRightTab) => {
       if (isThreeColumnDesktop) {
         if (rightPanelOpen && rightPanelTab === tab) {
+          setRightPanelExpanded(false);
           setRightPanelOpen(false);
         } else {
           setFocusMode(false);
@@ -2495,6 +2904,7 @@ export function ReaderPage() {
 
   const closeStudioPanel = useCallback(() => {
     if (isThreeColumnDesktop) {
+      setRightPanelExpanded(false);
       setRightPanelOpen(false);
     } else {
       setMobileAiSheetOpen(false);
@@ -2502,6 +2912,7 @@ export function ReaderPage() {
   }, [isThreeColumnDesktop]);
 
   const handleStartSnipMode = useCallback(() => {
+    setRightPanelExpanded(false);
     setFeynmanVeilRequested(false);
     setSettingsOpen(false);
     setHandMode(false);
@@ -2995,6 +3406,7 @@ export function ReaderPage() {
 
   const jumpToBookCard = useCallback(
     (card: CardItem) => {
+      setRightPanelExpanded(false);
       if (isProjectMode && card.documentId && card.documentId !== id) {
         pendingCrossSourceJumpRef.current = {
           docId: card.documentId,
@@ -3190,6 +3602,7 @@ export function ReaderPage() {
     e.preventDefault();
     const parsed = Number.parseInt(pageJumpValue, 10);
     if (Number.isFinite(parsed)) {
+      setRightPanelExpanded(false);
       pdfRef.current?.goToPage(parsed);
     }
   };
@@ -3908,9 +4321,7 @@ export function ReaderPage() {
             const someTargetAiEnabled = targetSourcesForToggle.some((s) => s.aiEnabled);
             const activeSourceInProject = project.sources.find((s) => s.documentId === id);
             const showOnlyActiveBtn = Boolean(
-              activeSourceInProject &&
-                project.sources.length > 1 &&
-                !(activeSourceInProject.aiEnabled && project.aiEnabledCount === 1)
+              activeSourceInProject && project.sources.length > 1
             );
 
             return (
@@ -3987,14 +4398,17 @@ export function ReaderPage() {
                           : t('projects.selectAllSourcesAi')
                       }
                       disabled={targetSourcesForToggle.length === 0}
-                      onClick={() =>
+                      onClick={() => {
+                        if (followActiveSourceRef.current) {
+                          setFollowActiveSourceAndPersist(false);
+                        }
                         void handleBatchToggleProjectSourcesAi({
                           aiEnabled: !allTargetAiEnabled,
                           documentIds: isSourceFilterActive
                             ? targetSourcesForToggle.map((s) => s.documentId)
                             : undefined,
-                        })
-                      }
+                        });
+                      }}
                       className="flex-1 min-w-0 min-h-touch pr-1.5 pl-0 bg-transparent border-0 inline-flex items-center cursor-pointer text-left disabled:opacity-50"
                     >
                       <span
@@ -4039,14 +4453,14 @@ export function ReaderPage() {
                       <button
                         type="button"
                         data-testid="project-sources-only-active-ai"
-                        onClick={() =>
-                          void handleBatchToggleProjectSourcesAi({
-                            aiEnabled: true,
-                            documentIds: [id],
-                            exclusive: true,
-                          })
-                        }
-                        className="min-h-touch min-w-touch px-2 rounded-md bg-transparent border-0 text-[11px] font-semibold text-ink hover:bg-surface-muted cursor-pointer shrink-0"
+                        aria-pressed={followActiveSource}
+                        title={t('projects.onlyActiveSourceAiTitle')}
+                        onClick={handleToggleFollowActiveSource}
+                        className={`min-h-touch min-w-touch px-2 rounded-md border text-[11px] font-semibold cursor-pointer shrink-0 transition-colors ${
+                          followActiveSource
+                            ? 'bg-ink-solid text-on-ink border-ink-solid'
+                            : 'bg-transparent text-ink border-transparent hover:bg-surface-muted'
+                        }`}
                       >
                         {t('projects.onlyActiveSourceAi')}
                       </button>
@@ -4488,6 +4902,7 @@ export function ReaderPage() {
                 title={handMode ? t('reader.selectToolAria') : t('reader.handToolAria')}
                 aria-pressed={handMode}
                 onClick={() => {
+                  setRightPanelExpanded(false);
                   setSnipMode(false);
                   setHandMode((v) => !v);
                 }}
@@ -4515,6 +4930,7 @@ export function ReaderPage() {
               title={t('studio.snipHeaderAria')}
               aria-pressed={snipMode}
               onClick={() => {
+                setRightPanelExpanded(false);
                 setSettingsOpen(false);
                 setHandMode(false);
                 setPendingSelection(null);
@@ -4538,6 +4954,7 @@ export function ReaderPage() {
               aria-label={isMedia ? t('media.searchTranscriptAria') : t('reader.searchInBookAria')}
               onClick={() => {
                 if (isMedia) {
+                  setRightPanelExpanded(false);
                   mediaRef.current?.focusSearch?.();
                   return;
                 }
@@ -4652,7 +5069,10 @@ export function ReaderPage() {
               data-testid="reader-focus-mode-btn"
               aria-label={t('reader.focusModeEnterAria')}
               title={t('reader.focusModeEnterAria')}
-              onClick={() => setFocusMode(true)}
+              onClick={() => {
+                setRightPanelExpanded(false);
+                setFocusMode(true);
+              }}
               className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer shrink-0"
               style={{ color: palette.text }}
             >
@@ -4672,6 +5092,7 @@ export function ReaderPage() {
               onClick={() => {
                 if (isThreeColumnDesktop) {
                   if (rightPanelOpen && rightPanelTab === 'notebook') {
+                    setRightPanelExpanded(false);
                     setRightPanelOpen(false);
                   } else {
                     setRightPanelTab('notebook');
@@ -4703,6 +5124,7 @@ export function ReaderPage() {
               setAiInitialAction(null);
               if (isThreeColumnDesktop) {
                 if (rightPanelOpen && (rightPanelTab === 'ai' || rightPanelTab === 'tutor')) {
+                  setRightPanelExpanded(false);
                   setRightPanelOpen(false);
                 } else {
                   setRightPanelTab('ai');
@@ -4830,7 +5252,10 @@ export function ReaderPage() {
                             <button
                               key={`desk-match-${m.pageNumber}`}
                               type="button"
-                              onClick={() => pdfRef.current?.goToPage(m.pageNumber)}
+                              onClick={() => {
+                                setRightPanelExpanded(false);
+                                pdfRef.current?.goToPage(m.pageNumber);
+                              }}
                               className="min-h-touch p-2.5 rounded-lg bg-surface-muted border border-border text-left flex flex-col gap-0.5 cursor-pointer hover:bg-paper"
                             >
                               <span className="text-xs font-semibold text-ink">
@@ -4859,7 +5284,10 @@ export function ReaderPage() {
                           <button
                             type="button"
                             data-testid={`project-media-chapter-${ch.idx}`}
-                            onClick={() => mediaRef.current?.seekToMs(ch.startMs)}
+                            onClick={() => {
+                              setRightPanelExpanded(false);
+                              mediaRef.current?.seekToMs(ch.startMs);
+                            }}
                             className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
                           >
                             <span className="truncate font-medium">{ch.title}</span>
@@ -4893,6 +5321,7 @@ export function ReaderPage() {
                           <button
                             type="button"
                             onClick={() => {
+                              setRightPanelExpanded(false);
                               if (isPdf && typeof item.pageNumber === 'number') {
                                 pdfRef.current?.goToPage(item.pageNumber);
                               } else if (typeof item.sectionIndex === 'number') {
@@ -4954,8 +5383,16 @@ export function ReaderPage() {
           </aside>
         )}
 
-        {/* COLONNA 2 (Centro: superficie di lettura unica in RAM + SelectionToolbar + Popover leggeri) */}
-        <main ref={readerMainRef} className="flex-grow min-w-0 min-h-0 flex flex-col relative">
+        {/* Wrapper centro + divisore verticale + pannello destro (mantiene <main> montato anche quando il pannello destro è espanso) */}
+        <div className="flex-1 min-w-0 min-h-0 flex items-stretch relative overflow-hidden">
+          {/* COLONNA 2 (Centro: superficie di lettura unica in RAM + SelectionToolbar) */}
+          <main
+            ref={readerMainRef}
+            aria-hidden={isRightPanelExpandedActive || undefined}
+            className={`flex-grow min-w-0 min-h-0 flex flex-col relative ${
+              isResizingRightPanel ? 'pointer-events-none select-none' : ''
+            }`}
+          >
           {focusMode && (
             <button
               type="button"
@@ -5266,127 +5703,6 @@ export function ReaderPage() {
             </div>
           )}
 
-          {/* Popover leggero Dettagli Progetto stile Google Docs / Word (colore + obiettivo) */}
-          {projectMetaOpen && isThreeColumnDesktop && isProjectMode && project && (
-            <section
-              ref={projectMetaPopoverRef}
-              aria-label={t('projects.projectInfoPopoverTitle')}
-              data-testid="project-header-popover"
-              className="fixed top-[60px] left-14 z-30 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5"
-            >
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
-                <span className="text-sm font-semibold text-text">
-                  {t('projects.projectInfoPopoverTitle')}
-                </span>
-                <button
-                  type="button"
-                  aria-label={t('reader.close')}
-                  onClick={() => setProjectMetaOpen(false)}
-                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text cursor-pointer"
-                >
-                  <X size={18} strokeWidth={2} aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-semibold text-text">{t('projects.colorLabel')}</span>
-                <div role="group" aria-label={t('projects.colorLabel')} className="flex items-center gap-1.5">
-                  {PROJECT_COLOR_ORDER.map((c) => {
-                    const selected = project.color === c;
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        data-testid={`project-popover-color-${c}`}
-                        aria-label={
-                          locale === 'it' ? PROJECT_COLOR_LABELS[c].it : PROJECT_COLOR_LABELS[c].en
-                        }
-                        aria-pressed={selected}
-                        onClick={() => void handleQuickChangeProjectColor(c)}
-                        className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-full cursor-pointer border transition-colors ${
-                          selected
-                            ? 'border-ink bg-surface-muted'
-                            : 'border-transparent bg-transparent hover:bg-surface-muted'
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="w-6 h-6 rounded-full inline-flex items-center justify-center"
-                          style={{ backgroundColor: PROJECT_DOT_HEX[c] }}
-                        >
-                          {selected && <Check size={13} strokeWidth={2.8} className="text-white" />}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor={projectPopoverDescId} className="text-xs font-semibold text-text">
-                  {t('projects.descriptionLabel')}
-                </label>
-                <textarea
-                  id={projectPopoverDescId}
-                  data-testid="project-popover-desc-input"
-                  rows={2}
-                  maxLength={600}
-                  value={projectDescDraft}
-                  onChange={(e) => setProjectDescDraft(e.target.value)}
-                  placeholder={t('projects.descriptionPlaceholder')}
-                  className="min-h-touch p-2.5 rounded-lg border border-border-strong bg-paper text-sm text-text resize-none outline-none focus:border-ink"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  data-testid="project-popover-manage-sources"
-                  onClick={() => {
-                    setProjectMetaOpen(false);
-                    setSourcesModalOpen(true);
-                  }}
-                >
-                  {t('projects.manageSourcesButton')}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="primary"
-                  data-testid="project-popover-save-desc"
-                  disabled={savingProjectMeta}
-                  onClick={() => void handleSaveProjectPopoverDescription()}
-                >
-                  {t('studio.saveInlineEdit')}
-                </Button>
-              </div>
-            </section>
-          )}
-
-          {/* Popover leggero ancorato Aa / Offline su desktop (zero velo modale, F-100) */}
-          {settingsOpen && isThreeColumnDesktop && doc && (!isMedia || isReaderOfflineReady) && (
-            <section
-              ref={aaPopoverRef}
-              aria-label={t('reader.settingsTitle')}
-              data-testid="reader-aa-popover"
-              className="fixed top-[60px] right-4 z-30 w-[340px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-80px)] overflow-y-auto rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5"
-            >
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
-                <span className="text-sm font-semibold text-text">{t('reader.settingsTitle')}</span>
-                <button
-                  type="button"
-                  aria-label={t('reader.close')}
-                  onClick={() => setSettingsOpen(false)}
-                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text cursor-pointer"
-                >
-                  <X size={18} strokeWidth={2} aria-hidden="true" />
-                </button>
-              </div>
-              {renderReaderSettingsControls()}
-            </section>
-          )}
-
           {doc && (pendingSelection || editingHighlight) && (
             <SelectionToolbar
               activeColor={editingHighlight?.color ?? null}
@@ -5469,75 +5785,240 @@ export function ReaderPage() {
           )}
         </main>
 
-        {/* COLONNA 3 (Destra: Studio | Tutor | Quaderno condiviso a livello di Progetto o Libro) */}
-        {isThreeColumnDesktop && rightPanelOpen && !focusMode && (
-          <aside
-            aria-label={t('ai.panelAria')}
-            data-testid="ai-desktop-sidebar"
-            className="w-[384px] xl:w-[424px] min-h-0 relative shrink-0 bg-surface text-text border-l border-border p-4 overflow-hidden flex flex-col"
-          >
-            <Suspense fallback={<LoadingState />}>
-              <LazyStudioWorkspacePanel
-                key={isProjectMode ? projectId : id}
-                documentId={id}
-                projectContext={projectWorkspaceContext}
-                readerViewControl={readerViewControl}
-                documentLanguage={doc?.language ?? null}
-                renderKind={activeRenderKind}
-                currentUnit={currentStudioUnit}
-                totalUnits={totalStudioUnits}
-                readerReadyTick={readerReadyTick}
-                chapterTitle={locationLabel || doc?.title || project?.title || ''}
-                activeTab={rightPanelTab}
-                onChangeTab={setRightPanelTab}
-                externalRangePreset={externalRangePreset}
-                activeChapterRange={activeChapterRange}
-                selectedQuote={
-                  aiSelectionContext?.quote ??
-                  editingHighlight?.quote ??
-                  pendingSelection?.quote ??
-                  null
-                }
-                onClearSelection={() => setAiSelectionContext(null)}
-                activeSnip={activeSnip}
-                onClearSnip={() => setActiveSnip(null)}
-                onStartSnip={isPdf ? handleStartSnipMode : undefined}
-                initialAction={aiInitialAction}
-                actionTriggerId={aiActionTriggerId}
-                aiKeys={aiKeys}
-                onRefreshAiKeys={refreshAiKeys}
-                defaultResponseLanguage={userAiResponseLang}
-                highlights={highlights}
-                notes={notes}
-                cards={cards}
-                colorFilter={colorFilter}
-                onChangeColorFilter={setColorFilter}
-                extractUnitRangeText={extractUnitRangeText}
-                getActiveSectionText={getActiveSectionText}
-                getChapterSummaryText={getActiveSectionText}
-                onJumpCitation={handleJumpStudioCitation}
-                onJumpToHighlight={jumpToHighlightLocator}
-                onJumpToCard={jumpToBookCard}
-                onSaveAsNote={handleSaveAiResponseAsNote}
-                onConfirmCard={handleConfirmAiCard}
-                onSaveStudioCard={handleSaveStudioCard}
-                onUpdateCard={handleUpdateBookCard}
-                onDeleteCard={handleDeleteBookCard}
-                onAddFreeNote={handleCreateFreeNote}
-                onUpdateFreeNote={handleUpdateFreeNote}
-                onDeleteFreeNote={handleDeleteFreeNote}
-                onUpdateHighlightNote={handleUpdateInlineHighlightNote}
-                onDeleteHighlight={handleDeleteHighlightById}
-                onClose={closeStudioPanel}
-                hideCloseButton={settingsOpen && isThreeColumnDesktop}
-                isOffline={isOffline}
-                feynmanVeilActive={showFeynmanVeil}
-                onRequestFeynmanVeil={setFeynmanVeilRequested}
-              />
-            </Suspense>
-          </aside>
-        )}
+          {/* Divisore verticale trascinabile desktop (0 px di larghezza nel layout a riposo, range 360-680 px) */}
+          {isRightPanelVisibleDesktop && !isRightPanelExpandedActive && (
+            <div className="w-0 relative z-20 shrink-0 overflow-visible">
+              <div
+                role="separator"
+                tabIndex={0}
+                aria-orientation="vertical"
+                aria-label={t('studio.resizePanelAria')}
+                aria-valuemin={MIN_RIGHT_PANEL_WIDTH}
+                aria-valuemax={rightPanelMaxWidth}
+                aria-valuenow={effectiveRightPanelWidth}
+                title={t('studio.resizePanelTitle')}
+                data-testid="right-panel-resizer"
+                data-inline-target="true"
+                onPointerDown={handleRightPanelResizerPointerDown}
+                onDoubleClick={handleResetRightPanelWidth}
+                onKeyDown={handleRightPanelResizerKeyDown}
+                className="group absolute inset-y-0 -left-1.5 w-3 cursor-col-resize touch-none flex items-center justify-center focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-[-2px]"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-1 h-12 rounded-full transition-colors ${
+                    isResizingRightPanel
+                      ? 'bg-ink'
+                      : 'bg-transparent group-hover:bg-border-strong group-focus-visible:bg-ink'
+                  }`}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* COLONNA 3 (Destra: Studio | Tutor | Quaderno condiviso a livello di Progetto o Libro) */}
+          {isRightPanelVisibleDesktop && (
+            <aside
+              ref={rightPanelAsideRef}
+              aria-label={t('ai.panelAria')}
+              data-testid="ai-desktop-sidebar"
+              data-expanded={isRightPanelExpandedActive ? 'true' : 'false'}
+              style={
+                !isRightPanelExpandedActive && rightPanelWidthPx !== null
+                  ? { width: `${effectiveRightPanelWidth}px` }
+                  : undefined
+              }
+              className={
+                isRightPanelExpandedActive
+                  ? 'absolute inset-0 z-20 min-h-0 bg-surface text-text border-l border-border p-4 overflow-hidden flex flex-col'
+                  : 'w-[384px] min-h-0 relative shrink-0 bg-surface text-text border-l border-border p-4 overflow-hidden flex flex-col'
+              }
+            >
+              <Suspense fallback={<LoadingState />}>
+                <LazyStudioWorkspacePanel
+                  key={isProjectMode ? projectId : id}
+                  documentId={id}
+                  projectContext={projectWorkspaceContext}
+                  readerViewControl={readerViewControl}
+                  documentLanguage={doc?.language ?? null}
+                  renderKind={activeRenderKind}
+                  currentUnit={currentStudioUnit}
+                  totalUnits={totalStudioUnits}
+                  readerReadyTick={readerReadyTick}
+                  chapterTitle={locationLabel || doc?.title || project?.title || ''}
+                  activeTab={rightPanelTab}
+                  onChangeTab={setRightPanelTab}
+                  externalRangePreset={externalRangePreset}
+                  activeChapterRange={activeChapterRange}
+                  selectedQuote={
+                    aiSelectionContext?.quote ??
+                    editingHighlight?.quote ??
+                    pendingSelection?.quote ??
+                    null
+                  }
+                  onClearSelection={() => setAiSelectionContext(null)}
+                  activeSnip={activeSnip}
+                  onClearSnip={() => setActiveSnip(null)}
+                  onStartSnip={isPdf ? handleStartSnipMode : undefined}
+                  initialAction={aiInitialAction}
+                  actionTriggerId={aiActionTriggerId}
+                  aiKeys={aiKeys}
+                  onRefreshAiKeys={refreshAiKeys}
+                  defaultResponseLanguage={userAiResponseLang}
+                  highlights={highlights}
+                  notes={notes}
+                  cards={cards}
+                  colorFilter={colorFilter}
+                  onChangeColorFilter={setColorFilter}
+                  extractUnitRangeText={extractUnitRangeText}
+                  getActiveSectionText={getActiveSectionText}
+                  getChapterSummaryText={getActiveSectionText}
+                  onJumpCitation={handleJumpStudioCitation}
+                  onJumpToHighlight={jumpToHighlightLocator}
+                  onJumpToCard={jumpToBookCard}
+                  onSaveAsNote={handleSaveAiResponseAsNote}
+                  onConfirmCard={handleConfirmAiCard}
+                  onSaveStudioCard={handleSaveStudioCard}
+                  onUpdateCard={handleUpdateBookCard}
+                  onDeleteCard={handleDeleteBookCard}
+                  onAddFreeNote={handleCreateFreeNote}
+                  onUpdateFreeNote={handleUpdateFreeNote}
+                  onDeleteFreeNote={handleDeleteFreeNote}
+                  onUpdateHighlightNote={handleUpdateInlineHighlightNote}
+                  onDeleteHighlight={handleDeleteHighlightById}
+                  onClose={closeStudioPanel}
+                  hideCloseButton={settingsOpen && isThreeColumnDesktop}
+                  panelExpanded={isRightPanelExpandedActive}
+                  onTogglePanelExpanded={() => setRightPanelExpanded((v) => !v)}
+                  isOffline={isOffline}
+                  feynmanVeilActive={showFeynmanVeil}
+                  onRequestFeynmanVeil={setFeynmanVeilRequested}
+                />
+              </Suspense>
+            </aside>
+          )}
+        </div>
       </div>
+
+      {/* Popover leggeri Desktop fuori da <main> così restano interattivi anche con pannello destro espanso */}
+      {projectMetaOpen && isThreeColumnDesktop && isProjectMode && project && (
+        <section
+          ref={projectMetaPopoverRef}
+          aria-label={t('projects.projectInfoPopoverTitle')}
+          data-testid="project-header-popover"
+          className="fixed top-[60px] left-14 z-30 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+            <span className="text-sm font-semibold text-text">
+              {t('projects.projectInfoPopoverTitle')}
+            </span>
+            <button
+              type="button"
+              aria-label={t('reader.close')}
+              onClick={() => setProjectMetaOpen(false)}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text cursor-pointer"
+            >
+              <X size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-text">{t('projects.colorLabel')}</span>
+            <div role="group" aria-label={t('projects.colorLabel')} className="flex items-center gap-1.5">
+              {PROJECT_COLOR_ORDER.map((c) => {
+                const selected = project.color === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    data-testid={`project-popover-color-${c}`}
+                    aria-label={
+                      locale === 'it' ? PROJECT_COLOR_LABELS[c].it : PROJECT_COLOR_LABELS[c].en
+                    }
+                    aria-pressed={selected}
+                    onClick={() => void handleQuickChangeProjectColor(c)}
+                    className={`min-w-touch min-h-touch inline-flex items-center justify-center rounded-full cursor-pointer border transition-colors ${
+                      selected
+                        ? 'border-ink bg-surface-muted'
+                        : 'border-transparent bg-transparent hover:bg-surface-muted'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-6 h-6 rounded-full inline-flex items-center justify-center"
+                      style={{ backgroundColor: PROJECT_DOT_HEX[c] }}
+                    >
+                      {selected && <Check size={13} strokeWidth={2.8} className="text-white" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={projectPopoverDescId} className="text-xs font-semibold text-text">
+              {t('projects.descriptionLabel')}
+            </label>
+            <textarea
+              id={projectPopoverDescId}
+              data-testid="project-popover-desc-input"
+              rows={2}
+              maxLength={600}
+              value={projectDescDraft}
+              onChange={(e) => setProjectDescDraft(e.target.value)}
+              placeholder={t('projects.descriptionPlaceholder')}
+              className="min-h-touch p-2.5 rounded-lg border border-border-strong bg-paper text-sm text-text resize-none outline-none focus:border-ink"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="project-popover-manage-sources"
+              onClick={() => {
+                setProjectMetaOpen(false);
+                setSourcesModalOpen(true);
+              }}
+            >
+              {t('projects.manageSourcesButton')}
+            </Button>
+
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="project-popover-save-desc"
+              disabled={savingProjectMeta}
+              onClick={() => void handleSaveProjectPopoverDescription()}
+            >
+              {t('studio.saveInlineEdit')}
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {settingsOpen && isThreeColumnDesktop && doc && (!isMedia || isReaderOfflineReady) && (
+        <section
+          ref={aaPopoverRef}
+          aria-label={t('reader.settingsTitle')}
+          data-testid="reader-aa-popover"
+          className="fixed top-[60px] right-4 z-30 w-[340px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-80px)] overflow-y-auto rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+            <span className="text-sm font-semibold text-text">{t('reader.settingsTitle')}</span>
+            <button
+              type="button"
+              aria-label={t('reader.close')}
+              onClick={() => setSettingsOpen(false)}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text cursor-pointer"
+            >
+              <X size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+          {renderReaderSettingsControls()}
+        </section>
+      )}
 
       {/* Barra inferiore con avanzamento, salto pagina e comandi al pollice su mobile */}
       {showChromeBars && doc && !isMedia && (
@@ -5566,6 +6047,7 @@ export function ReaderPage() {
               type="button"
               aria-label={t('reader.prevPageAria')}
               onClick={() => {
+                setRightPanelExpanded(false);
                 pdfRef.current?.prevPage();
                 ebookRef.current?.prevPage();
               }}
@@ -5628,9 +6110,10 @@ export function ReaderPage() {
                   aria-label={t('reader.footerPaginatedAria')}
                   title={t('reader.layoutPaginated')}
                   aria-pressed={activeLayout === 'paginated'}
-                  onClick={() =>
-                    updatePrefs(isPdf ? { pdfLayout: 'paginated' } : { layout: 'paginated' })
-                  }
+                  onClick={() => {
+                    setRightPanelExpanded(false);
+                    updatePrefs(isPdf ? { pdfLayout: 'paginated' } : { layout: 'paginated' });
+                  }}
                   className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border cursor-pointer transition-colors"
                   style={{
                     backgroundColor: activeLayout === 'paginated' ? '#1F3A5F' : 'transparent',
@@ -5647,9 +6130,10 @@ export function ReaderPage() {
                   aria-label={t('reader.footerScrolledAria')}
                   title={t('reader.layoutScrolled')}
                   aria-pressed={activeLayout === 'scrolled'}
-                  onClick={() =>
-                    updatePrefs(isPdf ? { pdfLayout: 'scrolled' } : { layout: 'scrolled' })
-                  }
+                  onClick={() => {
+                    setRightPanelExpanded(false);
+                    updatePrefs(isPdf ? { pdfLayout: 'scrolled' } : { layout: 'scrolled' });
+                  }}
                   className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md border cursor-pointer transition-colors"
                   style={{
                     backgroundColor: activeLayout === 'scrolled' ? '#1F3A5F' : 'transparent',
@@ -5708,6 +6192,7 @@ export function ReaderPage() {
               type="button"
               aria-label={t('reader.nextPageAria')}
               onClick={() => {
+                setRightPanelExpanded(false);
                 pdfRef.current?.nextPage();
                 ebookRef.current?.nextPage();
               }}
@@ -6018,13 +6503,17 @@ export function ReaderPage() {
               setProject(updatedProject);
               void refreshProjectNotebook();
               if (updatedProject.sources.length === 0) {
+                setFollowActiveSourceAndPersist(false);
                 setActiveProjectDocId('');
               } else if (
                 !updatedProject.sources.some((s) => s.documentId === activeProjectDocId)
               ) {
                 const nextId =
                   updatedProject.lastActiveDocumentId ?? updatedProject.sources[0]!.documentId;
+                reconcileFollowActiveSource(updatedProject, nextId);
                 handleSelectProjectSource(nextId);
+              } else {
+                reconcileFollowActiveSource(updatedProject, activeProjectDocId);
               }
             }}
           />

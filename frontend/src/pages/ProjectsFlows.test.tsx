@@ -97,6 +97,7 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
   const origInnerWidth = window.innerWidth;
 
   beforeEach(() => {
+    window.localStorage.clear();
     document.cookie = 'XSRF-TOKEN=f10-csrf';
     window.localStorage.setItem('ancora.locale', 'it');
     Object.defineProperty(window, 'innerWidth', {
@@ -108,6 +109,7 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
     Object.defineProperty(window, 'innerWidth', {
       writable: true,
       configurable: true,
@@ -867,6 +869,25 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
         });
         return jsonRes(buildProject());
       }
+      const singleSourcePatchMatch = /^\/api\/v1\/projects\/proj-batch-1\/sources\/([^/]+)$/.exec(
+        path
+      );
+      if (singleSourcePatchMatch?.[1] && method === 'PATCH') {
+        const targetId = singleSourcePatchMatch[1];
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          aiEnabled?: boolean;
+          markActive?: boolean;
+        };
+        if (typeof body.aiEnabled === 'boolean') {
+          currentSources = currentSources.map((s) =>
+            s.documentId === targetId ? { ...s, aiEnabled: body.aiEnabled as boolean } : s
+          );
+        }
+        return jsonRes({
+          ...buildProject(),
+          lastActiveDocumentId: body.markActive ? targetId : buildProject().lastActiveDocumentId,
+        });
+      }
       if (path === '/api/v1/projects/proj-batch-1/notebook') {
         return jsonRes({ projectId: 'proj-batch-1', highlights: [], cards: [], notes: [] });
       }
@@ -876,19 +897,21 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
         return jsonRes({ theme: 'light', layout: 'scrolled', pdfLayout: 'scrolled', fontFamily: 'serif', fontSize: 18, lineHeight: 1.6, margin: 'medium' });
       }
       if (path === '/api/v1/ai/keys') return jsonRes({ keys: [], defaultProvider: null, defaultModel: null });
-      if (path === '/api/v1/documents/vid-a') {
+      const docMatch = /^\/api\/v1\/documents\/(vid-[a-z0-9-]+)$/.exec(path);
+      if (docMatch?.[1]) {
+        const src = currentSources.find((s) => s.documentId === docMatch[1]) ?? currentSources[0]!;
         return jsonRes({
-          id: 'vid-a',
-          title: 'Lezione 1 · Tango',
-          author: 'Maestro',
-          language: 'it',
+          id: src.documentId,
+          title: src.title,
+          author: src.author,
+          language: src.language,
           originalFormat: 'youtube',
           renderKind: 'media',
           category: 'media',
           status: 'ready',
           mediaSource: 'youtube',
           youtubeVideoId: 'dQw4w9WgXcQ',
-          transcriptStatus: 'ready',
+          transcriptStatus: src.transcriptStatus,
           durationMs: 300_000,
           sizeBytes: 0,
           progress: 0,
@@ -956,13 +979,17 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
     );
     expect(batchPayloads[0]).toEqual({ aiEnabled: false });
 
-    // 2. Solo aperta -> exclusive: true su vid-a (stato indeterminato mixed)
+    // 2. Solo aperta (toggle persistente ADR 0015) -> exclusive: true su vid-a, resta visibile e attivo
     await user.click(screen.getByTestId('project-sources-only-active-ai'));
     await waitFor(() => {
       expect(screen.getByTestId('project-sources-ai-counter')).toHaveTextContent(
         'Contesto AI · 1/6'
       );
     });
+    expect(screen.getByTestId('project-sources-only-active-ai')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     expect(screen.getByTestId('project-sources-toggle-all-ai')).toHaveAttribute(
       'aria-checked',
       'mixed'
@@ -972,6 +999,41 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
       documentIds: ['vid-a'],
       exclusive: true,
     });
+
+    // 2b. Cambiando video verso vid-extra-3 con «Solo aperta» attivo, il contesto AI segue automaticamente vid-extra-3
+    await user.click(screen.getByTestId('project-source-open-vid-extra-3'));
+    await waitFor(() => {
+      expect(batchPayloads).toHaveLength(3);
+    });
+    expect(batchPayloads[2]).toEqual({
+      aiEnabled: true,
+      documentIds: ['vid-extra-3'],
+      exclusive: true,
+    });
+    expect(screen.getByTestId('project-source-ai-toggle-vid-extra-3')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByTestId('project-source-ai-toggle-vid-a')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    expect(screen.getByTestId('project-sources-only-active-ai')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    // 2c. Un clic manuale su una spunta disattiva automaticamente «Solo aperta»
+    await user.click(screen.getByTestId('project-source-ai-toggle-vid-a'));
+    await waitFor(() => {
+      expect(screen.getByTestId('project-sources-ai-counter')).toHaveTextContent(
+        'Contesto AI · 2/6'
+      );
+    });
+    expect(screen.getByTestId('project-sources-only-active-ai')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
 
     // 3. Filtro «Con trascrizione» (icona CC con >= 6 fonti e stati misti) nasconde vid-b
     await user.click(screen.getByTestId('project-sources-filter-transcript'));

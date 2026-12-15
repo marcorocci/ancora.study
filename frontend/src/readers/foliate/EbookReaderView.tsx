@@ -464,7 +464,15 @@ export const EbookReaderView = forwardRef<EbookReaderHandle, EbookReaderViewProp
         const iframe = iframeRef.current;
         const container = viewportRef.current;
         const doc = iframe?.contentDocument;
-        if (!iframe || !container || !doc || !doc.documentElement || !doc.body) {
+        if (
+          !iframe ||
+          !container ||
+          container.clientWidth <= 0 ||
+          container.clientHeight <= 0 ||
+          !doc ||
+          !doc.documentElement ||
+          !doc.body
+        ) {
           return;
         }
 

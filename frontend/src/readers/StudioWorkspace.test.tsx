@@ -1177,12 +1177,15 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       },
     ]);
 
-    // 2. Quaderno unificato di progetto: filtri fonte, salto sottolineatura cross-libro, nota di progetto ed export .md
+    // 2. Quaderno unificato di progetto: filtri fonte, salto sottolineatura cross-libro, nota di progetto ed export .md (dal menu Esporta)
     await user.click(screen.getByTestId('studio-tab-notebook'));
+    await user.click(screen.getByTestId('notebook-export-menu-button'));
     expect(screen.getByTestId('export-project-markdown-link')).toHaveAttribute(
       'href',
       '/api/v1/projects/proj-algo/export.md'
     );
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('notebook-export-menu')).toBeNull();
     expect(screen.getByText(/Rilassamento archi/)).toBeVisible();
     await user.click(screen.getByText(/Rilassamento archi/));
     expect(jumpedProjectHighlights).toEqual(['doc-slides:hl-slide-1']);
@@ -1814,12 +1817,339 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     expect(screen.queryByText('Appunto sulla camminata senza minutaggio')).toBeNull();
 
     await user.click(screen.getByTestId('notebook-source-active'));
+    await user.click(screen.getByTestId('notebook-export-menu-button'));
     expect(screen.getByTestId('export-doc-markdown-link')).toHaveAttribute(
       'href',
       '/api/v1/documents/vid-1/export.md'
     );
+    await user.keyboard('{Escape}');
 
     await user.type(screen.getByTestId('notebook-search-input'), 'camminata');
     expect(screen.getByText('Appunto sulla camminata senza minutaggio')).toBeVisible();
+  });
+
+  it('ADR_0015_collapsesLongNotesExpandsOnSearchAndCreationShowsFixedExportPopoverDirectFsrsReviewLinkAndPanelExpandToggle', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/studio/artifacts')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const longBody =
+      '[00:15] Prima riga del riassunto strutturato sul metodo scientifico.\n' +
+      '- Seconda riga con dettaglio sperimentale importante e verifica.\n' +
+      '- Terza riga sui controlli incrociati e bias di conferma.\n' +
+      '- Quarta riga con PAROLA_CHIAVE_NASCOSTA per testare auto-espansione in ricerca.\n' +
+      'Conclusione estesa con ulteriori note di approfondimento oltre 240 caratteri.';
+    const shortBody = '[01:00] Nota breve senza collapse.';
+    const nowPastIso = '2026-12-01T10:00:00Z';
+    const farFutureIso = '2099-01-01T10:00:00Z';
+
+    const longHighlightQuote =
+      'Un esperimento controllato richiede la separazione rigorosa tra gruppo sperimentale e gruppo di controllo, riducendo sistematicamente le variabili confondenti esterne.';
+    const longHighlightNote =
+      'Spiegazione AI approfondita sul controllo sperimentale.\n' +
+      '- Prima condizione: randomizzazione cieca dei campioni.\n' +
+      '- Seconda condizione: replicabilità indipendente.\n' +
+      '- Terza condizione: verifica statistica con CHIAVE_HL_LUNGA.';
+    const longCardBack =
+      'Tendenza cognitiva sistematica a cercare, interpretare e ricordare solo le prove che confermano le proprie convinzioni preesistenti, ignorando i controesempi sperimentali e le ipotesi alternative (CHIAVE_CARD_LUNGA).';
+    const projHighlights = [
+      {
+        id: 'hl-long-1',
+        documentId: 'vid-1',
+        documentTitle: 'Lezione 1',
+        renderKind: 'media' as const,
+        color: 'yellow' as const,
+        locator: { kind: 'media' as const, start_ms: 15_000, quote: longHighlightQuote },
+        quote: longHighlightQuote,
+        note: longHighlightNote,
+        createdAt: '2026-12-10T09:00:00Z',
+        updatedAt: '2026-12-10T09:00:00Z',
+      },
+    ];
+
+    const toggleExpandSpy = vi.fn();
+
+    const makeProps = (opts: {
+      dueIso: string;
+      isOffline?: boolean;
+      panelExpanded?: boolean;
+      extraNotes?: Array<{
+        id: string;
+        documentId: string | null;
+        documentTitle: string | null;
+        projectId: string | null;
+        body: string;
+        createdAt: string;
+        updatedAt: string;
+      }>;
+    }) => {
+      const projNotes = [
+        ...(opts.extraNotes ?? []),
+        {
+          id: 'note-long-1',
+          documentId: 'vid-1',
+          documentTitle: 'Lezione 1',
+          projectId: null,
+          body: longBody,
+          createdAt: '2026-12-10T09:00:00Z',
+          updatedAt: '2026-12-10T09:00:00Z',
+        },
+        {
+          id: 'note-short-1',
+          documentId: 'vid-1',
+          documentTitle: 'Lezione 1',
+          projectId: null,
+          body: shortBody,
+          createdAt: '2026-12-10T08:00:00Z',
+          updatedAt: '2026-12-10T08:00:00Z',
+        },
+      ];
+      const projCards = [
+        {
+          id: 'card-1',
+          documentId: 'vid-1',
+          documentTitle: 'Lezione 1',
+          highlightId: null,
+          type: 'qa' as const,
+          front: 'Cos è il bias di conferma?',
+          back: longCardBack,
+          originQuote: null,
+          locator: { kind: 'media' as const, start_ms: 15_000 },
+          locationLabel: '00:15',
+          due: opts.dueIso,
+          stability: null,
+          difficulty: null,
+          step: 0,
+          elapsedDays: 0,
+          scheduledDays: 0,
+          reps: 0,
+          lapses: 0,
+          state: 'new' as const,
+          lastReview: null,
+          createdAt: '2026-12-10T09:00:00Z',
+          updatedAt: '2026-12-10T09:00:00Z',
+        },
+      ];
+      return {
+        documentId: 'vid-1',
+        projectContext: {
+          projectId: 'proj-ux',
+          projectTitle: 'Corso Metodo',
+          sources: [
+            {
+              documentId: 'vid-1',
+              title: 'Lezione 1',
+              author: 'Prof',
+              language: 'it',
+              originalFormat: 'youtube',
+              renderKind: 'media' as const,
+              status: 'ready' as const,
+              pageCount: null,
+              durationMs: 600_000,
+              hasCover: false,
+              position: 0,
+              aiEnabled: true,
+              readingProgress: 0.2,
+              addedAt: '2026-12-10T08:00:00Z',
+            },
+          ],
+          notebook: {
+            projectId: 'proj-ux',
+            highlights: projHighlights,
+            cards: projCards,
+            notes: projNotes,
+          },
+          onAddProjectNote: vi.fn().mockResolvedValue(undefined),
+          onJumpToProjectHighlight: vi.fn(),
+          onOpenProjectSource: vi.fn(),
+        },
+        documentLanguage: 'it',
+        renderKind: 'media' as const,
+        currentUnit: 90,
+        totalUnits: 600,
+        chapterTitle: 'Lezione 1',
+        activeTab: 'notebook' as WorkspaceRightTab,
+        onChangeTab: vi.fn(),
+        externalRangePreset: null,
+        selectedQuote: null,
+        onClearSelection: vi.fn(),
+        aiKeys: { keys: [], defaultProvider: null, defaultModel: null },
+        onRefreshAiKeys: vi.fn(),
+        defaultResponseLanguage: 'ui',
+        highlights: [],
+        notes: [],
+        cards: projCards,
+        colorFilter: 'all' as const,
+        onChangeColorFilter: vi.fn(),
+        extractUnitRangeText: vi.fn().mockResolvedValue(''),
+        getActiveSectionText: vi.fn().mockReturnValue(''),
+        onJumpCitation: vi.fn(),
+        onJumpToHighlight: vi.fn(),
+        onJumpToCard: vi.fn(),
+        onSaveAsNote: vi.fn().mockResolvedValue(undefined),
+        onConfirmCard: vi.fn().mockResolvedValue(undefined),
+        onSaveStudioCard: vi.fn().mockResolvedValue(undefined),
+        onUpdateCard: vi.fn().mockResolvedValue(undefined),
+        onDeleteCard: vi.fn(),
+        onAddFreeNote: vi.fn().mockResolvedValue(undefined),
+        onUpdateFreeNote: vi.fn().mockResolvedValue(undefined),
+        onDeleteFreeNote: vi.fn(),
+        onUpdateHighlightNote: vi.fn().mockResolvedValue(undefined),
+        onDeleteHighlight: vi.fn(),
+        onClose: vi.fn(),
+        panelExpanded: opts.panelExpanded ?? false,
+        onTogglePanelExpanded: toggleExpandSpy,
+        isOffline: opts.isOffline ?? false,
+      };
+    };
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <StudioWorkspacePanel {...makeProps({ dueIso: nowPastIso })} />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    // 1. Bottone espansione pannello desktop
+    const expandBtn = screen.getByTestId('studio-panel-expand-toggle');
+    expect(expandBtn).toHaveAttribute('aria-pressed', 'false');
+    await user.click(expandBtn);
+    expect(toggleExpandSpy).toHaveBeenCalledTimes(1);
+
+    // 2. Nota lunga collassata di default, nota corta espansa senza toggle
+    expect(screen.getAllByTestId('notebook-note-toggle-expand')).toHaveLength(1);
+    const toggleNoteBtn = screen.getByTestId('notebook-note-toggle-expand');
+    expect(toggleNoteBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('notebook-note-collapsed-preview')).toBeVisible();
+
+    await user.click(toggleNoteBtn);
+    expect(toggleNoteBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByTestId('notebook-note-collapsed-preview')).toBeNull();
+    expect(screen.getByText(/PAROLA_CHIAVE_NASCOSTA/)).toBeVisible();
+
+    await user.click(toggleNoteBtn);
+    expect(toggleNoteBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // 2b. Sottolineatura lunga e Flashcard con retro lungo collassate di default e apribili inline
+    const toggleHlBtn = screen.getByTestId('notebook-highlight-toggle-expand');
+    expect(toggleHlBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('notebook-highlight-collapsed-preview')).toBeVisible();
+    await user.click(toggleHlBtn);
+    expect(toggleHlBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByTestId('notebook-highlight-collapsed-preview')).toBeNull();
+    await user.click(toggleHlBtn);
+    expect(toggleHlBtn).toHaveAttribute('aria-expanded', 'false');
+
+    const toggleCardBtn = screen.getByTestId('notebook-card-toggle-expand');
+    expect(toggleCardBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('notebook-card-collapsed-back')).toBeVisible();
+    await user.click(toggleCardBtn);
+    expect(toggleCardBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByTestId('notebook-card-collapsed-back')).toBeNull();
+    await user.click(toggleCardBtn);
+    expect(toggleCardBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // 2c. Sezioni intere chiudibili/apribili ad accordion (Carte chiuse mantengono Ripassa visibile!)
+    const cardsSectionToggle = screen.getByTestId('notebook-section-toggle-cards');
+    expect(cardsSectionToggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(cardsSectionToggle);
+    expect(cardsSectionToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('notebook-card-item')).toBeNull();
+    expect(screen.getByTestId('notebook-start-review-link')).toBeVisible();
+
+    const hlSectionToggle = screen.getByTestId('notebook-section-toggle-highlights');
+    await user.click(hlSectionToggle);
+    expect(hlSectionToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('notebook-highlight-card')).toBeNull();
+
+    const notesSectionToggle = screen.getByTestId('notebook-section-toggle-notes');
+    await user.click(notesSectionToggle);
+    expect(notesSectionToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('notebook-note-card')).toBeNull();
+
+    // 3. Ricerca nel Quaderno riapre le sezioni e auto-espande la nota lunga nascondendo il toggle collassa
+    await user.type(screen.getByTestId('notebook-search-input'), 'PAROLA_CHIAVE_NASCOSTA');
+    expect(screen.queryByTestId('notebook-note-collapsed-preview')).toBeNull();
+    expect(screen.queryByTestId('notebook-note-toggle-expand')).toBeNull();
+    expect(screen.getByText(/PAROLA_CHIAVE_NASCOSTA/)).toBeVisible();
+    await user.click(screen.getByTestId('notebook-search-clear'));
+    // Riapre le 3 sezioni tramite toggle / chip per il resto del test
+    await user.click(screen.getByTestId('notebook-section-toggle-highlights'));
+    await user.click(screen.getByTestId('notebook-section-toggle-cards'));
+    await user.click(screen.getByTestId('notebook-section-toggle-notes'));
+
+    // 4. Link diretto Ripassa (1) allineato all'ambito Progetto -> Fonte aperta
+    const reviewLink = screen.getByTestId('notebook-start-review-link');
+    expect(reviewLink).toHaveTextContent('Ripassa (1)');
+    expect(reviewLink).toHaveAttribute('href', '/review?project=proj-ux');
+
+    await user.click(screen.getByTestId('notebook-source-active'));
+    expect(screen.getByTestId('notebook-start-review-link')).toHaveAttribute(
+      'href',
+      '/review?document=vid-1'
+    );
+
+    // 5. Menu Esporta fisso con Markdown + Anki e cambio ambito
+    await user.click(screen.getByTestId('notebook-export-menu-button'));
+    expect(screen.getByTestId('export-doc-markdown-link')).toHaveAttribute(
+      'href',
+      '/api/v1/documents/vid-1/export.md'
+    );
+    expect(screen.getByTestId('export-doc-anki-link')).toHaveAttribute(
+      'href',
+      '/api/v1/cards/export?format=apkg&document=vid-1'
+    );
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('notebook-export-menu')).toBeNull();
+
+    // Torna su Tutto il progetto e verifica link export progetto
+    await user.click(screen.getByTestId('notebook-source-all'));
+    await user.click(screen.getByTestId('notebook-export-menu-button'));
+    expect(screen.getByTestId('export-project-markdown-link')).toHaveAttribute(
+      'href',
+      '/api/v1/projects/proj-ux/export.md'
+    );
+    expect(screen.getByTestId('export-project-anki-link')).toHaveAttribute(
+      'href',
+      '/api/v1/cards/export?format=apkg&project=proj-ux'
+    );
+    await user.keyboard('{Escape}');
+
+    // 6. Offline in ambito progetto: link Ripassa nascosto; in ambito fonte aperta: link Ripassa visibile
+    rerender(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <StudioWorkspacePanel {...makeProps({ dueIso: nowPastIso, isOffline: true })} />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('notebook-start-review-link')).toBeNull();
+    await user.click(screen.getByTestId('notebook-source-active'));
+    expect(screen.getByTestId('notebook-start-review-link')).toHaveAttribute(
+      'href',
+      '/review?document=vid-1'
+    );
+
+    // 7. Carte tutte nel futuro -> nessun link Ripassa
+    rerender(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <StudioWorkspacePanel {...makeProps({ dueIso: farFutureIso, isOffline: false })} />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('notebook-start-review-link')).toBeNull();
   });
 });

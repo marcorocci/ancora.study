@@ -842,12 +842,15 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
         '2'
       );
 
-      // 4. Quaderno unificato di progetto + Nota di progetto + link Esporta progetto (.md)
+      // 4. Quaderno unificato di progetto + Nota di progetto + menu Esporta (.md)
       await page.getByTestId('studio-tab-notebook').click();
+      await page.getByTestId('notebook-export-menu-button').click();
       await expect(page.getByTestId('export-project-markdown-link')).toHaveAttribute(
         'href',
         '/api/v1/projects/proj-algo-f10/export.md'
       );
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('notebook-export-menu')).toHaveCount(0);
       await expect(page.getByTestId('studio-notebook-view')).toContainText(
         'Coda di Priorità con Heap Binario'
       );
