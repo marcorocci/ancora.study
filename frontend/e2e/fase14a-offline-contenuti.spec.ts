@@ -762,7 +762,7 @@ test.describe('Fase 14A — Offline Completo dei Contenuti (Mobile 390px & Deskt
         .poll(() => syncedOperations.map((o) => `${o.entity}:${o.action}`), { timeout: 15_000 })
         .toEqual(expect.arrayContaining(['position:upsert', 'review:submit']));
     } finally {
-      await context.setOffline(false);
+      await context.setOffline(false).catch(() => {});
       await new Promise<void>((resolve) => fileServer.close(() => resolve()));
     }
   });

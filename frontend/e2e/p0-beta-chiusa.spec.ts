@@ -1,6 +1,28 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
+function buildMinimalValidPdf(): Buffer {
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>\nendobj\n',
+  ];
+  const header = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  let body = header;
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(body, 'utf8'));
+    body += obj;
+  }
+  const xrefOffset = Buffer.byteLength(body, 'utf8');
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets) {
+    xref += `${String(off).padStart(10, '0')} 00000 n \n`;
+  }
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(body + xref + trailer, 'utf8');
+}
+
 async function assertTouchTargetsAndAxe(page: import('@playwright/test').Page) {
   const interactive = page.locator('a:visible, button:visible, input:visible:not(.sr-only)');
   const count = await interactive.count();
@@ -281,6 +303,31 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
         return;
       }
 
+      if (
+        path === '/api/v1/tags' ||
+        path === '/api/v1/projects' ||
+        path === '/api/v1/cards' ||
+        path.endsWith('/highlights') ||
+        path.endsWith('/notes')
+      ) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        return;
+      }
+
+      if (path === '/api/v1/ai/keys') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ keys: [], defaultProvider: null, defaultModel: null }),
+        });
+        return;
+      }
+
+      if (path === '/api/v1/settings') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+        return;
+      }
+
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -338,6 +385,10 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
     await expect(readyCardLink).toHaveAttribute('href', '/read/doc-p0-ready');
     await page.getByTestId('library-details-link-doc-p0-ready').click();
     await expect(page).toHaveURL(/\/documents\/doc-p0-ready$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Manuale Primo Utente' })
+    ).toBeVisible();
+    await page.waitForLoadState('networkidle');
 
     // 4. F-95: Funnel di attivazione in /admin + percorso separato guida di esempio (ADR 0014)
     role = 'admin';
@@ -391,6 +442,7 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
       createdAt: '2026-12-14T09:00:00Z',
     });
 
+    const samplePdfBytes = buildMinimalValidPdf();
     const sampleDoc = {
       id: 'doc-sample-e2e',
       title: 'Guida rapida ad Ancora',
@@ -399,8 +451,8 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
       originalFormat: 'pdf',
       renderKind: 'pdf',
       category: 'document',
-      sizeBytes: 18_432,
-      pageCount: 3,
+      sizeBytes: samplePdfBytes.byteLength,
+      pageCount: 1,
       status: 'ready',
       error: null,
       hasCover: false,
@@ -479,15 +531,45 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
             url: `${url.origin}/fake-sample.pdf`,
             renderKind: 'pdf',
             originalFormat: 'pdf',
-            sizeBytes: 18_432,
+            sizeBytes: samplePdfBytes.byteLength,
             expiresAt: '2026-12-14T11:00:00Z',
           }),
         });
         return;
       }
 
-      if (path === '/api/v1/tags' || path === '/api/v1/projects') {
+      if (
+        path === '/api/v1/tags' ||
+        path === '/api/v1/projects' ||
+        path === '/api/v1/cards' ||
+        path.endsWith('/highlights') ||
+        path.endsWith('/notes')
+      ) {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        return;
+      }
+
+      if (path === '/api/v1/ai/keys') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            keys: [],
+            defaultProvider: null,
+            defaultModel: null,
+            trialAiAvailable: true,
+            trialBudget: { enabled: true, status: 'available' },
+          }),
+        });
+        return;
+      }
+
+      if (path === '/api/v1/documents/doc-sample-e2e/position') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ locator: { page: 1 }, progress: 0 }),
+        });
         return;
       }
 
@@ -504,10 +586,48 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
     });
 
     await page.route('**/fake-sample.pdf', async (route) => {
+      const req = route.request();
+      if (req.method() === 'HEAD') {
+        await route.fulfill({
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(samplePdfBytes.byteLength),
+          },
+        });
+        return;
+      }
+      const rangeHeader = req.headers()['range'];
+      if (rangeHeader) {
+        const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader);
+        if (match) {
+          const start = Number(match[1]);
+          const end = match[2]
+            ? Math.min(Number(match[2]), samplePdfBytes.byteLength - 1)
+            : samplePdfBytes.byteLength - 1;
+          const slice = samplePdfBytes.subarray(start, end + 1);
+          await route.fulfill({
+            status: 206,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'Accept-Ranges': 'bytes',
+              'Content-Range': `bytes ${start}-${end}/${samplePdfBytes.byteLength}`,
+              'Content-Length': String(slice.byteLength),
+            },
+            body: slice,
+          });
+          return;
+        }
+      }
       await route.fulfill({
         status: 200,
-        contentType: 'application/pdf',
-        body: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>\nendobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n190\n%%EOF'),
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(samplePdfBytes.byteLength),
+        },
+        body: samplePdfBytes,
       });
     });
 
@@ -522,15 +642,22 @@ test.describe('P0 Beta chiusa — OAuth Google+GitHub, Onboarding file handoff, 
     // 2. Clic «Prova la guida di esempio (2 min)» -> apre direttamente /read/doc-sample-e2e
     await page.getByTestId('onboarding-sample-button').click();
     await expect(page).toHaveURL(/\/read\/doc-sample-e2e$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Guida rapida ad Ancora' })
+    ).toBeVisible();
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
 
     // 3. In Libreria compare la card con badge «Esempio» e clic -> lettore
-    await page.goto('/library');
+    await page.getByRole('link', { name: 'Torna alla libreria' }).click();
+    await expect(page).toHaveURL(/\/library$/);
     await expect(page.getByTestId('doc-sample-badge-doc-sample-e2e')).toHaveText('Esempio');
     await expect(page.getByTestId('library-card-open-doc-sample-e2e')).toHaveAttribute(
       'href',
       '/read/doc-sample-e2e'
     );
     await assertTouchTargetsAndAxe(page);
+    await page.waitForLoadState('networkidle');
 
     // 4. Se l'utente svuota la Libreria, lo stato vuoto offre «Apri la guida di esempio»
     sampleCreated = false;
