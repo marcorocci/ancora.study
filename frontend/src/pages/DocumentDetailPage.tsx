@@ -466,7 +466,7 @@ export function DocumentDetailPage() {
       )}
 
       {/* Stato e controllo OCR per PDF scansionati (Fase 12, ADR 0004) */}
-      {isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'recommended' && (
+      {!user?.isGuest && isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'recommended' && (
         <section
           aria-label={t('ocr.languageLabel')}
           data-testid="doc-ocr-recommended-banner"
@@ -546,7 +546,7 @@ export function DocumentDetailPage() {
           </div>
         )}
 
-      {isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'failed' && (
+      {!user?.isGuest && isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'failed' && (
         <div
           role="alert"
           data-testid="doc-ocr-failed-banner"
@@ -590,7 +590,7 @@ export function DocumentDetailPage() {
         </div>
       )}
 
-      {isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'ready' && (
+      {!user?.isGuest && isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'ready' && (
         <div
           data-testid="doc-ocr-ready-banner"
           className="flex flex-col gap-2.5 p-3 rounded-lg bg-surface-muted border border-border"
@@ -746,7 +746,7 @@ export function DocumentDetailPage() {
         )}
 
         {/* Disponibilità offline sul dispositivo (F-140, F-143, lazy-loaded per NF-20) */}
-        {user?.id && (
+        {user?.id && !user.isGuest && (
           <Suspense fallback={null}>
             <LazyDocumentOfflineCard userId={user.id} doc={doc} isOffline={isOffline} />
           </Suspense>

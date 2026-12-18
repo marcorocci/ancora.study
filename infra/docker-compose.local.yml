@@ -157,6 +157,12 @@ services:
       FREE_TRIAL_AI_GLOBAL_MONTHLY_BUDGET_MICROS: ${FREE_TRIAL_AI_GLOBAL_MONTHLY_BUDGET_MICROS:-20000000}
       FREE_TRIAL_AI_RESERVATION_TTL_MINUTES: ${FREE_TRIAL_AI_RESERVATION_TTL_MINUTES:-10}
       FREE_TRIAL_AI_RETENTION_DAYS: ${FREE_TRIAL_AI_RETENTION_DAYS:-365}
+      # Sandbox ospite effimera 1-clic (F-67, ADR 0016)
+      GUEST_DEMO_ENABLED: ${GUEST_DEMO_ENABLED:-true}
+      GUEST_DEMO_TTL_HOURS: ${GUEST_DEMO_TTL_HOURS:-24}
+      GUEST_DEMO_MAX_ACTIVE: ${GUEST_DEMO_MAX_ACTIVE:-500}
+      RATELIMIT_GUEST_CAPACITY: ${RATELIMIT_GUEST_CAPACITY:-5}
+      RATELIMIT_GUEST_WINDOW: ${RATELIMIT_GUEST_WINDOW:-1h}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
       interval: 10s
@@ -211,6 +217,9 @@ services:
       # Fase 19: cleanup prenotazioni scadute e purge GDPR wallet orfani
       FREE_TRIAL_AI_RESERVATION_TTL_MINUTES: ${FREE_TRIAL_AI_RESERVATION_TTL_MINUTES:-10}
       FREE_TRIAL_AI_RETENTION_DAYS: ${FREE_TRIAL_AI_RETENTION_DAYS:-365}
+      # Sandbox ospite effimera 1-clic: pulizia oraria DB + S3 + sessioni (F-67, ADR 0016)
+      GUEST_DEMO_TTL_HOURS: ${GUEST_DEMO_TTL_HOURS:-24}
+      GUEST_DEMO_CLEANUP_CRON: ${GUEST_DEMO_CLEANUP_CRON:-0 37 * * * *}
     networks:
       - internal
 

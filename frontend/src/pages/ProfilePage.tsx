@@ -90,6 +90,7 @@ export function ProfilePage() {
   const { locale, setLocale, t } = useI18n();
   const { preference, setPreference } = useTheme();
   const { user, refreshUser, logout, deleteAccount, exportData } = useAuth();
+  const isGuest = Boolean(user?.isGuest);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -196,7 +197,7 @@ export function ProfilePage() {
   };
 
   const refreshAiState = useCallback(async () => {
-    if (!user) {
+    if (!user || user.isGuest) {
       return;
     }
     try {
@@ -474,6 +475,10 @@ export function ProfilePage() {
   };
 
   const handleLogout = async () => {
+    if (isGuest) {
+      await logout({ redirectTo: '/demo' });
+      return;
+    }
     await logout();
     navigate('/login', { replace: true });
   };
@@ -489,17 +494,27 @@ export function ProfilePage() {
     }
   };
 
-  const displayName = user?.displayName ?? t('profile.guestName');
-  const subtitle = user?.email ?? t('profile.guestSubtitle');
+  const guestHoursLeft =
+    isGuest && user?.guestExpiresAt
+      ? Math.max(1, Math.ceil((new Date(user.guestExpiresAt).getTime() - Date.now()) / 3_600_000))
+      : null;
+  const displayName = isGuest
+    ? t('demo.guestDisplayName')
+    : (user?.displayName ?? t('profile.guestName'));
+  const subtitle = isGuest
+    ? guestHoursLeft !== null
+      ? t('demo.guestSubtitle', { hours: String(guestHoursLeft) })
+      : t('demo.guestSubtitleShort')
+    : (user?.email ?? t('profile.guestSubtitle'));
   const avatarLetter = displayName.charAt(0).toUpperCase() || 'A';
 
   const docsUsed = user?.storageUsedBytes ?? 0;
   const docsQuota = user?.storageQuotaBytes ?? 2 * 1024 * 1024 * 1024;
-  const docsPct = Math.min(100, Math.round((docsUsed / docsQuota) * 100));
+  const docsPct = docsQuota > 0 ? Math.min(100, Math.round((docsUsed / docsQuota) * 100)) : 0;
 
   const mediaUsed = user?.videoUsedBytes ?? 0;
   const mediaQuota = user?.videoQuotaBytes ?? 5 * 1024 * 1024 * 1024;
-  const mediaPct = Math.min(100, Math.round((mediaUsed / mediaQuota) * 100));
+  const mediaPct = mediaQuota > 0 ? Math.min(100, Math.round((mediaUsed / mediaQuota) * 100)) : 0;
 
   const localeOptions: Array<{ value: Locale; label: string }> = [
     { value: 'it', label: t('profile.languageIt') },
@@ -544,10 +559,38 @@ export function ProfilePage() {
           <span className="text-base-sm text-text-muted truncate">{subtitle}</span>
         </div>
         <span className="px-2.5 py-1 bg-ink-tint text-ink rounded-pill text-sm font-semibold shrink-0">
-          {user?.plan === 'pro' ? t('profile.proPlanBadge') : t('profile.freePlanBadge')}
+          {isGuest
+            ? t('demo.guestBadge')
+            : user?.plan === 'pro'
+              ? t('profile.proPlanBadge')
+              : t('profile.freePlanBadge')}
         </span>
       </header>
 
+      {isGuest ? (
+        <section
+          data-testid="profile-guest-cta-card"
+          aria-label={t('demo.profileCardTitle')}
+          className="p-4 bg-surface border border-border rounded-xl flex flex-col gap-3"
+        >
+          <strong className="text-base font-semibold text-text">
+            {t('demo.profileCardTitle')}
+          </strong>
+          <p className="m-0 text-sm text-text-muted leading-relaxed">
+            {t('demo.profileCardDesc')}
+          </p>
+          <Button
+            type="button"
+            variant="primary"
+            data-testid="profile-guest-register-cta"
+            className="self-start"
+            onClick={() => void logout({ redirectTo: '/register' })}
+          >
+            {t('demo.createFreeAccountButton')}
+          </Button>
+        </section>
+      ) : (
+        <>
       <section
         aria-label={t('profile.storageAriaLabel')}
         className="p-3.5 bg-surface border border-border rounded-lg flex flex-col gap-2.5"
@@ -597,6 +640,8 @@ export function ProfilePage() {
           onAiSettingsChanged={() => void refreshAiState()}
         />
       )}
+        </>
+      )}
 
       <section aria-labelledby="group-reading-lang" className="flex flex-col gap-1.5">
         <h2
@@ -621,43 +666,47 @@ export function ProfilePage() {
             </div>
           </div>
 
-          <div className="border-t border-divider pt-3 flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor={aiLangSelectId} className="text-base font-medium text-text">
-              {t('profile.aiResponseLanguageLabel')}
-            </label>
-            <select
-              id={aiLangSelectId}
-              data-testid="profile-ai-response-lang-select"
-              value={aiResponseLang}
-              onChange={(e) => handleAiResponseLangChange(e.target.value)}
-              className="min-h-touch min-w-[150px] px-3 rounded-md border border-border-strong bg-paper text-sm text-text"
-            >
-              {aiLangOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!isGuest && (
+            <>
+              <div className="border-t border-divider pt-3 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={aiLangSelectId} className="text-base font-medium text-text">
+                  {t('profile.aiResponseLanguageLabel')}
+                </label>
+                <select
+                  id={aiLangSelectId}
+                  data-testid="profile-ai-response-lang-select"
+                  value={aiResponseLang}
+                  onChange={(e) => handleAiResponseLangChange(e.target.value)}
+                  className="min-h-touch min-w-[150px] px-3 rounded-md border border-border-strong bg-paper text-sm text-text"
+                >
+                  {aiLangOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div className="border-t border-divider pt-3 flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor={translateToSelectId} className="text-base font-medium text-text">
-              {t('profile.translateToLabel')}
-            </label>
-            <select
-              id={translateToSelectId}
-              data-testid="profile-translate-to-select"
-              value={translateTo}
-              onChange={(e) => handleTranslateToChange(e.target.value)}
-              className="min-h-touch min-w-[150px] px-3 rounded-md border border-border-strong bg-paper text-sm text-text"
-            >
-              {localeOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+              <div className="border-t border-divider pt-3 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={translateToSelectId} className="text-base font-medium text-text">
+                  {t('profile.translateToLabel')}
+                </label>
+                <select
+                  id={translateToSelectId}
+                  data-testid="profile-translate-to-select"
+                  value={translateTo}
+                  onChange={(e) => handleTranslateToChange(e.target.value)}
+                  className="min-h-touch min-w-[150px] px-3 rounded-md border border-border-strong bg-paper text-sm text-text"
+                >
+                  {localeOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
 
           <div className="border-t border-divider pt-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-base font-medium">{t('profile.themeLabel')}</span>
@@ -676,7 +725,8 @@ export function ProfilePage() {
         </div>
       </section>
 
-      <section aria-labelledby="group-ai" className="flex flex-col gap-1.5">
+      {!isGuest && (
+        <section aria-labelledby="group-ai" className="flex flex-col gap-1.5">
         <h2
           id="group-ai"
           className="m-0 text-sm font-semibold uppercase tracking-[0.08em] text-text-muted"
@@ -814,10 +864,11 @@ export function ProfilePage() {
             )}
           </div>
         </div>
-      </section>
+        </section>
+      )}
 
       {/* Registro d'uso AI (F-47, NF-12) */}
-      {user && (
+      {user && !isGuest && (
         <section aria-labelledby="group-ai-usage" className="flex flex-col gap-1.5">
           <h2
             id="group-ai-usage"
@@ -861,7 +912,8 @@ export function ProfilePage() {
         </section>
       )}
 
-      <section aria-labelledby="group-reminders" className="flex flex-col gap-1.5">
+      {!isGuest && (
+        <section aria-labelledby="group-reminders" className="flex flex-col gap-1.5">
         <h2
           id="group-reminders"
           className="m-0 text-sm font-semibold uppercase tracking-[0.08em] text-text-muted"
@@ -937,7 +989,8 @@ export function ProfilePage() {
             </select>
           </div>
         </div>
-      </section>
+        </section>
+      )}
 
       <section aria-labelledby="group-account" className="flex flex-col gap-1.5">
         <h2
@@ -961,7 +1014,7 @@ export function ProfilePage() {
             </Link>
           )}
 
-          {user && (
+          {user && !isGuest && (
             <>
               <button
                 type="button"
@@ -1016,22 +1069,26 @@ export function ProfilePage() {
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="min-h-touch w-full flex items-center justify-between gap-2 px-3.5 bg-transparent border-0 border-b border-divider text-left text-base text-text cursor-pointer hover:bg-surface-muted"
+                className={`min-h-touch w-full flex items-center justify-between gap-2 px-3.5 bg-transparent border-0 ${
+                  isGuest ? 'rounded-b-lg' : 'border-b border-divider'
+                } text-left text-base text-text cursor-pointer hover:bg-surface-muted`}
               >
                 <span className="flex items-center gap-2.5">
                   <LogOut size={18} strokeWidth={2} className="text-ink" aria-hidden="true" />
-                  <span>{t('profile.signOut')}</span>
+                  <span>{isGuest ? t('demo.exitDemoButton') : t('profile.signOut')}</span>
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setDeleteConfirmOpen(true)}
-                className="min-h-touch w-full flex items-center gap-2.5 px-3.5 bg-transparent border-0 text-left text-base font-medium text-danger cursor-pointer hover:bg-surface-muted rounded-b-lg"
-              >
-                <Trash2 size={18} strokeWidth={2} aria-hidden="true" />
-                <span>{t('profile.deleteAccount')}</span>
-              </button>
+              {!isGuest && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmOpen(true)}
+                  className="min-h-touch w-full flex items-center gap-2.5 px-3.5 bg-transparent border-0 text-left text-base font-medium text-danger cursor-pointer hover:bg-surface-muted rounded-b-lg"
+                >
+                  <Trash2 size={18} strokeWidth={2} aria-hidden="true" />
+                  <span>{t('profile.deleteAccount')}</span>
+                </button>
+              )}
             </>
           )}
         </div>

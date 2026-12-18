@@ -48,6 +48,15 @@ function detectInitialLocale(): Locale {
   if (typeof window === 'undefined') {
     return 'it';
   }
+  const urlLang = new URLSearchParams(window.location.search).get('lang')?.trim().toLowerCase();
+  if (urlLang === 'it' || urlLang === 'en') {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, urlLang);
+    } catch {
+      // Ignora errori storage in modalità privata restrittiva
+    }
+    return urlLang;
+  }
   const saved = window.localStorage.getItem(STORAGE_KEY);
   if (saved === 'it' || saved === 'en') {
     return saved;

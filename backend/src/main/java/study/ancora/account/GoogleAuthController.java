@@ -26,17 +26,20 @@ public class GoogleAuthController {
     private final GoogleOAuthService googleOAuth;
     private final AccountService accounts;
     private final SessionManager sessions;
+    private final GuestGuard guestGuard;
     private final AppProperties appProps;
 
     public GoogleAuthController(
             GoogleOAuthService googleOAuth,
             AccountService accounts,
             SessionManager sessions,
+            GuestGuard guestGuard,
             AppProperties appProps
     ) {
         this.googleOAuth = googleOAuth;
         this.accounts = accounts;
         this.sessions = sessions;
+        this.guestGuard = guestGuard;
         this.appProps = appProps;
     }
 
@@ -48,6 +51,10 @@ public class GoogleAuthController {
             @RequestParam(defaultValue = "it") String locale,
             HttpServletRequest servletReq
     ) {
+        guestGuard.currentGuestPrincipalId().ifPresent(guestId -> {
+            guestGuard.expireGuestNow(guestId);
+            sessions.invalidateCurrentSessionSilently(servletReq);
+        });
         String url = googleOAuth.startAuthorization(
                 servletReq.getSession(true), ageConfirmed, termsAccepted, locale);
         return ResponseEntity.status(HttpStatus.FOUND)
@@ -86,6 +93,7 @@ public class GoogleAuthController {
                     .build();
         }
 
+        guestGuard.expireCurrentGuestIfPresent();
         sessions.establishSession(outcome.user(), servletReq, servletRes);
         return ResponseEntity.status(HttpStatus.FOUND)
                 .location(URI.create(base + "/"))
@@ -106,6 +114,7 @@ public class GoogleAuthController {
             HttpServletRequest servletReq,
             HttpServletResponse servletRes
     ) {
+        guestGuard.expireCurrentGuestIfPresent();
         UserEntity created = googleOAuth.completePendingSignup(servletReq.getSession(false), payload);
         sessions.establishSession(created, servletReq, servletRes);
         return accounts.getMe(created.getId());

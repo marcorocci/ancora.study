@@ -104,6 +104,9 @@ export interface BetaMetrics {
   todayTrialAiSpendUsd?: number;
   monthlyTrialAiSpendUsd?: number;
   activationFunnel?: ActivationFunnel;
+  guestDemoActiveCount?: number;
+  guestDemoLaunchesLast30d?: number;
+  guestDemoEngagedLast30d?: number;
 }
 
 export interface AuditLogItem {

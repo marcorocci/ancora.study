@@ -1,10 +1,17 @@
 import { useI18n, type Locale } from '../../i18n/I18nProvider';
-import { useOAuthProviders } from '../../lib/oauthProviders';
+import { type OAuthProvidersStatus, useOAuthProviders } from '../../lib/oauthProviders';
 import { Button } from '../ui/Button';
 
-export function SocialOAuthButtons({ locale }: { locale: Locale }) {
+export function SocialOAuthButtons({
+  locale,
+  providers: provided,
+}: {
+  locale: Locale;
+  providers?: OAuthProvidersStatus;
+}) {
   const { t } = useI18n();
-  const providers = useOAuthProviders();
+  const fetched = useOAuthProviders(provided === undefined);
+  const providers = provided ?? fetched;
 
   if (!providers.google && !providers.github) {
     return null;

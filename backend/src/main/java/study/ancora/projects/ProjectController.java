@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GuestGuard;
 import study.ancora.ai.StudioDtos;
 import study.ancora.annotations.AnnotationService;
 import study.ancora.common.security.CurrentUser;
@@ -41,9 +42,11 @@ public class ProjectController {
             new MediaType("text", "markdown", StandardCharsets.UTF_8);
 
     private final ProjectService projectService;
+    private final GuestGuard guestGuard;
 
-    public ProjectController(ProjectService projectService) {
+    public ProjectController(ProjectService projectService, GuestGuard guestGuard) {
         this.projectService = projectService;
+        this.guestGuard = guestGuard;
     }
 
     @GetMapping
@@ -58,7 +61,9 @@ public class ProjectController {
     public ProjectDtos.ProjectResponse createProject(
             @Valid @RequestBody ProjectDtos.CreateProjectRequest body
     ) {
-        return projectService.createProject(CurrentUser.requireUserId(), body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return projectService.createProject(userId, body);
     }
 
     @GetMapping("/{projectId}")
@@ -73,7 +78,9 @@ public class ProjectController {
             @PathVariable UUID projectId,
             @Valid @RequestBody ProjectDtos.PatchProjectRequest body
     ) {
-        return projectService.patchProject(CurrentUser.requireUserId(), projectId, body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return projectService.patchProject(userId, projectId, body);
     }
 
     @DeleteMapping("/{projectId}")
@@ -84,7 +91,9 @@ public class ProjectController {
             @RequestParam(name = "deleteGroupedVideosWithoutStudyData", defaultValue = "false")
             boolean deleteGroupedVideosWithoutStudyData
     ) {
-        projectService.deleteProject(CurrentUser.requireUserId(), projectId, deleteGroupedVideosWithoutStudyData);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        projectService.deleteProject(userId, projectId, deleteGroupedVideosWithoutStudyData);
     }
 
     @PutMapping("/{projectId}/sources")
@@ -93,7 +102,9 @@ public class ProjectController {
             @PathVariable UUID projectId,
             @Valid @RequestBody ProjectDtos.UpdateProjectSourcesRequest body
     ) {
-        return projectService.replaceProjectSources(CurrentUser.requireUserId(), projectId, body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return projectService.replaceProjectSources(userId, projectId, body);
     }
 
     @PatchMapping("/{projectId}/sources/{documentId}")
@@ -103,7 +114,9 @@ public class ProjectController {
             @PathVariable UUID documentId,
             @Valid @RequestBody ProjectDtos.PatchProjectSourceRequest body
     ) {
-        return projectService.patchProjectSource(CurrentUser.requireUserId(), projectId, documentId, body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return projectService.patchProjectSource(userId, projectId, documentId, body);
     }
 
     @PatchMapping("/{projectId}/sources/ai-enabled")
@@ -112,7 +125,9 @@ public class ProjectController {
             @PathVariable UUID projectId,
             @Valid @RequestBody ProjectDtos.BatchPatchProjectSourcesAiRequest body
     ) {
-        return projectService.batchPatchProjectSourcesAi(CurrentUser.requireUserId(), projectId, body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return projectService.batchPatchProjectSourcesAi(userId, projectId, body);
     }
 
     @GetMapping("/{projectId}/notebook")
@@ -128,7 +143,9 @@ public class ProjectController {
             @PathVariable UUID projectId,
             @Valid @RequestBody ProjectDtos.CreateProjectNoteRequest body
     ) {
-        return projectService.createProjectNote(CurrentUser.requireUserId(), projectId, body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return projectService.createProjectNote(userId, projectId, body);
     }
 
     @GetMapping("/{projectId}/export.md")
@@ -158,7 +175,9 @@ public class ProjectController {
             @PathVariable UUID projectId,
             @Valid @RequestBody StudioDtos.ProjectStudioGenerateRequest body
     ) {
-        return projectService.generateProjectStudio(CurrentUser.requireUserId(), projectId, body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return projectService.generateProjectStudio(userId, projectId, body);
     }
 
     @DeleteMapping("/{projectId}/studio/artifacts/{artifactId}")
@@ -168,6 +187,8 @@ public class ProjectController {
             @PathVariable UUID projectId,
             @PathVariable UUID artifactId
     ) {
-        projectService.deleteProjectStudioArtifact(CurrentUser.requireUserId(), projectId, artifactId);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        projectService.deleteProjectStudioArtifact(userId, projectId, artifactId);
     }
 }

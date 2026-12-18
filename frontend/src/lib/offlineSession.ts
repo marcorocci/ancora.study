@@ -22,13 +22,20 @@ export function isValidMeProfilePayload(raw: unknown): raw is MeProfile {
     return false;
   }
   const obj = raw as Record<string, unknown>;
+  const validGuestFlag = obj.isGuest === undefined || typeof obj.isGuest === 'boolean';
+  const validGuestExpiry =
+    obj.guestExpiresAt === undefined ||
+    obj.guestExpiresAt === null ||
+    typeof obj.guestExpiresAt === 'string';
   return (
     typeof obj.id === 'string' &&
     obj.id.trim().length > 0 &&
     typeof obj.email === 'string' &&
     obj.email.trim().length > 0 &&
     typeof obj.emailVerified === 'boolean' &&
-    typeof obj.plan === 'string'
+    typeof obj.plan === 'string' &&
+    validGuestFlag &&
+    validGuestExpiry
   );
 }
 
@@ -62,6 +69,11 @@ export function saveOfflineSession(profile: MeProfile, nowMs = Date.now()): void
   if (typeof window === 'undefined' || !isValidMeProfilePayload(profile)) {
     return;
   }
+  // F-67: le sessioni ospite effimere 24h non vengono mai salvate in localStorage (evita resurrezione offline)
+  if (profile.isGuest) {
+    clearOfflineSession();
+    return;
+  }
   try {
     const record: StoredOfflineSession = {
       version: 1,
@@ -89,7 +101,8 @@ export function loadValidOfflineSession(nowMs = Date.now()): MeProfile | null {
       parsed.version !== 1 ||
       typeof parsed.cachedAt !== 'number' ||
       !Number.isFinite(parsed.cachedAt) ||
-      !isValidMeProfilePayload(parsed.profile)
+      !isValidMeProfilePayload(parsed.profile) ||
+      parsed.profile.isGuest === true
     ) {
       clearOfflineSession();
       return null;
@@ -170,7 +183,8 @@ export function resolveSafeReturnTo(state: unknown, fallback = '/library'): stri
       raw.startsWith('/') &&
       !raw.startsWith('//') &&
       !raw.startsWith('/login') &&
-      !raw.startsWith('/register')
+      !raw.startsWith('/register') &&
+      !raw.startsWith('/demo')
     ) {
       return raw;
     }

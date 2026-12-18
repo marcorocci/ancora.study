@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { useOptionalAuth } from '../auth/AuthProvider';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { useAutoGrowTextarea } from '../components/ui/useAutoGrowTextarea';
@@ -382,6 +383,10 @@ export function StudioWorkspacePanel({
   onRequestFeynmanVeil,
 }: StudioWorkspacePanelProps) {
   const { t, locale } = useI18n();
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
+  const logout = auth?.logout;
+  const isGuest = Boolean(user?.isGuest);
   const focusInputId = useId();
   const feynmanInputId = useId();
   const feynmanFocusInputId = useId();
@@ -2000,9 +2005,10 @@ export function StudioWorkspacePanel({
     rangeMode === 'page' &&
     rangeWordCount === 0 &&
     (extractingRange || totalUnits === 0);
-  const gridButtonsDisabled = isOffline || !hasAnyKey || isInitialBootPending;
+  const gridButtonsDisabled = isOffline || isGuest || !hasAnyKey || isInitialBootPending;
   const confirmGenerateDisabled =
     isOffline ||
+    isGuest ||
     !hasAnyKey ||
     Boolean(activeGuardrailError) ||
     (!isProjectStudioScope && (extractingRange || rangeWordCount === 0));
@@ -2231,8 +2237,30 @@ export function StudioWorkspacePanel({
           </div>
         )}
 
+        {/* Avviso dedicato alla sandbox ospite (F-67, ADR 0016): esempi pronti cliccabili, nuove chiamate disattivate */}
+        {!isOffline && isGuest && activeTab === 'ai' && (
+          <div
+            data-testid="studio-guest-ai-notice"
+            className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
+          >
+            <strong className="text-sm font-semibold text-text">{t('demo.aiDisabledTitle')}</strong>
+            <p className="m-0 text-xs leading-relaxed text-text-muted">
+              {t('demo.aiDisabledStudioDesc')}
+            </p>
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="studio-guest-register-cta"
+              className="self-start text-sm"
+              onClick={() => void logout?.({ redirectTo: '/register' })}
+            >
+              {t('demo.createFreeAccountButton')}
+            </Button>
+          </div>
+        )}
+
         {/* Stato senza chiave BYOK né crediti attivi visibile subito anche in Studio (F-48, F-192) */}
-        {!isOffline && aiKeysLoaded && !hasAnyKey && activeTab === 'ai' && (
+        {!isOffline && !isGuest && aiKeysLoaded && !hasAnyKey && activeTab === 'ai' && (
           <div
             data-testid="ai-no-key-banner"
             className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
@@ -2868,15 +2896,17 @@ export function StudioWorkspacePanel({
                     />
                   </button>
 
-                  <button
-                    type="button"
-                    data-testid="studio-delete-artifact"
-                    aria-label={t('studio.deleteArtifactAria', { title: art.title })}
-                    onClick={() => void handleDeleteArtifact(art.id)}
-                    className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-danger cursor-pointer shrink-0"
-                  >
-                    <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                  </button>
+                  {!isGuest && (
+                    <button
+                      type="button"
+                      data-testid="studio-delete-artifact"
+                      aria-label={t('studio.deleteArtifactAria', { title: art.title })}
+                      onClick={() => void handleDeleteArtifact(art.id)}
+                      className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-danger cursor-pointer shrink-0"
+                    >
+                      <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -4378,19 +4408,34 @@ export function StudioWorkspacePanel({
                 data-testid="ai-provider-badge"
                 className="text-xs font-semibold text-text px-2.5 py-1 rounded-pill bg-surface-muted border border-border"
               >
-                {activeProvider
-                  ? t('ai.providerBadge', { provider: PROVIDER_DISPLAY[activeProvider] })
-                  : aiKeysLoaded
-                    ? t('ai.noKeyBadge')
-                    : '…'}
+                {isGuest
+                  ? t('demo.guestBadge')
+                  : activeProvider
+                    ? t('ai.providerBadge', { provider: PROVIDER_DISPLAY[activeProvider] })
+                    : aiKeysLoaded
+                      ? t('ai.noKeyBadge')
+                      : '…'}
               </span>
-              <Link
-                to="/profile"
-                onClick={() => setAiSettingsOpen(false)}
-                className="min-h-touch px-2.5 inline-flex items-center text-xs font-semibold text-ink underline"
-              >
-                {t('studio.manageApiKeysLink')}
-              </Link>
+              {isGuest ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiSettingsOpen(false);
+                    void logout?.({ redirectTo: '/register' });
+                  }}
+                  className="min-h-touch px-2.5 inline-flex items-center text-xs font-semibold text-ink underline bg-transparent border-0 cursor-pointer"
+                >
+                  {t('demo.createFreeAccountButton')}
+                </button>
+              ) : (
+                <Link
+                  to="/profile"
+                  onClick={() => setAiSettingsOpen(false)}
+                  className="min-h-touch px-2.5 inline-flex items-center text-xs font-semibold text-ink underline"
+                >
+                  {t('studio.manageApiKeysLink')}
+                </Link>
+              )}
             </div>
 
             {hasAnyKey && availableModels.length > 0 && (

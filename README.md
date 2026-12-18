@@ -9,6 +9,7 @@
   </p>
 
   <p>
+    <a href="https://app.ancora.study/demo?lang=en"><strong>Live Demo (no signup)</strong></a> ·
     <a href="https://ancora.study/en/"><strong>Website</strong></a> ·
     <a href="https://app.ancora.study"><strong>Hosted App</strong></a> ·
     <a href="https://www.youtube.com/@ancora_study"><strong>YouTube Demos</strong></a> ·

@@ -3,6 +3,7 @@ import { BookOpen, CheckCircle2, GraduationCap, Lock, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
+import { GuestBanner } from '../components/auth/GuestBanner';
 import { Button } from '../components/ui/Button';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
@@ -257,26 +258,29 @@ export function ReviewSessionPage() {
 
   if (isFinished) {
     return (
-      <div className="min-h-screen bg-paper text-text flex flex-col items-center justify-center p-6">
-        <section
-          data-testid="review-session-completed"
-          className="w-full max-w-[460px] p-6 bg-surface border border-border rounded-xl shadow-card flex flex-col items-center text-center gap-4"
-        >
-          <CheckCircle2 size={44} strokeWidth={1.8} className="text-success" aria-hidden="true" />
-          <h1 className="m-0 font-reading text-3xl font-semibold text-text">
-            {totalCount === 0 ? t('study.emptyHeroTitle') : t('review.completedTitle')}
-          </h1>
-          <p className="m-0 text-base text-text-muted leading-relaxed">
-            {totalCount === 0
-              ? t('review.noDueCardsDescription')
-              : t('review.completedDescription', { count: String(totalCount) })}
-          </p>
-          <Button variant="primary" asChild className="w-full">
-            <Link to={backHref} data-testid="review-completed-back-link" className="no-underline">
-              {examMode ? t('review.examBackToExam') : t('review.backToStudy')}
-            </Link>
-          </Button>
-        </section>
+      <div className="min-h-screen bg-paper text-text flex flex-col">
+        <GuestBanner />
+        <div className="flex-grow flex flex-col items-center justify-center p-6">
+          <section
+            data-testid="review-session-completed"
+            className="w-full max-w-[460px] p-6 bg-surface border border-border rounded-xl shadow-card flex flex-col items-center text-center gap-4"
+          >
+            <CheckCircle2 size={44} strokeWidth={1.8} className="text-success" aria-hidden="true" />
+            <h1 className="m-0 font-reading text-3xl font-semibold text-text">
+              {totalCount === 0 ? t('study.emptyHeroTitle') : t('review.completedTitle')}
+            </h1>
+            <p className="m-0 text-base text-text-muted leading-relaxed">
+              {totalCount === 0
+                ? t('review.noDueCardsDescription')
+                : t('review.completedDescription', { count: String(totalCount) })}
+            </p>
+            <Button variant="primary" asChild className="w-full">
+              <Link to={backHref} data-testid="review-completed-back-link" className="no-underline">
+                {examMode ? t('review.examBackToExam') : t('review.backToStudy')}
+              </Link>
+            </Button>
+          </section>
+        </div>
       </div>
     );
   }
@@ -288,7 +292,9 @@ export function ReviewSessionPage() {
   const clozeSegments = isCloze ? parseClozeSegments(card.front) : [];
 
   return (
-    <div className="min-h-screen bg-paper text-text flex flex-col max-w-[680px] mx-auto w-full">
+    <div className="min-h-screen bg-paper text-text flex flex-col w-full">
+      <GuestBanner />
+      <div className="flex-grow flex flex-col max-w-[680px] mx-auto w-full">
       {/* Barra superiore della sessione (Ripasso.dc.html righe 21-30) */}
       <header className="px-3 pt-3 pb-2 flex flex-col gap-2">
         <div className="flex items-center gap-2">
@@ -516,6 +522,7 @@ export function ReviewSessionPage() {
           </button>
         )}
       </footer>
+      </div>
     </div>
   );
 }

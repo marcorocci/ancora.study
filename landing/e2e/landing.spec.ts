@@ -108,10 +108,22 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     );
     expect(storedAfterCustom.analytics).toBe(true);
 
-    // 4. Verifica CTA dev (:4174 -> :5173/register), JSON-LD Home e Mockup interattivo a 6 tab
+    // 4. Verifica CTA dev (:4174 -> :5173/register e /demo?lang=it), JSON-LD Home e Mockup interattivo a 6 tab
     await expect(page.getByTestId('hero-register-cta')).toHaveAttribute(
       'href',
       'http://127.0.0.1:5173/register'
+    );
+    await expect(page.getByTestId('hero-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=it'
+    );
+    await expect(page.getByTestId('showcase-live-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=it'
+    );
+    await expect(page.getByTestId('final-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=it'
     );
 
     const homeJsonLd = await page.evaluate(() => {
@@ -226,6 +238,18 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await expect(page).toHaveURL(/\/en\/$/);
     await expect(page.locator('h1')).toContainText('Your book stays at the center.');
     await expect(page.locator('header')).toContainText('Ancora Study');
+    await expect(page.getByTestId('hero-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=en'
+    );
+    await expect(page.getByTestId('showcase-live-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=en'
+    );
+    await expect(page.getByTestId('final-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=en'
+    );
     await expect(page.getByTestId('footer-privacy-link')).toHaveAttribute('href', '/en/privacy');
     await expect(page.getByTestId('footer-terms-link')).toHaveAttribute('href', '/en/terms');
     await expect(page.getByTestId('home-google-compliance')).toContainText('YouTube API Services');

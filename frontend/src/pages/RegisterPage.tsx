@@ -7,10 +7,12 @@ import { Button } from '../components/ui/Button';
 import { CheckboxField } from '../components/ui/CheckboxField';
 import { useI18n } from '../i18n/I18nProvider';
 import { ApiError } from '../lib/api';
+import { useOAuthProviders } from '../lib/oauthProviders';
 
 export function RegisterPage() {
   const { t, locale } = useI18n();
   const { register } = useAuth();
+  const providers = useOAuthProviders();
   const navigate = useNavigate();
 
   const emailId = useId();
@@ -51,6 +53,22 @@ export function RegisterPage() {
     <AuthLayout>
       <h1 className="m-0 text-2xl font-bold text-text">{t('auth.register.title')}</h1>
 
+      {providers.guestDemoEnabled && (
+        <div
+          data-testid="auth-demo-callout"
+          className="px-3.5 py-2.5 rounded-lg bg-surface-muted border border-border flex flex-wrap items-center justify-between gap-2 text-base-sm"
+        >
+          <span className="text-text-muted">{t('demo.authCalloutPrefix')}</span>
+          <Link
+            to="/demo"
+            data-testid="auth-demo-callout-link"
+            className="min-h-touch px-2 -my-1 inline-flex items-center font-semibold text-ink no-underline hover:underline"
+          >
+            {t('demo.authCalloutLink')}
+          </Link>
+        </div>
+      )}
+
       {errorMessage && (
         <div
           role="alert"
@@ -60,7 +78,7 @@ export function RegisterPage() {
         </div>
       )}
 
-      <SocialOAuthButtons locale={locale} />
+      <SocialOAuthButtons locale={locale} providers={providers} />
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5" noValidate>
         <div className="flex flex-col gap-1.5">

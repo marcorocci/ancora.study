@@ -42,6 +42,7 @@ public class SampleDocumentService {
     private static final Logger log = LoggerFactory.getLogger(SampleDocumentService.class);
 
     private final SamplePdfGenerator pdfGenerator;
+    private final SampleGuideSeedService sampleGuideSeedService;
     private final DocumentRepository documentRepository;
     private final UserRepository userRepository;
     private final LibraryService libraryService;
@@ -56,6 +57,7 @@ public class SampleDocumentService {
 
     public SampleDocumentService(
             SamplePdfGenerator pdfGenerator,
+            SampleGuideSeedService sampleGuideSeedService,
             DocumentRepository documentRepository,
             UserRepository userRepository,
             LibraryService libraryService,
@@ -69,6 +71,7 @@ public class SampleDocumentService {
             Clock clock
     ) {
         this.pdfGenerator = pdfGenerator;
+        this.sampleGuideSeedService = sampleGuideSeedService;
         this.documentRepository = documentRepository;
         this.userRepository = userRepository;
         this.libraryService = libraryService;
@@ -166,36 +169,7 @@ public class SampleDocumentService {
                     );
                 }
 
-                jdbcTemplate.update(
-                        """
-                        INSERT INTO documents (
-                            id, user_id, title, author, language, search_config,
-                            original_format, render_kind, original_key, render_key, cover_key,
-                            size_bytes, page_count, status, transcript_status, extracted_text,
-                            ocr_status, ocr_pages_missing_text, ocr_force, render_version,
-                            sample_key, created_at, updated_at
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, 'pdf', 'pdf', ?, ?, ?, ?, ?, 'ready', 'none', ?, 'none', 0, FALSE, 1, ?, ?, ?)
-                        """,
-                        docId,
-                        userId,
-                        generated.title(),
-                        generated.author(),
-                        generated.language(),
-                        generated.searchConfig(),
-                        renderKey,
-                        renderKey,
-                        coverKey,
-                        pdfSize,
-                        generated.pageCount(),
-                        generated.extractedText(),
-                        generated.sampleKey(),
-                        Timestamp.from(now),
-                        Timestamp.from(now)
-                );
-
-                documentChunkService.indexSampleChunks(userId, docId, generated.searchConfig(), generated.chunks());
-                documentTocService.saveToc(userId, docId, new ExamDtos.SaveDocumentTocRequest(generated.tocItems()));
+                insertNewSampleDocumentAndSeedInTx(userId, docId, renderKey, coverKey, generated, now);
             });
 
             log.info("Created welcome sample document userId={} documentId={} lang={} sizeBytes={}",
@@ -324,7 +298,54 @@ public class SampleDocumentService {
         }
     }
 
-    private void uploadSampleAssetsToS3(
+    /**
+     * Inserisce una nuova guida PDF di esempio + chunk + indice capitoli + seed pre-popolato
+     * all'interno di una transazione già aperta (usato sia da {@link #createOrGetWelcomeSample}
+     * sia dalla creazione atomica della sandbox ospite in {@code GuestSandboxService}).
+     */
+    public void insertNewSampleDocumentAndSeedInTx(
+            UUID userId,
+            UUID docId,
+            String renderKey,
+            String coverKey,
+            SamplePdfGenerator.GeneratedSamplePdf generated,
+            Instant now
+    ) {
+        long pdfSize = generated.pdfBytes().length;
+        jdbcTemplate.update(
+                """
+                INSERT INTO documents (
+                    id, user_id, title, author, language, search_config,
+                    original_format, render_kind, original_key, render_key, cover_key,
+                    size_bytes, page_count, status, transcript_status, extracted_text,
+                    ocr_status, ocr_pages_missing_text, ocr_force, render_version,
+                    sample_key, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'pdf', 'pdf', ?, ?, ?, ?, ?, 'ready', 'none', ?, 'none', 0, FALSE, 1, ?, ?, ?)
+                """,
+                docId,
+                userId,
+                generated.title(),
+                generated.author(),
+                generated.language(),
+                generated.searchConfig(),
+                renderKey,
+                renderKey,
+                coverKey,
+                pdfSize,
+                generated.pageCount(),
+                generated.extractedText(),
+                generated.sampleKey(),
+                Timestamp.from(now),
+                Timestamp.from(now)
+        );
+
+        documentChunkService.indexSampleChunks(userId, docId, generated.searchConfig(), generated.chunks());
+        documentTocService.saveToc(userId, docId, new ExamDtos.SaveDocumentTocRequest(generated.tocItems()));
+        sampleGuideSeedService.seedForNewSampleDocument(userId, docId, generated, now);
+    }
+
+    public void uploadSampleAssetsToS3(
             String renderKey,
             String coverKey,
             SamplePdfGenerator.GeneratedSamplePdf generated
@@ -371,7 +392,7 @@ public class SampleDocumentService {
         ));
     }
 
-    private void deleteS3ObjectsQuietly(List<String> keys, UUID docId) {
+    public void deleteS3ObjectsQuietly(List<String> keys, UUID docId) {
         if (keys == null || keys.isEmpty()) {
             return;
         }

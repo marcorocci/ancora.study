@@ -24,11 +24,18 @@ public class EmailAuthController {
     private final AuthService auth;
     private final AccountService accounts;
     private final SessionManager sessions;
+    private final GuestGuard guestGuard;
 
-    public EmailAuthController(AuthService auth, AccountService accounts, SessionManager sessions) {
+    public EmailAuthController(
+            AuthService auth,
+            AccountService accounts,
+            SessionManager sessions,
+            GuestGuard guestGuard
+    ) {
         this.auth = auth;
         this.accounts = accounts;
         this.sessions = sessions;
+        this.guestGuard = guestGuard;
     }
 
     @GetMapping("/csrf")
@@ -45,6 +52,7 @@ public class EmailAuthController {
             HttpServletRequest servletReq,
             HttpServletResponse servletRes
     ) {
+        guestGuard.expireCurrentGuestIfPresent();
         UserEntity user = auth.register(payload);
         sessions.establishSession(user, servletReq, servletRes);
         return accounts.getMe(user.getId());
@@ -71,6 +79,7 @@ public class EmailAuthController {
             HttpServletRequest servletReq,
             HttpServletResponse servletRes
     ) {
+        guestGuard.expireCurrentGuestIfPresent();
         UserEntity user = auth.login(payload);
         sessions.establishSession(user, servletReq, servletRes);
         return accounts.getMe(user.getId());
@@ -80,6 +89,10 @@ public class EmailAuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Chiusura sessione (F-02)")
     public void signOutOfAncora(HttpServletRequest servletReq, HttpServletResponse servletRes) {
+        guestGuard.currentGuestPrincipalId().ifPresent(guestId -> {
+            guestGuard.expireGuestNow(guestId);
+            sessions.deleteAllUserSessions(guestId);
+        });
         sessions.clearCurrentSession(servletReq, servletRes);
     }
 

@@ -51,6 +51,10 @@ public class RateLimitService {
         return consume("webhook:" + clientKey, properties.webhookCapacity(), properties.webhookWindow());
     }
 
+    public RateLimitDecision checkGuest(String clientKey) {
+        return consume("guest:" + clientKey, properties.guestCapacity(), properties.guestWindow());
+    }
+
     public void resetAll() {
         buckets.clear();
     }

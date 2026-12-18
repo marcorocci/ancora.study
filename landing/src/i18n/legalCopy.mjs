@@ -1,7 +1,7 @@
 export const LEGAL_COPY = {
   it: {
     backHome: 'Torna alla home',
-    lastUpdated: 'Ultimo aggiornamento: 13 dicembre 2026',
+    lastUpdated: 'Ultimo aggiornamento: 18 dicembre 2026',
     openCookieModalBtn: 'Modifica le tue preferenze cookie ora',
     privacy: {
       metaTitle: 'Informativa Privacy (GDPR) — Ancora Study',
@@ -100,6 +100,10 @@ export const LEGAL_COPY = {
       retentionCols: ['Categoria di dato', 'Periodo di conservazione'],
       retentions: [
         ['Account attivo', 'Finché l’account resta attivo'],
+        [
+          'Sandbox demo senza account (/demo)',
+          'Eliminazione automatica completa da DB, sessioni e storage S3 dopo 24 ore (nessuna email o dato personale raccolto)',
+        ],
         ['Account eliminato dall’utente', 'Cancellazione immediata da DB e S3; rimozione dai backup cifrati entro 30 giorni'],
         [
           'Impronta email anti-abuso prova AI (HMAC, senza email in chiaro)',
@@ -170,8 +174,8 @@ export const LEGAL_COPY = {
         [
           'ANCORA_SESSION',
           'app.ancora.study',
-          'Cookie tecnico HttpOnly / Secure — mantiene la sessione autenticata nell’app',
-          'Sessione / fino al logout',
+          'Cookie tecnico HttpOnly / Secure — mantiene la sessione autenticata (o la sandbox demo temporanea /demo)',
+          'Sessione / fino al logout (max 24 ore in modalità demo)',
         ],
         [
           'XSRF-TOKEN',
@@ -224,7 +228,7 @@ export const LEGAL_COPY = {
 
   en: {
     backHome: 'Back to home',
-    lastUpdated: 'Last updated: December 13, 2026',
+    lastUpdated: 'Last updated: December 18, 2026',
     openCookieModalBtn: 'Manage your cookie preferences now',
     privacy: {
       metaTitle: 'Privacy Policy (EU GDPR) — Ancora Study',
@@ -323,6 +327,10 @@ export const LEGAL_COPY = {
       retentionCols: ['Data Category', 'Retention Period'],
       retentions: [
         ['Active account', 'As long as your account remains active'],
+        [
+          'No-signup demo sandbox (/demo)',
+          'Automatically purged from DB, sessions, and S3 storage after 24 hours (no email or personal data collected)',
+        ],
         ['Deleted account', 'Immediate deletion from DB & S3; encrypted backups expire within 30 days'],
         [
           'Anti-abuse AI trial email digest (HMAC, no plaintext email)',
@@ -393,8 +401,8 @@ export const LEGAL_COPY = {
         [
           'ANCORA_SESSION',
           'app.ancora.study',
-          'Strictly necessary HttpOnly / Secure cookie — keeps your app session signed in',
-          'Session / until sign-out',
+          'Strictly necessary HttpOnly / Secure cookie — keeps your app session (or ephemeral /demo sandbox) signed in',
+          'Session / until sign-out (max 24 hours in demo mode)',
         ],
         [
           'XSRF-TOKEN',

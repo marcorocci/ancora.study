@@ -37,6 +37,40 @@ function formatEur(value: number, locale: string): string {
  */
 export default function BillingCheckoutPage() {
   const location = useLocation();
+  const { user, logout } = useAuth();
+  const { t } = useI18n();
+  if (user?.isGuest) {
+    return (
+      <main
+        data-testid="billing-guest-blocked"
+        className="px-5 pt-8 pb-10 max-w-[560px] mx-auto flex flex-col gap-4 text-text"
+      >
+        <section className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-3">
+          <h1 className="m-0 font-reading text-2xl font-semibold text-text">
+            {t('demo.billingBlockedTitle')}
+          </h1>
+          <p className="m-0 text-base text-text-muted leading-relaxed">
+            {t('demo.billingBlockedDesc')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="billing-guest-register-cta"
+              onClick={() => void logout({ redirectTo: '/register' })}
+            >
+              {t('demo.createFreeAccountButton')}
+            </Button>
+            <Button variant="secondary" asChild>
+              <Link to="/library" className="no-underline">
+                {t('demo.goToLibraryButton')}
+              </Link>
+            </Button>
+          </div>
+        </section>
+      </main>
+    );
+  }
   const isCheckoutRoute = location.pathname.startsWith('/billing/checkout');
   return isCheckoutRoute ? <CheckoutRunner /> : <PlanSelection />;
 }

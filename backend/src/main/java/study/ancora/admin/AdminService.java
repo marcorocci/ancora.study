@@ -2,11 +2,14 @@ package study.ancora.admin;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -113,11 +116,11 @@ public class AdminService {
         requireActiveAdmin(adminId);
         int limit = limitParam == null ? 100 : Math.clamp(limitParam, 1, 250);
 
-        StringBuilder where = new StringBuilder();
+        StringBuilder where = new StringBuilder(" WHERE is_guest = FALSE");
         List<Object> params = new ArrayList<>();
         if (q != null && !q.isBlank()) {
             String like = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
-            where.append(" WHERE LOWER(email) LIKE ? OR LOWER(COALESCE(display_name, '')) LIKE ?");
+            where.append(" AND (LOWER(email) LIKE ? OR LOWER(COALESCE(display_name, '')) LIKE ?)");
             params.add(like);
             params.add(like);
         }
@@ -797,32 +800,59 @@ public class AdminService {
         Instant now = Instant.now(clock);
         Timestamp sevenDaysAgo = Timestamp.from(now.minus(Duration.ofDays(7)));
 
-        long totalUsers = queryLong("SELECT COUNT(*) FROM users");
-        long activeLast7d = queryLong("SELECT COUNT(*) FROM users WHERE last_active_at >= ?", sevenDaysAgo);
+        long totalUsers = queryLong("SELECT COUNT(*) FROM users WHERE is_guest = FALSE");
+        long activeLast7d = queryLong(
+                "SELECT COUNT(*) FROM users WHERE is_guest = FALSE AND last_active_at >= ?",
+                sevenDaysAgo
+        );
 
-        long cohort7dTotal = queryLong("SELECT COUNT(*) FROM users WHERE created_at <= ?", sevenDaysAgo);
+        long cohort7dTotal = queryLong(
+                "SELECT COUNT(*) FROM users WHERE is_guest = FALSE AND created_at <= ?",
+                sevenDaysAgo
+        );
         long cohort7dRetained = queryLong(
-                "SELECT COUNT(*) FROM users WHERE created_at <= ? AND last_active_at >= created_at + INTERVAL '7 days'",
+                "SELECT COUNT(*) FROM users WHERE is_guest = FALSE AND created_at <= ? AND last_active_at >= created_at + INTERVAL '7 days'",
                 sevenDaysAgo
         );
         double retention7dPercent = cohort7dTotal > 0
                 ? roundOneDecimal((cohort7dRetained * 100.0) / cohort7dTotal)
                 : (totalUsers > 0 ? roundOneDecimal((activeLast7d * 100.0) / totalUsers) : 0.0);
 
-        long reviewsLast7d = queryLong("SELECT COUNT(*) FROM review_logs WHERE reviewed_at >= ?", sevenDaysAgo);
+        long reviewsLast7d = queryLong(
+                """
+                SELECT COUNT(*)
+                FROM review_logs r
+                JOIN users u ON u.id = r.user_id AND u.is_guest = FALSE
+                WHERE r.reviewed_at >= ?
+                """,
+                sevenDaysAgo
+        );
         long reviewActiveUsers7d = queryLong(
-                "SELECT COUNT(DISTINCT user_id) FROM review_logs WHERE reviewed_at >= ?",
+                """
+                SELECT COUNT(DISTINCT r.user_id)
+                FROM review_logs r
+                JOIN users u ON u.id = r.user_id AND u.is_guest = FALSE
+                WHERE r.reviewed_at >= ?
+                """,
                 sevenDaysAgo
         );
         double dailyReviewsPerActiveUser = reviewActiveUsers7d > 0
                 ? roundOneDecimal(reviewsLast7d / (reviewActiveUsers7d * 7.0))
                 : 0.0;
 
-        long readyDocuments = queryLong("SELECT COUNT(*) FROM documents WHERE status = 'ready' AND hidden_at IS NULL AND sample_key IS NULL");
+        long readyDocuments = queryLong(
+                """
+                SELECT COUNT(*)
+                FROM documents d
+                JOIN users u ON u.id = d.user_id AND u.is_guest = FALSE
+                WHERE d.status = 'ready' AND d.hidden_at IS NULL AND d.sample_key IS NULL
+                """
+        );
         long docsWithHighlight = queryLong(
                 """
                 SELECT COUNT(DISTINCT d.id)
                 FROM documents d
+                JOIN users u ON u.id = d.user_id AND u.is_guest = FALSE
                 JOIN highlights h ON h.document_id = d.id AND h.deleted_at IS NULL
                 WHERE d.status = 'ready' AND d.hidden_at IS NULL AND d.sample_key IS NULL
                 """
@@ -831,13 +861,29 @@ public class AdminService {
                 ? roundOneDecimal((docsWithHighlight * 100.0) / readyDocuments)
                 : 0.0;
 
-        long onboardedUsers = queryLong("SELECT COUNT(*) FROM users WHERE onboarding_done_at IS NOT NULL");
+        long onboardedUsers = queryLong(
+                "SELECT COUNT(*) FROM users WHERE is_guest = FALSE AND onboarding_done_at IS NOT NULL"
+        );
         double onboardingCompletedPercent = totalUsers > 0
                 ? roundOneDecimal((onboardedUsers * 100.0) / totalUsers)
                 : 0.0;
 
-        long totalDocs = queryLong("SELECT COUNT(*) FROM documents WHERE sample_key IS NULL");
-        long failedDocs = queryLong("SELECT COUNT(*) FROM documents WHERE status = 'failed' AND sample_key IS NULL");
+        long totalDocs = queryLong(
+                """
+                SELECT COUNT(*)
+                FROM documents d
+                JOIN users u ON u.id = d.user_id AND u.is_guest = FALSE
+                WHERE d.sample_key IS NULL
+                """
+        );
+        long failedDocs = queryLong(
+                """
+                SELECT COUNT(*)
+                FROM documents d
+                JOIN users u ON u.id = d.user_id AND u.is_guest = FALSE
+                WHERE d.status = 'failed' AND d.sample_key IS NULL
+                """
+        );
         double failedProcessingPercent = totalDocs > 0
                 ? roundOneDecimal((failedDocs * 100.0) / totalDocs)
                 : 0.0;
@@ -852,7 +898,7 @@ public class AdminService {
         // Fase 15: solo totali aggregati del Piano Pro, zero contenuti privati (F-94)
         Timestamp nowTs = Timestamp.from(now);
         long proUsers = queryLong(
-                "SELECT COUNT(*) FROM users WHERE plan = 'pro' AND (plan_expires_at IS NULL OR plan_expires_at > ?)",
+                "SELECT COUNT(*) FROM users WHERE is_guest = FALSE AND plan = 'pro' AND (plan_expires_at IS NULL OR plan_expires_at > ?)",
                 nowTs
         );
         long sessionPassUsers = queryLong(
@@ -875,8 +921,23 @@ public class AdminService {
         double todayTrialAiSpendUsd = Math.round(trialAiBudgetService.todayTrialAiSpendMicros() / 10_000.0) / 100.0;
         double monthlyTrialAiSpendUsd = Math.round(trialAiBudgetService.monthlyTrialAiSpendMicros() / 10_000.0) / 100.0;
 
-        // P0 Beta chiusa (F-95): funnel di attivazione aggregato 30 gg (solo role = 'user', coorti mature 48h/7g)
+        // P0 Beta chiusa (F-95): funnel di attivazione aggregato 30 gg (solo role = 'user' AND is_guest = FALSE)
         AdminDtos.ActivationFunnelDto activationFunnel = computeActivationFunnel(now);
+
+        // Sandbox ospite 1-clic (F-67, ADR 0016): contatori aggregati separati zero-PII
+        long guestDemoActiveCount = queryLong(
+                "SELECT COUNT(*) FROM users WHERE is_guest = TRUE AND guest_expires_at > ?",
+                nowTs
+        );
+        Date thirtyDaysAgoUtc = Date.valueOf(LocalDate.ofInstant(now, ZoneOffset.UTC).minusDays(29));
+        long guestDemoLaunchesLast30d = queryLong(
+                "SELECT COALESCE(SUM(sessions_created), 0) FROM guest_demo_daily_stats WHERE day >= ?",
+                thirtyDaysAgoUtc
+        );
+        long guestDemoEngagedLast30d = queryLong(
+                "SELECT COALESCE(SUM(sessions_engaged), 0) FROM guest_demo_daily_stats WHERE day >= ?",
+                thirtyDaysAgoUtc
+        );
 
         return new AdminDtos.BetaMetricsResponse(
                 totalUsers,
@@ -896,7 +957,10 @@ public class AdminService {
                 trialUsersCount,
                 todayTrialAiSpendUsd,
                 monthlyTrialAiSpendUsd,
-                activationFunnel
+                activationFunnel,
+                guestDemoActiveCount,
+                guestDemoLaunchesLast30d,
+                guestDemoEngagedLast30d
         );
     }
 
@@ -907,18 +971,18 @@ public class AdminService {
         Timestamp mature7dCutoff = Timestamp.from(now.minus(Duration.ofDays(7)));
 
         long registered = queryLong(
-                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ?",
+                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ?",
                 windowStart
         );
         long emailVerified = queryLong(
-                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ? AND u.email_verified_at IS NOT NULL",
+                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ? AND u.email_verified_at IS NOT NULL",
                 windowStart
         );
         // Funnel principale sui contenuti propri dell'utente (sample_key IS NULL) per monotonia (ADR 0014)
         long firstDocument = queryLong(
                 """
                 SELECT COUNT(*) FROM users u
-                WHERE u.role = 'user' AND u.created_at >= ?
+                WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ?
                   AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NULL)
                 """,
                 windowStart
@@ -927,7 +991,7 @@ public class AdminService {
         long firstHighlight = queryLong(
                 """
                 SELECT COUNT(*) FROM users u
-                WHERE u.role = 'user' AND u.created_at >= ?
+                WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ?
                   AND EXISTS (
                       SELECT 1 FROM highlights h
                       JOIN documents d ON d.id = h.document_id
@@ -939,7 +1003,7 @@ public class AdminService {
         long firstCard = queryLong(
                 """
                 SELECT COUNT(*) FROM users u
-                WHERE u.role = 'user' AND u.created_at >= ?
+                WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ?
                   AND EXISTS (
                       SELECT 1 FROM cards c
                       JOIN documents d ON d.id = c.document_id
@@ -951,7 +1015,7 @@ public class AdminService {
         long firstReview = queryLong(
                 """
                 SELECT COUNT(*) FROM users u
-                WHERE u.role = 'user' AND u.created_at >= ?
+                WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ?
                   AND EXISTS (
                       SELECT 1 FROM review_logs r
                       JOIN cards c ON c.id = r.card_id
@@ -963,7 +1027,7 @@ public class AdminService {
         );
 
         long mature48h = queryLong(
-                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ? AND u.created_at <= ?",
+                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ? AND u.created_at <= ?",
                 windowStart,
                 mature48hCutoff
         );
@@ -971,6 +1035,7 @@ public class AdminService {
                 """
                 SELECT COUNT(*) FROM users u
                 WHERE u.role = 'user'
+                  AND u.is_guest = FALSE
                   AND u.created_at >= ?
                   AND u.created_at <= ?
                   AND EXISTS (
@@ -1004,7 +1069,7 @@ public class AdminService {
                 : 0.0;
 
         long mature7d = queryLong(
-                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.created_at >= ? AND u.created_at <= ?",
+                "SELECT COUNT(*) FROM users u WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ? AND u.created_at <= ?",
                 windowStart,
                 mature7dCutoff
         );
@@ -1012,6 +1077,7 @@ public class AdminService {
                 """
                 SELECT COUNT(*) FROM users u
                 WHERE u.role = 'user'
+                  AND u.is_guest = FALSE
                   AND u.created_at >= ?
                   AND u.created_at <= ?
                   AND u.last_active_at >= u.created_at + INTERVAL '7 days'
@@ -1023,11 +1089,12 @@ public class AdminService {
                 ? roundOneDecimal((retained7d * 100.0) / mature7d)
                 : 0.0;
 
-        // Percorso separato «Guida di esempio» (ADR 0014): chi la apre, chi ci interagisce e chi poi carica un proprio file
+        // Percorso separato «Guida di esempio» (ADR 0014 / ADR 0016): esclude righe pre-popolate (is_sample_seed = TRUE)
+        // e conteggia come interazione reale anche il ripasso (review_logs) delle carte della guida.
         long sampleDocument = queryLong(
                 """
                 SELECT COUNT(*) FROM users u
-                WHERE u.role = 'user' AND u.created_at >= ?
+                WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ?
                   AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NOT NULL)
                 """,
                 windowStart
@@ -1035,18 +1102,24 @@ public class AdminService {
         long sampleEngaged = queryLong(
                 """
                 SELECT COUNT(*) FROM users u
-                WHERE u.role = 'user' AND u.created_at >= ?
+                WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ?
                   AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NOT NULL)
                   AND (
                       EXISTS (
                           SELECT 1 FROM highlights h
                           JOIN documents d ON d.id = h.document_id
-                          WHERE h.user_id = u.id AND d.sample_key IS NOT NULL
+                          WHERE h.user_id = u.id AND d.sample_key IS NOT NULL AND h.is_sample_seed = FALSE
                       )
                       OR EXISTS (
                           SELECT 1 FROM cards c
                           JOIN documents d ON d.id = c.document_id
-                          WHERE c.user_id = u.id AND d.sample_key IS NOT NULL
+                          WHERE c.user_id = u.id AND d.sample_key IS NOT NULL AND c.is_sample_seed = FALSE
+                      )
+                      OR EXISTS (
+                          SELECT 1 FROM review_logs r
+                          JOIN cards c ON c.id = r.card_id
+                          JOIN documents d ON d.id = c.document_id
+                          WHERE r.user_id = u.id AND d.sample_key IS NOT NULL
                       )
                   )
                 """,
@@ -1055,7 +1128,7 @@ public class AdminService {
         long sampleToOwnDocument = queryLong(
                 """
                 SELECT COUNT(*) FROM users u
-                WHERE u.role = 'user' AND u.created_at >= ?
+                WHERE u.role = 'user' AND u.is_guest = FALSE AND u.created_at >= ?
                   AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NOT NULL)
                   AND EXISTS (SELECT 1 FROM documents d WHERE d.user_id = u.id AND d.sample_key IS NULL)
                 """,

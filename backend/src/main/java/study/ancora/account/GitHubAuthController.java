@@ -26,17 +26,20 @@ public class GitHubAuthController {
     private final GitHubOAuthService githubOAuth;
     private final AccountService accounts;
     private final SessionManager sessions;
+    private final GuestGuard guestGuard;
     private final AppProperties appProps;
 
     public GitHubAuthController(
             GitHubOAuthService githubOAuth,
             AccountService accounts,
             SessionManager sessions,
+            GuestGuard guestGuard,
             AppProperties appProps
     ) {
         this.githubOAuth = githubOAuth;
         this.accounts = accounts;
         this.sessions = sessions;
+        this.guestGuard = guestGuard;
         this.appProps = appProps;
     }
 
@@ -48,6 +51,10 @@ public class GitHubAuthController {
             @RequestParam(defaultValue = "it") String locale,
             HttpServletRequest servletReq
     ) {
+        guestGuard.currentGuestPrincipalId().ifPresent(guestId -> {
+            guestGuard.expireGuestNow(guestId);
+            sessions.invalidateCurrentSessionSilently(servletReq);
+        });
         String url = githubOAuth.startAuthorization(
                 servletReq.getSession(true), ageConfirmed, termsAccepted, locale);
         return ResponseEntity.status(HttpStatus.FOUND)
@@ -88,6 +95,7 @@ public class GitHubAuthController {
                     .build();
         }
 
+        guestGuard.expireCurrentGuestIfPresent();
         sessions.establishSession(outcome.user(), servletReq, servletRes);
         return ResponseEntity.status(HttpStatus.FOUND)
                 .location(URI.create(base + "/"))
@@ -108,6 +116,7 @@ public class GitHubAuthController {
             HttpServletRequest servletReq,
             HttpServletResponse servletRes
     ) {
+        guestGuard.expireCurrentGuestIfPresent();
         UserEntity created = githubOAuth.completePendingSignup(servletReq.getSession(false), payload);
         sessions.establishSession(created, servletReq, servletRes);
         return accounts.getMe(created.getId());

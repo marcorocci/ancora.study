@@ -11,7 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { type ChangeEvent, type DragEvent, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Navigate, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { Logo } from '../components/ui/Logo';
 import { useI18n } from '../i18n/I18nProvider';
@@ -20,6 +20,7 @@ import { ApiError, apiFetch } from '../lib/api';
 import { fetchBillingStatusApi } from '../lib/billingApi';
 import { createSampleDocumentApi, LIBRARY_QUERY_KEY } from '../lib/libraryApi';
 import { setPendingUploadFiles } from '../lib/pendingUploadHandoff';
+import { STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
 import { FILE_ACCEPT } from '../lib/uploadFormats';
 
 function extractGreetingName(displayName: string | null | undefined): string | null {
@@ -166,6 +167,7 @@ export default function OnboardingPage() {
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY }),
         refreshUser(),
       ]);
       navigate(`/read/${encodeURIComponent(sampleDoc.id)}`, { replace: true });
@@ -190,6 +192,10 @@ export default function OnboardingPage() {
       setResendError(err instanceof ApiError ? err.message : t('states.errorDefault'));
     }
   };
+
+  if (user?.isGuest) {
+    return <Navigate to="/library" replace />;
+  }
 
   return (
     <div

@@ -16,6 +16,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -56,6 +57,7 @@ public class SecurityConfig {
             ObjectMapper objectMapper,
             SecurityProperties securityProperties,
             AuthRateLimitFilter authRateLimitFilter,
+            GuestSessionEnforcementFilter guestSessionEnforcementFilter,
             SecurityContextRepository securityContextRepository
     ) throws Exception {
         CookieCsrfTokenRepository csrfRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
@@ -73,6 +75,7 @@ public class SecurityConfig {
                         .ignoringRequestMatchers("/api/v1/reminders/unsubscribe", "/api/v1/billing/webhooks/paddle")
                 )
                 .addFilterBefore(authRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(guestSessionEnforcementFilter, AuthorizationFilter.class)
                 .addFilterAfter(new SpaCsrfSupport.CsrfCookieFilter(), BasicAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
@@ -85,6 +88,7 @@ public class SecurityConfig {
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",
                                 "/api/v1/auth/csrf",
+                                "/api/v1/auth/guest",
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/verify",
                                 "/api/v1/auth/login",

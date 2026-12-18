@@ -564,6 +564,50 @@ export default function AdminPage() {
                         </div>
                       );
                     })()}
+
+                    <div
+                      data-testid="admin-guest-demo-section"
+                      className="pt-3 border-t border-divider flex flex-col gap-2.5"
+                    >
+                      <h3 className="m-0 text-sm font-semibold text-text">
+                        {t('demo.adminSectionTitle')}
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className="p-2.5 rounded-lg bg-paper border border-border flex flex-col gap-0.5">
+                          <span className="text-xs text-text-muted">
+                            {t('demo.adminActiveNow')}
+                          </span>
+                          <strong
+                            data-testid="admin-guest-demo-active"
+                            className="text-lg text-text tabular-nums"
+                          >
+                            {metrics.guestDemoActiveCount ?? 0}
+                          </strong>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-paper border border-border flex flex-col gap-0.5">
+                          <span className="text-xs text-text-muted">
+                            {t('demo.adminLaunches30d')}
+                          </span>
+                          <strong
+                            data-testid="admin-guest-demo-launches"
+                            className="text-lg text-text tabular-nums"
+                          >
+                            {metrics.guestDemoLaunchesLast30d ?? 0}
+                          </strong>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-paper border border-border flex flex-col gap-0.5">
+                          <span className="text-xs text-text-muted">
+                            {t('demo.adminEngaged30d')}
+                          </span>
+                          <strong
+                            data-testid="admin-guest-demo-engaged"
+                            className="text-lg text-text tabular-nums"
+                          >
+                            {metrics.guestDemoEngagedLast30d ?? 0}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
                   </section>
                 )}
 

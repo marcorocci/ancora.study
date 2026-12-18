@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GuestGuard;
 import study.ancora.common.security.CurrentUser;
 
 @RestController
@@ -23,10 +25,16 @@ public class BillingController {
 
     private final BillingService billingService;
     private final BillingWebhookService webhookService;
+    private final GuestGuard guestGuard;
 
-    public BillingController(BillingService billingService, BillingWebhookService webhookService) {
+    public BillingController(
+            BillingService billingService,
+            BillingWebhookService webhookService,
+            GuestGuard guestGuard
+    ) {
         this.billingService = billingService;
         this.webhookService = webhookService;
+        this.guestGuard = guestGuard;
     }
 
     @GetMapping("/status")
@@ -44,13 +52,17 @@ public class BillingController {
     @PostMapping("/checkout")
     @Operation(summary = "Crea una transazione di checkout (Paddle o simulata) per Pro Mensile, Annuale o Pass Sessione")
     public BillingDtos.CheckoutSessionResponse checkout(@Valid @RequestBody BillingDtos.CreateCheckoutRequest request) {
-        return billingService.createCheckout(CurrentUser.requireUserId(), request);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return billingService.createCheckout(userId, request);
     }
 
     @PostMapping("/portal")
     @Operation(summary = "Apre una sessione del Customer Portal per gestire abbonamento, metodo di pagamento e fatture")
     public BillingDtos.PortalSessionResponse portal() {
-        return billingService.createPortalSession(CurrentUser.requireUserId());
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return billingService.createPortalSession(userId);
     }
 
     @PostMapping(value = "/webhooks/paddle", consumes = MediaType.ALL_VALUE)
@@ -69,6 +81,8 @@ public class BillingController {
     public BillingDtos.BillingStatusResponse completeMock(
             @Valid @RequestBody BillingDtos.MockCompleteCheckoutRequest request
     ) {
-        return billingService.completeMockCheckout(CurrentUser.requireUserId(), request);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return billingService.completeMockCheckout(userId, request);
     }
 }

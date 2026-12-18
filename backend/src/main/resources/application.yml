@@ -111,6 +111,11 @@ ancora:
     inactivity-warn-days: ${INACTIVITY_WARN_DAYS:365}
     inactivity-purge-days: ${INACTIVITY_PURGE_DAYS:395}
     inactivity-cron: ${INACTIVITY_CRON:0 15 3 * * *}
+  guest:
+    enabled: ${GUEST_DEMO_ENABLED:true}
+    ttl-hours: ${GUEST_DEMO_TTL_HOURS:24}
+    max-active: ${GUEST_DEMO_MAX_ACTIVE:500}
+    cleanup-cron: ${GUEST_DEMO_CLEANUP_CRON:0 37 * * * *}
   ratelimit:
     login-capacity: ${RATELIMIT_LOGIN_CAPACITY:10}
     login-window: ${RATELIMIT_LOGIN_WINDOW:1m}
@@ -126,6 +131,8 @@ ancora:
     billing-window: ${RATELIMIT_BILLING_WINDOW:1m}
     webhook-capacity: ${RATELIMIT_WEBHOOK_CAPACITY:120}
     webhook-window: ${RATELIMIT_WEBHOOK_WINDOW:1m}
+    guest-capacity: ${RATELIMIT_GUEST_CAPACITY:5}
+    guest-window: ${RATELIMIT_GUEST_WINDOW:1h}
   library:
     max-document-bytes: ${MAX_DOCUMENT_BYTES:209715200}
     max-media-bytes: ${MAX_MEDIA_BYTES:2147483648}

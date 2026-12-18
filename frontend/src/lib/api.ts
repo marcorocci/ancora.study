@@ -44,6 +44,16 @@ function readCookie(name: string): string | null {
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+type UnauthorizedListener = (path: string, code: string) => void;
+let onUnauthorizedListener: UnauthorizedListener | null = null;
+
+/**
+ * Registra un listener globale per risposte HTTP 401 a tab aperto (es. scadenza sandbox ospite 24h, F-67).
+ */
+export function setOnUnauthorizedHandler(listener: UnauthorizedListener | null): void {
+  onUnauthorizedListener = listener;
+}
+
 async function ensureCsrfToken(): Promise<string | null> {
   const existing = readCookie('XSRF-TOKEN');
   if (existing) {
@@ -119,7 +129,17 @@ export async function apiFetch<T>(
         payload = {};
       }
     }
-    throw new ApiError(response.status, payload);
+    const err = new ApiError(response.status, payload);
+    if (
+      response.status === 401 &&
+      onUnauthorizedListener &&
+      !path.startsWith('/api/v1/auth/login') &&
+      !path.startsWith('/api/v1/auth/guest') &&
+      !path.startsWith('/api/v1/me')
+    ) {
+      onUnauthorizedListener(path, err.code);
+    }
+    throw err;
   }
 
   if (response.status === 204) {

@@ -64,6 +64,7 @@ public class AccountService {
     private final BillingEntitlementService entitlementService;
     private final ProAiBudgetService proAiBudgetService;
     private final TrialAiBudgetService trialAiBudgetService;
+    private final GuestGuard guestGuard;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -84,6 +85,7 @@ public class AccountService {
             BillingEntitlementService entitlementService,
             ProAiBudgetService proAiBudgetService,
             TrialAiBudgetService trialAiBudgetService,
+            GuestGuard guestGuard,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -103,6 +105,7 @@ public class AccountService {
         this.entitlementService = entitlementService;
         this.proAiBudgetService = proAiBudgetService;
         this.trialAiBudgetService = trialAiBudgetService;
+        this.guestGuard = guestGuard;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -141,9 +144,9 @@ public class AccountService {
                 user.getRole(),
                 entitlementService.effectivePlan(user),
                 user.getStorageUsedBytes(),
-                entitlementService.docsQuotaBytes(user),
+                user.isGuest() ? 0L : entitlementService.docsQuotaBytes(user),
                 user.getVideoUsedBytes(),
-                entitlementService.videoQuotaBytes(user),
+                user.isGuest() ? 0L : entitlementService.videoQuotaBytes(user),
                 user.getOnboardingDoneAt() != null,
                 googleLinked,
                 githubLinked,
@@ -153,7 +156,9 @@ public class AccountService {
                 user.getCreatedAt(),
                 entitlementService.effectiveTier(user),
                 isPro ? user.getPlanExpiresAt() : null,
-                entitlementService.proAiAvailable(user)
+                entitlementService.proAiAvailable(user),
+                user.isGuest(),
+                user.isGuest() ? user.getGuestExpiresAt() : null
         );
     }
 
@@ -186,6 +191,14 @@ public class AccountService {
             AccountDtos.UpdateSettingsRequest request
     ) {
         UserEntity user = requireActiveUser(userId);
+        if (user.isGuest() && (request.defaultProvider() != null
+                || request.defaultModel() != null
+                || request.aiBillingMode() != null
+                || request.proDefaultModel() != null
+                || Boolean.TRUE.equals(request.reminderEmail())
+                || Boolean.TRUE.equals(request.reminderPush()))) {
+            throw GuestGuard.guestActionNotAllowed();
+        }
         Instant now = Instant.now(clock);
 
         if (request.locale() != null && !request.locale().isBlank()) {
@@ -263,6 +276,7 @@ public class AccountService {
     @Transactional(readOnly = true)
     public byte[] exportUserDataZip(UUID userId) {
         UserEntity user = requireActiveUser(userId);
+        guestGuard.requireNonGuest(user);
         AccountDtos.UserSettingsResponse settings = getSettings(userId);
         Instant exportedAt = Instant.now(clock);
 
@@ -353,6 +367,7 @@ public class AccountService {
                         "Autenticazione richiesta",
                         "Account non trovato."
                 ));
+        guestGuard.requireNonGuest(user);
 
         // F-04: nessun addebito fantasma — l'abbonamento attivo viene revocato prima della cancellazione GDPR
         entitlementService.cancelActiveSubscriptionsForAccountDeletion(user.getId());
@@ -366,6 +381,7 @@ public class AccountService {
 
     public void requireVerifiedEmail(UUID userId) {
         UserEntity user = requireActiveUser(userId);
+        guestGuard.requireNonGuest(user);
         if (user.getEmailVerifiedAt() == null) {
             throw new ApiProblemException(
                     HttpStatus.FORBIDDEN,
@@ -377,6 +393,15 @@ public class AccountService {
     }
 
     public void purgeUserStoragePrefix(UUID userId) {
+        tryPurgeUserStoragePrefix(userId);
+    }
+
+    /**
+     * Rimuove tutti gli oggetti S3 sotto {@code users/{userId}/}.
+     * Restituisce {@code true} solo se l'elenco e l'eliminazione hanno avuto successo:
+     * consente a {@link GuestCleanupService} di non eliminare la riga DB in caso di errore S3.
+     */
+    public boolean tryPurgeUserStoragePrefix(UUID userId) {
         String prefix = "users/" + userId + "/";
         try {
             String continuationToken = null;
@@ -398,9 +423,11 @@ public class AccountService {
                 }
                 continuationToken = listResponse.isTruncated() ? listResponse.nextContinuationToken() : null;
             } while (continuationToken != null);
+            return true;
         } catch (Exception ex) {
             log.warn("S3 prefix cleanup skipped or unreachable for userId={}: {}",
                     userId, ex.getClass().getSimpleName());
+            return false;
         }
     }
 
