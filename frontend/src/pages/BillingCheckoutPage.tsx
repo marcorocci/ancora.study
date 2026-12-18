@@ -231,6 +231,24 @@ function PlanSelection() {
         </div>
       </section>
 
+      <section
+        data-testid="billing-refund-guarantee"
+        className="p-4 rounded-xl bg-surface border border-border flex gap-3 text-sm"
+      >
+        <BadgeCheck size={22} strokeWidth={2} className="text-success shrink-0" aria-hidden="true" />
+        <div className="flex flex-col gap-1">
+          <strong className="text-text">{t('billing.refundGuaranteeTitle')}</strong>
+          <span className="text-text-muted">{t('billing.refundGuaranteeBody')}</span>
+          <Link
+            to="/refund"
+            data-testid="billing-refund-link"
+            className="min-h-touch self-start inline-flex items-center font-semibold text-ink no-underline hover:underline"
+          >
+            {t('billing.refundPolicyLink')}
+          </Link>
+        </div>
+      </section>
+
       <p className="m-0 text-xs text-text-muted flex items-center gap-1.5">
         <CalendarClock size={14} strokeWidth={2} aria-hidden="true" />
         {t('billing.merchantOfRecordNote')}

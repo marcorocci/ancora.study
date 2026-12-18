@@ -223,6 +223,12 @@ export function TermsPage() {
     { title: t('legal.terms.byokTitle'), body: t('legal.terms.byokBody') },
     { title: t('legal.terms.takedownTitle'), body: t('legal.terms.takedownBody') },
     { title: t('legal.terms.proTitle'), body: t('legal.terms.proBody') },
+    {
+      title: t('legal.terms.refundTitle'),
+      body: t('legal.terms.refundBody'),
+      refundLink: true,
+    },
+    { title: t('legal.terms.supportTitle'), body: t('legal.terms.supportBody') },
   ];
 
   return (
@@ -232,8 +238,75 @@ export function TermsPage() {
         <section key={section.title} className="flex flex-col gap-2">
           <h2 className="m-0 text-lg font-semibold text-text">{section.title}</h2>
           <p className="m-0 text-base text-text-muted leading-[1.6]">{section.body}</p>
+          {section.refundLink && (
+            <div className="pt-1">
+              <Link
+                to="/refund"
+                data-testid="terms-refund-link"
+                className="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center"
+              >
+                {t('legal.terms.refundLinkLabel')}
+              </Link>
+            </div>
+          )}
         </section>
       ))}
+    </LegalContainer>
+  );
+}
+
+export function RefundPage() {
+  const { t } = useI18n();
+  const sections = [
+    { title: t('legal.refund.guaranteeTitle'), body: t('legal.refund.guaranteeBody') },
+    { title: t('legal.refund.howToTitle'), body: t('legal.refund.howToBody') },
+    { title: t('legal.refund.cancelTitle'), body: t('legal.refund.cancelBody') },
+    { title: t('legal.refund.noLockInTitle'), body: t('legal.refund.noLockInBody') },
+    { title: t('legal.refund.contactTitle'), body: t('legal.refund.contactBody') },
+  ];
+
+  return (
+    <LegalContainer title={t('legal.refund.title')}>
+      <p className="m-0 text-lg text-text leading-[1.6]">{t('legal.refund.intro')}</p>
+
+      {sections.map((section) => (
+        <section key={section.title} className="flex flex-col gap-2">
+          <h2 className="m-0 text-lg font-semibold text-text">{section.title}</h2>
+          <p className="m-0 text-base text-text-muted leading-[1.6]">{section.body}</p>
+        </section>
+      ))}
+
+      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-divider">
+        <a
+          href="https://paddle.net"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="refund-paddle-support-link"
+          className="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5"
+        >
+          {t('legal.refund.paddleSupportBtn')}
+          <span aria-hidden="true">↗</span>
+        </a>
+        <a
+          href="mailto:info@ancora.study"
+          data-testid="refund-email-support-link"
+          className="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center"
+        >
+          {t('legal.refund.emailSupportBtn')}
+        </a>
+        <Link
+          to="/terms"
+          className="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center"
+        >
+          {t('legal.refund.termsLinkBtn')}
+        </Link>
+        <Link
+          to="/privacy"
+          className="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center"
+        >
+          {t('legal.refund.privacyLinkBtn')}
+        </Link>
+      </div>
     </LegalContainer>
   );
 }

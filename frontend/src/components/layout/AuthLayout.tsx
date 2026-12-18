@@ -34,6 +34,14 @@ export function AuthLayout({ children }: { children: ReactNode }) {
             {t('auth.termsLink')}
           </Link>
           <span aria-hidden="true">·</span>
+          <Link
+            to="/refund"
+            data-testid="auth-refund-link"
+            className="min-h-touch min-w-touch px-2 inline-flex items-center justify-center text-ink font-medium no-underline hover:underline"
+          >
+            {t('auth.refundLink')}
+          </Link>
+          <span aria-hidden="true">·</span>
           <button
             type="button"
             onClick={() => setLocale(locale === 'it' ? 'en' : 'it')}

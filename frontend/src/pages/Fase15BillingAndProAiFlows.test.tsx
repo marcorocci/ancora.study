@@ -251,6 +251,7 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     const section = await screen.findByTestId('profile-plan-section');
     // Per i Free il piano è indicato solo nell'intestazione (nessun badge duplicato nella sezione)
     expect(within(section).queryByTestId('profile-plan-badge')).toBeNull();
+    expect(screen.getByTestId('profile-refund-link')).toHaveAttribute('href', '/refund');
     const cta = within(section).getByTestId('profile-upgrade-cta');
     expect(cta).toHaveAttribute('href', '/billing');
 
@@ -258,6 +259,8 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     expect(await screen.findByTestId('billing-plan-pro_annual')).toHaveTextContent('59');
     expect(screen.getByTestId('billing-plan-session_pass_90d')).toHaveTextContent(/nessun rinnovo/i);
     expect(screen.getByTestId('billing-plan-pro_monthly')).toHaveTextContent('7,90');
+    expect(screen.getByTestId('billing-refund-guarantee')).toHaveTextContent(/30 giorni/i);
+    expect(screen.getByTestId('billing-refund-link')).toHaveAttribute('href', '/refund');
 
     await user.click(screen.getByTestId('billing-choose-pro_annual'));
     expect(await screen.findByTestId('billing-mock-checkout')).toHaveTextContent('Pro Annuale');

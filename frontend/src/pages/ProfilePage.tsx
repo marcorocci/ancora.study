@@ -1064,6 +1064,15 @@ export function ProfilePage() {
             <ChevronRight size={16} strokeWidth={2} className="text-text-muted" aria-hidden="true" />
           </Link>
 
+          <Link
+            to="/refund"
+            data-testid="profile-refund-link"
+            className={`min-h-touch flex items-center justify-between gap-2 px-3.5 no-underline text-base text-text hover:bg-surface-muted ${user ? 'border-b border-divider' : 'rounded-b-lg'}`}
+          >
+            <span>{t('auth.refundLink')}</span>
+            <ChevronRight size={16} strokeWidth={2} className="text-text-muted" aria-hidden="true" />
+          </Link>
+
           {user && (
             <>
               <button

@@ -17,7 +17,7 @@ Bing Webmaster Tools (Site Scan / URL Inspection) e Google Search segnalano erro
 ### Guardia automatica (anti-regressione)
 
 Le soglie sopra sono applicate automaticamente in due punti — non vanno mai abbassate né aggirate:
-1. **In fase di build:** `assertSeoMetaBounds()` in [`landing/scripts/generate-html.mjs`](../landing/scripts/generate-html.mjs) interrompe `pnpm --dir landing run build` e `typecheck` se anche una sola delle 20 pagine (Home IT/EN, 12 guide verticali IT/EN, 6 pagine legali IT/EN) ha `<title>` fuori `30–60` caratteri o `<meta description>` fuori `110–155` caratteri.
+1. **In fase di build:** `assertSeoMetaBounds()` in [`landing/scripts/generate-html.mjs`](../landing/scripts/generate-html.mjs) interrompe `pnpm --dir landing run build` e `typecheck` se anche una sola delle 22 pagine (Home IT/EN, 12 guide verticali IT/EN, 8 pagine legali IT/EN) ha `<title>` fuori `30–60` caratteri o `<meta description>` fuori `110–155` caratteri.
 2. **In fase di E2E:** `assertSeoMetaLengths()` in [`landing/e2e/landing.spec.ts`](../landing/e2e/landing.spec.ts) verifica su browser reale (`390 px` e `1280 px`) la lunghezza di `document.title`, di `meta[name="description"]` e `h1Count === 1`.
 
 ---
@@ -25,7 +25,7 @@ Le soglie sopra sono applicate automaticamente in due punti — non vanno mai ab
 ## 2. Struttura HTML, URL canonici, `hreflang` e dati strutturati
 
 1. **URL puliti senza `.html` e senza trailing slash** (eccetto `/` e `/en/`):
-   - Ogni pagina (Home, guide verticali e pagine legali `/privacy`, `/cookie-policy`, `/terms` IT/EN) ha `<link rel="canonical">` verso il proprio URL pulito (`https://ancora.study/...`).
+   - Ogni pagina (Home, guide verticali e pagine legali `/privacy`, `/cookie-policy`, `/terms`, `/refund` IT/EN) ha `<link rel="canonical">` verso il proprio URL pulito (`https://ancora.study/...`).
    - [`landing/nginx.conf`](../landing/nginx.conf) reindirizza `301` da `/index.html`, `/en/index.html` e dalle varianti `.html` / `/` sia delle pagine legali sia delle guide verso l’URL canonico, usando sempre `$request_uri` per evitare loop interni con `try_files`.
 2. **Parità bilingue IT / EN (`NF-32`) e `hreflang` bidirezionale:**
    - Ogni pagina ha sempre `<link rel="alternate" hreflang="it">`, `hreflang="en"` e `hreflang="x-default"` (che punta alla versione italiana) coerenti tra HTML e `sitemap.xml`.
@@ -38,7 +38,7 @@ Le soglie sopra sono applicate automaticamente in due punti — non vanno mai ab
    - `#cookie-banner` e `#cookie-toast` mantengono sempre l’attributo `data-nosnippet` così il testo legale del banner non entra negli snippet di Google e Bing.
 5. **Sitemap focalizzata (`landing/public/sitemap.xml`):**
    - Include **solo** le pagine editoriali canoniche (Home IT/EN + guide verticali IT/EN) con `<lastmod>` reale (`YYYY-MM-DD`) e `xhtml:link` `hreflang`.
-   - Le pagine legali (`/privacy`, `/cookie-policy`, `/terms` IT/EN) restano raggiungibili dal footer ma **non** entrano nella sitemap per non diluire il crawl budget. Non aggiungere tag deprecati (`<changefreq>`, `<priority>`).
+   - Le pagine legali (`/privacy`, `/cookie-policy`, `/terms`, `/refund` IT/EN) restano raggiungibili dal footer ma **non** entrano nella sitemap per non diluire il crawl budget. Non aggiungere tag deprecati (`<changefreq>`, `<priority>`).
 
 ---
 

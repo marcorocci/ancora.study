@@ -39,6 +39,19 @@ const ORGANIZATION_JSON_LD = {
   url: 'https://ancora.study/',
   logo: 'https://ancora.study/logo.svg',
   email: 'info@ancora.study',
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'Via Nizza 78',
+    addressLocality: 'Roma',
+    postalCode: '00198',
+    addressCountry: 'IT',
+  },
+  contactPoint: {
+    '@type': 'ContactPoint',
+    contactType: 'customer support',
+    email: 'info@ancora.study',
+    availableLanguage: ['Italian', 'English'],
+  },
   founder: {
     '@type': 'Person',
     name: 'Marco Rocci',
@@ -724,6 +737,7 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
         <a href="${c.paths.privacy}" data-testid="footer-privacy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.privacyLink)}</a>
         <a href="${c.paths.cookies}" data-testid="footer-cookie-policy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.cookiePolicyLink)}</a>
         <a href="${c.paths.terms}" data-testid="footer-terms-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.termsLink)}</a>
+        <a href="${c.paths.refund}" data-testid="footer-refund-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.refundLink)}</a>
         <button
           type="button"
           data-open-cookie-prefs="true"
@@ -734,9 +748,10 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
 
       <div class="desktop:col-span-3 flex flex-col gap-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">${escapeHtml(c.footer.colContacts)}</div>
-        <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">info@ancora.study</a>
+        <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.supportEmailLabel)}</a>
         <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
         <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
+        <p data-testid="footer-operator-address" class="m-0 py-1.5 text-xs text-text-muted leading-relaxed">${escapeHtml(c.footer.operatorAddress)}</p>
         <a href="https://github.com/marcorocci/ancora.study" target="_blank" rel="noopener noreferrer" data-testid="footer-github-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.githubLink)}</a>
         <a href="https://www.youtube.com/@ancora_study" target="_blank" rel="noopener noreferrer" data-testid="footer-youtube-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.youtubeLink)}</a>
         <a href="${localeSwitchHref}" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(c.localeSwitchTitle)} (${escapeHtml(c.localeSwitchLabel)})</a>
@@ -1136,6 +1151,18 @@ function renderHomePage(locale) {
             >${escapeHtml(c.pricing.pro.cta)}</a>
           </div>
         </div>
+
+        <div
+          data-testid="pricing-refund-note"
+          class="rounded-xl border border-border bg-surface px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted"
+        >
+          <span>${escapeHtml(c.pricing.refundNote)}</span>
+          <a
+            href="${c.paths.refund}"
+            data-testid="pricing-refund-link"
+            class="min-h-touch px-2 inline-flex items-center gap-1 font-semibold text-ink hover:underline no-underline shrink-0"
+          >${escapeHtml(c.pricing.refundLinkLabel)} <span aria-hidden="true">→</span></a>
+        </div>
       </div>
     </section>
 
@@ -1335,10 +1362,12 @@ function renderLegalPage(locale, kind) {
               ? `
           <div class="flex flex-wrap items-center gap-2 pt-1">
             ${sec.links
-              .map(
-                (link) =>
-                  `<a href="${escapeHtml(link.href)}" target="_blank" rel="noopener noreferrer" class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors">${escapeHtml(link.label)} <span aria-hidden="true">↗</span></a>`
-              )
+              .map((link) => {
+                const isExternal = /^https?:\/\//i.test(link.href);
+                const extraAttrs = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
+                const arrow = isExternal ? ' <span aria-hidden="true">↗</span>' : '';
+                return `<a href="${escapeHtml(link.href)}"${extraAttrs} class="min-h-touch px-3.5 py-2 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors">${escapeHtml(link.label)}${arrow}</a>`;
+              })
               .join('\n            ')}
           </div>`
               : ''
@@ -1688,6 +1717,8 @@ const filesToGenerate = [
   ['en/cookie-policy.html', renderLegalPage('en', 'cookies')],
   ['terms.html', renderLegalPage('it', 'terms')],
   ['en/terms.html', renderLegalPage('en', 'terms')],
+  ['refund.html', renderLegalPage('it', 'refund')],
+  ['en/refund.html', renderLegalPage('en', 'refund')],
   ...guideKeys.flatMap((key) => [
     [GUIDES_COPY.it.pages[key].filePath, renderGuidePage('it', key)],
     [GUIDES_COPY.en.pages[key].filePath, renderGuidePage('en', key)],

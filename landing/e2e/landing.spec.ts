@@ -133,6 +133,8 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
         name?: string;
         alternateName?: string;
         sameAs?: string[];
+        address?: { streetAddress?: string; postalCode?: string };
+        contactPoint?: { email?: string };
       }>;
     });
     const homeJsonLdTypes = homeJsonLd.map((entry) => entry['@type']);
@@ -142,6 +144,9 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     const orgSchema = homeJsonLd.find((entry) => entry['@type'] === 'Organization');
     expect(orgSchema?.name).toBe('Ancora Study');
     expect(orgSchema?.alternateName).toBe('Ancora');
+    expect(orgSchema?.address?.streetAddress).toBe('Via Nizza 78');
+    expect(orgSchema?.address?.postalCode).toBe('00198');
+    expect(orgSchema?.contactPoint?.email).toBe('info@ancora.study');
     expect(orgSchema?.sameAs).toEqual(
       expect.arrayContaining([
         'https://github.com/marcorocci/ancora.study',
@@ -162,6 +167,11 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     );
     await expect(page.getByTestId('footer-privacy-link')).toHaveAttribute('href', '/privacy');
     await expect(page.getByTestId('footer-terms-link')).toHaveAttribute('href', '/terms');
+    await expect(page.getByTestId('footer-refund-link')).toHaveAttribute('href', '/refund');
+    await expect(page.getByTestId('pricing-refund-link')).toHaveAttribute('href', '/refund');
+    await expect(page.getByTestId('footer-operator-address')).toContainText(
+      'Via Nizza 78, 00198 Roma'
+    );
     await expect(page.getByTestId('home-compliance-privacy-link')).toHaveAttribute(
       'href',
       '/privacy'
@@ -252,6 +262,11 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     );
     await expect(page.getByTestId('footer-privacy-link')).toHaveAttribute('href', '/en/privacy');
     await expect(page.getByTestId('footer-terms-link')).toHaveAttribute('href', '/en/terms');
+    await expect(page.getByTestId('footer-refund-link')).toHaveAttribute('href', '/en/refund');
+    await expect(page.getByTestId('pricing-refund-link')).toHaveAttribute('href', '/en/refund');
+    await expect(page.getByTestId('footer-operator-address')).toContainText(
+      'Via Nizza 78, 00198 Rome'
+    );
     await expect(page.getByTestId('home-google-compliance')).toContainText('YouTube API Services');
     await expect(page.getByTestId('home-google-compliance')).toContainText('AI NCII');
     const hasHomeOverflowEn = await page.evaluate(
@@ -333,8 +348,11 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       'https://ancora.study/terms'
     );
     await expect(page.locator('main')).toContainText('Marco Rocci');
+    await expect(page.locator('main')).toContainText('Via Nizza 78, 00198 Roma');
+    await expect(page.locator('main')).toContainText('info@ancora.study');
     await expect(page.locator('main')).toContainText('AI NCII');
     await expect(page.locator('main a[href="https://www.youtube.com/t/terms"]')).toBeVisible();
+    await expect(page.locator('main a[href="/refund"]')).toBeVisible();
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
 
@@ -345,8 +363,61 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       'href',
       'https://ancora.study/en/terms'
     );
+    await expect(page.locator('main')).toContainText('Via Nizza 78, 00198 Rome');
+    await expect(page.locator('main')).toContainText('info@ancora.study');
     await expect(page.locator('main')).toContainText('AI NCII');
     await expect(page.locator('main a[href="https://www.youtube.com/t/terms"]')).toBeVisible();
+    await expect(page.locator('main a[href="/en/refund"]')).toBeVisible();
+    await assertSeoMetaLengths(page);
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    // 8. Politica di rimborso Paddle-compliant (IT + EN): garanzia incondizionata 30 giorni + contatti espliciti
+    await page.goto('/refund');
+    await expect(page.locator('h1')).toContainText('Politica di rimborso');
+    await expect(page.locator('h1')).toContainText('Ancora Study');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/refund'
+    );
+    await expect(page.locator('link[rel="alternate"][hreflang="en"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/refund'
+    );
+    await expect(page.locator('main')).toContainText('30 giorni');
+    await expect(page.locator('main')).toContainText('Paddle.com Market Ltd');
+    await expect(page.locator('main')).toContainText('Via Nizza 78, 00198 Roma');
+    await expect(page.locator('main')).toContainText('info@ancora.study');
+    await expect(page.locator('main a[href="https://paddle.net"]')).toBeVisible();
+    await expect(page.locator('main a[href="mailto:info@ancora.study"]')).toBeVisible();
+    const hasRefundOverflowIt = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasRefundOverflowIt).toBe(false);
+    await assertSeoMetaLengths(page);
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    await page.getByTestId('locale-switch').click();
+    await expect(page).toHaveURL(/\/en\/refund$/);
+    await expect(page.locator('h1')).toContainText('Refund Policy');
+    await expect(page.locator('h1')).toContainText('Ancora Study');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/refund'
+    );
+    await expect(page.locator('link[rel="alternate"][hreflang="it"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/refund'
+    );
+    await expect(page.locator('main')).toContainText('30 calendar days');
+    await expect(page.locator('main')).toContainText('Paddle.com Market Ltd');
+    await expect(page.locator('main')).toContainText('Via Nizza 78, 00198 Rome');
+    await expect(page.locator('main')).toContainText('info@ancora.study');
+    await expect(page.locator('main a[href="https://paddle.net"]')).toBeVisible();
+    await expect(page.locator('main a[href="mailto:info@ancora.study"]')).toBeVisible();
+    const hasRefundOverflowEn = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasRefundOverflowEn).toBe(false);
     await assertSeoMetaLengths(page);
     await assertLandingAccessibilityAndTouchTargets(page);
   });

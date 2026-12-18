@@ -44,6 +44,7 @@
     "termsConsent": "I accept the terms of use and have read the privacy policy",
     "privacyLink": "Privacy policy",
     "termsLink": "Terms of use",
+    "refundLink": "Refund policy",
     "submitting": "Please wait…",
     "oauthCancelled": "Google sign-in was cancelled.",
     "register": {
@@ -95,7 +96,7 @@
   },
   "legal": {
     "backToApp": "Back",
-    "lastUpdated": "Last updated: December 7, 2026",
+    "lastUpdated": "Last updated: December 18, 2026",
     "privacy": {
       "title": "Privacy Policy (GDPR)",
       "intro": "Ancora Study (ancora.study and app.ancora.study) is designed to keep your study materials private: every user sees only their own files, highlights, notes, and flashcards.",
@@ -110,7 +111,7 @@
       "retentionTitle": "4. Data retention & inactive accounts",
       "retentionBody": "Your data stays active as long as your account exists. Deleting your account immediately removes database rows and storage files (and encrypted backup copies expire within 30 days). Free accounts without a sign-in for 12 months receive an email notice; after 13 months of inactivity uploaded files are removed, while signing in once immediately resets the counter.",
       "rightsTitle": "5. Your rights (export & deletion)",
-      "rightsBody": "From your Profile screen you can export a ZIP archive containing all your notes, Markdown highlights, and CSV flashcards at any time, or permanently delete your account. For privacy inquiries write to privacy@ancora.study.",
+      "rightsBody": "From your Profile screen you can export a ZIP archive containing all your notes, Markdown highlights, and CSV flashcards at any time, or permanently delete your account. Data controller: Marco Rocci (Ancora Study), Via Nizza 78, 00198 Rome, Italy. For privacy inquiries write to privacy@ancora.study; for customer support write to info@ancora.study.",
       "providersTitle": "Service providers & data processors",
       "providersCols": {
         "provider": "Provider",
@@ -204,7 +205,7 @@
     },
     "terms": {
       "title": "Terms of Use",
-      "intro": "By using Ancora Study (ancora.study and app.ancora.study) you agree to these essential rules designed to keep the service safe, sustainable, and respectful of copyright.",
+      "intro": "By using Ancora Study (ancora.study and app.ancora.study), operated by Marco Rocci (Via Nizza 78, 00198 Rome, Italy — customer support: info@ancora.study), you agree to these essential rules designed to keep the service safe, sustainable, and respectful of copyright.",
       "ageTitle": "1. Minimum age (14 years)",
       "ageBody": "You must be at least 14 years old to create an account on Ancora.",
       "contentTitle": "2. Uploaded content & personal use",
@@ -214,7 +215,30 @@
       "takedownTitle": "4. Copyright notices & takedown",
       "takedownBody": "Rights holders may send takedown notices to the dedicated address abuse@ancora.study specifying the work and reason: every request is formally logged, the reported item may be temporarily hidden with notice to the account holder, and a final decision is issued within 7 days.",
       "proTitle": "5. Pro plan, subscriptions and Session Pass",
-      "proBody": "The Pro plan is sold by Paddle.com acting as Merchant of Record, which handles payment, VAT and invoicing. Pro Monthly and Pro Annual renew automatically until you cancel them from the customer portal; the Exam Session Pass lasts 90 days and never renews automatically. Included AI credits have a monthly cap and reset every 30-day cycle. If you go back to the Free plan no content is locked or deleted: everything stays readable and exportable (.md, .apkg, .tsv, ZIP) and only new uploads beyond the Free quota are paused."
+      "proBody": "The Pro plan is sold by Paddle.com Market Ltd acting as Merchant of Record, which handles payment, VAT and invoicing. Pro Monthly and Pro Annual renew automatically until you cancel them from the customer portal; the Exam Session Pass lasts 90 days and never renews automatically. Included AI credits have a monthly cap and reset every 30-day cycle. If you go back to the Free plan no content is locked or deleted: everything stays readable and exportable (.md, .apkg, .tsv, ZIP) and only new uploads beyond the Free quota are paused.",
+      "refundTitle": "6. Refunds & 30-day guarantee",
+      "refundBody": "Every paid purchase on Ancora Study (Pro Monthly, Pro Annual, and the 90-day Exam Session Pass) is backed by an unconditional 30-day full money-back guarantee, no questions asked. You can request a refund directly through Paddle (https://paddle.net) or by emailing info@ancora.study. Full details are available on our dedicated Refund Policy page.",
+      "refundLinkLabel": "Read the Refund Policy",
+      "supportTitle": "7. Customer support & operator contact details",
+      "supportBody": "Service operator: Marco Rocci — Ancora Study, Via Nizza 78, 00198 Rome, Italy. Customer support and refunds: info@ancora.study (response within 2 business days). Privacy & GDPR: privacy@ancora.study. Copyright and abuse notices: abuse@ancora.study."
+    },
+    "refund": {
+      "title": "Refund Policy",
+      "intro": "At Ancora Study we want you to try paid plans risk-free. Every purchase of the Pro Plan or the Exam Session Pass is covered by an unconditional 30-day full money-back guarantee, with no questions asked.",
+      "guaranteeTitle": "1. 30-day unconditional money-back guarantee",
+      "guaranteeBody": "You may request a full refund (100% of the amount paid) within 30 calendar days from the purchase date, for any reason and with no restrictive conditions. This guarantee applies equally to Pro Monthly, Pro Annual (including renewals), and the 90-day Exam Session Pass, regardless of AI credit or storage usage.",
+      "howToTitle": "2. How to request a refund",
+      "howToBody": "Ancora Study payments are processed by Paddle.com Market Ltd acting as Merchant of Record. You can request a refund in two ways: (a) directly via Paddle Buyer Support (https://paddle.net) or the link in your Paddle purchase receipt; or (b) by emailing info@ancora.study with your account email or Paddle order number. We process every request within 2 business days and Paddle issues the refund back to your original payment method (typically appearing within 3–5 business days depending on your bank).",
+      "cancelTitle": "3. Canceling subscriptions & Exam Session Pass",
+      "cancelBody": "You can cancel automatic renewal of Pro Monthly or Pro Annual anytime from the customer portal in your Profile, via the link in your Paddle receipt, or by emailing info@ancora.study; access continues until the end of the billing period already paid. The 90-day Exam Session Pass is a one-off purchase and never renews automatically.",
+      "noLockInTitle": "4. Zero lock-in on your study materials",
+      "noLockInBody": "After a refund or downgrade to the Free Plan, no book, document, highlight, note, or flashcard is ever locked or deleted: everything remains readable and exportable to Markdown (.md), Anki (.apkg / .tsv), and a full GDPR ZIP archive.",
+      "contactTitle": "5. Customer support & operator details",
+      "contactBody": "Operator: Marco Rocci — Ancora Study, Via Nizza 78, 00198 Rome, Italy. Customer support & refunds email: info@ancora.study. Privacy email: privacy@ancora.study.",
+      "paddleSupportBtn": "Paddle Buyer Support",
+      "emailSupportBtn": "Email info@ancora.study",
+      "termsLinkBtn": "Terms of Use",
+      "privacyLinkBtn": "Privacy Policy"
     }
   },
   "library": {
@@ -1287,7 +1311,10 @@
     "choosePass": "Activate the Session Pass",
     "noLockInTitle": "No lock-in, ever",
     "noLockInBody": "If you go back to the Free plan, no book, note or flashcard is locked or deleted: everything stays readable and exportable.",
-    "merchantOfRecordNote": "Payments, VAT and invoices are handled by Paddle.com, our Merchant of Record.",
+    "refundGuaranteeTitle": "30-day unconditional money-back guarantee",
+    "refundGuaranteeBody": "Full refund within 30 calendar days of purchase, no questions asked, via Paddle or by emailing info@ancora.study.",
+    "refundPolicyLink": "Read the Refund Policy",
+    "merchantOfRecordNote": "Payments, VAT and invoices are handled by Paddle.com Market Ltd, our Merchant of Record.",
     "alreadyPro": "Your Pro plan is already active.",
     "checkoutDisabled": "Pro plan purchases are not available yet. Please try again later.",
     "backToProfile": "Back to Profile",
