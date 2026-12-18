@@ -131,6 +131,7 @@ ${articleMeta ? `${articleMeta}\n` : ''}  <meta name="twitter:card" content="sum
 
 function renderNavbar(c, localeSwitchHref, isHome = true) {
   const prefix = isHome ? '' : c.paths.home;
+  const targetLocale = c.lang === 'it' ? 'en' : 'it';
   return `
   <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
     ${escapeHtml(c.nav.skipToContent)}
@@ -155,6 +156,7 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
         <a
           href="${localeSwitchHref}"
           data-testid="locale-switch"
+          data-locale-switch-target="${targetLocale}"
           title="${escapeHtml(c.localeSwitchTitle)}"
           aria-label="${escapeHtml(c.localeSwitchLabel)} — ${escapeHtml(c.localeSwitchTitle)}"
           class="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
@@ -215,7 +217,38 @@ function renderNavbar(c, localeSwitchHref, isHome = true) {
         <a href="${defaultAppUrl}/login" data-app-path="/login" class="sidebar:hidden min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">${escapeHtml(c.nav.signIn)} →</a>
       </div>
     </div>
-  </header>`;
+  </header>
+
+  <aside
+    id="locale-suggestion-bar"
+    data-testid="locale-suggestion-bar"
+    data-nosnippet
+    lang="${targetLocale}"
+    aria-label="${escapeHtml(c.localeSuggestion.regionAria)}"
+    hidden
+    class="border-b border-border bg-surface text-text"
+  >
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-1 flex items-center justify-between gap-2">
+      <span class="hidden sidebar:inline text-sm font-medium text-text">${escapeHtml(c.localeSuggestion.message)}</span>
+      <span class="sidebar:hidden text-xs font-medium text-text">${escapeHtml(c.localeSuggestion.mobileMessage)}</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <a
+          href="${localeSwitchHref}"
+          data-testid="locale-suggestion-switch"
+          data-locale-switch-target="${targetLocale}"
+          class="min-h-touch px-3 sidebar:px-3.5 inline-flex items-center justify-center gap-1 rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-xs sidebar:text-sm font-semibold no-underline whitespace-nowrap transition-colors"
+        >${escapeHtml(c.localeSuggestion.switchLabel)} <span aria-hidden="true">→</span></a>
+        <button
+          type="button"
+          id="locale-suggestion-dismiss"
+          data-testid="locale-suggestion-dismiss"
+          aria-label="${escapeHtml(c.localeSuggestion.dismissAria)}"
+          title="${escapeHtml(c.localeSuggestion.dismissAria)}"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-paper hover:bg-surface-muted text-text cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+    </div>
+  </aside>`;
 }
 
 function renderInteractiveShowcase(c) {
@@ -730,7 +763,7 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
         <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
         <a href="https://github.com/marcorocci/ancora.study" target="_blank" rel="noopener noreferrer" data-testid="footer-github-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.githubLink)}</a>
         <a href="https://www.youtube.com/@ancora_study" target="_blank" rel="noopener noreferrer" data-testid="footer-youtube-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">${escapeHtml(c.footer.youtubeLink)}</a>
-        <a href="${localeSwitchHref}" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(c.localeSwitchTitle)} (${escapeHtml(c.localeSwitchLabel)})</a>
+        <a href="${localeSwitchHref}" data-locale-switch-target="${c.lang === 'it' ? 'en' : 'it'}" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(c.localeSwitchTitle)} (${escapeHtml(c.localeSwitchLabel)})</a>
       </div>
     </div>
   </footer>
@@ -928,7 +961,7 @@ function renderHomePage(locale) {
 
   <main id="main-content" class="flex-grow">
     <!-- HERO EDITORIALE -->
-    <section class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-12 pb-10 sidebar:pt-16 sidebar:pb-14 text-center flex flex-col items-center gap-6">
+    <section class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-8 pb-10 sidebar:pt-16 sidebar:pb-14 text-center flex flex-col items-center gap-5 sidebar:gap-6">
       <span class="px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
         ${escapeHtml(c.hero.eyebrow)}
       </span>

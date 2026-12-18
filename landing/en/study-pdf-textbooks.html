@@ -66,6 +66,7 @@
         <a
           href="/studiare-pdf-universitari"
           data-testid="locale-switch"
+          data-locale-switch-target="it"
           title="Passa all’Italiano"
           aria-label="IT — Passa all’Italiano"
           class="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
@@ -127,6 +128,37 @@
       </div>
     </div>
   </header>
+
+  <aside
+    id="locale-suggestion-bar"
+    data-testid="locale-suggestion-bar"
+    data-nosnippet
+    lang="it"
+    aria-label="Suggerimento lingua"
+    hidden
+    class="border-b border-border bg-surface text-text"
+  >
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-1 flex items-center justify-between gap-2">
+      <span class="hidden sidebar:inline text-sm font-medium text-text">Questa pagina è disponibile anche in italiano.</span>
+      <span class="sidebar:hidden text-xs font-medium text-text">Preferisci l’italiano?</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <a
+          href="/studiare-pdf-universitari"
+          data-testid="locale-suggestion-switch"
+          data-locale-switch-target="it"
+          class="min-h-touch px-3 sidebar:px-3.5 inline-flex items-center justify-center gap-1 rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-xs sidebar:text-sm font-semibold no-underline whitespace-nowrap transition-colors"
+        >Passa all’italiano <span aria-hidden="true">→</span></a>
+        <button
+          type="button"
+          id="locale-suggestion-dismiss"
+          data-testid="locale-suggestion-dismiss"
+          aria-label="Resta in inglese e chiudi il suggerimento lingua"
+          title="Resta in inglese e chiudi il suggerimento lingua"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-paper hover:bg-surface-muted text-text cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+    </div>
+  </aside>
 
   <main id="main-content" class="flex-grow">
     <!-- BREADCRUMB & HERO VERTICALE -->
@@ -402,7 +434,7 @@
         <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
         <a href="https://github.com/marcorocci/ancora.study" target="_blank" rel="noopener noreferrer" data-testid="footer-github-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">GitHub (Open Source AGPL-3.0)</a>
         <a href="https://www.youtube.com/@ancora_study" target="_blank" rel="noopener noreferrer" data-testid="footer-youtube-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">YouTube (@ancora_study)</a>
-        <a href="/studiare-pdf-universitari" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Passa all’Italiano (IT)</a>
+        <a href="/studiare-pdf-universitari" data-locale-switch-target="it" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Passa all’Italiano (IT)</a>
       </div>
     </div>
   </footer>

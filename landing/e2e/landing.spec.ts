@@ -528,4 +528,76 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       await ctx.close();
     }
   });
+
+  test('smartLocaleBar_showsForMismatchedBrowser_switchesExactPage_andPersistsChoice', async ({
+    browser,
+  }) => {
+    // 1. Browser internazionale non-IT (de-DE) su pagine IT: nessun redirect SEO, mostra barra EN con link alla stessa pagina esatta
+    const intlCtx = await browser.newContext({
+      locale: 'de-DE',
+      viewport: { width: 1280, height: 800 },
+    });
+    const intlPage = await intlCtx.newPage();
+    await intlPage.goto('/');
+    await expect(intlPage).toHaveURL(/\/$/);
+    const intlBar = intlPage.getByTestId('locale-suggestion-bar');
+    await expect(intlBar).toBeVisible();
+    await expect(intlBar).toHaveAttribute('data-nosnippet', '');
+    await expect(intlBar).toHaveAttribute('lang', 'en');
+    await expect(intlPage.getByTestId('locale-suggestion-switch')).toHaveAttribute('href', '/en/');
+    await assertLandingAccessibilityAndTouchTargets(intlPage);
+
+    // Su /terms propone esattamente /en/terms e il clic salva la preferenza
+    await intlPage.goto('/terms');
+    await expect(intlBar).toBeVisible();
+    await expect(intlPage.getByTestId('locale-suggestion-switch')).toHaveAttribute(
+      'href',
+      '/en/terms'
+    );
+    await intlPage.getByTestId('locale-suggestion-switch').click();
+    await expect(intlPage).toHaveURL(/\/en\/terms$/);
+    await expect(intlPage.getByTestId('locale-suggestion-bar')).toBeHidden();
+    const savedEnPref = await intlPage.evaluate(() =>
+      localStorage.getItem('ancora_landing_locale_pref_v1')
+    );
+    expect(savedEnPref).toBe('en');
+
+    // Se l'utente torna manualmente in italiano dal selettore navbar, la scelta IT viene salvata e la barra non riappare
+    await intlPage.getByTestId('locale-switch').click();
+    await expect(intlPage).toHaveURL(/\/terms$/);
+    await expect(intlPage.getByTestId('locale-suggestion-bar')).toBeHidden();
+    const savedItPref = await intlPage.evaluate(() =>
+      localStorage.getItem('ancora_landing_locale_pref_v1')
+    );
+    expect(savedItPref).toBe('it');
+    await intlCtx.close();
+
+    // 2. Browser italiano (it-IT): nascosta su /, visibile su /en/ con dismiss persistente
+    const itCtx = await browser.newContext({
+      locale: 'it-IT',
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const itPage = await itCtx.newPage();
+    await itPage.goto('/');
+    await expect(itPage.getByTestId('locale-suggestion-bar')).toBeHidden();
+
+    await itPage.goto('/en/');
+    const itBarOnEn = itPage.getByTestId('locale-suggestion-bar');
+    await expect(itBarOnEn).toBeVisible();
+    await expect(itBarOnEn).toHaveAttribute('lang', 'it');
+    await expect(itPage.getByTestId('locale-suggestion-switch')).toHaveAttribute('href', '/');
+    const hasOverflowMobile = await itPage.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasOverflowMobile).toBe(false);
+    await assertLandingAccessibilityAndTouchTargets(itPage);
+
+    await itPage.getByTestId('locale-suggestion-dismiss').click();
+    await expect(itBarOnEn).toBeHidden();
+    await itPage.reload();
+    await expect(itPage.getByTestId('locale-suggestion-bar')).toBeHidden();
+    await itCtx.close();
+  });
 });

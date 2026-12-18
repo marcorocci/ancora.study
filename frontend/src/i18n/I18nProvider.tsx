@@ -44,16 +44,56 @@ function resolvePath(obj: Record<string, unknown>, path: string): string | undef
   return typeof current === 'string' ? current : undefined;
 }
 
+/**
+ * Risolve la lingua iniziale dell'app dalle preferenze del browser:
+ * - Italiano se 'it' compare prima di 'en' nelle lingue del browser (es. it, it-IT, it-CH);
+ * - Inglese per tutti gli altri browser internazionali (en-*, de-*, fr-*, es-*, ecc.).
+ */
+export function resolveBrowserLocale(
+  language: string | undefined,
+  languages?: readonly string[]
+): Locale {
+  const candidates: string[] = [];
+  if (typeof language === 'string' && language.trim().length > 0) {
+    candidates.push(language.trim().toLowerCase());
+  }
+  if (Array.isArray(languages)) {
+    for (const entry of languages) {
+      if (typeof entry === 'string' && entry.trim().length > 0) {
+        const normalized = entry.trim().toLowerCase();
+        if (!candidates.includes(normalized)) {
+          candidates.push(normalized);
+        }
+      }
+    }
+  }
+  if (candidates.length === 0) {
+    return 'it';
+  }
+  for (const candidate of candidates) {
+    if (candidate === 'it' || candidate.startsWith('it-')) {
+      return 'it';
+    }
+    if (candidate === 'en' || candidate.startsWith('en-')) {
+      return 'en';
+    }
+  }
+  return 'en';
+}
+
 function detectInitialLocale(): Locale {
   if (typeof window === 'undefined') {
     return 'it';
   }
-  const saved = window.localStorage.getItem(STORAGE_KEY);
-  if (saved === 'it' || saved === 'en') {
-    return saved;
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved === 'it' || saved === 'en') {
+      return saved;
+    }
+  } catch {
+    // Storage non disponibile in navigazione ristretta
   }
-  const browserLang = window.navigator.language.toLowerCase();
-  return browserLang.startsWith('en') ? 'en' : 'it';
+  return resolveBrowserLocale(window.navigator.language, window.navigator.languages);
 }
 
 interface I18nContextValue {
