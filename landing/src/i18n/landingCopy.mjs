@@ -66,6 +66,13 @@ export const LANDING_COPY = {
       themeToggleAria: 'Cambia tema chiaro o scuro',
       mobileMenuAria: 'Apri o chiudi il menu di navigazione',
     },
+    localeSuggestion: {
+      regionAria: 'Language suggestion',
+      message: 'This page is also available in English.',
+      mobileMessage: 'Prefer English?',
+      switchLabel: 'View in English',
+      dismissAria: 'Keep Italian and dismiss language suggestion',
+    },
     hero: {
       eyebrow: 'Ancora Study · App di studio gratuita · Server in UE · PDF, OCR, Video & FSRS',
       titleLine1: 'Il libro resta al centro.',
@@ -557,6 +564,13 @@ export const LANDING_COPY = {
       startFree: 'Start free',
       themeToggleAria: 'Toggle light or dark theme',
       mobileMenuAria: 'Open or close navigation menu',
+    },
+    localeSuggestion: {
+      regionAria: 'Suggerimento lingua',
+      message: 'Questa pagina è disponibile anche in italiano.',
+      mobileMessage: 'Preferisci l’italiano?',
+      switchLabel: 'Passa all’italiano',
+      dismissAria: 'Resta in inglese e chiudi il suggerimento lingua',
     },
     hero: {
       eyebrow: 'Ancora Study · Free Study App · Hosted in the EU · OCR PDF, EPUB, Video & FSRS',

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { I18nProvider, useI18n } from './I18nProvider';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { I18nProvider, resolveBrowserLocale, useI18n } from './I18nProvider';
 import en from './locales/en.json';
 import itDict from './locales/it.json';
 
@@ -68,5 +68,45 @@ describe('NF-32 Internazionalizzazione IT/EN', () => {
       expect(screen.getByTestId('tagline')).toHaveTextContent('Read, highlight, remember.');
     });
     expect(window.localStorage.getItem('ancora.locale')).toBe('en');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('NF_32_resolvesBrowserLocaleWithItalianMatchAndEnglishInternationalFallback', async () => {
+    expect(resolveBrowserLocale('it-IT', ['it-IT', 'en-US'])).toBe('it');
+    expect(resolveBrowserLocale('it-CH', ['it-CH', 'de-CH'])).toBe('it');
+    expect(resolveBrowserLocale('en-US', ['en-US', 'it-IT'])).toBe('en');
+    expect(resolveBrowserLocale('de-DE', ['de-DE'])).toBe('en');
+    expect(resolveBrowserLocale('fr-FR', ['fr-FR', 'es-ES'])).toBe('en');
+    expect(resolveBrowserLocale('fr-FR', ['fr-FR', 'it-IT'])).toBe('it');
+    expect(resolveBrowserLocale(undefined, [])).toBe('it');
+
+    vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('de-DE');
+    vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['de-DE']);
+    window.localStorage.removeItem('ancora.locale');
+
+    const { unmount } = render(
+      <I18nProvider>
+        <Probe />
+      </I18nProvider>
+    );
+    expect(screen.getByTestId('current-locale')).toHaveTextContent('en');
+    await waitFor(() => {
+      expect(screen.getByTestId('tagline')).toHaveTextContent('Read, highlight, remember.');
+    });
+    unmount();
+
+    // Una preferenza manuale salvata in localStorage prevale sempre sulla lingua del browser
+    window.localStorage.setItem('ancora.locale', 'it');
+    render(
+      <I18nProvider>
+        <Probe />
+      </I18nProvider>
+    );
+    expect(screen.getByTestId('current-locale')).toHaveTextContent('it');
+    expect(screen.getByTestId('tagline')).toHaveTextContent('Leggi, sottolinea, ricorda.');
   });
 });

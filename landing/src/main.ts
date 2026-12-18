@@ -10,6 +10,7 @@ interface CookieConsentRecord {
 
 const CONSENT_STORAGE_KEY = 'ancora_cookie_consent_v1';
 const THEME_STORAGE_KEY = 'ancora_landing_theme';
+const LOCALE_PREF_STORAGE_KEY = 'ancora_landing_locale_pref_v1';
 const CONSENT_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180 giorni (Garante Privacy)
 
 function resolveAppBaseUrl(): string {
@@ -441,8 +442,76 @@ function wireCookieConsentBanner(): void {
   });
 }
 
+function resolvePreferredLandingLocale(): 'it' | 'en' | null {
+  if (typeof navigator === 'undefined') return null;
+  const candidates: string[] = [];
+  if (typeof navigator.language === 'string' && navigator.language.trim().length > 0) {
+    candidates.push(navigator.language.trim().toLowerCase());
+  }
+  if (Array.isArray(navigator.languages)) {
+    for (const entry of navigator.languages) {
+      if (typeof entry === 'string' && entry.trim().length > 0) {
+        const normalized = entry.trim().toLowerCase();
+        if (!candidates.includes(normalized)) {
+          candidates.push(normalized);
+        }
+      }
+    }
+  }
+  if (candidates.length === 0) return null;
+  for (const candidate of candidates) {
+    if (candidate === 'it' || candidate.startsWith('it-')) return 'it';
+    if (candidate === 'en' || candidate.startsWith('en-')) return 'en';
+  }
+  return 'en';
+}
+
+function wireLocaleSuggestionBar(): void {
+  const pageLocale: 'it' | 'en' = document.documentElement.lang === 'en' ? 'en' : 'it';
+  const saveLocalePref = (pref: 'it' | 'en') => {
+    try {
+      localStorage.setItem(LOCALE_PREF_STORAGE_KEY, pref);
+    } catch {
+      // Ignora in navigazione ristretta
+    }
+  };
+
+  document
+    .querySelectorAll<HTMLAnchorElement>('a[data-locale-switch-target]')
+    .forEach((link) => {
+      link.addEventListener('click', () => {
+        const target = link.dataset.localeSwitchTarget;
+        if (target === 'it' || target === 'en') {
+          saveLocalePref(target);
+        }
+      });
+    });
+
+  const bar = document.getElementById('locale-suggestion-bar');
+  if (!bar) return;
+
+  let savedPref: string | null = null;
+  try {
+    savedPref = localStorage.getItem(LOCALE_PREF_STORAGE_KEY);
+  } catch {
+    savedPref = null;
+  }
+
+  const preferred = resolvePreferredLandingLocale();
+  if (savedPref !== 'it' && savedPref !== 'en' && preferred && preferred !== pageLocale) {
+    bar.hidden = false;
+  }
+
+  const dismissBtn = document.getElementById('locale-suggestion-dismiss');
+  dismissBtn?.addEventListener('click', () => {
+    saveLocalePref(pageLocale);
+    bar.hidden = true;
+  });
+}
+
 wireAppLinks();
 wireThemeToggle();
 wireMobileMenu();
 wireInteractiveWorkspaceShowcase();
 wireCookieConsentBanner();
+wireLocaleSuggestionBar();
