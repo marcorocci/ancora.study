@@ -83,7 +83,8 @@ function buildChapterHref(
 
 export function ExamPage() {
   const { projectId } = useParams<{ projectId: string }>();
-  const { user, isOfflineSession } = useAuth();
+  const { user, isOfflineSession, logout } = useAuth();
+  const isGuest = Boolean(user?.isGuest);
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
 
@@ -116,14 +117,14 @@ export function ExamPage() {
   const projectQuery = useQuery({
     queryKey: ['study-project', projectId],
     queryFn: () => fetchProjectApi(projectId!),
-    enabled: Boolean(projectId) && !isOffline,
+    enabled: Boolean(projectId) && !isOffline && !isGuest,
     retry: false,
   });
 
   const examsQuery = useQuery({
     queryKey: EXAMS_QUERY_KEY,
     queryFn: fetchExamsApi,
-    enabled: Boolean(projectId) && !isOffline,
+    enabled: Boolean(projectId) && !isOffline && !isGuest,
     retry: false,
   });
 
@@ -137,7 +138,7 @@ export function ExamPage() {
   const overviewQuery = useQuery({
     queryKey: examOverviewQueryKey(projectId ?? ''),
     queryFn: () => fetchExamOverviewApi(projectId!),
-    enabled: Boolean(projectId) && !isOffline && isEffectivePro && projectExam !== null,
+    enabled: Boolean(projectId) && !isOffline && !isGuest && isEffectivePro && projectExam !== null,
     retry: false,
   });
 
@@ -284,6 +285,36 @@ export function ExamPage() {
   };
 
   const projectHref = projectId ? `/projects/${encodeURIComponent(projectId)}` : '/library';
+
+  if (isGuest) {
+    return (
+      <div className="max-w-[580px] mx-auto px-4 py-8 flex flex-col gap-4" data-testid="exam-guest-blocked">
+        <section className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-3">
+          <h1 className="m-0 font-reading text-2xl font-semibold text-text">
+            {t('demo.projectsDisabledTitle')}
+          </h1>
+          <p className="m-0 text-base text-text-muted leading-relaxed">
+            {t('demo.projectsDisabledDesc')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="exam-guest-register-cta"
+              onClick={() => void logout({ redirectTo: '/register' })}
+            >
+              {t('demo.createFreeAccountButton')}
+            </Button>
+            <Button variant="secondary" asChild>
+              <Link to="/library" className="no-underline">
+                {t('demo.goToLibraryButton')}
+              </Link>
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (isOffline) {
     return (

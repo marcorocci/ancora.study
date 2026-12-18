@@ -186,6 +186,12 @@ export function PrivacyPage() {
         <p className="m-0 text-base text-text-muted leading-[1.6]">
           {t('legal.privacy.retentionBody')}
         </p>
+        <p
+          data-testid="privacy-guest-demo-note"
+          className="m-0 p-3 rounded-lg bg-surface-muted border border-border text-sm text-text leading-[1.6]"
+        >
+          {t('demo.privacyNote')}
+        </p>
         <div className="border border-border rounded-lg overflow-hidden">
           <table className="w-full table-fixed border-collapse text-sm break-words">
             <thead>

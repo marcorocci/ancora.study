@@ -75,6 +75,12 @@ public class UserEntity {
     @Column(name = "inactivity_files_purged_at")
     private Instant inactivityFilesPurgedAt;
 
+    @Column(name = "is_guest", nullable = false)
+    private boolean guest = false;
+
+    @Column(name = "guest_expires_at")
+    private Instant guestExpiresAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -263,5 +269,21 @@ public class UserEntity {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public boolean isGuest() {
+        return guest;
+    }
+
+    public void setGuest(boolean guest) {
+        this.guest = guest;
+    }
+
+    public Instant getGuestExpiresAt() {
+        return guestExpiresAt;
+    }
+
+    public void setGuestExpiresAt(Instant guestExpiresAt) {
+        this.guestExpiresAt = guestExpiresAt;
     }
 }

@@ -302,6 +302,8 @@ Genera ciascun segreto con i seguenti comandi e incollalo nella relativa riga di
 | `MAX_PARALLEL_OCR` / `OCR_JOBS_PER_PROCESS` | Tetto massimo di lavori `ocrmypdf` paralleli (`1`, `nice -n 15`, `OMP_THREAD_LIMIT=1`) e thread interni per processo (`1`) per proteggere CPU/RAM (`NF-45`) | Già impostate a `1` in `.env.example` |
 | `OCR_AUTO_MAX_PAGES` / `OCR_MAX_PAGES` | Soglia di pagine scansionate per avvio OCR automatico (`80`) e tetto massimo assoluto per singolo OCR (`600`, oltre richiede suddivisione del PDF) | Già impostate a `80` / `600` in `.env.example` |
 | `WORKER_JAVA_TOOL_OPTIONS` | Limite heap JVM sul solo container `backend-worker` (`-XX:MaxRAMPercentage=45.0`) per lasciare oltre `1 GB` di margine RAM a `ocrmypdf`/`tesseract`/`ffmpeg` dentro `mem_limit: 2g` | Già impostata in `.env.example` |
+| `GUEST_DEMO_ENABLED` / `GUEST_DEMO_TTL_HOURS` / `GUEST_DEMO_MAX_ACTIVE` / `GUEST_DEMO_CLEANUP_CRON` | Sandbox demo 1-clic senza registrazione (`F-67`, ADR 0016): abilitazione (`true`), durata fissa (`24` ore), tetto massimo di sandbox contemporanee (`500`, kill-switch immediato impostando `GUEST_DEMO_ENABLED=false`) e frequenza pulizia oraria sul worker (`0 37 * * * *`) | Già impostate in `.env.example` |
+| `RATELIMIT_GUEST_CAPACITY` / `RATELIMIT_GUEST_WINDOW` | Rate limit per IP sulla creazione di nuove sessioni demo `POST /api/v1/auth/guest` (predefinito `5` richieste / `1h`) | Già impostate in `.env.example` |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Credenziali S3 dell'app verso Garage | Generate al Capitolo 6.2 da `garage key create` |
 
 Se procedi a mano, crea anche `/opt/ancora/infra/garage/garage.toml` sostituendo `__GARAGE_RPC_SECRET__` e `__GARAGE_ADMIN_TOKEN__` coi due valori appena messi in `.env` e imposta `chmod 600 /opt/ancora/infra/garage/garage.toml`.
@@ -320,7 +322,7 @@ Se aggiungi o cambi una variabile in `/opt/ancora/infra/.env` dopo il primo avvi
 
 > **Attenzione:** il comando `docker compose restart` **non** rilegge il file `.env` (riavvia i container con le vecchie variabili in memoria). Usa sempre **`docker compose ... up -d`**.
 
-- **Variabili lette a runtime dal backend** (`MAILGUN_*`, `MAIL_FROM`, `GOOGLE_*`, `YOUTUBE_API_KEY`, `VAPID_*`, `GLITCHTIP_BACKEND_DSN`, `MAX_PARALLEL_FFMPEG`, `WORKER_PROCESS_TIMEOUT`) — *nessuna ricompilazione, impiega pochi secondi e non tocca database né storage*:
+- **Variabili lette a runtime dal backend** (`MAILGUN_*`, `MAIL_FROM`, `GOOGLE_*`, `GITHUB_*`, `YOUTUBE_API_KEY`, `VAPID_*`, `GLITCHTIP_BACKEND_DSN`, `MAX_PARALLEL_FFMPEG`, `WORKER_PROCESS_TIMEOUT`, `GUEST_DEMO_*`, `RATELIMIT_GUEST_*`) — *nessuna ricompilazione, impiega pochi secondi e non tocca database né storage*:
   ```bash
   cd /opt/ancora
   sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml up -d backend-api backend-worker

@@ -26,6 +26,8 @@ import study.ancora.common.security.AncoraPrincipal;
 @Component
 public class SessionManager {
 
+    public static final int DEFAULT_SESSION_TIMEOUT_SECONDS = 30 * 24 * 3600;
+
     private final SecurityContextRepository securityContextRepository;
     private final JdbcTemplate jdbcTemplate;
     private final SecurityProperties securityProperties;
@@ -45,12 +47,27 @@ public class SessionManager {
             HttpServletRequest request,
             HttpServletResponse response
     ) {
+        establishSession(user, request, response, DEFAULT_SESSION_TIMEOUT_SECONDS);
+    }
+
+    public void establishSession(
+            UserEntity user,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            int maxInactiveSeconds
+    ) {
         HttpSession existing = request.getSession(false);
+        HttpSession session;
         if (existing != null) {
             request.changeSessionId();
+            session = request.getSession(false);
+            if (session == null) {
+                session = request.getSession(true);
+            }
         } else {
-            request.getSession(true);
+            session = request.getSession(true);
         }
+        session.setMaxInactiveInterval(maxInactiveSeconds);
 
         AncoraPrincipal principal = new AncoraPrincipal(
                 user.getId(),
@@ -69,6 +86,22 @@ public class SessionManager {
         context.setAuthentication(auth);
         SecurityContextHolder.setContext(context);
         securityContextRepository.saveContext(context, request, response);
+    }
+
+    /**
+     * Invalida la sessione corrente e il SecurityContext senza emettere {@code Set-Cookie: Max-Age=0},
+     * utile prima di creare subito una nuova sessione nella stessa risposta (es. redirect OAuth da ospite).
+     */
+    public void invalidateCurrentSessionSilently(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            try {
+                session.invalidate();
+            } catch (IllegalStateException ignored) {
+                // Già invalidata
+            }
+        }
+        SecurityContextHolder.clearContext();
     }
 
     public void clearCurrentSession(HttpServletRequest request, HttpServletResponse response) {

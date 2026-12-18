@@ -346,6 +346,7 @@ public class AiKeyAndUsageService {
                     && allowTrial
                     && !isEffectivePro
                     && user != null
+                    && !user.isGuest()
                     && user.getEmailVerifiedAt() != null
                     && trialAiBudgetService.isEnabled()) {
                 return resolveTrialInternal(userId, requestedModel, reserve, action, estIn, estOut);
@@ -403,7 +404,7 @@ public class AiKeyAndUsageService {
         if (!trialAiBudgetService.isEnabled()) {
             throw missingKeyException();
         }
-        if (user == null || isEffectivePro || findPreferredKeyOrNull(userId, null, settings) != null) {
+        if (user == null || user.isGuest() || isEffectivePro || findPreferredKeyOrNull(userId, null, settings) != null) {
             throw new ApiProblemException(
                     HttpStatus.BAD_REQUEST,
                     "trial-not-applicable",

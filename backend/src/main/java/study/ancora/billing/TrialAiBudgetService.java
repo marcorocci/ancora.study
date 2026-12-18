@@ -157,7 +157,7 @@ public class TrialAiBudgetService {
         if (!enabled) {
             return BillingDtos.TrialAiBudgetDto.ofStatus(false, STATUS_DISABLED, dailyLimit, false);
         }
-        if (user == null || entitlementService.isEffectivePro(user)) {
+        if (user == null || user.isGuest() || entitlementService.isEffectivePro(user)) {
             return BillingDtos.TrialAiBudgetDto.ofStatus(true, STATUS_NOT_APPLICABLE, dailyLimit, false);
         }
         if (user.getEmailVerifiedAt() == null) {
@@ -232,7 +232,7 @@ public class TrialAiBudgetService {
             throw trialPaused();
         }
         UserEntity user = userRepository.findById(userId).orElse(null);
-        if (user == null || entitlementService.isEffectivePro(user)) {
+        if (user == null || user.isGuest() || entitlementService.isEffectivePro(user)) {
             throw trialNotApplicable();
         }
         if (user.getEmailVerifiedAt() == null) {

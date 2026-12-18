@@ -76,6 +76,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             }
             return switch (uri) {
                 case "/api/v1/auth/login" -> rateLimitService.checkLogin(clientIp);
+                case "/api/v1/auth/guest" -> rateLimitService.checkGuest(clientIp);
                 case "/api/v1/auth/register",
                         "/api/v1/auth/google/complete",
                         "/api/v1/auth/github/complete" -> rateLimitService.checkRegister(clientIp);

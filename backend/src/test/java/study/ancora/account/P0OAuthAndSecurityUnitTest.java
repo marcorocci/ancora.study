@@ -201,6 +201,7 @@ class P0OAuthAndSecurityUnitTest {
                 mockSvc,
                 mock(AccountService.class),
                 mock(SessionManager.class),
+                mock(GuestGuard.class),
                 new AppProperties("0.1.0", "test", "http://localhost:5173", "http://localhost:3900", java.util.List.of("it", "en"))
         );
         ResponseEntity<Void> res = controller.processGitHubCallback(

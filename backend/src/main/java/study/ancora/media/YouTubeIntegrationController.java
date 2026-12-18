@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GuestGuard;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.common.security.CurrentUser;
 import study.ancora.system.AppProperties;
@@ -28,13 +30,16 @@ public class YouTubeIntegrationController {
 
     private final YouTubeIntegrationService youtubeService;
     private final AppProperties appProps;
+    private final GuestGuard guestGuard;
 
     public YouTubeIntegrationController(
             YouTubeIntegrationService youtubeService,
-            AppProperties appProps
+            AppProperties appProps,
+            GuestGuard guestGuard
     ) {
         this.youtubeService = youtubeService;
         this.appProps = appProps;
+        this.guestGuard = guestGuard;
     }
 
     @GetMapping
@@ -46,7 +51,9 @@ public class YouTubeIntegrationController {
     @PostMapping
     @Operation(summary = "Avvia consenso incrementale OAuth per il canale YouTube (F-71, NF-14)")
     public MediaDtos.YouTubeConnectResponse startConnect(HttpServletRequest request) {
-        return youtubeService.startConnectFlow(CurrentUser.requireUserId(), request.getSession(true));
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return youtubeService.startConnectFlow(userId, request.getSession(true));
     }
 
     @GetMapping("/callback")
@@ -57,6 +64,8 @@ public class YouTubeIntegrationController {
             @RequestParam(required = false) String error,
             HttpServletRequest request
     ) {
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
         String base = appProps.publicUrl().replaceAll("/+$", "");
         if (error != null && !error.isBlank()) {
             return ResponseEntity.status(HttpStatus.FOUND)
@@ -64,7 +73,7 @@ public class YouTubeIntegrationController {
                     .build();
         }
         try {
-            youtubeService.completeConnectCallback(CurrentUser.requireUserId(), request.getSession(false), code, state);
+            youtubeService.completeConnectCallback(userId, request.getSession(false), code, state);
             return ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create(base + "/profile?youtube=connected"))
                     .build();
@@ -83,6 +92,8 @@ public class YouTubeIntegrationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Scollega il canale YouTube revocando e cancellando il token (NF-14)")
     public void disconnect() {
-        youtubeService.disconnectYouTube(CurrentUser.requireUserId());
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        youtubeService.disconnectYouTube(userId);
     }
 }

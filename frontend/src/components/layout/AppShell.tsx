@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { apiFetch } from '../../lib/api';
 import { fetchTags, TAGS_QUERY_KEY } from '../../lib/libraryApi';
 import { fetchProjectsApi, type ProjectColor, PROJECTS_QUERY_KEY } from '../../lib/projectsApi';
+import { GuestBanner } from '../auth/GuestBanner';
 import { Button } from '../ui/Button';
 import { Logo } from '../ui/Logo';
 import { OfflineBanner } from '../ui/ScreenStates';
@@ -100,51 +101,53 @@ export function AppShell() {
           </NavLink>
         ))}
 
-        <div className="hidden sidebar:flex flex-col gap-1 mt-5 px-3">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
-              {t('projects.sidebarHeading')}
-            </span>
-            <Link
-              to="/library?newProject=1"
-              data-testid="sidebar-new-project"
-              aria-label={t('projects.sidebarNewProjectAria')}
-              title={t('projects.newProjectButton')}
-              className="min-w-touch min-h-touch -mr-2 inline-flex items-center justify-center rounded-md text-text-muted hover:text-ink hover:bg-surface transition-colors no-underline"
-            >
-              <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
-            </Link>
-          </div>
-          {sidebarProjects.length === 0 ? (
-            <Link
-              to="/library?newProject=1"
-              data-testid="sidebar-create-first-project"
-              className="min-h-touch px-2.5 rounded-lg border border-dashed border-border-strong bg-surface/60 hover:bg-surface text-base-sm font-medium text-ink no-underline flex items-center gap-2 transition-colors"
-            >
-              <Plus size={15} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
-              <span className="truncate">{t('projects.sidebarCreateFirst')}</span>
-            </Link>
-          ) : (
-            sidebarProjects.map((proj) => (
+        {!user?.isGuest && (
+          <div className="hidden sidebar:flex flex-col gap-1 mt-5 px-3">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
+                {t('projects.sidebarHeading')}
+              </span>
               <Link
-                key={proj.id}
-                to={`/projects/${encodeURIComponent(proj.id)}`}
-                data-testid={`sidebar-project-${proj.id}`}
-                className="min-h-touch flex items-center justify-between gap-2 px-2 rounded-md no-underline text-base text-text hover:text-ink transition-colors"
+                to="/library?newProject=1"
+                data-testid="sidebar-new-project"
+                aria-label={t('projects.sidebarNewProjectAria')}
+                title={t('projects.newProjectButton')}
+                className="min-w-touch min-h-touch -mr-2 inline-flex items-center justify-center rounded-md text-text-muted hover:text-ink hover:bg-surface transition-colors no-underline"
               >
-                <span className="min-w-0 flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: SIDEBAR_COLOR_HEX[proj.color] ?? '#1F3A5F' }}
-                  />
-                  <span className="truncate">{proj.title}</span>
-                </span>
-                <span className="text-sm text-text-muted shrink-0">{proj.sourceCount}</span>
+                <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
               </Link>
-            ))
-          )}
-        </div>
+            </div>
+            {sidebarProjects.length === 0 ? (
+              <Link
+                to="/library?newProject=1"
+                data-testid="sidebar-create-first-project"
+                className="min-h-touch px-2.5 rounded-lg border border-dashed border-border-strong bg-surface/60 hover:bg-surface text-base-sm font-medium text-ink no-underline flex items-center gap-2 transition-colors"
+              >
+                <Plus size={15} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
+                <span className="truncate">{t('projects.sidebarCreateFirst')}</span>
+              </Link>
+            ) : (
+              sidebarProjects.map((proj) => (
+                <Link
+                  key={proj.id}
+                  to={`/projects/${encodeURIComponent(proj.id)}`}
+                  data-testid={`sidebar-project-${proj.id}`}
+                  className="min-h-touch flex items-center justify-between gap-2 px-2 rounded-md no-underline text-base text-text hover:text-ink transition-colors"
+                >
+                  <span className="min-w-0 flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: SIDEBAR_COLOR_HEX[proj.color] ?? '#1F3A5F' }}
+                    />
+                    <span className="truncate">{proj.title}</span>
+                  </span>
+                  <span className="text-sm text-text-muted shrink-0">{proj.sourceCount}</span>
+                </Link>
+              ))
+            )}
+          </div>
+        )}
 
         <div className="hidden sidebar:flex flex-col gap-1 mt-4 px-3">
           <span className="text-sm font-semibold uppercase tracking-[0.08em] text-text-muted">
@@ -175,8 +178,9 @@ export function AppShell() {
       </nav>
 
       <div className="flex-grow min-w-0 flex flex-col pb-tabbar sidebar:pb-0">
+        <GuestBanner />
         {isOffline && <OfflineBanner />}
-        {user && !user.emailVerified && (
+        {user && !user.emailVerified && !user.isGuest && (
           <div
             role="status"
             className="bg-amber-tint text-amber-text px-5 py-2.5 text-base-sm flex flex-wrap items-center justify-between gap-2 border-b border-border"

@@ -189,6 +189,7 @@ public class PushAndReminderService {
                 FROM user_settings s
                 JOIN users u ON u.id = s.user_id
                 WHERE u.status = 'active'
+                  AND u.is_guest = FALSE
                   AND (s.reminder_push = TRUE OR s.reminder_email = TRUE)
                 """,
                 (rs, rowNum) -> {

@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GuestGuard;
 import study.ancora.common.security.CurrentUser;
 
 @RestController
@@ -23,9 +24,11 @@ import study.ancora.common.security.CurrentUser;
 public class StudioAiController {
 
     private final StudioAiService studioAiService;
+    private final GuestGuard guestGuard;
 
-    public StudioAiController(StudioAiService studioAiService) {
+    public StudioAiController(StudioAiService studioAiService, GuestGuard guestGuard) {
         this.studioAiService = studioAiService;
+        this.guestGuard = guestGuard;
     }
 
     @GetMapping("/artifacts")
@@ -38,7 +41,9 @@ public class StudioAiController {
             @PathVariable UUID documentId,
             @Valid @RequestBody StudioDtos.StudioGenerateRequest body
     ) {
-        return studioAiService.generate(CurrentUser.requireUserId(), documentId, body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return studioAiService.generate(userId, documentId, body);
     }
 
     @DeleteMapping("/artifacts/{artifactId}")
@@ -47,6 +52,8 @@ public class StudioAiController {
             @PathVariable UUID documentId,
             @PathVariable UUID artifactId
     ) {
-        studioAiService.deleteArtifact(CurrentUser.requireUserId(), documentId, artifactId);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        studioAiService.deleteArtifact(userId, documentId, artifactId);
     }
 }

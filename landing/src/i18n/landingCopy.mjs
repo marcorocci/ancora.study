@@ -71,7 +71,7 @@ export const LANDING_COPY = {
       subtitle:
         'Ancora Study è l’applicazione web per studiare PDF universitari fino a 200 MB (anche fotocopie scansionate con OCR), EPUB e videolezioni senza nascondere i testi dietro una chat opaca: leggi anche offline in un Workspace a 3 colonne, mettiti alla prova con il Metodo Feynman, pianifica gli appelli con la Modalità Esame ed esporta in Markdown e Anki.',
       ctaPrimary: 'Crea account gratuito',
-      ctaSecondary: 'Prova il workspace qui sotto',
+      ctaSecondary: 'Prova la demo live',
       trustNote:
         'Piano Free incluso (2 GB documenti + 5 GB media, OCR e offline) · Nessuna carta richiesta · Export Markdown e Anki .apkg libero',
     },
@@ -230,6 +230,7 @@ export const LANDING_COPY = {
       ],
       examFooterNote:
         'Calcolo 100% deterministico sui parametri matematici FSRS — zero crediti AI consumati.',
+      liveDemoCta: 'Apri la sandbox interattiva (senza account)',
     },
     difference: {
       eyebrow: 'Oltre i lettori passivi e le chat opache',
@@ -442,6 +443,7 @@ export const LANDING_COPY = {
       subtitle:
         'Apri il tuo primo progetto di studio in meno di un minuto su app.ancora.study — gratuito, privato ed europeo.',
       primary: 'Inizia gratis su Ancora Study',
+      demo: 'Prova la demo live (senza account)',
       secondary: 'Hai già un account? Accedi',
     },
     footer: {
@@ -553,7 +555,7 @@ export const LANDING_COPY = {
       subtitle:
         'Ancora Study is the web application built for studying 200 MB PDF textbooks (including scanned handouts via built-in OCR), slides, EPUBs, and lectures—not another black-box chat: read offline in a 3-column Workspace, test recall with Reverse Feynman, plan deadlines with Exam Mode, and export freely to Markdown and Anki.',
       ctaPrimary: 'Create free account',
-      ctaSecondary: 'Try the live workspace below',
+      ctaSecondary: 'Try live demo',
       trustNote:
         'Free Plan included (2 GB docs + 5 GB media, OCR & offline downloads) · No credit card required · Open Markdown & Anki .apkg export',
     },
@@ -712,6 +714,7 @@ export const LANDING_COPY = {
       ],
       examFooterNote:
         '100% deterministic calculation from your real FSRS memory curves — zero AI credits used.',
+      liveDemoCta: 'Open interactive sandbox (no signup)',
     },
     difference: {
       eyebrow: 'Beyond passive readers & black-box chats',
@@ -924,6 +927,7 @@ export const LANDING_COPY = {
       subtitle:
         'Open your first study project in under a minute on app.ancora.study — free, private, and EU-hosted.',
       primary: 'Start free on Ancora Study',
+      demo: 'Try live demo (no signup)',
       secondary: 'Already have an account? Sign in',
     },
     footer: {

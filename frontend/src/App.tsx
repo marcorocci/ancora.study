@@ -31,6 +31,9 @@ const LazyRegisterPage = lazy(() =>
     .then((m) => ({ default: m.RegisterPage }))
     .catch(() => ({ default: LazyChunkOfflineFallback }))
 );
+const LazyDemoPage = lazy(() =>
+  import('./pages/DemoPage').catch(() => ({ default: LazyChunkOfflineFallback }))
+);
 const LazySearchPage = lazy(() =>
   import('./pages/SearchPage')
     .then((m) => ({ default: m.SearchPage }))
@@ -205,6 +208,16 @@ export function AppRoutes() {
         element={
           <Suspense fallback={<LoadingState />}>
             <LazyBillingCheckoutPage />
+          </Suspense>
+        }
+      />
+
+      {/* Sandbox ospite 1-clic (F-67, ADR 0016): rotta pubblica top-level per gestire anonimo, ospite e utente reale */}
+      <Route
+        path="/demo"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyDemoPage />
           </Suspense>
         }
       />

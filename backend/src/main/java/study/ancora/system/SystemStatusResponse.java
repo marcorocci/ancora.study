@@ -20,6 +20,8 @@ public record SystemStatusResponse(
         boolean googleOAuthEnabled,
         @Schema(description = "Indica se l'accesso con GitHub è configurato (F-09)")
         boolean githubOAuthEnabled,
+        @Schema(description = "Indica se la sandbox demo ospite senza account è attiva (F-67)")
+        boolean guestDemoEnabled,
         @Schema(description = "Timestamp UTC del server")
         Instant serverTime
 ) {

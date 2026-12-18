@@ -4,12 +4,14 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import study.ancora.account.GuestGuard;
 import study.ancora.common.security.CurrentUser;
 
 @RestController
@@ -19,9 +21,11 @@ import study.ancora.common.security.CurrentUser;
 public class FeedbackController {
 
     private final FeedbackService feedbackService;
+    private final GuestGuard guestGuard;
 
-    public FeedbackController(FeedbackService feedbackService) {
+    public FeedbackController(FeedbackService feedbackService, GuestGuard guestGuard) {
         this.feedbackService = feedbackService;
+        this.guestGuard = guestGuard;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -31,8 +35,10 @@ public class FeedbackController {
             @Valid @RequestBody AdminDtos.CreateFeedbackJsonRequest request,
             HttpServletRequest servletReq
     ) {
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
         return feedbackService.submitJson(
-                CurrentUser.requireUserId(),
+                userId,
                 request,
                 servletReq.getHeader(HttpHeaders.USER_AGENT)
         );
@@ -49,8 +55,10 @@ public class FeedbackController {
             @RequestPart(name = "screenshot", required = false) MultipartFile screenshot,
             HttpServletRequest servletReq
     ) {
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
         return feedbackService.submitMultipart(
-                CurrentUser.requireUserId(),
+                userId,
                 category,
                 body,
                 page,

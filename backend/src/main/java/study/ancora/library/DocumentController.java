@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import study.ancora.account.GuestGuard;
 import study.ancora.common.security.CurrentUser;
 import study.ancora.library.pipeline.OcrPipelineService;
 
@@ -28,15 +29,18 @@ public class DocumentController {
     private final LibraryService libraryService;
     private final OcrPipelineService ocrPipelineService;
     private final SampleDocumentService sampleDocumentService;
+    private final GuestGuard guestGuard;
 
     public DocumentController(
             LibraryService libraryService,
             OcrPipelineService ocrPipelineService,
-            SampleDocumentService sampleDocumentService
+            SampleDocumentService sampleDocumentService,
+            GuestGuard guestGuard
     ) {
         this.libraryService = libraryService;
         this.ocrPipelineService = ocrPipelineService;
         this.sampleDocumentService = sampleDocumentService;
+        this.guestGuard = guestGuard;
     }
 
     @GetMapping
@@ -168,6 +172,7 @@ public class DocumentController {
             @Valid @RequestBody(required = false) LibraryDtos.RequestOcrRequest body
     ) {
         UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
         ocrPipelineService.requestOcr(userId, id, body);
         return ResponseEntity.accepted().body(libraryService.getDocument(userId, id));
     }

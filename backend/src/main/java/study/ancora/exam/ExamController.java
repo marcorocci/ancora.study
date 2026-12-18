@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GuestGuard;
 import study.ancora.common.security.CurrentUser;
 
 @RestController
@@ -28,10 +29,16 @@ public class ExamController {
 
     private final ExamService examService;
     private final DocumentTocService documentTocService;
+    private final GuestGuard guestGuard;
 
-    public ExamController(ExamService examService, DocumentTocService documentTocService) {
+    public ExamController(
+            ExamService examService,
+            DocumentTocService documentTocService,
+            GuestGuard guestGuard
+    ) {
         this.examService = examService;
         this.documentTocService = documentTocService;
+        this.guestGuard = guestGuard;
     }
 
     @GetMapping("/exams")
@@ -52,20 +59,26 @@ public class ExamController {
             @PathVariable UUID projectId,
             @RequestBody(required = false) ExamDtos.UpsertExamRequest body
     ) {
-        return examService.upsertExam(CurrentUser.requireUserId(), projectId, body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return examService.upsertExam(userId, projectId, body);
     }
 
     @DeleteMapping("/projects/{projectId}/exam")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Elimina la configurazione dell'esame su un progetto, sempre permesso anche dopo downgrade (F-160, F-165)")
     public void deleteProjectExam(@PathVariable UUID projectId) {
-        examService.deleteExam(CurrentUser.requireUserId(), projectId);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        examService.deleteExam(userId, projectId);
     }
 
     @GetMapping("/projects/{projectId}/exam/overview")
     @Operation(summary = "Panoramica d'esame (Pro): conto alla rovescia, piano giornaliero per sorgente e padronanza prevista FSRS per sorgente e capitolo (F-161..F-163, F-165)")
     public ExamDtos.ExamOverviewResponse getExamOverview(@PathVariable UUID projectId) {
-        return examService.getOverview(CurrentUser.requireUserId(), projectId);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return examService.getOverview(userId, projectId);
     }
 
     @GetMapping("/projects/{projectId}/exam/queue")
@@ -74,7 +87,9 @@ public class ExamController {
             @PathVariable UUID projectId,
             @RequestParam(name = "limit", required = false) Integer limit
     ) {
-        return examService.getExamQueue(CurrentUser.requireUserId(), projectId, limit);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return examService.getExamQueue(userId, projectId, limit);
     }
 
     @PutMapping("/documents/{documentId}/toc")

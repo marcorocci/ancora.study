@@ -4,6 +4,7 @@
 
 App web e mobile per studiare sui propri libri, documenti, videolezioni e intere playlist YouTube (con sottotitoli `.srt`/`.vtt` in blocco): leggi, sottolinei, chiedi all'AI e ripassi con ripetizione dilazionata (FSRS).
 
+- **Demo live (senza registrazione):** [app.ancora.study/demo?lang=it](https://app.ancora.study/demo?lang=it) · **Sito web:** [ancora.study](https://ancora.study/) · **App:** [app.ancora.study](https://app.ancora.study)
 - **Specifica e piano d'azione:** [docs/SPEC.md](docs/SPEC.md)
 - **Riferimento visivo e token:** [docs/design/README.md](docs/design/README.md) · [docs/design/tokens.md](docs/design/tokens.md)
 - **Manuale di installazione VPS:** [docs/MANUALE-VPS.md](docs/MANUALE-VPS.md)

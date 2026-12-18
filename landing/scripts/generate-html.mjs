@@ -681,6 +681,15 @@ ${s.examChapters
         </div>
       </div>
     </div>
+
+    <div class="mt-6 flex justify-center">
+      <a
+        href="${defaultAppUrl}/demo?lang=${c.lang}"
+        data-app-path="/demo?lang=${c.lang}"
+        data-testid="showcase-live-demo-cta"
+        class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-sm sidebar:text-base font-semibold text-ink no-underline shadow-card transition-colors inline-flex items-center gap-2"
+      >${escapeHtml(s.liveDemoCta)} <span aria-hidden="true">→</span></a>
+    </div>
   </section>`;
 }
 
@@ -951,10 +960,11 @@ function renderHomePage(locale) {
         >${escapeHtml(c.hero.ctaPrimary)} <span aria-hidden="true">→</span></a>
 
         <a
-          href="#workspace-demo"
+          href="${defaultAppUrl}/demo?lang=${c.lang}"
+          data-app-path="/demo?lang=${c.lang}"
           data-testid="hero-demo-cta"
           class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-base font-semibold text-text no-underline transition-colors inline-flex items-center gap-2"
-        >${escapeHtml(c.hero.ctaSecondary)} <span aria-hidden="true">↓</span></a>
+        >${escapeHtml(c.hero.ctaSecondary)} <span aria-hidden="true">→</span></a>
       </div>
 
       <p class="m-0 text-xs text-text-muted">${escapeHtml(c.hero.trustNote)}</p>
@@ -1198,6 +1208,12 @@ function renderHomePage(locale) {
             data-app-path="/register"
             class="min-h-touch px-6 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-base font-semibold no-underline inline-flex items-center"
           >${escapeHtml(c.finalCta.primary)} →</a>
+          <a
+            href="${defaultAppUrl}/demo?lang=${c.lang}"
+            data-app-path="/demo?lang=${c.lang}"
+            data-testid="final-demo-cta"
+            class="min-h-touch px-5 py-3 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5"
+          >${escapeHtml(c.finalCta.demo)} <span aria-hidden="true">→</span></a>
           <a
             href="${defaultAppUrl}/login"
             data-app-path="/login"

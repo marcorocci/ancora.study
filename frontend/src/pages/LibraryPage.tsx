@@ -126,7 +126,8 @@ const SUPPORTED_FORMATS = [
 
 export function LibraryPage() {
   const { t, locale } = useI18n();
-  const { user, isOfflineSession, refreshUser } = useAuth();
+  const { user, isOfflineSession, refreshUser, logout } = useAuth();
+  const isGuest = Boolean(user?.isGuest);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -153,6 +154,7 @@ export function LibraryPage() {
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: [...STUDY_STATS_QUERY_KEY] }),
         refreshUser(),
       ]);
       navigate(`/read/${encodeURIComponent(sampleDoc.id)}`);
@@ -177,7 +179,7 @@ export function LibraryPage() {
   // F-140, F-141: carica dinamicamente l'indice locale dei contenuti offline (zero Dexie nel bundle iniziale, NF-20)
   useEffect(() => {
     const uid = user?.id;
-    if (!uid) {
+    if (!uid || isGuest) {
       setOfflineReadyDocs([]);
       setActiveDownloads({});
       return;
@@ -263,7 +265,7 @@ export function LibraryPage() {
         URL.revokeObjectURL(u);
       }
     };
-  }, [user?.id]);
+  }, [isGuest, user?.id]);
 
   const handleQuickOfflineToggle = async (doc: DocumentItem) => {
     const uid = user?.id;
@@ -321,10 +323,10 @@ export function LibraryPage() {
 
   const [category, setCategory] = useState<LibraryCategoryFilter>('all');
   const [projectsViewActive, setProjectsViewActive] = useState(
-    () => searchParams.get('section') === 'projects'
+    () => !isGuest && searchParams.get('section') === 'projects'
   );
   const [projectModalOpen, setProjectModalOpen] = useState(
-    () => searchParams.get('newProject') === '1'
+    () => !isGuest && searchParams.get('newProject') === '1'
   );
   const [editingProject, setEditingProject] = useState<ProjectItem | null>(null);
   const [includeGrouped, setIncludeGrouped] = useState<boolean>(false);
@@ -343,22 +345,30 @@ export function LibraryPage() {
     }
     const next = new URLSearchParams(searchParams);
     if (incomingNewProject) {
-      setEditingProject(null);
-      setProjectModalOpen(true);
+      if (isGuest) {
+        setAddSheetOpen(true);
+      } else {
+        setEditingProject(null);
+        setProjectModalOpen(true);
+      }
       next.delete('newProject');
     }
     if (incomingPlaylist) {
-      const ytKind = classifyYouTubeUrl(incomingPlaylist);
-      if (ytKind.kind === 'playlist_only' || ytKind.kind === 'video_and_playlist') {
-        setPlaylistModalState({
-          url: incomingPlaylist,
-          hasSingleVideoOption: ytKind.kind === 'video_and_playlist',
-        });
+      if (isGuest) {
+        setAddSheetOpen(true);
+      } else {
+        const ytKind = classifyYouTubeUrl(incomingPlaylist);
+        if (ytKind.kind === 'playlist_only' || ytKind.kind === 'video_and_playlist') {
+          setPlaylistModalState({
+            url: incomingPlaylist,
+            hasSingleVideoOption: ytKind.kind === 'video_and_playlist',
+          });
+        }
       }
       next.delete('playlistUrl');
     }
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [isGuest, searchParams, setSearchParams]);
 
   const projectsQuery = useQuery({
     queryKey: PROJECTS_QUERY_KEY,
@@ -578,6 +588,7 @@ export function LibraryPage() {
       setAddSheetOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: [...STUDY_STATS_QUERY_KEY] }),
         refreshUser(),
       ]);
     } catch (err) {
@@ -674,6 +685,7 @@ export function LibraryPage() {
       setAddSheetOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: [...STUDY_STATS_QUERY_KEY] }),
         refreshUser(),
       ]);
     } catch (err) {
@@ -740,7 +752,7 @@ export function LibraryPage() {
   const projectsList = projectsQuery.data ?? [];
 
   const renderHomeProjectsSection = () => {
-    if (hasActiveFilters || isOffline) {
+    if (isGuest || hasActiveFilters || isOffline) {
       return null;
     }
     return (
@@ -922,19 +934,21 @@ export function LibraryPage() {
           <SlidersHorizontal size={20} strokeWidth={2} aria-hidden="true" />
         </Button>
 
-        <Button
-          variant="secondary"
-          data-testid="library-header-new-project"
-          disabled={isOffline}
-          onClick={() => {
-            setEditingProject(null);
-            setProjectModalOpen(true);
-          }}
-          className="hidden sidebar:inline-flex px-3.5"
-        >
-          <FolderKanban size={18} strokeWidth={2} aria-hidden="true" />
-          <span>{t('projects.newProjectButton')}</span>
-        </Button>
+        {!isGuest && (
+          <Button
+            variant="secondary"
+            data-testid="library-header-new-project"
+            disabled={isOffline}
+            onClick={() => {
+              setEditingProject(null);
+              setProjectModalOpen(true);
+            }}
+            className="hidden sidebar:inline-flex px-3.5"
+          >
+            <FolderKanban size={18} strokeWidth={2} aria-hidden="true" />
+            <span>{t('projects.newProjectButton')}</span>
+          </Button>
+        )}
 
         <Button
           variant="primary"
@@ -1004,7 +1018,7 @@ export function LibraryPage() {
           </Chip>
         )}
 
-        {!isOffline && (
+        {!isOffline && !isGuest && (
           <Chip
             data-testid="library-filter-projects"
             active={projectsViewActive}
@@ -1016,7 +1030,7 @@ export function LibraryPage() {
           </Chip>
         )}
 
-        {!isOffline && !projectsViewActive && (
+        {!isOffline && !isGuest && !projectsViewActive && (
           <Chip
             data-testid="library-toggle-grouped"
             active={includeGrouped}
@@ -1411,7 +1425,7 @@ export function LibraryPage() {
                   downloadPercent={activeDownloads[doc.id]}
                   localCoverUrl={offlineCoverUrls[doc.id]}
                   isOffline={isOffline}
-                  onToggleOffline={(d) => void handleQuickOfflineToggle(d)}
+                  onToggleOffline={isGuest ? undefined : (d) => void handleQuickOfflineToggle(d)}
                 />
               ))}
             </div>
@@ -1425,7 +1439,7 @@ export function LibraryPage() {
                   downloadPercent={activeDownloads[doc.id]}
                   localCoverUrl={offlineCoverUrls[doc.id]}
                   isOffline={isOffline}
-                  onToggleOffline={(d) => void handleQuickOfflineToggle(d)}
+                  onToggleOffline={isGuest ? undefined : (d) => void handleQuickOfflineToggle(d)}
                 />
               ))}
             </div>
@@ -1446,13 +1460,39 @@ export function LibraryPage() {
         </div>
       )}
 
-      {/* Foglio Aggiungi contenuto (Aggiungi.dc.html + F-10) */}
+      {/* Foglio Aggiungi contenuto (Aggiungi.dc.html + F-10 / F-67 sandbox) */}
       <BottomSheet
         open={addSheetOpen}
         onOpenChange={setAddSheetOpen}
         title={t('library.addSheet.title')}
         closeLabel={t('library.addSheet.close')}
       >
+        {isGuest ? (
+          <div
+            data-testid="library-guest-upload-notice"
+            className="p-4 rounded-xl bg-surface-muted border border-border flex flex-col gap-3"
+          >
+            <strong className="text-base font-semibold text-text">
+              {t('demo.uploadDisabledTitle')}
+            </strong>
+            <p className="m-0 text-sm text-text-muted leading-relaxed">
+              {t('demo.uploadDisabledDesc')}
+            </p>
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="library-guest-register-cta"
+              className="self-start"
+              onClick={() => {
+                setAddSheetOpen(false);
+                void logout({ redirectTo: '/register' });
+              }}
+            >
+              {t('demo.createFreeAccountButton')}
+            </Button>
+          </div>
+        ) : (
+          <>
         {!isEmailVerified && (
           <div
             role="alert"
@@ -1629,6 +1669,8 @@ export function LibraryPage() {
             {t('library.addSheet.quotaMediaDynamic', { used: mediaUsedGb, quota: mediaQuotaGb })}
           </span>
         </div>
+          </>
+        )}
       </BottomSheet>
 
       {/* Foglio Ordina e filtra (mobile) */}

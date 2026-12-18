@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, FileUp, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useAuth } from '../auth/AuthProvider';
 import { Button } from '../components/ui/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { ApiError } from '../lib/api';
@@ -80,6 +81,8 @@ function extractFirstHttpUrl(raw: string): string | null {
  */
 export default function ShareTargetPage() {
   const { t } = useI18n();
+  const { user, logout } = useAuth();
+  const isGuest = Boolean(user?.isGuest);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
@@ -91,7 +94,7 @@ export default function ShareTargetPage() {
   const [completedDocId, setCompletedDocId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (startedRef.current) {
+    if (isGuest || startedRef.current) {
       return;
     }
     startedRef.current = true;
@@ -151,7 +154,40 @@ export default function ShareTargetPage() {
     };
 
     void run();
-  }, [navigate, queryClient, searchParams, t]);
+  }, [isGuest, navigate, queryClient, searchParams, t]);
+
+  if (isGuest) {
+    return (
+      <main
+        data-testid="share-guest-blocked"
+        className="min-h-screen bg-paper text-text flex items-center justify-center p-6"
+      >
+        <section className="w-full max-w-[460px] p-6 rounded-xl bg-surface border border-border flex flex-col gap-3">
+          <h1 className="m-0 font-reading text-2xl font-semibold text-text">
+            {t('demo.shareBlockedTitle')}
+          </h1>
+          <p className="m-0 text-base text-text-muted leading-relaxed">
+            {t('demo.shareBlockedDesc')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="share-guest-register-cta"
+              onClick={() => void logout({ redirectTo: '/register' })}
+            >
+              {t('demo.createFreeAccountButton')}
+            </Button>
+            <Button variant="secondary" asChild>
+              <Link to="/library" className="no-underline">
+                {t('demo.goToLibraryButton')}
+              </Link>
+            </Button>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main

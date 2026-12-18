@@ -12,7 +12,7 @@ import {
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { LoadingState } from '../components/ui/ScreenStates';
 import { useI18n, type Locale } from '../i18n/I18nProvider';
-import { ApiError, apiDownloadBlob, apiFetch } from '../lib/api';
+import { ApiError, apiDownloadBlob, apiFetch, setOnUnauthorizedHandler } from '../lib/api';
 import {
   AUTH_BOOTSTRAP_TIMEOUT_MS,
   clearOfflineSession,
@@ -47,6 +47,18 @@ export interface MeProfile {
   planTier?: 'free' | 'pro_monthly' | 'pro_annual' | 'session_pass_90d' | 'admin_comp';
   planExpiresAt?: string | null;
   proAiAvailable?: boolean;
+  isGuest?: boolean;
+  guestExpiresAt?: string | null;
+}
+
+export interface GuestLaunchResult {
+  profile: MeProfile;
+  sampleDocumentId: string;
+  reused: boolean;
+}
+
+export interface LogoutOptions {
+  redirectTo?: '/login' | '/register' | '/demo';
 }
 
 export interface RegisterPayload {
@@ -69,9 +81,11 @@ interface AuthContextValue {
   refreshUser: () => Promise<MeProfile | null>;
   register: (payload: RegisterPayload) => Promise<MeProfile>;
   login: (payload: LoginPayload) => Promise<MeProfile>;
-  logout: () => Promise<void>;
+  enterGuestDemo: (locale?: Locale) => Promise<GuestLaunchResult>;
+  logout: (options?: LogoutOptions) => Promise<void>;
   deleteAccount: () => Promise<void>;
   exportData: () => Promise<void>;
+  consumeAuthRedirectOverride: () => { to: string; clearFromState: boolean } | null;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -89,7 +103,9 @@ export function AuthProvider({
   const [isLoading, setIsLoading] = useState<boolean>(initialUser === undefined);
   const [isOfflineSession, setIsOfflineSession] = useState<boolean>(false);
   const currentUserIdRef = useRef<string | null>(initialUser?.id ?? null);
+  const currentUserIsGuestRef = useRef<boolean>(Boolean(initialUser?.isGuest));
   const authEpochRef = useRef<number>(0);
+  const postLogoutRedirectRef = useRef<{ to: string; clearFromState: boolean } | null>(null);
 
   // Isolamento tra utenti sullo stesso dispositivo (NF-03): a ogni cambio di identità
   // si svuotano le cache in memoria prima che le pagine del nuovo utente le leggano.
@@ -101,6 +117,7 @@ export function AuthProvider({
         queryClient.clear();
         void import('../lib/aiApi').then((mod) => mod.clearClientTranslationCache());
       }
+      currentUserIsGuestRef.current = Boolean(next?.isGuest);
       setUserState(next);
     },
     [queryClient]
@@ -164,6 +181,14 @@ export function AuthProvider({
         return null;
       }
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        const expiredGuestUid = currentUserIsGuestRef.current ? currentUserIdRef.current : null;
+        if (expiredGuestUid) {
+          postLogoutRedirectRef.current = { to: '/login', clearFromState: true };
+          clearTocHashCacheForUser(expiredGuestUid);
+          void import('../lib/offlineContentStore')
+            .then((mod) => mod.purgeAllOfflineDataForUser(expiredGuestUid))
+            .catch(() => {});
+        }
         // Fail-closed: cancella SOLO la sessione offline, mai l'outbox delle modifiche (F-144)
         clearOfflineSession();
         setIsOfflineSession(false);
@@ -209,6 +234,32 @@ export function AuthProvider({
     };
   }, [initialUser, refreshUser]);
 
+  // Gestione globale 401 a tab aperto (es. scadenza sandbox ospite 24h, F-67)
+  useEffect(() => {
+    if (initialUser !== undefined) {
+      return;
+    }
+    setOnUnauthorizedHandler(() => {
+      const uid = currentUserIdRef.current;
+      const wasGuest = currentUserIsGuestRef.current;
+      clearOfflineSession();
+      setIsOfflineSession(false);
+      if (wasGuest) {
+        postLogoutRedirectRef.current = { to: '/login', clearFromState: true };
+        if (uid) {
+          clearTocHashCacheForUser(uid);
+          void import('../lib/offlineContentStore')
+            .then((mod) => mod.purgeAllOfflineDataForUser(uid))
+            .catch(() => {});
+        }
+      }
+      setUser(null);
+    });
+    return () => {
+      setOnUnauthorizedHandler(null);
+    };
+  }, [initialUser, setUser]);
+
   // NF-25 & F-141: attiva auto-sync IndexedDB e rimette in cache i chunk dei lettori dopo ogni rilascio
   useEffect(() => {
     const uid = user?.id ?? null;
@@ -222,7 +273,7 @@ export function AuthProvider({
         stop = mod.startOfflineAutoSync(uid);
       }
     });
-    if (!isOfflineNow() && !isOfflineSession) {
+    if (!user?.isGuest && !isOfflineNow() && !isOfflineSession) {
       void import('../lib/offlineContentStore')
         .then((mod) => {
           if (!cancelled) {
@@ -236,7 +287,7 @@ export function AuthProvider({
       cancelled = true;
       stop?.();
     };
-  }, [isOfflineSession, user?.id]);
+  }, [isOfflineSession, user?.id, user?.isGuest]);
 
   const register = useCallback(
     async (payload: RegisterPayload) => {
@@ -268,20 +319,62 @@ export function AuthProvider({
     [applyProfile]
   );
 
-  const logout = useCallback(async () => {
-    authEpochRef.current += 1;
-    const uid = currentUserIdRef.current;
-    clearOfflineSession();
-    if (uid) {
-      clearTocHashCacheForUser(uid);
-    }
-    setIsOfflineSession(false);
-    try {
-      await apiFetch<void>('/api/v1/auth/logout', { method: 'POST' });
-    } finally {
-      setUser(null);
-    }
-  }, [setUser]);
+  const enterGuestDemo = useCallback(
+    async (requestedLocale?: Locale): Promise<GuestLaunchResult> => {
+      authEpochRef.current += 1;
+      const result = await apiFetch<GuestLaunchResult>('/api/v1/auth/guest', {
+        method: 'POST',
+        json: requestedLocale ? { locale: requestedLocale } : {},
+        timeoutMs: 15_000,
+      });
+      clearOfflineSession();
+      setIsOfflineSession(false);
+      postLogoutRedirectRef.current = null;
+      applyProfile(result.profile);
+      return result;
+    },
+    [applyProfile]
+  );
+
+  const logout = useCallback(
+    async (options?: LogoutOptions) => {
+      authEpochRef.current += 1;
+      const uid = currentUserIdRef.current;
+      const wasGuest = currentUserIsGuestRef.current;
+      if (options?.redirectTo) {
+        postLogoutRedirectRef.current = { to: options.redirectTo, clearFromState: true };
+      } else if (wasGuest) {
+        postLogoutRedirectRef.current = { to: '/login', clearFromState: true };
+      } else {
+        postLogoutRedirectRef.current = null;
+      }
+      clearOfflineSession();
+      if (uid) {
+        clearTocHashCacheForUser(uid);
+      }
+      setIsOfflineSession(false);
+      try {
+        await apiFetch<void>('/api/v1/auth/logout', { method: 'POST' });
+      } finally {
+        if (wasGuest && uid) {
+          try {
+            const mod = await import('../lib/offlineContentStore');
+            await mod.purgeAllOfflineDataForUser(uid);
+          } catch {
+            // Non blocca il logout se lo storage del browser non è disponibile
+          }
+        }
+        setUser(null);
+      }
+    },
+    [setUser]
+  );
+
+  const consumeAuthRedirectOverride = useCallback(() => {
+    const current = postLogoutRedirectRef.current;
+    postLogoutRedirectRef.current = null;
+    return current;
+  }, []);
 
   const deleteAccount = useCallback(async () => {
     authEpochRef.current += 1;
@@ -323,11 +416,25 @@ export function AuthProvider({
       refreshUser,
       register,
       login,
+      enterGuestDemo,
       logout,
       deleteAccount,
       exportData,
+      consumeAuthRedirectOverride,
     }),
-    [user, isLoading, isOfflineSession, refreshUser, register, login, logout, deleteAccount, exportData]
+    [
+      user,
+      isLoading,
+      isOfflineSession,
+      refreshUser,
+      register,
+      login,
+      enterGuestDemo,
+      logout,
+      deleteAccount,
+      exportData,
+      consumeAuthRedirectOverride,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -346,8 +453,10 @@ export function useOptionalAuth(): AuthContextValue | null {
 }
 
 export function RequireAuth() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, consumeAuthRedirectOverride } = useAuth();
   const location = useLocation();
+  const [pendingRedirect] = useState<{ to: string; clearFromState: boolean } | null>(() => null);
+  const redirectOverrideRef = useRef<{ to: string; clearFromState: boolean } | null>(pendingRedirect);
 
   if (isLoading) {
     return (
@@ -358,15 +467,18 @@ export function RequireAuth() {
   }
 
   if (!user) {
-    return (
-      <Navigate
-        to="/login"
-        state={{ from: `${location.pathname}${location.search}` }}
-        replace
-      />
-    );
+    if (!redirectOverrideRef.current) {
+      redirectOverrideRef.current = consumeAuthRedirectOverride();
+    }
+    const override = redirectOverrideRef.current;
+    const targetTo = override?.to ?? '/login';
+    const nextState = override?.clearFromState
+      ? null
+      : { from: `${location.pathname}${location.search}` };
+    return <Navigate to={targetTo} state={nextState} replace />;
   }
 
+  redirectOverrideRef.current = null;
   return <Outlet />;
 }
 

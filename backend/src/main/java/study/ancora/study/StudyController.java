@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GuestGuard;
 import study.ancora.common.security.CurrentUser;
 
 @RestController
@@ -38,17 +39,20 @@ public class StudyController {
     private final ReviewService reviewService;
     private final PushAndReminderService pushAndReminderService;
     private final AnkiExportService ankiExportService;
+    private final GuestGuard guestGuard;
 
     public StudyController(
             CardService cardService,
             ReviewService reviewService,
             PushAndReminderService pushAndReminderService,
-            AnkiExportService ankiExportService
+            AnkiExportService ankiExportService,
+            GuestGuard guestGuard
     ) {
         this.cardService = cardService;
         this.reviewService = reviewService;
         this.pushAndReminderService = pushAndReminderService;
         this.ankiExportService = ankiExportService;
+        this.guestGuard = guestGuard;
     }
 
     // --- Flashcard (F-50, F-51, F-46) ---
@@ -157,14 +161,18 @@ public class StudyController {
     public StudyDtos.PushSubscriptionResponse registerPushSubscription(
             @Valid @RequestBody StudyDtos.CreatePushSubscriptionRequest body
     ) {
-        return pushAndReminderService.registerSubscription(CurrentUser.requireUserId(), body);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return pushAndReminderService.registerSubscription(userId, body);
     }
 
     @DeleteMapping("/push/subscriptions/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Rimuove un dispositivo registrato per le notifiche Web Push (F-56)")
     public void deletePushSubscription(@PathVariable UUID id) {
-        pushAndReminderService.deleteSubscription(CurrentUser.requireUserId(), id);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        pushAndReminderService.deleteSubscription(userId, id);
     }
 
     @GetMapping("/reminders/unsubscribe")

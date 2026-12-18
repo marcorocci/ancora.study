@@ -154,6 +154,9 @@ public class AuthService {
                         "Autenticazione richiesta",
                         "Utente non trovato."
                 ));
+        if (user.isGuest()) {
+            throw GuestGuard.guestActionNotAllowed();
+        }
         if (user.getEmailVerifiedAt() != null) {
             return;
         }
@@ -166,7 +169,7 @@ public class AuthService {
     public void requestPasswordReset(String rawEmail) {
         String normalizedEmail = normalizeEmail(rawEmail);
         UserEntity user = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
-        if (user == null || !"active".equalsIgnoreCase(user.getStatus())) {
+        if (user == null || user.isGuest() || !"active".equalsIgnoreCase(user.getStatus())) {
             return;
         }
 

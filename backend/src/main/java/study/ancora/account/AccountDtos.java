@@ -35,7 +35,9 @@ public final class AccountDtos {
             Instant createdAt,
             String planTier,
             Instant planExpiresAt,
-            boolean proAiAvailable
+            boolean proAiAvailable,
+            boolean isGuest,
+            Instant guestExpiresAt
     ) {
     }
 

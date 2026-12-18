@@ -3,14 +3,15 @@ import { useEffect, useState } from 'react';
 export interface OAuthProvidersStatus {
   google: boolean;
   github: boolean;
+  guestDemoEnabled: boolean;
 }
 
 const SYSTEM_STATUS_TIMEOUT_MS = 4000;
 
 /**
- * Legge i provider OAuth configurati da GET /api/v1/system/status (F-06, F-09, ADR 0013).
+ * Legge i provider OAuth configurati e lo stato della sandbox demo da GET /api/v1/system/status (F-06, F-09, F-67).
  * Ripiego sicuro su rete assente, timeout o risposte non valide (es. mock 204/{}):
- * mostra Google come da comportamento storico e nasconde GitHub.
+ * mostra Google e la sandbox demo, nasconde GitHub.
  */
 export async function fetchOAuthProvidersStatus(): Promise<OAuthProvidersStatus> {
   const controller = new AbortController();
@@ -22,34 +23,40 @@ export async function fetchOAuthProvidersStatus(): Promise<OAuthProvidersStatus>
       signal: controller.signal,
     });
     if (!res.ok || res.status === 204) {
-      return { google: true, github: false };
+      return { google: true, github: false, guestDemoEnabled: true };
     }
     const ct = res.headers.get('content-type') ?? '';
     if (!ct.includes('json')) {
-      return { google: true, github: false };
+      return { google: true, github: false, guestDemoEnabled: true };
     }
     const body = (await res.json()) as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
-      return { google: true, github: false };
+      return { google: true, github: false, guestDemoEnabled: true };
     }
     return {
       google: typeof body.googleOAuthEnabled === 'boolean' ? body.googleOAuthEnabled : true,
       github: typeof body.githubOAuthEnabled === 'boolean' ? body.githubOAuthEnabled : false,
+      guestDemoEnabled:
+        typeof body.guestDemoEnabled === 'boolean' ? body.guestDemoEnabled : true,
     };
   } catch {
-    return { google: true, github: false };
+    return { google: true, github: false, guestDemoEnabled: true };
   } finally {
     window.clearTimeout(timer);
   }
 }
 
-export function useOAuthProviders(): OAuthProvidersStatus {
+export function useOAuthProviders(enabled = true): OAuthProvidersStatus {
   const [providers, setProviders] = useState<OAuthProvidersStatus>({
     google: true,
     github: false,
+    guestDemoEnabled: true,
   });
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     let active = true;
     void fetchOAuthProvidersStatus().then((status) => {
       if (active) {
@@ -59,7 +66,7 @@ export function useOAuthProviders(): OAuthProvidersStatus {
     return () => {
       active = false;
     };
-  }, []);
+  }, [enabled]);
 
   return providers;
 }

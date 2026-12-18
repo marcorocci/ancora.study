@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import study.ancora.account.GitHubOAuthProperties;
 import study.ancora.account.GoogleOAuthProperties;
+import study.ancora.account.GuestSandboxProperties;
 
 @RestController
 @Profile("!worker")
@@ -23,6 +24,7 @@ public class SystemController {
     private final AppProperties appProperties;
     private final GoogleOAuthProperties googleProperties;
     private final GitHubOAuthProperties githubProperties;
+    private final GuestSandboxProperties guestSandboxProperties;
     private final Environment environment;
     private final Clock clock;
 
@@ -30,12 +32,14 @@ public class SystemController {
             AppProperties appProperties,
             GoogleOAuthProperties googleProperties,
             GitHubOAuthProperties githubProperties,
+            GuestSandboxProperties guestSandboxProperties,
             Environment environment,
             Clock clock
     ) {
         this.appProperties = appProperties;
         this.googleProperties = googleProperties;
         this.githubProperties = githubProperties;
+        this.guestSandboxProperties = guestSandboxProperties;
         this.environment = environment;
         this.clock = clock;
     }
@@ -43,7 +47,7 @@ public class SystemController {
     @GetMapping("/status")
     @Operation(
             summary = "Stato e metadati pubblici dell'istanza",
-            description = "Restituisce versione, profili attivi, supporto Google/GitHub OAuth e lingue (F-06, F-09, NF-32, NF-41)."
+            description = "Restituisce versione, profili attivi, supporto Google/GitHub OAuth, stato sandbox demo e lingue (F-06, F-09, F-67, NF-32, NF-41)."
     )
     public SystemStatusResponse status() {
         String[] activeProfiles = environment.getActiveProfiles();
@@ -59,6 +63,7 @@ public class SystemController {
                 appProperties.supportedLocales(),
                 googleProperties.isConfigured(),
                 githubProperties.isConfigured(),
+                guestSandboxProperties.enabled(),
                 Instant.now(clock)
         );
     }

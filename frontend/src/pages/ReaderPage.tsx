@@ -48,6 +48,7 @@ import {
 } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
+import { GuestBanner } from '../components/auth/GuestBanner';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
@@ -787,8 +788,9 @@ export function ReaderPage() {
   const isReaderOfflineReady = readerOfflineRecord?.status === 'ready';
   const isReaderOfflineDownloading = readerOfflineProgress !== null;
   const canShowReaderOfflineBtn =
-    Boolean(userId && doc && !isProjectMode && doc.status === 'ready' && !isDocYouTube) &&
-    (isReaderOfflineReady || isReaderOfflineDownloading || !isOffline);
+    Boolean(
+      userId && !user?.isGuest && doc && !isProjectMode && doc.status === 'ready' && !isDocYouTube
+    ) && (isReaderOfflineReady || isReaderOfflineDownloading || !isOffline);
 
   const handleReaderOfflineHeaderAction = useCallback(async () => {
     if (!userId || !doc || isProjectMode || doc.status !== 'ready' || isDocYouTube) {
@@ -4618,6 +4620,7 @@ export function ReaderPage() {
       className="ancora-reader-shell relative"
       style={{ backgroundColor: palette.bg, color: palette.text }}
     >
+      <GuestBanner compact />
       {/* Barra superiore: Desktop completo / Mobile Opzione A pulito (← · Titolo largo · Indice · Aa · AI) */}
       {showChromeBars && (
         <header
@@ -4922,7 +4925,7 @@ export function ReaderPage() {
           )}
 
           {/* Su Desktop: Ritaglia (PDF) e Cerca (PDF e Trascrizione Video); su Mobile resta pulito per 360px (NF-30) */}
-          {isThreeColumnDesktop && isPdf && (
+          {isThreeColumnDesktop && isPdf && !user?.isGuest && (
             <button
               type="button"
               data-testid="reader-snip-button"
@@ -5399,7 +5402,7 @@ export function ReaderPage() {
               data-testid="reader-exit-focus-btn"
               title={t('reader.focusModeExitAria')}
               onClick={() => setFocusMode(false)}
-              className="fixed top-3 right-4 z-30 min-h-touch min-w-touch px-3.5 rounded-pill border border-border-strong bg-surface/95 text-text shadow-floating inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              className={`fixed ${user?.isGuest ? 'top-14' : 'top-3'} right-4 z-30 min-h-touch min-w-touch px-3.5 rounded-pill border border-border-strong bg-surface/95 text-text shadow-floating inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer`}
             >
               <Minimize2 size={15} strokeWidth={2} aria-hidden="true" />
               <span>{t('reader.focusModeExitLabel')}</span>
@@ -5485,6 +5488,7 @@ export function ReaderPage() {
               )}
 
               {isPdf &&
+                !user?.isGuest &&
                 doc.status === 'ready' &&
                 !ocrRefreshReady &&
                 doc.ocrStatus === 'recommended' &&
@@ -5714,7 +5718,7 @@ export function ReaderPage() {
               }
               containerRect={readerMainRect}
               showTranslateButton={
-                !isOffline && isLanguageDifferent(doc.language, userTranslateTo || locale)
+                !isOffline && !user?.isGuest && isLanguageDifferent(doc.language, userTranslateTo || locale)
               }
               onSelectColor={(c) => void handleSelectHighlightColor(c)}
               onSaveNote={(txt, fallback) => void handleSaveHighlightNote(txt, fallback)}
@@ -5731,7 +5735,7 @@ export function ReaderPage() {
                 })
               }
               onAskAi={() => openAiFromSelection('explain')}
-              onSuggestCards={() => openAiFromSelection('suggest_cards')}
+              onSuggestCards={user?.isGuest ? undefined : () => openAiFromSelection('suggest_cards')}
               onDismiss={() => {
                 setPendingSelection(null);
                 setEditingHighlight(null);
@@ -5859,7 +5863,7 @@ export function ReaderPage() {
                   onClearSelection={() => setAiSelectionContext(null)}
                   activeSnip={activeSnip}
                   onClearSnip={() => setActiveSnip(null)}
-                  onStartSnip={isPdf ? handleStartSnipMode : undefined}
+                  onStartSnip={isPdf && !user?.isGuest ? handleStartSnipMode : undefined}
                   initialAction={aiInitialAction}
                   actionTriggerId={aiActionTriggerId}
                   aiKeys={aiKeys}
@@ -5906,7 +5910,7 @@ export function ReaderPage() {
           ref={projectMetaPopoverRef}
           aria-label={t('projects.projectInfoPopoverTitle')}
           data-testid="project-header-popover"
-          className="fixed top-[60px] left-14 z-30 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5"
+          className={`fixed ${user?.isGuest ? 'top-[108px]' : 'top-[60px]'} left-14 z-30 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5`}
         >
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
             <span className="text-sm font-semibold text-text">
@@ -6003,7 +6007,7 @@ export function ReaderPage() {
           ref={aaPopoverRef}
           aria-label={t('reader.settingsTitle')}
           data-testid="reader-aa-popover"
-          className="fixed top-[60px] right-4 z-30 w-[340px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-80px)] overflow-y-auto rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5"
+          className={`fixed ${user?.isGuest ? 'top-[108px]' : 'top-[60px]'} right-4 z-30 w-[340px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-120px)] overflow-y-auto rounded-xl bg-surface text-text border border-border-strong shadow-floating p-4 flex flex-col gap-3.5`}
         >
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
             <span className="text-sm font-semibold text-text">{t('reader.settingsTitle')}</span>
@@ -6247,7 +6251,7 @@ export function ReaderPage() {
                     onClearSelection={() => setAiSelectionContext(null)}
                     activeSnip={activeSnip}
                     onClearSnip={() => setActiveSnip(null)}
-                    onStartSnip={isPdf ? handleStartSnipMode : undefined}
+                    onStartSnip={isPdf && !user?.isGuest ? handleStartSnipMode : undefined}
                     initialAction={aiInitialAction}
                     actionTriggerId={aiActionTriggerId}
                     aiKeys={aiKeys}

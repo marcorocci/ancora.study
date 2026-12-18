@@ -22,6 +22,8 @@ public record RateLimitProperties(
         @DefaultValue("20") @Positive int billingCapacity,
         @DefaultValue("1m") Duration billingWindow,
         @DefaultValue("120") @Positive int webhookCapacity,
-        @DefaultValue("1m") Duration webhookWindow
+        @DefaultValue("1m") Duration webhookWindow,
+        @DefaultValue("5") @Positive int guestCapacity,
+        @DefaultValue("1h") Duration guestWindow
 ) {
 }

@@ -8,8 +8,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
- * Configura lo scheduler del worker con 2 thread dedicati (upload rapidi + job pesanti
- * OCR/video 480p in parallelo) senza bloccare gli upload interattivi (ADR 0004, NF-45).
+ * Configura lo scheduler del worker con 4 thread dedicati (upload rapidi, job pesanti OCR/video 480p,
+ * promemoria e pulizia oraria sandbox ospite) senza starvation (ADR 0004, ADR 0016, NF-45).
  */
 @Configuration
 @Profile({"worker", "dev"})
@@ -19,7 +19,7 @@ public class WorkerSchedulingConfig {
     @Bean
     public TaskScheduler taskScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(2);
+        scheduler.setPoolSize(4);
         scheduler.setThreadNamePrefix("ancora-worker-");
         scheduler.setWaitForTasksToCompleteOnShutdown(true);
         scheduler.setAwaitTerminationSeconds(15);

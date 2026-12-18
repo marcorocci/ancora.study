@@ -500,18 +500,20 @@ export function StudyPage() {
       </section>
 
       {/* Promemoria giornaliero (Studio.dc.html righe 74-78, F-56, F-57) */}
-      <Link
-        to="/profile"
-        className="min-h-touch flex items-center gap-2.5 px-3.5 py-3 bg-surface-muted border border-border rounded-lg no-underline text-text text-base-sm"
-      >
-        <Bell size={18} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
-        <span className="flex-grow">
-          {hasActiveReminder
-            ? t('study.reminderConfigured', { time: formattedTime })
-            : t('study.reminderLink')}
-        </span>
-        <span className="text-ink font-semibold">{t('study.edit')}</span>
-      </Link>
+      {!user?.isGuest && (
+        <Link
+          to="/profile"
+          className="min-h-touch flex items-center gap-2.5 px-3.5 py-3 bg-surface-muted border border-border rounded-lg no-underline text-text text-base-sm"
+        >
+          <Bell size={18} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+          <span className="flex-grow">
+            {hasActiveReminder
+              ? t('study.reminderConfigured', { time: formattedTime })
+              : t('study.reminderLink')}
+          </span>
+          <span className="text-ink font-semibold">{t('study.edit')}</span>
+        </Link>
+      )}
     </main>
   );
 }

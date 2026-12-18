@@ -222,7 +222,10 @@ public final class AdminDtos {
             long trialUsersCount,
             double todayTrialAiSpendUsd,
             double monthlyTrialAiSpendUsd,
-            ActivationFunnelDto activationFunnel
+            ActivationFunnelDto activationFunnel,
+            long guestDemoActiveCount,
+            long guestDemoLaunchesLast30d,
+            long guestDemoEngagedLast30d
     ) {
     }
 

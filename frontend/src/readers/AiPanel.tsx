@@ -23,6 +23,7 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router';
+import { useOptionalAuth } from '../auth/AuthProvider';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { useI18n } from '../i18n/I18nProvider';
@@ -198,6 +199,10 @@ export function AiPanelContent({
   isOffline = false,
 }: AiPanelProps) {
   const { t, locale } = useI18n();
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
+  const logout = auth?.logout;
+  const isGuest = Boolean(user?.isGuest);
   const inlineQuestionInputId = useId();
   const modalQuestionInputId = useId();
   const inlineRangeFromId = useId();
@@ -887,6 +892,7 @@ export function AiPanelContent({
   const hasScopeGuardrail = Boolean(tutorScope?.guardrailError);
   const canComposeQuestion =
     !isOffline &&
+    !isGuest &&
     hasAnyKey &&
     !hasScopeGuardrail &&
     (compactStudioMode || Boolean(selectedQuote) || Boolean(activeSnip));
@@ -1238,8 +1244,32 @@ export function AiPanelContent({
             </div>
           )}
 
+          {/* Avviso dedicato alla sandbox ospite (F-67, ADR 0016) */}
+          {!isOffline && isGuest && (
+            <div
+              data-testid={!isModalView && isTabActive ? 'tutor-guest-ai-notice' : undefined}
+              className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"
+            >
+              <strong className="text-sm font-semibold text-text">
+                {t('demo.aiDisabledTitle')}
+              </strong>
+              <p className="m-0 text-xs leading-relaxed text-text-muted">
+                {t('demo.aiDisabledTutorDesc')}
+              </p>
+              <Button
+                type="button"
+                variant="primary"
+                data-testid={!isModalView && isTabActive ? 'tutor-guest-register-cta' : undefined}
+                className="self-start text-sm"
+                onClick={() => void logout?.({ redirectTo: '/register' })}
+              >
+                {t('demo.createFreeAccountButton')}
+              </Button>
+            </div>
+          )}
+
           {/* Stato senza chiave BYOK né crediti attivi (F-48, F-192) */}
-          {!isOffline && aiKeysLoaded && !hasAnyKey && (
+          {!isOffline && !isGuest && aiKeysLoaded && !hasAnyKey && (
             <div
               data-testid={!isModalView && isTabActive ? 'ai-no-key-banner' : undefined}
               className="p-3.5 rounded-lg bg-surface-muted border border-border flex flex-col gap-2.5 shrink-0"

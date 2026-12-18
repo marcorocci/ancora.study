@@ -21,6 +21,7 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
             SELECT u FROM UserEntity u
             WHERE u.plan = 'free'
               AND u.status = 'active'
+              AND u.guest = false
               AND u.lastActiveAt <= :warnCutoff
               AND u.inactivityWarnedAt IS NULL
             """)
@@ -29,6 +30,7 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @Query("""
             SELECT u FROM UserEntity u
             WHERE u.plan = 'free'
+              AND u.guest = false
               AND u.lastActiveAt <= :purgeCutoff
               AND u.inactivityWarnedAt IS NOT NULL
               AND u.inactivityFilesPurgedAt IS NULL

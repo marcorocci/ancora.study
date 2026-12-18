@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import study.ancora.account.GuestGuard;
 import study.ancora.common.security.CurrentUser;
 import study.ancora.library.LibraryDtos;
 
@@ -30,24 +31,29 @@ public class MediaController {
     private final MediaTranscriptService transcriptService;
     private final MediaTranscriptionService transcriptionService;
     private final MediaChapterService chapterService;
+    private final GuestGuard guestGuard;
 
     public MediaController(
             YouTubeIntegrationService youtubeService,
             MediaTranscriptService transcriptService,
             MediaTranscriptionService transcriptionService,
-            MediaChapterService chapterService
+            MediaChapterService chapterService,
+            GuestGuard guestGuard
     ) {
         this.youtubeService = youtubeService;
         this.transcriptService = transcriptService;
         this.transcriptionService = transcriptionService;
         this.chapterService = chapterService;
+        this.guestGuard = guestGuard;
     }
 
     @PostMapping("/youtube")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Aggiunge un video YouTube e scarica i sottotitoli ufficiali se del canale utente (F-70, F-71)")
     public LibraryDtos.DocumentResponse addYouTube(@Valid @RequestBody MediaDtos.AddYouTubeRequest request) {
-        return youtubeService.addYouTubeVideo(CurrentUser.requireUserId(), request);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return youtubeService.addYouTubeVideo(userId, request);
     }
 
     @PostMapping("/youtube/playlist/preview")
@@ -55,7 +61,9 @@ public class MediaController {
     public MediaDtos.YouTubePlaylistPreviewResponse previewYouTubePlaylist(
             @Valid @RequestBody MediaDtos.PreviewYouTubePlaylistRequest request
     ) {
-        return youtubeService.previewYouTubePlaylist(CurrentUser.requireUserId(), request);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return youtubeService.previewYouTubePlaylist(userId, request);
     }
 
     @PostMapping("/youtube/playlist/import")
@@ -64,14 +72,18 @@ public class MediaController {
     public MediaDtos.YouTubePlaylistImportResponse importYouTubePlaylist(
             @Valid @RequestBody MediaDtos.ImportYouTubePlaylistRequest request
     ) {
-        return youtubeService.importYouTubePlaylist(CurrentUser.requireUserId(), request);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return youtubeService.importYouTubePlaylist(userId, request);
     }
 
     @PostMapping("/url")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Importa un file video o audio da link diretto verificando i limiti (F-72)")
     public LibraryDtos.DocumentResponse importDirectUrl(@Valid @RequestBody MediaDtos.ImportMediaUrlRequest request) {
-        return youtubeService.importDirectMediaUrl(CurrentUser.requireUserId(), request);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return youtubeService.importDirectMediaUrl(userId, request);
     }
 
     @PostMapping("/{id}/transcript")
@@ -80,13 +92,17 @@ public class MediaController {
             @PathVariable UUID id,
             @Valid @RequestBody MediaDtos.UploadTranscriptRequest request
     ) {
-        return transcriptService.uploadManualOrSubtitleTranscript(CurrentUser.requireUserId(), id, request);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return transcriptService.uploadManualOrSubtitleTranscript(userId, id, request);
     }
 
     @PostMapping("/{id}/transcript/youtube")
     @Operation(summary = "Scarica o ritenta i sottotitoli ufficiali YouTube per un video del proprio canale (F-71, F-79, NF-14)")
     public MediaDtos.TranscriptWindowResponse syncYouTubeTranscript(@PathVariable UUID id) {
-        return youtubeService.syncYouTubeVideoCaptions(CurrentUser.requireUserId(), id);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return youtubeService.syncYouTubeVideoCaptions(userId, id);
     }
 
     @GetMapping("/{id}/transcript")
@@ -116,8 +132,10 @@ public class MediaController {
             @RequestParam(defaultValue = "false") boolean dryRun,
             @RequestBody(required = false) MediaDtos.TranscribeRequest request
     ) {
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
         MediaDtos.TranscribeResponse res = transcriptionService.requestOrEstimateTranscription(
-                CurrentUser.requireUserId(), id, dryRun, request);
+                userId, id, dryRun, request);
         HttpStatus status = dryRun ? HttpStatus.OK : HttpStatus.ACCEPTED;
         return ResponseEntity.status(status).body(res);
     }
@@ -134,7 +152,9 @@ public class MediaController {
             @PathVariable UUID id,
             @RequestBody(required = false) MediaDtos.SuggestChaptersRequest request
     ) {
-        return chapterService.suggestChaptersWithAi(CurrentUser.requireUserId(), id, request);
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        return chapterService.suggestChaptersWithAi(userId, id, request);
     }
 
     @GetMapping("/{id}/content")
