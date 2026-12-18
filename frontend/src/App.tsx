@@ -42,6 +42,9 @@ const LazyPrivacyPage = lazy(() =>
 const LazyTermsPage = lazy(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.TermsPage }))
 );
+const LazyRefundPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.RefundPage }))
+);
 const LazyVerifyEmailPage = lazy(() =>
   import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage }))
 );
@@ -148,6 +151,14 @@ export function AppRoutes() {
         element={
           <Suspense fallback={<LoadingState />}>
             <LazyTermsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/refund"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LazyRefundPage />
           </Suspense>
         }
       />

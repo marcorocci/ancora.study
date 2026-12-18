@@ -1,7 +1,7 @@
 export const LEGAL_COPY = {
   it: {
     backHome: 'Torna alla home',
-    lastUpdated: 'Ultimo aggiornamento: 13 dicembre 2026',
+    lastUpdated: 'Ultimo aggiornamento: 18 dicembre 2026',
     openCookieModalBtn: 'Modifica le tue preferenze cookie ora',
     privacy: {
       metaTitle: 'Informativa Privacy (GDPR) — Ancora Study',
@@ -13,7 +13,7 @@ export const LEGAL_COPY = {
       sections: [
         {
           title: '1. Titolare del trattamento e contatti privacy',
-          body: 'Il Titolare del trattamento dei dati personali è Marco Rocci (Italia). Per qualsiasi richiesta relativa al trattamento dei dati personali, all’esercizio dei diritti GDPR, alla cancellazione dei dati o a chiarimenti su questa informativa puoi scrivere in ogni momento all’indirizzo dedicato privacy@ancora.study oppure a info@ancora.study.',
+          body: 'Il Titolare del trattamento dei dati personali è Marco Rocci, Via Nizza 78, 00198 Roma (RM), Italia. Per qualsiasi richiesta relativa al trattamento dei dati personali, all’esercizio dei diritti GDPR, alla cancellazione dei dati o a chiarimenti su questa informativa puoi scrivere in ogni momento all’indirizzo dedicato privacy@ancora.study oppure al supporto clienti info@ancora.study.',
         },
         {
           title: '2. Categorie di dati personali raccolti e modalità di utilizzo',
@@ -187,7 +187,7 @@ export const LEGAL_COPY = {
         'Termini d’uso di Ancora Study: studio personale, conformità Google e YouTube API, divieto AI NCII, chiavi BYOK, Piano Free, Piano Pro e copyright.',
       title: 'Termini d’uso — Ancora Study',
       intro:
-        'Utilizzando Ancora Study (ancora.study e app.ancora.study), gestita da Marco Rocci (Italia — contatti: info@ancora.study), accetti queste regole essenziali pensate per mantenere il servizio sicuro, trasparente e rispettoso del diritto d’autore.',
+        'Utilizzando Ancora Study (ancora.study e app.ancora.study), gestita da Marco Rocci, Via Nizza 78, 00198 Roma (RM), Italia (supporto clienti: info@ancora.study), accetti queste regole essenziali pensate per mantenere il servizio sicuro, trasparente e rispettoso del diritto d’autore.',
       sections: [
         {
           title: '1. Età minima (14 anni)',
@@ -207,15 +207,66 @@ export const LEGAL_COPY = {
         },
         {
           title: '5. Piano Pro, abbonamenti e Pass Sessione d’Esame',
-          body: 'Il Piano Pro è venduto da Paddle.com Market Ltd in qualità di Merchant of Record, che gestisce pagamento, IVA ed emissione della fattura. Pro Mensile e Pro Annuale si rinnovano automaticamente finché non vengono disdetti dal portale cliente; il Pass Sessione d’Esame dura 90 giorni e non si rinnova mai automaticamente. I crediti AI e i minuti di trascrizione inclusi hanno un tetto mensile e si azzerano a ogni ciclo di 30 giorni. Se torni al Piano Free nessun contenuto viene bloccato o eliminato: libri, appunti e flashcard restano leggibili ed esportabili (.md, .apkg, .tsv, ZIP) e sono sospesi solo i nuovi caricamenti oltre la quota Free.',
+          body: 'Il Piano Pro (Mensile e Annuale) e il Pass Sessione d’Esame (90 giorni) sono venduti da Paddle.com Market Ltd in qualità di Merchant of Record, che gestisce pagamento, IVA, fatturazione e rimborsi. Pro Mensile e Pro Annuale si rinnovano automaticamente finché non vengono disdetti dal portale cliente; il Pass Sessione d’Esame dura 90 giorni e non si rinnova mai automaticamente. I crediti AI e i minuti di trascrizione inclusi hanno un tetto mensile e si azzerano a ogni ciclo di 30 giorni. Se torni al Piano Free nessun contenuto viene bloccato o eliminato: libri, appunti e flashcard restano leggibili ed esportabili (.md, .apkg, .tsv, ZIP) e sono sospesi solo i nuovi caricamenti oltre la quota Free.',
         },
         {
-          title: '6. Conformità Google e YouTube API Services e divieto assoluto di AI NCII',
+          title: '6. Rimborsi e garanzia soddisfatti o rimborsati (30 giorni)',
+          body: 'Tutti i piani a pagamento di Ancora Study (Pro Mensile, Pro Annuale e Pass Sessione d’Esame 90 giorni) sono coperti da una garanzia soddisfatti o rimborsati di 30 giorni senza condizioni: puoi richiedere il rimborso integrale entro 30 giorni dall’acquisto, senza dover fornire motivazioni, tramite il supporto Paddle oppure scrivendo a info@ancora.study. Tutti i dettagli sono nella Politica di rimborso dedicata.',
+          links: [
+            { label: 'Leggi la Politica di rimborso', href: '/refund' },
+            { label: 'Supporto acquirenti Paddle', href: 'https://paddle.net' },
+          ],
+        },
+        {
+          title: '7. Conformità Google e YouTube API Services e divieto assoluto di AI NCII',
           body: 'Utilizzando l’accesso con Google o le funzioni YouTube integrate in Ancora Study (riproduzione tramite player ufficiale YouTube, importazione metadati e lettura in sola lettura dei sottotitoli del proprio canale tramite YouTube API Services), accetti di essere vincolato anche ai YouTube Terms of Service e ai Google APIs Terms of Service. Ancora Study è destinata esclusivamente allo studio e alla ricerca accademica, non fornisce alcuno strumento di generazione o manipolazione di immagini o video di persone e vieta tassativamente il caricamento, la generazione o l’elaborazione di contenuti sessualmente espliciti non consensuali o AI NCII (AI-generated Non-Consensual Intimate Imagery).',
           links: [
             { label: 'YouTube Terms of Service', href: 'https://www.youtube.com/t/terms' },
             { label: 'Google APIs Terms of Service', href: 'https://developers.google.com/terms' },
             { label: 'Google Privacy Policy', href: 'https://policies.google.com/privacy' },
+          ],
+        },
+        {
+          title: '8. Contatti e supporto clienti',
+          body: 'Gestore del servizio: Marco Rocci — Ancora Study, Via Nizza 78, 00198 Roma (RM), Italia. Per assistenza tecnica, domande sugli abbonamenti o richieste di rimborso scrivi a info@ancora.study (risposta entro 2 giorni lavorativi). Per richieste privacy scrivi a privacy@ancora.study; per segnalazioni sul diritto d’autore scrivi a abuse@ancora.study.',
+          links: [{ label: 'Scrivi a info@ancora.study', href: 'mailto:info@ancora.study' }],
+        },
+      ],
+    },
+    refund: {
+      metaTitle: 'Politica di rimborso (30 giorni) — Ancora Study',
+      metaDescription:
+        'Garanzia soddisfatti o rimborsati di 30 giorni senza condizioni su Ancora Study Pro e Pass Sessione, gestiti da Paddle o info@ancora.study.',
+      title: 'Politica di rimborso — Ancora Study',
+      intro:
+        'Vogliamo che tu possa provare Ancora Study Pro e il Pass Sessione d’Esame in totale serenità. Tutti i pagamenti, la fatturazione e i rimborsi di Ancora Study sono elaborati da Paddle.com Market Ltd in qualità di nostro Merchant of Record.',
+      sections: [
+        {
+          title: '1. Garanzia soddisfatti o rimborsati di 30 giorni senza condizioni',
+          body: 'Puoi richiedere il rimborso completo entro 30 giorni di calendario dalla data di acquisto, senza domande e senza condizioni restrittive. La garanzia copre integralmente tutti i piani a pagamento di Ancora Study: Piano Pro Mensile, Piano Pro Annuale e Pass Sessione d’Esame (90 giorni).',
+        },
+        {
+          title: '2. Come richiedere un rimborso',
+          body: 'Puoi ottenere il rimborso integrale in uno di questi due modi: (a) direttamente tramite il supporto acquirenti di Paddle usando il collegamento presente nella ricevuta email o su paddle.net; oppure (b) scrivendo a info@ancora.study con l’indirizzo email dell’account o il numero dell’ordine/ricevuta Paddle. Gestiamo ogni richiesta entro 2 giorni lavorativi e disponiamo il rimborso completo tramite Paddle sullo stesso metodo di pagamento utilizzato per l’acquisto.',
+          links: [
+            { label: 'Scrivi a info@ancora.study', href: 'mailto:info@ancora.study' },
+            { label: 'Supporto acquirenti Paddle', href: 'https://paddle.net' },
+          ],
+        },
+        {
+          title: '3. Disdetta degli abbonamenti e Pass Sessione',
+          body: 'Puoi annullare in qualsiasi momento il rinnovo automatico del Piano Pro Mensile o Annuale dal portale cliente Paddle accessibile dalla schermata Profilo; mantieni l’accesso Pro fino alla fine del periodo già pagato e ogni addebito resta comunque coperto dalla garanzia di rimborso incondizionato di 30 giorni. Il Pass Sessione d’Esame (90 giorni) è un acquisto una tantum che non si rinnova mai automaticamente.',
+        },
+        {
+          title: '4. I tuoi file e appunti restano sempre tuoi',
+          body: 'Dopo un rimborso o una disdetta nessuno dei tuoi libri, sottolineature, note o flashcard viene bloccato o eliminato: l’account torna al Piano Free e puoi continuare a leggere ed esportare tutto liberamente in Markdown (.md), Anki (.apkg / .tsv) e archivio ZIP.',
+        },
+        {
+          title: '5. Contatti del supporto clienti',
+          body: 'Ancora Study è gestita da Marco Rocci, Via Nizza 78, 00198 Roma (RM), Italia. Per assistenza clienti, fatture o richieste di rimborso scrivi a info@ancora.study (risposta entro 2 giorni lavorativi). Consulta anche i nostri Termini d’uso e l’Informativa Privacy.',
+          links: [
+            { label: 'Termini d’uso', href: '/terms' },
+            { label: 'Informativa Privacy', href: '/privacy' },
           ],
         },
       ],
@@ -224,7 +275,7 @@ export const LEGAL_COPY = {
 
   en: {
     backHome: 'Back to home',
-    lastUpdated: 'Last updated: December 13, 2026',
+    lastUpdated: 'Last updated: December 18, 2026',
     openCookieModalBtn: 'Manage your cookie preferences now',
     privacy: {
       metaTitle: 'Privacy Policy (EU GDPR) — Ancora Study',
@@ -236,7 +287,7 @@ export const LEGAL_COPY = {
       sections: [
         {
           title: '1. Data Controller & Privacy Contact',
-          body: 'The Data Controller is Marco Rocci (Italy). For any inquiry regarding personal data processing, exercising your GDPR rights, requesting data deletion, or questions about this notice, please contact us anytime at privacy@ancora.study or info@ancora.study.',
+          body: 'The Data Controller is Marco Rocci, Via Nizza 78, 00198 Rome, Italy. For any inquiry regarding personal data processing, exercising your GDPR rights, requesting data deletion, or questions about this notice, please contact us anytime at privacy@ancora.study or customer support at info@ancora.study.',
         },
         {
           title: '2. Personal Data We Collect & How We Use It',
@@ -410,7 +461,7 @@ export const LEGAL_COPY = {
         'Terms of Use for Ancora Study (ancora.study): personal study rules, Google & YouTube API compliance, anti-AI NCII policy, BYOK, Free & Pro plans.',
       title: 'Terms of Use — Ancora Study',
       intro:
-        'By using Ancora Study (ancora.study and app.ancora.study), operated by Marco Rocci (Italy — contact: info@ancora.study), you agree to these clear rules designed to keep the platform safe, sustainable, and respectful of copyright.',
+        'By using Ancora Study (ancora.study and app.ancora.study), operated by Marco Rocci, Via Nizza 78, 00198 Rome, Italy (customer support: info@ancora.study), you agree to these clear rules designed to keep the platform safe, sustainable, and respectful of copyright.',
       sections: [
         {
           title: '1. Minimum Age (14 Years)',
@@ -430,15 +481,66 @@ export const LEGAL_COPY = {
         },
         {
           title: '5. Pro Plan, Subscriptions & Exam Session Pass',
-          body: 'The Pro plan is sold by Paddle.com Market Ltd acting as Merchant of Record, which handles payment, VAT and invoicing. Pro Monthly and Pro Annual renew automatically until cancelled from the customer portal; the Exam Session Pass lasts 90 days and never renews automatically. Included AI credits and transcription minutes have a monthly cap and reset every 30-day cycle. If you go back to the Free plan no content is locked or deleted: books, notes and flashcards stay readable and exportable (.md, .apkg, .tsv, ZIP) and only new uploads beyond the Free quota are paused.',
+          body: 'The Pro plan (Monthly and Annual) and the Exam Session Pass (90 days) are sold by Paddle.com Market Ltd acting as our Merchant of Record, handling payment processing, VAT/sales tax, invoicing, and refunds. Pro Monthly and Pro Annual renew automatically until cancelled from the customer portal; the Exam Session Pass lasts 90 days and never renews automatically. Included AI credits and transcription minutes have a monthly cap and reset every 30-day cycle. If you go back to the Free plan no content is locked or deleted: books, notes and flashcards stay readable and exportable (.md, .apkg, .tsv, ZIP) and only new uploads beyond the Free quota are paused.',
         },
         {
-          title: '6. Google & YouTube API Services Compliance and Anti-AI NCII Policy',
+          title: '6. Refunds & 30-Day Unconditional Money-Back Guarantee',
+          body: 'All paid Ancora Study plans (Pro Monthly, Pro Annual, and the 90-day Exam Session Pass) are backed by an unconditional 30-day money-back guarantee: you may request a full refund within 30 days of purchase, no questions asked, either directly through Paddle Buyer Support or by emailing info@ancora.study. See our dedicated Refund Policy for complete details.',
+          links: [
+            { label: 'Read our Refund Policy', href: '/en/refund' },
+            { label: 'Paddle Buyer Support', href: 'https://paddle.net' },
+          ],
+        },
+        {
+          title: '7. Google & YouTube API Services Compliance and Anti-AI NCII Policy',
           body: 'By using Google Sign-In or YouTube integrations inside Ancora Study (official embedded YouTube playback, metadata import, and read-only caption retrieval for your own channel via YouTube API Services), you also agree to be bound by the YouTube Terms of Service and the Google APIs Terms of Service. Ancora Study is strictly an educational reading and academic study workspace, provides no image or video generation or manipulation of people, and strictly prohibits uploading, generating, or processing non-consensual intimate content or AI NCII (AI-generated Non-Consensual Intimate Imagery).',
           links: [
             { label: 'YouTube Terms of Service', href: 'https://www.youtube.com/t/terms' },
             { label: 'Google APIs Terms of Service', href: 'https://developers.google.com/terms' },
             { label: 'Google Privacy Policy', href: 'https://policies.google.com/privacy' },
+          ],
+        },
+        {
+          title: '8. Customer Support & Operator Contact',
+          body: 'Service operator: Marco Rocci — Ancora Study, Via Nizza 78, 00198 Rome, Italy. For customer support, subscription questions, or refund requests email info@ancora.study (we reply within 2 business days). For privacy inquiries email privacy@ancora.study; for copyright notices email abuse@ancora.study.',
+          links: [{ label: 'Email info@ancora.study', href: 'mailto:info@ancora.study' }],
+        },
+      ],
+    },
+    refund: {
+      metaTitle: 'Refund Policy (30-Day Guarantee) — Ancora Study',
+      metaDescription:
+        'Unconditional 30-day money-back guarantee on Ancora Study Pro plans and Exam Session Pass, no questions asked, via Paddle or info@ancora.study.',
+      title: 'Refund Policy — Ancora Study',
+      intro:
+        'We want you to try Ancora Study Pro and the Exam Session Pass with complete peace of mind. All payments, invoicing, and refunds for Ancora Study are processed by Paddle.com Market Ltd acting as our Merchant of Record.',
+      sections: [
+        {
+          title: '1. Unconditional 30-Day Money-Back Guarantee',
+          body: 'You may request a full refund within 30 calendar days of your purchase date, no questions asked and with no restrictive conditions. This guarantee applies in full to every paid Ancora Study plan: Pro Monthly, Pro Annual, and the 90-day Exam Session Pass.',
+        },
+        {
+          title: '2. How to Request a Refund',
+          body: 'Request a full refund in whichever way is easiest for you: (a) directly through Paddle Buyer Support using the link in your Paddle receipt email or at paddle.net; or (b) by emailing info@ancora.study with your account email or Paddle order/receipt ID. We respond within 2 business days and instruct Paddle to refund the full amount back to your original payment method.',
+          links: [
+            { label: 'Email info@ancora.study', href: 'mailto:info@ancora.study' },
+            { label: 'Paddle Buyer Support', href: 'https://paddle.net' },
+          ],
+        },
+        {
+          title: '3. Subscription Cancellations & Exam Session Pass',
+          body: 'You can cancel auto-renewal for Pro Monthly or Pro Annual anytime from the Paddle customer portal inside your Profile; Pro access continues through the end of your current billing period, and any payment remains covered by our 30-day unconditional refund guarantee. The 90-day Exam Session Pass is a one-time purchase that never auto-renews.',
+        },
+        {
+          title: '4. Zero Lock-In on Your Study Materials',
+          body: 'After a refund or cancellation, none of your books, highlights, notes, or flashcards are locked or deleted: your account returns to the Free plan and you retain full read access plus open export to Markdown (.md), Anki (.apkg / .tsv), and GDPR ZIP archives.',
+        },
+        {
+          title: '5. Customer Support & Operator Details',
+          body: 'Ancora Study is operated by Marco Rocci, Via Nizza 78, 00198 Rome, Italy. For customer support, billing inquiries, or refunds contact info@ancora.study (replies within 2 business days). You can also review our Terms of Use and Privacy Policy.',
+          links: [
+            { label: 'Terms of Use', href: '/en/terms' },
+            { label: 'Privacy Policy', href: '/en/privacy' },
           ],
         },
       ],

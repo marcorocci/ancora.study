@@ -598,7 +598,7 @@ describe('Fase 8 — Primo avvio, Share Target PWA, Segnala un problema, Console
     privacyView.unmount();
 
     renderWithAppProviders(REGULAR_USER, '/terms');
-    expect(screen.getByText(/abuse@ancora\.study/)).toBeInTheDocument();
+    expect(screen.getAllByText(/abuse@ancora\.study/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/entro 7 giorni/)).toBeInTheDocument();
   });
 });

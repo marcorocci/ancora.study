@@ -56,6 +56,7 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     renderFlow('/library', null);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Accedi al tuo account' })).toBeInTheDocument();
+    expect(screen.getByTestId('auth-refund-link')).toHaveAttribute('href', '/refund');
 
     await user.click(screen.getByRole('link', { name: 'Informativa privacy' }));
     expect(
@@ -71,6 +72,31 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     expect(
       await screen.findByRole('heading', { level: 1, name: "Termini d'uso" })
     ).toBeInTheDocument();
+    expect(screen.getAllByText(/Via Nizza 78, 00198 Roma/).length).toBeGreaterThanOrEqual(1);
+
+    // Rimando dai Termini alla Politica di rimborso (garanzia incondizionata 30 giorni, IT + EN)
+    await user.click(screen.getByTestId('terms-refund-link'));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Politica di rimborso' })
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/30 giorni di calendario/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Paddle\.com Market Ltd/)).toBeInTheDocument();
+    expect(screen.getByText(/Via Nizza 78, 00198 Roma/)).toBeInTheDocument();
+    expect(screen.getByTestId('refund-paddle-support-link')).toHaveAttribute(
+      'href',
+      'https://paddle.net'
+    );
+    expect(screen.getByTestId('refund-email-support-link')).toHaveAttribute(
+      'href',
+      'mailto:info@ancora.study'
+    );
+
+    await user.click(screen.getByRole('button', { name: 'EN' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Refund Policy' })
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/30 calendar days/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Via Nizza 78, 00198 Rome/)).toBeInTheDocument();
   });
 
   it('F_01_F_07_registersUserShowsUnverifiedWarningAndVerifiesToken', async () => {
