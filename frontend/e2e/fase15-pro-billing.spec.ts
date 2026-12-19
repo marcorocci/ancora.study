@@ -207,6 +207,8 @@ test.describe('Fase 15 — Piano Pro: checkout simulato, crediti AI inclusi e mo
       await page.goto('/profile');
       const section = page.getByTestId('profile-plan-section');
       await expect(page.locator('header').getByText('Piano Free')).toBeVisible();
+      await expect(section).toBeVisible();
+      await expect(section.getByTestId('profile-upgrade-cta')).toBeVisible();
       await expect(section.getByTestId('profile-plan-badge')).toHaveCount(0);
       await expect(page.getByText('2 GB', { exact: false }).first()).toBeVisible();
       await assertAccessible(page, '[data-testid="profile-plan-section"]');
