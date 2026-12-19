@@ -250,7 +250,12 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
       await assertTouchTargetsAndAxe(page);
 
       await page.goto('/terms');
-      await expect(page.getByText(/abuse@ancora\.study/)).toBeVisible();
+      await expect(page.getByText(/abuse@ancora\.study/).first()).toBeVisible();
+      await assertTouchTargetsAndAxe(page);
+
+      await page.getByTestId('terms-refund-link').click();
+      await expect(page).toHaveURL(/\/refund$/);
+      await expect(page.getByTestId('refund-paddle-support-link')).toBeVisible();
       await assertTouchTargetsAndAxe(page);
   });
 
