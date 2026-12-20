@@ -8,7 +8,7 @@ export const GUIDES_COPY = {
     relatedHeading: 'Altre guide utili',
     ctaPrimary: 'Crea account gratuito',
     ctaSecondary: 'Prova la demo del workspace',
-    authorByline: 'A cura di Marco Rocci · Aggiornato il 7 dicembre 2026',
+    authorByline: 'A cura di Marco Rocci · Aggiornato il 20 dicembre 2026',
     finalCtaTitle: 'Prova Ancora Study sui tuoi veri PDF, appunti e videolezioni.',
     finalCtaSubtitle:
       'Piano Free incluso (2 GB documenti + 5 GB media, OCR, playlist YouTube e offline), server nell’Unione Europea, esportazione Markdown e Anki .apkg sempre aperta.',
@@ -19,7 +19,7 @@ export const GUIDES_COPY = {
         path: '/alternativa-notebooklm',
         altPath: '/en/notebooklm-alternative',
         datePublished: '2026-11-24',
-        dateModified: '2026-12-07',
+        dateModified: '2026-12-20',
         visualImage: '/guides/notebooklm-it.png',
         visualAlt:
           'Anteprima del workspace a 3 colonne di Ancora: sorgenti PDF/OCR/YouTube a sinistra, pagina del manuale aperta al centro con evidenziatore e Tutor AI citato con FSRS a destra',
@@ -30,7 +30,7 @@ export const GUIDES_COPY = {
         cardTitle: 'Alternativa a NotebookLM per studiare PDF e libri',
         cardDesc:
           'Confronto pratico: perché tenere il libro aperto al centro, usare OCR, Metodo Feynman, Modalità Esame e FSRS offline cambia il modo di preparare un esame.',
-        metaTitle: 'Alternativa a NotebookLM per PDF, OCR e FSRS — Ancora',
+        metaTitle: 'Alternativa a NotebookLM per studiare PDF — Ancora Study',
         metaDescription:
           'Alternativa europea a NotebookLM per PDF grandi e scansionati (OCR), dispense e video: leggi offline al centro, usa Feynman, Modalità Esame e FSRS.',
         eyebrow: 'Confronto · Ancora vs NotebookLM',
@@ -140,7 +140,7 @@ export const GUIDES_COPY = {
         path: '/studiare-pdf-universitari',
         altPath: '/en/study-pdf-textbooks',
         datePublished: '2026-11-24',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-20',
         visualImage: '/guides/pdf-it.png',
         visualAlt:
           'Ritaglio matematico visivo ✂️ su un PDF universitario di Algoritmi in Ancora: formula del Teorema Master ritagliata al centro e spiegazione passo-passo in KaTeX nel Tutor visivo',
@@ -151,7 +151,7 @@ export const GUIDES_COPY = {
         cardTitle: 'Come studiare PDF universitari grandi, dispense OCR e formule STEM',
         cardDesc:
           'Apri manuali da 200 MB in meno di due secondi, applica l’OCR alle fotocopie scansionate, ritaglia formule con ✂️ e leggi anche offline.',
-        metaTitle: 'App per studiare PDF universitari, OCR e STEM — Ancora',
+        metaTitle: 'App per studiare PDF universitari e STEM — Ancora Study',
         metaDescription:
           'Apri PDF universitari da 200 MB in 2 secondi, usa l’OCR sulle scansioni, sottolinea in 4 colori, ritaglia equazioni col Tutor AI e studia offline.',
         eyebrow: 'Guida pratica · PDF pesanti, OCR & STEM',
@@ -246,7 +246,7 @@ export const GUIDES_COPY = {
         path: '/flashcard-fsrs-da-pdf',
         altPath: '/en/pdf-to-fsrs-flashcards',
         datePublished: '2026-11-24',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-20',
         visualImage: '/guides/fsrs-it.png',
         visualAlt:
           'Flusso da evidenziazione PDF a flashcard Cloze con algoritmo FSRS offline in Ancora, link alla pagina [Slide p. 14 ↗] ed esportazione nativa Anki .apkg e Markdown Obsidian',
@@ -257,7 +257,7 @@ export const GUIDES_COPY = {
         cardTitle: 'Da PDF evidenziati a flashcard FSRS, export Anki .apkg e Obsidian',
         cardDesc:
           'Trasforma passaggi del libro, slide e lacune Feynman in carte FSRS ancorate alla pagina, ripassabili offline ed esportabili in Anki .apkg e Markdown.',
-        metaTitle: 'Flashcard FSRS da PDF, Anki .apkg e Obsidian — Ancora',
+        metaTitle: 'Flashcard FSRS da PDF con export Anki — Ancora Study',
         metaDescription:
           'Trasforma sottolineature di PDF, OCR, EPUB e video in flashcard FSRS ancorate alla pagina. Ripassa offline ed esporta in Anki .apkg e Obsidian.',
         eyebrow: 'Active Recall · FSRS, Anki .apkg & Obsidian',
@@ -352,7 +352,7 @@ export const GUIDES_COPY = {
         path: '/metodo-feynman-e-modalita-esame',
         altPath: '/en/feynman-technique-exam-mode',
         datePublished: '2026-11-30',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-20',
         visualImage: '/guides/exam-feynman-it.png',
         visualAlt:
           'Metodo Feynman Inverso con velo anti-sbirciata e semaforo citato affiancato alla Modalità Esame con termometro di padronanza FSRS sull’Indice dei capitoli',
@@ -363,7 +363,7 @@ export const GUIDES_COPY = {
         cardTitle: 'Metodo Feynman Inverso e Modalità Esame per preparare esami universitari',
         cardDesc:
           'Oscura il libro, spiega a parole tue con riscontro a semaforo citato, poi pianifica l’appello con piano giornaliero e termometro FSRS sull’Indice.',
-        metaTitle: 'Metodo Feynman e Modalità Esame con FSRS — Ancora',
+        metaTitle: 'Metodo Feynman e Modalità Esame — Ancora Study',
         metaDescription:
           'Prepara esami e concorsi con il Metodo Feynman Inverso (velo anti-sbirciata citato) e la Modalità Esame con piano giornaliero e termometro FSRS.',
         eyebrow: 'Metodo di studio · Feynman Inverso & Modalità Esame',
@@ -458,7 +458,7 @@ export const GUIDES_COPY = {
         path: '/ocr-pdf-scansionati-e-anki',
         altPath: '/en/ocr-scanned-pdf-anki-offline',
         datePublished: '2026-11-30',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-20',
         visualImage: '/guides/ocr-anki-it.png',
         visualAlt:
           'Pipeline gratuita in Ancora: rilevamento automatico PDF scansionato, OCR Tesseract in 5 lingue, download offline a blocchi da 2 MB (OPFS/IndexedDB) ed export Anki .apkg',
@@ -469,7 +469,7 @@ export const GUIDES_COPY = {
         cardTitle: 'OCR per PDF scansionati, lettura offline completa ed Export Anki .apkg',
         cardDesc:
           'Trasforma dispense fotocopiate in testo selezionabile, scarica interi libri e lezioni offline sul dispositivo ed esporta i tuoi mazzi in Anki .apkg.',
-        metaTitle: 'OCR PDF Scansionati, Studio Offline e Anki — Ancora',
+        metaTitle: 'OCR per PDF scansionati e studio offline — Ancora Study',
         metaDescription:
           'Rendi selezionabili PDF scansionati con OCR multilingua in UE, scarica libri e lezioni offline sul dispositivo ed esporta mazzi Anki .apkg e .tsv.',
         eyebrow: 'Guida tecnica · OCR scansioni, Offline & Anki .apkg',
@@ -559,7 +559,7 @@ export const GUIDES_COPY = {
         path: '/studiare-playlist-youtube',
         altPath: '/en/study-youtube-playlists',
         datePublished: '2026-12-07',
-        dateModified: '2026-12-07',
+        dateModified: '2026-12-20',
         visualImage: '/guides/youtube-playlist-it.png',
         visualAlt:
           'Workspace a 3 colonne di Ancora Study con una playlist YouTube universitaria importata come Progetto ordinato, player 16:9 integrato, trascrizione .srt/.vtt cliccabile e Tutor AI citato al secondo',
@@ -570,7 +570,7 @@ export const GUIDES_COPY = {
         cardTitle: 'Come studiare intere playlist e corsi YouTube con PDF, AI e FSRS',
         cardDesc:
           'Trasforma una playlist YouTube in un Progetto ordinato senza intasare la Libreria, abbina sottotitoli .srt/.vtt in blocco e crea carte FSRS al secondo esatto.',
-        metaTitle: 'Studiare playlist YouTube con appunti AI e FSRS — Ancora',
+        metaTitle: 'Studiare playlist YouTube con sottotitoli — Ancora Study',
         metaDescription:
           'Importa intere playlist YouTube in un Progetto di studio su Ancora Study: sottotitoli .srt/.vtt in blocco, PDF affiancati, Tutor citato, FSRS e Anki.',
         eyebrow: 'Guida pratica · Videocorsi YouTube, Sottotitoli & FSRS',
@@ -671,7 +671,7 @@ export const GUIDES_COPY = {
     relatedHeading: 'Related guides',
     ctaPrimary: 'Create free account',
     ctaSecondary: 'Try the live workspace demo',
-    authorByline: 'By Marco Rocci · Updated December 7, 2026',
+    authorByline: 'By Marco Rocci · Updated December 20, 2026',
     finalCtaTitle: 'Try Ancora Study on your real PDFs, notes, and video lectures.',
     finalCtaSubtitle:
       'Free Plan included (2 GB documents + 5 GB media, OCR, YouTube playlists & offline downloads), EU-hosted infrastructure, and open Markdown & Anki .apkg export.',
@@ -682,7 +682,7 @@ export const GUIDES_COPY = {
         path: '/en/notebooklm-alternative',
         altPath: '/alternativa-notebooklm',
         datePublished: '2026-11-24',
-        dateModified: '2026-12-07',
+        dateModified: '2026-12-20',
         visualImage: '/guides/notebooklm-en.png',
         visualAlt:
           'Ancora 3-column workspace preview: PDF, OCR slides, and YouTube sources on the left, open textbook with highlights in the center, and cited AI Tutor with FSRS on the right',
@@ -693,7 +693,7 @@ export const GUIDES_COPY = {
         cardTitle: 'NotebookLM Alternative for Studying PDFs & Textbooks',
         cardDesc:
           'Side-by-side comparison: reading at the center, OCR for scans, Reverse Feynman, Exam Mode, offline downloads, and FSRS flashcards.',
-        metaTitle: 'NotebookLM Alternative for PDFs, OCR & FSRS — Ancora',
+        metaTitle: 'Open-Source NotebookLM Alternative for PDFs — Ancora Study',
         metaDescription:
           'EU-hosted NotebookLM alternative for large and OCR-scanned PDFs, slides, and lectures: read offline, test recall with Feynman, and retain with FSRS.',
         eyebrow: 'Comparison · Ancora vs NotebookLM',
@@ -803,7 +803,7 @@ export const GUIDES_COPY = {
         path: '/en/study-pdf-textbooks',
         altPath: '/studiare-pdf-universitari',
         datePublished: '2026-11-24',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-20',
         visualImage: '/guides/pdf-en.png',
         visualAlt:
           'Visual math snip ✂️ on an Algorithms PDF textbook in Ancora: Master Theorem equation cropped in the center and step-by-step KaTeX explanation in the Visual Tutor',
@@ -814,7 +814,7 @@ export const GUIDES_COPY = {
         cardTitle: 'How to Study Large PDF Textbooks, OCR Scans & STEM Formulas',
         cardDesc:
           'Open 200 MB PDFs in under two seconds, run OCR on scanned handouts, visually snip equations ✂️, and read offline anywhere.',
-        metaTitle: 'Study Large PDF Textbooks, OCR & Math Snips — Ancora',
+        metaTitle: 'Study Large PDF Textbooks & STEM Formulas — Ancora Study',
         metaDescription:
           'Open 200 MB PDF textbooks in 2 seconds, run multilingual OCR on scans, highlight in 4 colors, visually snip math equations, and read fully offline.',
         eyebrow: 'Practical guide · Large PDFs, OCR & STEM courses',
@@ -909,7 +909,7 @@ export const GUIDES_COPY = {
         path: '/en/pdf-to-fsrs-flashcards',
         altPath: '/flashcard-fsrs-da-pdf',
         datePublished: '2026-11-24',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-20',
         visualImage: '/guides/fsrs-en.png',
         visualAlt:
           'Workflow from PDF highlights to offline FSRS Cloze flashcards in Ancora, live [Slides p. 14 ↗] anchor, and native Anki .apkg and Obsidian Markdown export',
@@ -920,7 +920,7 @@ export const GUIDES_COPY = {
         cardTitle: 'Turn PDF Highlights into FSRS Flashcards, Anki .apkg & Obsidian',
         cardDesc:
           'Convert book passages, slides, and Feynman gaps into page-anchored FSRS cards you can review offline and export natively to Anki .apkg and Markdown.',
-        metaTitle: 'PDF to FSRS Flashcards, Anki .apkg & Obsidian — Ancora',
+        metaTitle: 'PDF to FSRS Flashcards & Anki .apkg Export — Ancora Study',
         metaDescription:
           'Turn PDF, OCR, EPUB, and lecture highlights into page-anchored FSRS flashcards. Review offline, plan exams, and export native Anki .apkg & Markdown.',
         eyebrow: 'Active Recall · FSRS, Anki .apkg & Obsidian',
@@ -1015,7 +1015,7 @@ export const GUIDES_COPY = {
         path: '/en/feynman-technique-exam-mode',
         altPath: '/metodo-feynman-e-modalita-esame',
         datePublished: '2026-11-30',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-20',
         visualImage: '/guides/exam-feynman-en.png',
         visualAlt:
           'Reverse Feynman with opaque anti-peek veil and cited traffic-light feedback paired with Exam Mode deterministic daily plan and FSRS TOC mastery thermometer',
@@ -1026,7 +1026,7 @@ export const GUIDES_COPY = {
         cardTitle: 'Reverse Feynman & Exam Mode for University Exam Preparation',
         cardDesc:
           'Veil the book, explain concepts in your own words for cited traffic-light feedback, then pace exam deadlines with a deterministic daily plan and FSRS TOC thermometer.',
-        metaTitle: 'Feynman Technique & FSRS Exam Mode Planner — Ancora',
+        metaTitle: 'Feynman Technique & Exam Study Planner — Ancora Study',
         metaDescription:
           'Prepare university exams with Reverse Feynman (anti-peek veil and cited feedback) plus Exam Mode with daily study quotas and an FSRS TOC thermometer.',
         eyebrow: 'Study method · Reverse Feynman & Exam Mode',
@@ -1121,7 +1121,7 @@ export const GUIDES_COPY = {
         path: '/en/ocr-scanned-pdf-anki-offline',
         altPath: '/ocr-pdf-scansionati-e-anki',
         datePublished: '2026-11-30',
-        dateModified: '2026-12-01',
+        dateModified: '2026-12-20',
         visualImage: '/guides/ocr-anki-en.png',
         visualAlt:
           'Built-in free pipeline in Ancora: automatic scanned PDF detection, 5-language Tesseract OCR, 2 MB chunked offline device downloads (OPFS/IndexedDB), and native Anki .apkg export',
@@ -1132,7 +1132,7 @@ export const GUIDES_COPY = {
         cardTitle: 'OCR for Scanned PDFs, Full Offline Study & Native Anki .apkg Export',
         cardDesc:
           'Turn photocopied PDFs into selectable text, download entire textbooks and lectures offline to your device, and export native Anki .apkg decks.',
-        metaTitle: 'OCR Scanned PDFs, Offline Study & Anki .apkg — Ancora',
+        metaTitle: 'OCR Scanned PDFs for Offline Study — Ancora Study',
         metaDescription:
           'Run EU-hosted OCR on scanned PDFs to highlight and search text, download books and lectures for offline study, and export native Anki .apkg decks.',
         eyebrow: 'Technical guide · Scanned PDF OCR, Offline & Anki .apkg',
@@ -1222,7 +1222,7 @@ export const GUIDES_COPY = {
         path: '/en/study-youtube-playlists',
         altPath: '/studiare-playlist-youtube',
         datePublished: '2026-12-07',
-        dateModified: '2026-12-07',
+        dateModified: '2026-12-20',
         visualImage: '/guides/youtube-playlist-en.png',
         visualAlt:
           'Ancora Study 3-column workspace showing an imported university YouTube playlist as an ordered Project, embedded 16:9 player, clickable .srt/.vtt transcript, and timestamp-cited AI Tutor',
@@ -1233,7 +1233,7 @@ export const GUIDES_COPY = {
         cardTitle: 'How to Study Full YouTube Course Playlists with PDFs, Cited AI & FSRS',
         cardDesc:
           'Turn any YouTube playlist into an ordered Study Project without cluttering your Library, batch-match .srt/.vtt subtitles, and anchor FSRS cards to timestamps.',
-        metaTitle: 'Study YouTube Playlists with AI Notes & FSRS — Ancora',
+        metaTitle: 'Study YouTube Course Playlists & Subtitles — Ancora Study',
         metaDescription:
           'Turn full YouTube course playlists into an ordered Study Project in Ancora Study: batch .srt/.vtt subtitles, side-by-side PDFs, cited AI, FSRS & Anki.',
         eyebrow: 'Practical guide · YouTube Course Playlists, Subtitles & FSRS',

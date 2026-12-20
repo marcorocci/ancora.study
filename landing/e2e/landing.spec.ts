@@ -2,18 +2,27 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 
 async function assertSeoMetaLengths(page: Page) {
-  const { titleLen, descLen, h1Count } = await page.evaluate(() => ({
+  const { title, titleLen, descLen, h1Count, enHref, xDefaultHref } = await page.evaluate(() => ({
+    title: document.title.trim(),
     titleLen: document.title.trim().length,
     descLen: (
       document.querySelector('meta[name="description"]')?.getAttribute('content') ?? ''
     ).trim().length,
     h1Count: document.querySelectorAll('h1').length,
+    enHref:
+      document.querySelector('link[rel="alternate"][hreflang="en"]')?.getAttribute('href') ?? '',
+    xDefaultHref:
+      document.querySelector('link[rel="alternate"][hreflang="x-default"]')?.getAttribute('href') ??
+      '',
   }));
+  expect(title).toContain('Ancora Study');
   expect(titleLen).toBeGreaterThanOrEqual(30);
   expect(titleLen).toBeLessThanOrEqual(60);
   expect(descLen).toBeGreaterThanOrEqual(110);
   expect(descLen).toBeLessThanOrEqual(155);
   expect(h1Count).toBe(1);
+  expect(enHref).toMatch(/^https:\/\/ancora\.study\/en\//);
+  expect(xDefaultHref).toBe(enHref);
 }
 
 async function assertLandingAccessibilityAndTouchTargets(page: Page) {
@@ -383,6 +392,10 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       'href',
       'https://ancora.study/en/refund'
     );
+    await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/refund'
+    );
     await expect(page.locator('main')).toContainText('30 giorni');
     await expect(page.locator('main')).toContainText('Paddle.com Market Ltd');
     await expect(page.locator('main')).toContainText('Via Nizza 78, 00198 Roma');
@@ -525,6 +538,10 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
         'href',
         `https://ancora.study${pair.enPath}`
       );
+      await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute(
+        'href',
+        `https://ancora.study${pair.enPath}`
+      );
       await expect(page.locator('meta[property="og:type"]')).toHaveAttribute('content', 'article');
       await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
         'content',
@@ -587,7 +604,13 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     for (const pair of guidePairs) {
       expect(sitemapBody).toContain(`https://ancora.study${pair.itPath}`);
       expect(sitemapBody).toContain(`https://ancora.study${pair.enPath}`);
+      expect(sitemapBody).toContain(
+        `<xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${pair.enPath}" />`
+      );
     }
+    expect(sitemapBody).toContain(
+      '<xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/en/" />'
+    );
     const locMatches = sitemapBody.match(/<loc>https:\/\/ancora\.study[^<]+<\/loc>/g) ?? [];
     expect(locMatches).toHaveLength(14);
 
