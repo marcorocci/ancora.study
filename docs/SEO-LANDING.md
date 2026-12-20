@@ -10,7 +10,7 @@ Bing Webmaster Tools (Site Scan / URL Inspection) e Google Search segnalano erro
 
 | Elemento | Soglia Bing / Google | Vincolo imposto dal build (`generate-html.mjs`) | Regola pratica |
 | :--- | :--- | :--- | :--- |
-| `<title>` | Troppo lungo oltre `~65–70` car. (Google tronca a `~58–60` car. / `~580 px`); troppo corto sotto `~25–30` car. | **`30 – 60` caratteri** | Metti la keyword principale all’inizio e chiudi con ` — Ancora` (`10` car.). Evita elenchi infiniti di keyword. |
+| `<title>` | Troppo lungo oltre `~65–70` car. (Google tronca a `~58–60` car. / `~580 px`); troppo corto sotto `~25–30` car. | **`30 – 60` caratteri** | Metti la keyword principale all’inizio e chiudi con ` — Ancora Study` (`15` car.) per dissociare chiaramente il brand. Evita elenchi infiniti di keyword. |
 | `<meta name="description">` | Troppo lunga oltre `~155–160` car.; troppo corta sotto `~70–100` car. | **`110 – 155` caratteri** | Una frase o due frasi complete con beneficio chiaro e parole chiave naturali; evita emoji superflue nei meta tag. |
 | `<h1>` | Esattamente **1 solo `<h1>`** per pagina, descrittivo e coerente col `<title>` | **`h1Count === 1`** (verificato in E2E) | Mai saltare livelli di heading; niente `<h1>` duplicati nella stessa pagina. |
 
@@ -28,7 +28,7 @@ Le soglie sopra sono applicate automaticamente in due punti — non vanno mai ab
    - Ogni pagina (Home, guide verticali e pagine legali `/privacy`, `/cookie-policy`, `/terms`, `/refund` IT/EN) ha `<link rel="canonical">` verso il proprio URL pulito (`https://ancora.study/...`).
    - [`landing/nginx.conf`](../landing/nginx.conf) reindirizza `301` da `/index.html`, `/en/index.html` e dalle varianti `.html` / `/` sia delle pagine legali sia delle guide verso l’URL canonico, usando sempre `$request_uri` per evitare loop interni con `try_files`.
 2. **Parità bilingue IT / EN (`NF-32`) e `hreflang` bidirezionale:**
-   - Ogni pagina ha sempre `<link rel="alternate" hreflang="it">`, `hreflang="en"` e `hreflang="x-default"` (che punta alla versione italiana) coerenti tra HTML e `sitemap.xml`.
+   - Ogni pagina ha sempre `<link rel="alternate" hreflang="it">`, `hreflang="en"` e `hreflang="x-default"` (che punta alla versione inglese `/en/...` come fallback internazionale) coerenti tra HTML e `sitemap.xml`.
 3. **Markup strutturato (JSON-LD + Open Graph):**
    - In Bing URL Inspection la voce **«2 Markup types found»** è un segnale positivo: indica che Bing ha riconosciuto entrambi i formati presenti (**JSON-LD** e **Open Graph**).
    - **Home IT/EN:** `Organization` (con `founder` e `sameAs` verso GitHub e YouTube), `WebSite`, `SoftwareApplication`, `FAQPage`.

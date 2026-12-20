@@ -115,7 +115,7 @@ function renderHead({
   <link rel="canonical" href="${canonical}" />
   <link rel="alternate" hreflang="it" href="https://ancora.study${itHref}" />
   <link rel="alternate" hreflang="en" href="https://ancora.study${enHref}" />
-  <link rel="alternate" hreflang="x-default" href="https://ancora.study${itHref}" />
+  <link rel="alternate" hreflang="x-default" href="https://ancora.study${enHref}" />
   <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
@@ -1706,7 +1706,7 @@ function renderSitemapXml() {
   // Concentra il crawl budget iniziale sulle 14 pagine editoriali principali (Home IT/EN + 12 guide verticali);
   // le pagine legali restano raggiungibili e indicizzabili dal footer senza diluire la sitemap.
   const entries = [
-    { it: '/', en: '/en/', lastMod: '2026-12-13' },
+    { it: '/', en: '/en/', lastMod: '2026-12-20' },
     ...Object.keys(GUIDES_COPY.it.pages).map((key) => ({
       it: GUIDES_COPY.it.pages[key].path,
       en: GUIDES_COPY.en.pages[key].path,
@@ -1720,14 +1720,14 @@ function renderSitemapXml() {
     <lastmod>${lastMod}</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study${it}" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study${en}" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${it}" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${en}" />
   </url>`,
     `  <url>
     <loc>https://ancora.study${en}</loc>
     <lastmod>${lastMod}</lastmod>
     <xhtml:link rel="alternate" hreflang="it" href="https://ancora.study${it}" />
     <xhtml:link rel="alternate" hreflang="en" href="https://ancora.study${en}" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${it}" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${en}" />
   </url>`,
   ]);
 
