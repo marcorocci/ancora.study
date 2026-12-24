@@ -125,10 +125,12 @@ public class EmailService {
     }
 
     public void sendProActivatedEmail(String recipientEmail, String locale, boolean sessionPass, String expiresLabel) {
-        String profileUrl = trimTrailingSlash(appProperties.publicUrl()) + "/profile";
+        String base = trimTrailingSlash(appProperties.publicUrl());
+        String libraryUrl = base + "/library";
+        String profileUrl = base + "/profile";
         send(
                 recipientEmail,
-                EmailTemplates.proActivatedEmail(locale, sessionPass, expiresLabel, profileUrl),
+                EmailTemplates.proActivatedEmail(locale, sessionPass, expiresLabel, libraryUrl, profileUrl),
                 sessionPass ? "session_pass_activated" : "pro_activated"
         );
     }

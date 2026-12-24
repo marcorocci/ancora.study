@@ -165,8 +165,15 @@ export interface PaddleGlobal {
     open: (options: {
       transactionId: string;
       customer?: { email: string };
-      settings?: { displayMode?: 'overlay' | 'inline'; locale?: string; successUrl?: string };
+      settings?: {
+        displayMode?: 'overlay' | 'inline';
+        theme?: 'light' | 'dark';
+        variant?: 'one-page' | 'multi-page';
+        locale?: string;
+        successUrl?: string;
+      };
     }) => void;
+    close?: () => void;
   };
 }
 

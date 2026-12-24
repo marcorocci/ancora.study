@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -266,6 +266,11 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     expect(await screen.findByTestId('billing-mock-checkout')).toHaveTextContent('Pro Annuale');
 
     await user.click(screen.getByTestId('billing-mock-pay'));
+    const thankYou = await screen.findByTestId('billing-thank-you');
+    expect(thankYou).toHaveTextContent('Benvenuto in Ancora Pro');
+    expect(within(thankYou).getByTestId('billing-thank-you-library')).toHaveAttribute('href', '/library');
+    await user.click(within(thankYou).getByTestId('billing-thank-you-profile'));
+
     expect(await screen.findByTestId('billing-activated-banner')).toBeInTheDocument();
     expect(await screen.findByTestId('profile-ai-credits')).toHaveTextContent('$1.50');
     expect(screen.getByTestId('profile-transcribe-minutes')).toHaveTextContent('30 / 180 min');
@@ -327,6 +332,60 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     );
   });
 
+  it('F15_portalButtonUnlocksAfterBrowserBackBfcacheRestore', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = urlOf(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/v1/me')) {
+        return jsonResponse(PRO_USER);
+      }
+      if (url.endsWith('/api/v1/billing/status')) {
+        return jsonResponse(
+          billingStatus({
+            effectivePro: true,
+            plan: 'pro',
+            planTier: 'session_pass_90d',
+            billingProvider: 'paddle',
+            canOpenPortal: true,
+            aiBudget: ACTIVE_BUDGET,
+          })
+        );
+      }
+      if (url.endsWith('/api/v1/billing/portal') && method === 'POST') {
+        return jsonResponse({ portalUrl: 'https://sandbox-customer-portal.paddle.com/cpl_test' });
+      }
+      if (url.includes('/api/v1/ai/keys')) {
+        return jsonResponse(PRO_KEYS);
+      }
+      return fallbackResponse(url);
+    });
+
+    // Evita navigazione reale in jsdom e verifica il ciclo busy -> pageshow -> riabilitato
+    const assignSpy = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign: assignSpy },
+    });
+    try {
+      renderApp('/profile');
+      const portalBtn = await screen.findByTestId('profile-open-portal');
+      expect(portalBtn).toBeEnabled();
+
+      await user.click(portalBtn);
+      await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('https://sandbox-customer-portal.paddle.com/cpl_test'));
+      expect(portalBtn).toBeDisabled();
+
+      act(() => {
+        window.dispatchEvent(new Event('pageshow'));
+      });
+      expect(portalBtn).toBeEnabled();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+    }
+  });
+
   it('F15_sessionPassAndPastDueStatesAreClearlyShown', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = urlOf(input);
@@ -356,6 +415,7 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     const badge = await screen.findByTestId('profile-plan-badge');
     expect(badge).toHaveTextContent(/Pass Sessione · scade il 24 febbraio 2027/);
     expect(screen.getByTestId('profile-extend-pass')).toHaveAttribute('href', '/billing');
+    expect(screen.getByTestId('profile-open-portal')).toHaveTextContent('Vedi ricevute e fatture');
     expect(screen.getByTestId('billing-past-due-banner')).toHaveTextContent('Pagamento da aggiornare');
   });
 
@@ -683,5 +743,100 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     expect(environmentSet).toHaveBeenCalledWith('sandbox');
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(initialize.mock.calls.at(0)?.at(0)).toMatchObject({ token: 'test_token' });
+  });
+
+  it('F15_paddleOverlayClosesAutomaticallyOnCheckoutCompletedAndShowsThankYouScreen', async () => {
+    const user = userEvent.setup();
+    let eventCb: ((event: { name?: string }) => void) | undefined;
+    let proActive = false;
+    const openSpy = vi.fn();
+    const closeSpy = vi.fn(() => {
+      // Simula Paddle.js che emette checkout.closed sincronamente quando chiudiamo l'overlay
+      eventCb?.({ name: 'checkout.closed' });
+    });
+    window.Paddle = {
+      Environment: { set: vi.fn() },
+      Initialize: vi.fn((opts) => {
+        eventCb = opts.eventCallback;
+      }),
+      Checkout: { open: openSpy, close: closeSpy },
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/me')) {
+        return jsonResponse(proActive ? PRO_USER : FREE_USER);
+      }
+      if (url.endsWith('/api/v1/billing/public-config')) {
+        return jsonResponse({
+          billingProvider: 'paddle',
+          checkoutEnabled: true,
+          paddleEnvironment: 'sandbox',
+          paddleClientToken: 'test_client_tok',
+        });
+      }
+      if (url.endsWith('/api/v1/billing/status')) {
+        return jsonResponse(
+          proActive
+            ? billingStatus({
+                effectivePro: true,
+                plan: 'pro',
+                planTier: 'session_pass_90d',
+                planExpiresAt: '2027-03-23T10:00:00Z',
+                billingProvider: 'paddle',
+                aiBudget: ACTIVE_BUDGET,
+              })
+            : billingStatus({ billingProvider: 'paddle' })
+        );
+      }
+      if (url.includes('/api/v1/ai/keys')) {
+        return jsonResponse(PRO_KEYS);
+      }
+      if (url.includes('/api/v1/ai/usage')) {
+        return jsonResponse({ totalRequests: 0, totalInputTokens: 0, totalOutputTokens: 0, byModel: [], recent: [] });
+      }
+      return fallbackResponse(url);
+    });
+
+    renderApp('/billing/checkout?_ptxn=txn_01paddle&plan=session_pass_90d');
+
+    await waitFor(() =>
+      expect(openSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          transactionId: 'txn_01paddle',
+          customer: { email: FREE_USER.email },
+          settings: expect.objectContaining({
+            displayMode: 'overlay',
+            variant: 'one-page',
+            theme: 'light',
+            locale: 'it',
+          }),
+        })
+      )
+    );
+
+    // Chiusura prima del pagamento -> card calma con azione "Riapri pagamento"
+    act(() => {
+      eventCb?.({ name: 'checkout.closed' });
+    });
+    expect(await screen.findByTestId('billing-checkout-closed')).toHaveTextContent('Nessun addebito effettuato');
+    await user.click(screen.getByTestId('billing-reopen-checkout'));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(2));
+
+    // Completamento pagamento -> chiusura overlay automatica + schermata di ringraziamento Pass Sessione
+    proActive = true;
+    act(() => {
+      eventCb?.({ name: 'checkout.completed' });
+    });
+
+    await waitFor(() => expect(closeSpy).toHaveBeenCalled());
+    const thankYou = await screen.findByTestId('billing-thank-you');
+    expect(thankYou).toHaveTextContent('Il tuo Pass Sessione è attivo');
+    expect(thankYou).toHaveTextContent(/23 marzo 2027/);
+    expect(within(thankYou).getByTestId('billing-thank-you-library')).toHaveAttribute('href', '/library');
+    expect(within(thankYou).getByTestId('billing-thank-you-profile')).toHaveAttribute(
+      'href',
+      '/profile?billing=activated'
+    );
   });
 });

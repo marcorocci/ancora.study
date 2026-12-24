@@ -1,16 +1,31 @@
 package study.ancora.billing;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import study.ancora.account.UserEntity;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.common.logging.LogSanitizer;
 import study.ancora.system.AppProperties;
@@ -114,6 +129,45 @@ class PaddleWebhookSignatureUnitTest {
     }
 
     @Test
+    void paddleStartupWarnsOnDuplicatePriceIdsAndHandlesBlankPrices() {
+        ObjectMapper mapper = new ObjectMapper();
+        Logger configLogger = (Logger) LoggerFactory.getLogger(BillingConfig.class);
+        ListAppender<ILoggingEvent> logCapture = new ListAppender<>();
+        logCapture.start();
+        configLogger.addAppender(logCapture);
+        try {
+            BillingProperties blankPrices = new BillingProperties(
+                    2_147_483_648L, 32_212_254_720L, 5_368_709_120L, 53_687_091_200L,
+                    "paddle", "sandbox", "", "pdl_sdbx_apikey_test", "test_client_token", SECRET,
+                    "", null, "pri_pass",
+                    300, 72, 90,
+                    new BigDecimal("7.90"), new BigDecimal("59.00"), new BigDecimal("19.00"),
+                    new BillingProperties.ProAi("", "", "openai/gpt-4o-mini", 2_500_000L, 180, 2, 10, 45, 30, null),
+                    BillingProperties.FreeTrialAi.disabledDefaults()
+            );
+            assertThat(BillingConfig.createProvider(blankPrices, app("local-docker"), mapper))
+                    .isInstanceOf(PaddleBillingProvider.class);
+            assertThat(logCapture.list)
+                    .noneMatch(ev -> ev.getFormattedMessage().contains("condividono lo stesso ID"));
+
+            BillingProperties duplicatePrices = new BillingProperties(
+                    2_147_483_648L, 32_212_254_720L, 5_368_709_120L, 53_687_091_200L,
+                    "paddle", "sandbox", "", "pdl_sdbx_apikey_test", "test_client_token", SECRET,
+                    "pri_same", "pri_annual", "pri_same",
+                    300, 72, 90,
+                    new BigDecimal("7.90"), new BigDecimal("59.00"), new BigDecimal("19.00"),
+                    new BillingProperties.ProAi("", "", "openai/gpt-4o-mini", 2_500_000L, 180, 2, 10, 45, 30, null),
+                    BillingProperties.FreeTrialAi.disabledDefaults()
+            );
+            BillingConfig.createProvider(duplicatePrices, app("local-docker"), mapper);
+            assertThat(logCapture.list)
+                    .anyMatch(ev -> ev.getFormattedMessage().contains("condividono lo stesso ID"));
+        } finally {
+            configLogger.detachAppender(logCapture);
+        }
+    }
+
+    @Test
     void mockSyntheticEventsPassTheSameVerification() {
         MockBillingProvider mock = new MockBillingProvider(props("mock"), "http://localhost:5173/");
         String header = mock.signSyntheticEvent(BODY, NOW);
@@ -140,6 +194,76 @@ class PaddleWebhookSignatureUnitTest {
         assertThat(BillingPlans.normalizeAiMode("garbage")).isEqualTo("auto");
     }
 
+    @Test
+    void paddleCheckoutOmitsNonHttpsUrlForLocalSandboxAndSendsHttpsUrlInProduction() {
+        WireMockServer wireMock = new WireMockServer(WireMockConfiguration.wireMockConfig().dynamicPort());
+        wireMock.start();
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            BillingProperties paddleProps = propsWithBaseUrl("http://127.0.0.1:" + wireMock.port());
+            UserEntity user = new UserEntity();
+            user.setId(UUID.randomUUID());
+
+            wireMock.stubFor(post(urlEqualTo("/transactions"))
+                    .willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
+                            .withBody("{\"data\":{\"id\":\"txn_local_1\",\"checkout\":{\"url\":\"https://demo.trycloudflare.com/billing/checkout?_ptxn=txn_local_1\"}}}")));
+
+            PaddleBillingProvider localProvider =
+                    new PaddleBillingProvider(paddleProps, "http://127.0.0.1:3000", mapper);
+            BillingProvider.CheckoutTransaction localTxn =
+                    localProvider.createCheckoutTransaction(user, BillingPlans.TIER_PRO_MONTHLY, "pri_monthly");
+            assertThat(localTxn.transactionId()).isEqualTo("txn_local_1");
+            wireMock.verify(postRequestedFor(urlEqualTo("/transactions"))
+                    .withRequestBody(matchingJsonPath("$.items[0].price_id", equalTo("pri_monthly")))
+                    .withRequestBody(matchingJsonPath("$.checkout", absent())));
+
+            wireMock.resetRequests();
+            PaddleBillingProvider prodProvider =
+                    new PaddleBillingProvider(paddleProps, "https://app.ancora.study/", mapper);
+            prodProvider.createCheckoutTransaction(user, BillingPlans.TIER_PRO_MONTHLY, "pri_monthly");
+            wireMock.verify(postRequestedFor(urlEqualTo("/transactions"))
+                    .withRequestBody(matchingJsonPath("$.checkout.url", equalTo("https://app.ancora.study/billing/checkout"))));
+        } finally {
+            wireMock.stop();
+        }
+    }
+
+    @Test
+    void paddleApiErrorLogsMachineErrorCodeWithoutLeakingSecrets() {
+        WireMockServer wireMock = new WireMockServer(WireMockConfiguration.wireMockConfig().dynamicPort());
+        wireMock.start();
+        Logger providerLogger = (Logger) LoggerFactory.getLogger(PaddleBillingProvider.class);
+        ListAppender<ILoggingEvent> logCapture = new ListAppender<>();
+        logCapture.start();
+        providerLogger.addAppender(logCapture);
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            BillingProperties paddleProps = propsWithBaseUrl("http://127.0.0.1:" + wireMock.port());
+            UserEntity user = new UserEntity();
+            user.setId(UUID.randomUUID());
+
+            wireMock.stubFor(post(urlEqualTo("/transactions"))
+                    .willReturn(aResponse().withStatus(400).withHeader("Content-Type", "application/json")
+                            .withBody("{\"error\":{\"code\":\"transaction_default_checkout_url_not_set\",\"detail\":\"Missing default payment link\"}}")));
+
+            PaddleBillingProvider provider =
+                    new PaddleBillingProvider(paddleProps, "http://127.0.0.1:3000", mapper);
+            assertProblem(
+                    () -> provider.createCheckoutTransaction(user, BillingPlans.TIER_PRO_MONTHLY, "pri_monthly"),
+                    HttpStatus.BAD_GATEWAY,
+                    "billing-provider-error"
+            );
+            assertThat(logCapture.list)
+                    .anySatisfy(ev -> assertThat(ev.getFormattedMessage())
+                            .contains("status=400")
+                            .contains("errorCode=transaction_default_checkout_url_not_set")
+                            .doesNotContain("pdl_sdbx_apikey_test"));
+        } finally {
+            providerLogger.detachAppender(logCapture);
+            wireMock.stop();
+        }
+    }
+
     private static void assertProblem(Runnable action, HttpStatus status, String code) {
         assertThatThrownBy(action::run)
                 .isInstanceOfSatisfying(ApiProblemException.class, ex -> {
@@ -153,9 +277,17 @@ class PaddleWebhookSignatureUnitTest {
     }
 
     static BillingProperties props(String provider) {
+        return propsWithBaseUrl(provider, "");
+    }
+
+    private static BillingProperties propsWithBaseUrl(String baseUrl) {
+        return propsWithBaseUrl("paddle", baseUrl);
+    }
+
+    private static BillingProperties propsWithBaseUrl(String provider, String baseUrl) {
         return new BillingProperties(
                 2_147_483_648L, 32_212_254_720L, 5_368_709_120L, 53_687_091_200L,
-                provider, "sandbox", "", "pdl_sdbx_apikey_test", "test_client_token", SECRET,
+                provider, "sandbox", baseUrl, "pdl_sdbx_apikey_test", "test_client_token", SECRET,
                 "pri_monthly", "pri_annual", "pri_pass",
                 300, 72, 90,
                 new BigDecimal("7.90"), new BigDecimal("59.00"), new BigDecimal("19.00"),

@@ -1136,12 +1136,66 @@ Il Piano Pro (`docs/pro.md`, `docs/adr/0005-piano-pro-paddle-e-portafoglio-ai.md
 Ripeti gli stessi passi prima su **sandbox** (`https://sandbox-vendors.paddle.com`) e solo dopo il collaudo su **live** (`https://vendors.paddle.com`).
 
 1. **Approvazione dominio:** in *Paddle → Checkout → Website approval* richiedi l'approvazione di `app.ancora.study` (obbligatoria in live per aprire il checkout dal tuo sito).
-2. **Prodotto e 3 prezzi** (*Catalog → Products*): crea il prodotto «Ancora Pro» con:
+2. **Prodotto e 3 prezzi** (*Catalog → Products*): crea il prodotto «Ancora Pro» (puoi impostare **Image URL** su `https://app.ancora.study/icons/icon-512.png`, quadrato 1:1, così compare l'icona di Ancora accanto al piano nel checkout) con:
    - **Pro Mensile** — ricorrente mensile, `7,90 €` → copia l'ID `pri_…` in `PADDLE_PRICE_PRO_MONTHLY`
    - **Pro Annuale** — ricorrente annuale, `59 €` → `PADDLE_PRICE_PRO_ANNUAL`
    - **Pass Sessione d'Esame 90 giorni** — **una tantum** (nessun intervallo di fatturazione), `19 €` → `PADDLE_PRICE_SESSION_PASS_90D`
    - Gli sconti studenti si gestiscono con i *Discounts* nativi di Paddle, senza modifiche al codice.
-3. **Default Payment Link** (*Checkout → Checkout settings*): `https://app.ancora.study/billing/checkout`. Paddle aggiunge `?_ptxn=txn_…` e la pagina apre il checkout anche dai link nelle email di Paddle (es. aggiornamento della carta).
+3. **Default Payment Link e stile del checkout** (*Checkout → Checkout settings*):
+   - **Default Payment Link:** `https://app.ancora.study/billing/checkout`. Paddle aggiunge `?_ptxn=txn_…` e la pagina apre il checkout anche dai link nelle email di Paddle (es. aggiornamento della carta).
+   - **Styling (`Checkout → Checkout settings → Styling`):** imposta tutte e 5 le sezioni (*Overall*, *Buttons*, *Inputs*, *Links*, *Messages*) sia su **Light** sia su **Dark** usando i token ufficiali di Ancora (`docs/design/tokens.json`), così elimini il verde predefinito `#06C668` di Paddle e allinei altezze (`44 px`, `NF-30`), raggi (`10–12 px`) e colori all'app. Il frontend passa già automaticamente `variant: 'one-page'` e `theme: 'light' | 'dark'`.
+     > **Nota Paddle:** `Overall → Brand color (overlay)` agisce direttamente sul nostro checkout `overlay`; le altre voci (*Fonts*, *Buttons*, *Inputs*, *Links*, *Messages*) governano anche le pagine hosted/email di Paddle e un eventuale checkout `inline`. Per l'icona del prodotto nel checkout usa **Image URL** al punto 2.
+
+     **a) `Overall`**
+     | Sottosezione → Campo | Condiviso (`shared`) | Light | Dark |
+     | --- | --- | --- | --- |
+     | `Fonts` → `Fonts` | `Lato` | — | — |
+     | `Focus state` → `Shadow color` | — | `#E8EDF4` | `#2C3A4E` |
+     | `Focus state` → `Border color` | — | `#1F3A5F` | `#8FB3E0` |
+     | `General` → `Checkout padding` | `Yes` | — | — |
+     | `General` → `Max width (px)` | `643` | — | — |
+     | **`Brand color (overlay)` → `Brand color`** | **`#1F3A5F`** | — | — |
+
+     **b) `Buttons`**
+     | Sottosezione → Campo | Condiviso (`shared`) | Light | Dark |
+     | --- | --- | --- | --- |
+     | `All buttons` → `Button width (%)` / `Focus state` | `100` / `Yes` | — | — |
+     | `Payment Method selector` → `Border` | — | `#1F3A5F` | `#8FB3E0` |
+     | `Primary button` → `Height (px)` / `Radius (px)` | `44` / `12` | — | — |
+     | `Primary button` → `Background color` / `Hover color` | — | `#1F3A5F` / `#152A45` | `#8FB3E0` / `#A6C4EA` |
+     | `Primary button` → `Button border` (`Border` / `Width`) | `Yes` / `1` | — | — |
+     | `Primary button` → `Button border` (`Color` / `Hover`) | — | `#1F3A5F` / `#152A45` | `#8FB3E0` / `#A6C4EA` |
+     | `Primary button` → `Font` (`Size`) | `15` | — | — |
+     | `Primary button` → `Font` (`Color` / `Hover`) | — | `#FFFFFF` / `#FFFFFF` | `#121417` / `#121417` |
+     | `Secondary button` → `Height (px)` / `Radius (px)` | `44` / `12` | — | — |
+     | `Secondary button` → `Background color` / `Hover color` | — | `#FFFFFF` / `#F4F1EA` | `#181B1F` / `#2C3137` |
+     | `Secondary button` → `Button border` (`Border` / `Width`) | `Yes` / `1` | — | — |
+     | `Secondary button` → `Button border` (`Color` / `Hover`) | — | `#CFC8BB` / `#1F3A5F` | `#2C3137` / `#8FB3E0` |
+     | `Secondary button` → `Font` (`Size`) | `14` | — | — |
+     | `Secondary button` → `Font` (`Color` / `Hover`) | — | `#1F3A5F` / `#152A45` | `#E7E3DA` / `#FFFFFF` |
+
+     **c) `Inputs`**
+     | Sottosezione → Campo | Condiviso (`shared`) | Light | Dark |
+     | --- | --- | --- | --- |
+     | `All inputs labels` → `Visible` / `Position` | `Yes` / `Top left` | — | — |
+     | `All inputs labels` → `Font size (px)` / `Weight` | `14` / `Normal` | — | — |
+     | `All inputs labels` → `Color` | — | `#1E2228` | `#E7E3DA` |
+     | `Text and select inputs` → `Background color` | — | `#FFFFFF` | `#181B1F` |
+     | `Text and select inputs` → `Placeholder color` | — | `#5B6470` | `#A3ACB7` |
+     | `Text and select inputs` → `Font color` | — | `#1E2228` | `#E7E3DA` |
+     | `Text and select inputs` → `Font size (px)` | `14` | — | — |
+     | `Text and select inputs` → `Border color` | — | `#CFC8BB` | `#2C3137` |
+     | `Text and select inputs` → `Radius (px)` / `Box shadow` | `10` / `No` | — | — |
+     | `Text and select inputs` → `Border width (px)` / `Height (px)` | `1` / `44` | — | — |
+     | `Checkbox inputs` → `Background color` / `Radius (px)` | `4` *(radius)* | `#FFFFFF` | `#181B1F` |
+
+     **d) `Links` e `Messages`**
+     | Sezione → Campo | Condiviso (`shared`) | Light | Dark |
+     | --- | --- | --- | --- |
+     | `Links` → `Font size (px)` | `13` | — | — |
+     | `Links` → `Color` / `Hover color` | — | `#1F3A5F` / `#152A45` | `#8FB3E0` / `#A6C4EA` |
+     | `Messages` → `All` (`Font size` / `Container radius`) | `13` / `10` | — | — |
+     | `Messages` → `Coupon` (`Border color` / `Background color`) | — | `#E4DED3` / `#FAF8F3` | `#2C3137` / `#181B1F` |
 4. **Chiavi:**
    - *Developer tools → Authentication → API keys*: crea una chiave con permessi su transactions, subscriptions, customers e customer portal sessions → `PADDLE_API_KEY`.
    - *Developer tools → Authentication → Client-side tokens*: crea un token → `PADDLE_CLIENT_TOKEN` (pubblico, usato da Paddle.js nel browser).
@@ -1169,6 +1223,52 @@ Ripeti gli stessi passi prima su **sandbox** (`https://sandbox-vendors.paddle.co
    docker compose -f infra/docker-compose.yml logs --tail=50 backend-api | grep -i billing
    ```
    Nei log deve comparire `Billing provider Paddle attivo environment=sandbox`.
+
+### 13.1-bis Collaudo di Paddle Sandbox sul PC locale (Docker Compose + tunnel HTTPS)
+
+Il paragrafo **13.1** presuppone un dominio HTTPS raggiungibile da Internet (`staging.ancora.study` o `app.ancora.study`). Se vuoi collaudare il Piano Pro **direttamente sul tuo PC locale** con `infra/docker-compose.local.yml` (porta `3000`), lasciando `BILLING_PROVIDER=disabled` sulla VPS finché il Live non è approvato, hai due modalità:
+
+- **Senza Paddle esterno (`BILLING_PROVIDER=mock`):** è il predefinito di `infra/docker-compose.local.yml` se in `infra/.env` non lo sovrascrivi con `disabled`. Simula il checkout sul PC firmando veri webhook HMAC-SHA256 in formato Paddle v2, così collaudi UI, macchina a stati, quote e portafoglio AI senza alcun tunnel.
+- **Con la vera Paddle Sandbox (`BILLING_PROVIDER=paddle`):** i server di Paddle devono poter chiamare il webhook `POST /api/v1/billing/webhooks/paddle` (che non può raggiungere `127.0.0.1`). Serve quindi un **tunnel HTTPS temporaneo** verso la porta `3000` (in alternativa, senza tunnel, usa `staging.ancora.study` del Capitolo **8.5**):
+
+1. **Apri un tunnel HTTPS** verso lo stack Docker locale (`http://127.0.0.1:3000`):
+   ```powershell
+   cloudflared tunnel --url http://127.0.0.1:3000
+   ```
+   *(In alternativa `ngrok http 3000`.)*
+   - Copia l'URL pubblica `https://<nome-casuale>.trycloudflare.com` stampata nel riquadro in alto (`Your quick Tunnel has been created!`). Le righe successive `Registered tunnel connection ... ip=...` indicano solo il server edge Cloudflare, non l'indirizzo del tunnel.
+   - **Tieni aperta la finestra del tunnel** per tutta la durata del collaudo: chiudendola e riaprendola cambia URL e dovrai aggiornare Default Payment Link e webhook in Sandbox.
+2. **Configura la Sandbox (`https://sandbox-vendors.paddle.com`):**
+   - **Prodotto e 3 prezzi** (*Catalog → Products → Ancora Pro*): crea i 3 prezzi (Pro Mensile `7,90 €`, Pro Annuale `59 €`, Pass Sessione una tantum `19 €`) e copia i **3 Price ID `pri_…`** *(non il Product ID `pro_…` del prodotto padre)*.
+   - **Default Payment Link e Styling** (*Checkout → Checkout settings*): imposta il Default Payment Link su `https://<tuo-tunnel>.trycloudflare.com/billing/checkout` e applica in **Styling** (*Overall*, *Buttons*, *Inputs*, *Links*, *Messages*, Light + Dark) le tabelle complete del **§13.1** punto 3 (per l'icona prodotto nel checkout imposta `Image URL` su `https://app.ancora.study/icons/icon-512.png` dentro *Catalog → Products → Ancora Pro*).
+   - **Chiavi** (*Developer tools → Authentication*): API key Sandbox (`pdl_sdbx_apikey_…`, con permessi su `transactions`, `subscriptions`, `customers`, `customer_portal_sessions`) e Client-side token (`test_…`).
+   - **Webhook** (*Developer tools → Notifications → New destination*):
+     - URL: `https://<tuo-tunnel>.trycloudflare.com/api/v1/billing/webhooks/paddle`
+     - Eventi: tutti i 10 eventi indicati al **§13.1** punto 5.
+     - Apri il menu **`⋮ → Edit destination`** sulla destinazione appena creata e copia il campo **Secret key** che inizia con **`pdl_ntfset_…`** in `PADDLE_WEBHOOK_SECRET` *(attenzione: non copiare l'ID della destinazione `ntfset_…`, altrimenti il webhook risponde `401 webhook-signature-invalid`)*.
+3. **Inserisci le variabili in `infra/.env`** *(file locale escluso da Git; **non** scrivere mai chiavi in `infra/.env.example`)*:
+   ```env
+   BILLING_PROVIDER=paddle
+   PADDLE_ENVIRONMENT=sandbox
+   PADDLE_API_BASE_URL=
+   PADDLE_API_KEY=pdl_sdbx_apikey_...
+   PADDLE_CLIENT_TOKEN=test_...
+   PADDLE_WEBHOOK_SECRET=pdl_ntfset_...
+   PADDLE_PRICE_PRO_MONTHLY=pri_...
+   PADDLE_PRICE_PRO_ANNUAL=pri_...
+   PADDLE_PRICE_SESSION_PASS_90D=pri_...
+   ```
+4. **Ricrea i container backend locali** (Docker Compose legge `infra/.env` automaticamente) e verifica l'avvio:
+   ```powershell
+   docker compose -f infra/docker-compose.local.yml up -d backend-api backend-worker
+   docker compose -f infra/docker-compose.local.yml logs --tail=30 backend-api
+   ```
+   Nei log deve comparire `Billing provider Paddle attivo environment=sandbox`.
+5. **Collaudo end-to-end:**
+   - Invia prima un evento simulato `subscription.created` da *Developer tools → Simulations* (atteso HTTP `200`, riga `ignored` in `billing_webhook_events` sul PostgreSQL locale, verificabile con `docker compose -f infra/docker-compose.local.yml exec postgres psql -U ancora -d ancora -c "SELECT event_type, processing_state, received_at FROM billing_webhook_events ORDER BY received_at DESC LIMIT 5;"`).
+   - Esegui poi un acquisto di prova con la carta test `4242 4242 4242 4242`.
+   - **Nota tecnica su `http://127.0.0.1:3000`:** `infra/docker-compose.local.yml` usa `APP_PUBLIC_URL=http://127.0.0.1:3000`. Quando `APP_PUBLIC_URL` non è `https://`, il backend omette automaticamente `checkout.url` in `POST /transactions`, così Paddle utilizza il *Default Payment Link* HTTPS del tunnel configurato al passo 2. Se ricevi comunque errore dal provider, controlla il campo `errorCode=` nei log di `backend-api`.
+   - **A fine collaudo:** per tornare al checkout simulato offline rimetti `BILLING_PROVIDER=mock` (o `disabled`) in `infra/.env` e rilancia `docker compose -f infra/docker-compose.local.yml up -d backend-api backend-worker`.
 
 ### 13.2 Chiavi master AI con limite di spesa lato provider
 
