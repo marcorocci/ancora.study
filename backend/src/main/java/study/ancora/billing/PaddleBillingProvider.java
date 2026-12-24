@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -65,7 +66,11 @@ public class PaddleBillingProvider implements BillingProvider {
         ObjectNode customData = body.putObject("custom_data");
         customData.put("user_id", user.getId().toString());
         customData.put("plan_tier", planTier);
-        body.putObject("checkout").put("url", publicUrl + "/billing/checkout");
+        // Paddle Billing v2 rifiuta checkout.url non HTTPS (es. http://127.0.0.1 in locale):
+        // se l'URL pubblico non è HTTPS lo omettiamo così Paddle usa il Default Payment Link configurato.
+        if (isHttpsUrl(publicUrl)) {
+            body.putObject("checkout").put("url", publicUrl + "/billing/checkout");
+        }
 
         JsonNode root = send("POST", "/transactions", body);
         JsonNode data = root.path("data");
@@ -138,7 +143,8 @@ public class PaddleBillingProvider implements BillingProvider {
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                log.warn("Paddle API call failed method={} status={}", method, response.statusCode());
+                log.warn("Paddle API call failed method={} status={} errorCode={}",
+                        method, response.statusCode(), extractErrorCode(response.body()));
                 throw providerError();
             }
             String text = response.body();
@@ -159,6 +165,25 @@ public class PaddleBillingProvider implements BillingProvider {
                 "Errore del provider di pagamento",
                 "Il servizio di pagamento non ha risposto correttamente. Riprova tra qualche istante."
         );
+    }
+
+    private String extractErrorCode(String responseBody) {
+        if (!hasText(responseBody)) {
+            return "unknown";
+        }
+        try {
+            String code = objectMapper.readTree(responseBody).path("error").path("code").asText("").trim();
+            if (code.isEmpty() || code.length() > 64 || !code.matches("[a-zA-Z0-9_.-]+")) {
+                return "unknown";
+            }
+            return code;
+        } catch (IOException ex) {
+            return "unknown";
+        }
+    }
+
+    private static boolean isHttpsUrl(String url) {
+        return hasText(url) && url.trim().toLowerCase(Locale.ROOT).startsWith("https://");
     }
 
     private static boolean hasText(String value) {

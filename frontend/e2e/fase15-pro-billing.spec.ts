@@ -219,11 +219,17 @@ test.describe('Fase 15 — Piano Pro: checkout simulato, crediti AI inclusi e mo
       await expect(page.getByTestId('billing-plan-session_pass_90d')).toContainText(/nessun rinnovo/i);
       await assertAccessible(page, 'main');
 
-      // 3. Checkout simulato e attivazione
+      // 3. Checkout simulato, schermata di ringraziamento e passaggio al Profilo
       await page.getByTestId('billing-choose-pro_annual').click();
       await expect(page.getByTestId('billing-mock-checkout')).toContainText('Pro Annuale');
       await page.getByTestId('billing-mock-pay').click();
 
+      const thankYou = page.getByTestId('billing-thank-you');
+      await expect(thankYou).toBeVisible();
+      await expect(thankYou).toContainText('Benvenuto in Ancora Pro');
+      await assertAccessible(page, 'main');
+
+      await thankYou.getByTestId('billing-thank-you-profile').click();
       await expect(page).toHaveURL(/\/profile\?billing=activated/);
       await expect(page.getByTestId('billing-activated-banner')).toBeVisible();
       await expect(page.getByTestId('profile-plan-badge')).toHaveText('Pro Annuale');

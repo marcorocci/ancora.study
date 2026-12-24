@@ -84,5 +84,21 @@ class EncryptionAndTemplatesUnitTest {
         var tdDecEn = EmailTemplates.takedownDecisionEmail("en", false, "Respinto", "https://ancora.study/library");
         assertThat(tdDecIt.subject()).contains("rimosso");
         assertThat(tdDecEn.subject()).contains("restored");
+
+        var proIt = EmailTemplates.proActivatedEmail(
+                "it", false, null, "https://app.ancora.study/library", "https://app.ancora.study/profile");
+        var passIt = EmailTemplates.proActivatedEmail(
+                "it", true, "23/03/2027", "https://app.ancora.study/library", "https://app.ancora.study/profile");
+        var passEn = EmailTemplates.proActivatedEmail(
+                "en", true, "23/03/2027", "https://app.ancora.study/library", "https://app.ancora.study/profile");
+        assertThat(proIt.subject()).isEqualTo("Benvenuto in Ancora Pro");
+        assertThat(proIt.htmlBody())
+                .contains("https://app.ancora.study/library")
+                .contains("https://app.ancora.study/profile")
+                .contains("30 GB")
+                .contains("info@ancora.study")
+                .doesNotContain("<img");
+        assertThat(passIt.textBody()).contains("23/03/2027").contains("Nessun rinnovo automatico");
+        assertThat(passEn.htmlBody()).contains("23/03/2027").contains("No automatic renewal").contains("Open your Library");
     }
 }

@@ -83,6 +83,23 @@ export function PlanAndBillingSection({
     setModel(proDefaultModel ?? '');
   }, [proDefaultModel]);
 
+  // Ripristino da bfcache (tasto Indietro del browser dopo il Customer Portal Paddle):
+  // sblocca subito il pulsante invece di lasciarlo disabilitato.
+  useEffect(() => {
+    const resetBusy = () => setPortalBusy(false);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setPortalBusy(false);
+      }
+    };
+    window.addEventListener('pageshow', resetBusy);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pageshow', resetBusy);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
   const handleModeChange = async (next: AiBillingMode) => {
     setMode(next);
     setError(null);
@@ -232,16 +249,43 @@ export function PlanAndBillingSection({
               </div>
             )}
             {status.checkoutEnabled ? (
-              <Button variant="primary" asChild className="self-start" data-testid="profile-upgrade-cta">
-                <Link to="/billing" className="no-underline">
-                  <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
-                  {t('billing.upgradeCta')}
-                </Link>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" asChild className="self-start" data-testid="profile-upgrade-cta">
+                  <Link to="/billing" className="no-underline">
+                    <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+                    {t('billing.upgradeCta')}
+                  </Link>
+                </Button>
+                {status.canOpenPortal && (
+                  <Button
+                    variant="secondary"
+                    data-testid="profile-open-portal"
+                    disabled={portalBusy}
+                    onClick={() => void handleOpenPortal()}
+                  >
+                    <CreditCard size={16} strokeWidth={2} aria-hidden="true" />
+                    {t('billing.viewInvoices')}
+                  </Button>
+                )}
+              </div>
             ) : (
-              <p className="m-0 text-xs text-text-muted" data-testid="profile-checkout-disabled">
-                {t('billing.checkoutDisabled')}
-              </p>
+              <div className="flex flex-col gap-2">
+                <p className="m-0 text-xs text-text-muted" data-testid="profile-checkout-disabled">
+                  {t('billing.checkoutDisabled')}
+                </p>
+                {status.canOpenPortal && (
+                  <Button
+                    variant="secondary"
+                    className="self-start"
+                    data-testid="profile-open-portal"
+                    disabled={portalBusy}
+                    onClick={() => void handleOpenPortal()}
+                  >
+                    <CreditCard size={16} strokeWidth={2} aria-hidden="true" />
+                    {t('billing.viewInvoices')}
+                  </Button>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -341,26 +385,25 @@ export function PlanAndBillingSection({
           </>
         )}
 
-        {isPro && (
+        {isPro && (isPass || status.canOpenPortal) && (
           <div className="border-t border-divider pt-3 flex flex-wrap gap-2">
-            {isPass ? (
+            {isPass && (
               <Button variant="secondary" asChild data-testid="profile-extend-pass">
                 <Link to="/billing" className="no-underline">
                   {t('billing.extendPass')}
                 </Link>
               </Button>
-            ) : (
-              status.canOpenPortal && (
-                <Button
-                  variant="secondary"
-                  data-testid="profile-open-portal"
-                  disabled={portalBusy}
-                  onClick={() => void handleOpenPortal()}
-                >
-                  <CreditCard size={16} strokeWidth={2} aria-hidden="true" />
-                  {t('billing.managePortal')}
-                </Button>
-              )
+            )}
+            {status.canOpenPortal && (
+              <Button
+                variant="secondary"
+                data-testid="profile-open-portal"
+                disabled={portalBusy}
+                onClick={() => void handleOpenPortal()}
+              >
+                <CreditCard size={16} strokeWidth={2} aria-hidden="true" />
+                {isPass ? t('billing.viewInvoices') : t('billing.managePortal')}
+              </Button>
             )}
           </div>
         )}
