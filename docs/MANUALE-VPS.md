@@ -1140,6 +1140,7 @@ Ripeti gli stessi passi prima su **sandbox** (`https://sandbox-vendors.paddle.co
    - **Pro Mensile** — ricorrente mensile, `7,90 €` → copia l'ID `pri_…` in `PADDLE_PRICE_PRO_MONTHLY`
    - **Pro Annuale** — ricorrente annuale, `59 €` → `PADDLE_PRICE_PRO_ANNUAL`
    - **Pass Sessione d'Esame 90 giorni** — **una tantum** (nessun intervallo di fatturazione), `19 €` → `PADDLE_PRICE_SESSION_PASS_90D`
+   - **Limiti quantità obbligatori su tutti e 3 i prezzi:** in ciascun Price imposta **`Minimum = 1`** e **`Maximum = 1`** *(il default di Paddle è `1–100`: senza questo limite il cliente può aumentare la quantità nel checkout e pagare più volte per un singolo account)*.
    - Gli sconti studenti si gestiscono con i *Discounts* nativi di Paddle, senza modifiche al codice.
 3. **Default Payment Link e stile del checkout** (*Checkout → Checkout settings*):
    - **Default Payment Link:** `https://app.ancora.study/billing/checkout`. Paddle aggiunge `?_ptxn=txn_…` e la pagina apre il checkout anche dai link nelle email di Paddle (es. aggiornamento della carta).
@@ -1239,7 +1240,7 @@ Il paragrafo **13.1** presuppone un dominio HTTPS raggiungibile da Internet (`st
    - Copia l'URL pubblica `https://<nome-casuale>.trycloudflare.com` stampata nel riquadro in alto (`Your quick Tunnel has been created!`). Le righe successive `Registered tunnel connection ... ip=...` indicano solo il server edge Cloudflare, non l'indirizzo del tunnel.
    - **Tieni aperta la finestra del tunnel** per tutta la durata del collaudo: chiudendola e riaprendola cambia URL e dovrai aggiornare Default Payment Link e webhook in Sandbox.
 2. **Configura la Sandbox (`https://sandbox-vendors.paddle.com`):**
-   - **Prodotto e 3 prezzi** (*Catalog → Products → Ancora Pro*): crea i 3 prezzi (Pro Mensile `7,90 €`, Pro Annuale `59 €`, Pass Sessione una tantum `19 €`) e copia i **3 Price ID `pri_…`** *(non il Product ID `pro_…` del prodotto padre)*.
+   - **Prodotto e 3 prezzi** (*Catalog → Products → Ancora Pro*): crea i 3 prezzi (Pro Mensile `7,90 €`, Pro Annuale `59 €`, Pass Sessione una tantum `19 €`), imposta su ciascuno i limiti di quantità **`Minimum = 1` / `Maximum = 1`** (per nascondere il selettore quantità nel checkout) e copia i **3 Price ID `pri_…`** *(non il Product ID `pro_…` del prodotto padre)*.
    - **Default Payment Link e Styling** (*Checkout → Checkout settings*): imposta il Default Payment Link su `https://<tuo-tunnel>.trycloudflare.com/billing/checkout` e applica in **Styling** (*Overall*, *Buttons*, *Inputs*, *Links*, *Messages*, Light + Dark) le tabelle complete del **§13.1** punto 3 (per l'icona prodotto nel checkout imposta `Image URL` su `https://app.ancora.study/icons/icon-512.png` dentro *Catalog → Products → Ancora Pro*).
    - **Chiavi** (*Developer tools → Authentication*): API key Sandbox (`pdl_sdbx_apikey_…`, con permessi su `transactions`, `subscriptions`, `customers`, `customer_portal_sessions`) e Client-side token (`test_…`).
    - **Webhook** (*Developer tools → Notifications → New destination*):
