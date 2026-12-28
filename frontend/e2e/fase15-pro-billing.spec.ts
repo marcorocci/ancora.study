@@ -267,5 +267,29 @@ test.describe('Fase 15 — Piano Pro: checkout simulato, crediti AI inclusi e mo
       await assertAccessible(page, 'main');
       expect(paddleRequests).toEqual([]);
     });
+
+    test(`F15_NF30_NF31_publicRootHomeWithoutLoginWallIsAccessible_${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      const paddleRequests: string[] = [];
+      page.on('request', (req) => {
+        if (req.url().includes('paddle.com')) {
+          paddleRequests.push(req.url());
+        }
+      });
+
+      await page.route('**/api/v1/me', (route) => route.fulfill({ status: 401, body: '' }));
+
+      await page.goto('/');
+      await expect(page).toHaveURL(/\/$/);
+      const main = page.getByTestId('public-home-main');
+      await expect(main).toBeVisible();
+      await expect(page.getByTestId('public-home-plan-free')).toBeVisible();
+      await expect(page.getByTestId('public-home-plan-pro_monthly')).toBeVisible();
+      await expect(page.getByTestId('public-home-plan-pro_annual')).toBeVisible();
+      await expect(page.getByTestId('public-home-plan-session_pass_90d')).toBeVisible();
+      await expect(page.getByTestId('public-home-demo-cta')).toBeVisible();
+      await assertAccessible(page, '#root');
+      expect(paddleRequests).toEqual([]);
+    });
   }
 });

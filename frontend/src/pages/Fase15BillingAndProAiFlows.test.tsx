@@ -871,4 +871,59 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Ancora Pro — Plans & Pricing' })).toBeInTheDocument();
     expect(screen.getByTestId('billing-public-website-cta')).toHaveAttribute('href', 'https://ancora.study/en/');
   });
+
+  it('F15_rootRouteShowsPublicHomeWithoutLoginWallForGuestsAndRedirectsAuthenticatedUsers', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/me')) {
+        return new Response(null, { status: 401 });
+      }
+      return fallbackResponse(url);
+    });
+
+    const firstRender = renderApp('/');
+    const main = await screen.findByTestId('public-home-main');
+    expect(main).toHaveTextContent('Leggi, sottolinea e studia');
+    expect(screen.getByTestId('public-home-plan-free')).toHaveTextContent('0');
+    expect(screen.getByTestId('public-home-plan-pro_monthly')).toHaveTextContent('7,90');
+    expect(screen.getByTestId('public-home-plan-pro_annual')).toHaveTextContent('59');
+    expect(screen.getByTestId('public-home-plan-session_pass_90d')).toHaveTextContent('19');
+    expect(screen.getByTestId('public-home-demo-cta')).toHaveAttribute('href', '/demo');
+    expect(screen.getByTestId('public-home-website-link')).toHaveAttribute('href', 'https://ancora.study/');
+    expect(document.head.querySelector(`script[src="${PADDLE_JS_URL}"]`)).toBeNull();
+
+    // Switch a EN (come vede un visitatore/crawler internazionale)
+    await user.click(screen.getByTestId('public-home-locale-toggle'));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /Read, highlight, and study/i })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('public-home-website-link')).toHaveAttribute('href', 'https://ancora.study/en/');
+    firstRender.unmount();
+
+    // Utente autenticato su / continua a entrare direttamente in /library senza passare dalla home pubblica
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/me')) {
+        return jsonResponse(FREE_USER);
+      }
+      if (url.endsWith('/api/v1/review/stats')) {
+        return jsonResponse({ dueTodayCount: 0 });
+      }
+      if (url.includes('/api/v1/documents')) {
+        return jsonResponse({ items: [], nextCursor: null, totalCount: 0 });
+      }
+      if (url.includes('/api/v1/projects')) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes('/api/v1/tags')) {
+        return jsonResponse({ items: [] });
+      }
+      return fallbackResponse(url);
+    });
+    window.localStorage.setItem('ancora.locale', 'it');
+    renderApp('/');
+    expect(await screen.findByRole('navigation', { name: 'Navigazione principale' })).toBeInTheDocument();
+    expect(screen.queryByTestId('public-home-main')).toBeNull();
+  });
 });

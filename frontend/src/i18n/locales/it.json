@@ -1643,5 +1643,25 @@
     "adminLaunches30d": "Demo avviate (30 gg)",
     "adminEngaged30d": "Con interazione reale (30 gg)",
     "privacyNote": "Modalità demo senza account (/demo): crea una sessione ospite isolata con soli cookie tecnici (ANCORA_SESSION, XSRF-TOKEN), senza raccolta di email o dati personali, eliminata automaticamente da database e storage dopo 24 ore."
+  },
+  "publicHome": {
+    "eyebrow": "Web App · Ospitata in UE · Open-source",
+    "title": "Leggi, sottolinea e studia in un unico spazio ordinato.",
+    "subtitle": "Ancora Study riunisce PDF, EPUB, DOCX, videolezioni YouTube, flashcard a ripetizione spaziata FSRS e strumenti AI (Tutor, Feynman e Modalità Esame) attorno ai tuoi documenti originali.",
+    "demoCta": "Prova la demo senza account",
+    "registerCta": "Crea account gratuito",
+    "signInCta": "Hai già un account? Accedi",
+    "featuresHeading": "Cosa trovi dentro l'app",
+    "featureReaderTitle": "Lettore PDF, EPUB e Video",
+    "featureReaderBody": "Evidenziazioni ancorate alla pagina o al secondo, OCR per scansioni, trascrizioni sincronizzate e lettura offline su PC e telefono.",
+    "featureFsrsTitle": "Flashcard FSRS ed export Anki",
+    "featureFsrsBody": "Crea carte in 2 tocchi dalle sottolineature, ripassa con algoritmo FSRS ed esporta tutto in Markdown, CSV o Anki (.apkg) quando vuoi.",
+    "featureAiTitle": "Studio AI, Feynman e Modalità Esame",
+    "featureAiBody": "Riassunti con citazioni cliccabili, verifica Feynman e simulazione orale: gratis con la tua chiave (BYOK) oppure inclusi nel Piano Pro.",
+    "pricingHeading": "Piani e prezzi chiari",
+    "pricingSubtitle": "Inizia gratis senza carta di credito. Passa a Pro solo se vuoi più spazio e AI e trascrizioni già incluse.",
+    "freeFeatureStorage": "2 GB per documenti e 5 GB per video e audio",
+    "freeFeatureReader": "Lettore completo, OCR, flashcard FSRS ed export Anki (.apkg)",
+    "freeFeatureAi": "Crediti AI di prova inclusi + supporto chiave personale (BYOK)"
   }
 }

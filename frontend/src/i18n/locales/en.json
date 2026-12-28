@@ -1643,5 +1643,25 @@
     "adminLaunches30d": "Demo launches (30d)",
     "adminEngaged30d": "With real interaction (30d)",
     "privacyNote": "No-signup demo mode (/demo): creates an isolated guest session using strictly necessary technical cookies (ANCORA_SESSION, XSRF-TOKEN), collects no email or personal details, and is automatically deleted from database and storage after 24 hours."
+  },
+  "publicHome": {
+    "eyebrow": "Web App · EU-hosted · Open-source",
+    "title": "Read, highlight, and study in one calm workspace.",
+    "subtitle": "Ancora Study brings together PDFs, EPUBs, DOCX, YouTube lecture videos, FSRS spaced-repetition flashcards, and AI study tools (Tutor, Feynman, and Exam Mode) centered on your source documents.",
+    "demoCta": "Try the 1-click demo",
+    "registerCta": "Create free account",
+    "signInCta": "Already have an account? Sign in",
+    "featuresHeading": "What's inside the app",
+    "featureReaderTitle": "PDF, EPUB & Video Reader",
+    "featureReaderBody": "Page- and timestamp-anchored highlights, OCR for scanned PDFs, synchronized transcripts, and offline reading on desktop and mobile.",
+    "featureFsrsTitle": "FSRS Flashcards & Anki Export",
+    "featureFsrsBody": "Turn highlights into cards in 2 taps, review with the FSRS algorithm, and export anytime to Markdown, CSV, or Anki (.apkg).",
+    "featureAiTitle": "AI Studio, Feynman & Exam Mode",
+    "featureAiBody": "Cited summaries, Reverse Feynman checks, and oral exam simulations: free with your own key (BYOK) or included with Pro.",
+    "pricingHeading": "Simple, transparent pricing",
+    "pricingSubtitle": "Start free with no credit card required. Upgrade to Pro only if you want more storage plus included AI credits and audio transcription.",
+    "freeFeatureStorage": "2 GB for documents and 5 GB for video and audio",
+    "freeFeatureReader": "Full reader, OCR, FSRS flashcards, and Anki (.apkg) export",
+    "freeFeatureAi": "Included free AI trial credits + bring-your-own-key (BYOK) support"
   }
 }

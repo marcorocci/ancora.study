@@ -34,6 +34,9 @@ const LazyRegisterPage = lazy(() =>
 const LazyDemoPage = lazy(() =>
   import('./pages/DemoPage').catch(() => ({ default: LazyChunkOfflineFallback }))
 );
+const LazyPublicHomePage = lazy(() =>
+  import('./pages/PublicHomePage').catch(() => ({ default: LazyChunkOfflineFallback }))
+);
 const LazySearchPage = lazy(() =>
   import('./pages/SearchPage')
     .then((m) => ({ default: m.SearchPage }))
@@ -126,6 +129,26 @@ function HomeEntryRedirect() {
     return <LoadingState />;
   }
   return <Navigate to={target} replace />;
+}
+
+/**
+ * Ingresso radice (`/`):
+ * - utente autenticato (online o sessione offline valida): entra subito nell'app (HomeEntryRedirect);
+ * - visitatore non autenticato: vede la porta d'ingresso pubblica senza redirect a /login.
+ */
+function RootEntryPage() {
+  const { user, isLoading } = useAuth();
+  if (isLoading) {
+    return <LoadingState />;
+  }
+  if (user) {
+    return <HomeEntryRedirect />;
+  }
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <LazyPublicHomePage />
+    </Suspense>
+  );
 }
 
 const queryClient = new QueryClient({
@@ -223,6 +246,9 @@ export function AppRoutes() {
         }
       />
 
+      {/* Porta d'ingresso radice: app diretta per autenticati, panoramica pubblica per visitatori anonimi */}
+      <Route path="/" element={<RootEntryPage />} />
+
       {/* Sandbox ospite 1-clic (F-67, ADR 0016): rotta pubblica top-level per gestire anonimo, ospite e utente reale */}
       <Route
         path="/demo"
@@ -306,7 +332,6 @@ export function AppRoutes() {
         />
 
         <Route element={<AppShell />}>
-          <Route index element={<HomeEntryRedirect />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/documents/:id" element={<DocumentDetailPage />} />
           <Route
