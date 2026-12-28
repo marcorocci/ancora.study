@@ -56,6 +56,7 @@ describe('Fase 1 — Flussi frontend Account, Pagine Legali e Sicurezza CSRF', (
     renderFlow('/library', null);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Accedi al tuo account' })).toBeInTheDocument();
+    expect(screen.getByTestId('auth-website-link')).toHaveAttribute('href', 'https://ancora.study/');
     expect(screen.getByTestId('auth-refund-link')).toHaveAttribute('href', '/refund');
 
     await user.click(screen.getByRole('link', { name: 'Informativa privacy' }));

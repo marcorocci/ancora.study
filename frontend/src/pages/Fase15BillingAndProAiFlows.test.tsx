@@ -839,4 +839,36 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
       '/profile?billing=activated'
     );
   });
+
+  it('F15_publicBillingCheckoutWithoutTxnShowsPlansPricingAndLegalLinksWithoutLoadingPaddle', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/me')) {
+        return new Response(null, { status: 401 });
+      }
+      return fallbackResponse(url);
+    });
+
+    renderApp('/billing/checkout');
+
+    const overview = await screen.findByTestId('billing-public-overview');
+    expect(overview).toHaveTextContent('Ancora Pro — Piani e prezzi');
+    expect(screen.getByTestId('billing-public-plan-pro_monthly')).toHaveTextContent('7,90');
+    expect(screen.getByTestId('billing-public-plan-pro_annual')).toHaveTextContent('59');
+    expect(screen.getByTestId('billing-public-plan-session_pass_90d')).toHaveTextContent('19');
+    expect(screen.getByTestId('billing-public-signin-cta')).toHaveAttribute('href', '/login');
+    expect(screen.getByTestId('billing-public-demo-cta')).toHaveAttribute('href', '/demo');
+    expect(screen.getByTestId('billing-public-website-cta')).toHaveAttribute('href', 'https://ancora.study/');
+    expect(within(overview).getByRole('link', { name: "Termini d'uso" })).toHaveAttribute('href', '/terms');
+    expect(within(overview).getByRole('link', { name: 'Informativa privacy' })).toHaveAttribute('href', '/privacy');
+    expect(within(overview).getByRole('link', { name: 'Politica di rimborso' })).toHaveAttribute('href', '/refund');
+    // NF-20: senza _ptxn Paddle.js non viene caricato
+    expect(document.head.querySelector(`script[src="${PADDLE_JS_URL}"]`)).toBeNull();
+
+    // Cambio lingua EN aggiorna testi e link verso ancora.study/en/
+    await user.click(within(overview).getByRole('button', { name: 'EN' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ancora Pro — Plans & Pricing' })).toBeInTheDocument();
+    expect(screen.getByTestId('billing-public-website-cta')).toHaveAttribute('href', 'https://ancora.study/en/');
+  });
 });

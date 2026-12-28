@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="description" content="Ancora Study web app: study workspace for PDFs, EPUBs, lecture videos, FSRS flashcards, and optional Pro plans." />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
@@ -14,10 +15,43 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <title>Ancora</title>
+    <title>Ancora Study — Study Workspace</title>
   </head>
   <body class="bg-paper text-text font-ui antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <!-- Contenuto statico sostituito subito da React al mount: rende l'app leggibile anche senza JS (es. verifiche dominio Paddle) -->
+      <main class="max-w-reading mx-auto px-5 py-10 flex flex-col gap-5 text-text">
+        <header class="flex flex-col gap-1">
+          <h1 class="m-0 font-reading text-3xl font-semibold text-ink">Ancora Study</h1>
+          <p class="m-0 text-base text-text-muted">
+            Open-source study workspace for PDFs, EPUBs, lecture videos, FSRS spaced-repetition flashcards, and AI study tools. Hosted in the European Union.
+          </p>
+        </header>
+        <section class="p-5 rounded-xl bg-surface border border-border flex flex-col gap-3">
+          <h2 class="m-0 text-lg font-semibold text-text">Plans &amp; Pricing</h2>
+          <ul class="m-0 pl-5 flex flex-col gap-1.5 text-sm text-text-muted">
+            <li><strong>Free (€0/month):</strong> 2 GB documents, 5 GB audio/video, full reader, FSRS flashcards, Anki (.apkg) export, optional BYOK AI.</li>
+            <li><strong>Pro Monthly (€7.90/month):</strong> 30 GB documents, 50 GB audio/video, included AI study credits, 3 hours/month audio transcription, Exam Mode. Cancel anytime.</li>
+            <li><strong>Pro Annual (€59/year):</strong> All Pro features billed yearly. Cancel anytime.</li>
+            <li><strong>90-Day Exam Session Pass (€19 one-off):</strong> 90 days of full Pro access with no automatic renewal.</li>
+          </ul>
+          <p class="m-0 text-sm text-text-muted">
+            30-day unconditional money-back guarantee. Payments, VAT and invoices are handled by Paddle.com Market Ltd, our Merchant of Record.
+          </p>
+        </section>
+        <nav aria-label="Public links" class="flex flex-wrap gap-4 text-sm">
+          <a href="https://ancora.study/en/" class="text-ink font-semibold">Website &amp; Pricing (ancora.study)</a>
+          <a href="/demo" class="text-ink font-semibold">1-Click Interactive Demo</a>
+          <a href="/billing/checkout" class="text-ink font-semibold">Pro Plans &amp; Checkout</a>
+          <a href="/terms" class="text-ink font-semibold">Terms of Use</a>
+          <a href="/privacy" class="text-ink font-semibold">Privacy Policy</a>
+          <a href="/refund" class="text-ink font-semibold">Refund Policy</a>
+        </nav>
+        <footer class="text-xs text-text-muted">
+          Service operator: Marco Rocci (Ancora Study), Via Nizza 78, 00198 Rome, Italy — Support: info@ancora.study
+        </footer>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
