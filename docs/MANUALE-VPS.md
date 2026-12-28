@@ -1135,7 +1135,9 @@ Il Piano Pro (`docs/pro.md`, `docs/adr/0005-piano-pro-paddle-e-portafoglio-ai.md
 
 Ripeti gli stessi passi prima su **sandbox** (`https://sandbox-vendors.paddle.com`) e solo dopo il collaudo su **live** (`https://vendors.paddle.com`).
 
-1. **Approvazione dominio:** in *Paddle → Checkout → Website approval* richiedi l'approvazione di `app.ancora.study` (obbligatoria in live per aprire il checkout dal tuo sito).
+1. **Approvazione domini (Live):** in *Paddle → Checkout → Website approval* in ambiente Live l'approvazione del dominio principale non si estende automaticamente ai sottodomini, quindi vanno approvati **entrambi**:
+   - `ancora.study` (sito pubblico con descrizione prodotto, prezzi e pagine legali IT/EN `/en/terms`, `/en/privacy`, `/en/refund`);
+   - `app.ancora.study` (obbligatorio in live per aprire l'overlay del checkout e impostare il *Default Payment Link*). Poiché `/` reindirizza al login per gli utenti autenticati, `app.ancora.study` espone un riepilogo statico HTML di fallback, il link al sito pubblico nel footer di `/login`, la demo 1-clic su `/demo`, le pagine legali pubbliche (`/terms`, `/privacy`, `/refund`) e il riepilogo pubblico dei piani su `/billing/checkout` (senza `?_ptxn`). Se la revisione automatica di Paddle segnala un *login wall* su `app.ancora.study`, rispondi al supporto indicando che `ancora.study` è già approvato come sito marketing pubblico e allegando i link diretti a `https://app.ancora.study/billing/checkout`, `https://app.ancora.study/demo` e (se richiesto) un account di prova.
 2. **Prodotto e 3 prezzi** (*Catalog → Products*): crea il prodotto «Ancora Pro» (puoi impostare **Image URL** su `https://app.ancora.study/icons/icon-512.png`, quadrato 1:1, così compare l'icona di Ancora accanto al piano nel checkout) con:
    - **Pro Mensile** — ricorrente mensile, `7,90 €` → copia l'ID `pri_…` in `PADDLE_PRICE_PRO_MONTHLY`
    - **Pro Annuale** — ricorrente annuale, `59 €` → `PADDLE_PRICE_PRO_ANNUAL`

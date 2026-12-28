@@ -245,5 +245,27 @@ test.describe('Fase 15 — Piano Pro: checkout simulato, crediti AI inclusi e mo
       // NF-20: nel flusso simulato Paddle.js non viene mai scaricato
       expect(paddleRequests).toEqual([]);
     });
+
+    test(`F15_NF30_NF31_publicBillingCheckoutOverviewWithoutTxnIsAccessible_${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      const paddleRequests: string[] = [];
+      page.on('request', (req) => {
+        if (req.url().includes('paddle.com')) {
+          paddleRequests.push(req.url());
+        }
+      });
+
+      await page.route('**/api/v1/me', (route) => route.fulfill({ status: 401, body: '' }));
+
+      await page.goto('/billing/checkout');
+      const overview = page.getByTestId('billing-public-overview');
+      await expect(overview).toBeVisible();
+      await expect(overview.getByTestId('billing-public-plan-pro_monthly')).toBeVisible();
+      await expect(overview.getByTestId('billing-public-plan-pro_annual')).toBeVisible();
+      await expect(overview.getByTestId('billing-public-plan-session_pass_90d')).toBeVisible();
+      await expect(overview.getByTestId('billing-public-signin-cta')).toBeVisible();
+      await assertAccessible(page, 'main');
+      expect(paddleRequests).toEqual([]);
+    });
   }
 });

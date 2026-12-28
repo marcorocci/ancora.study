@@ -20,6 +20,14 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         <main className="flex flex-col gap-5 flex-grow">{children}</main>
 
         <footer className="pt-2 border-t border-divider flex flex-wrap items-center justify-center gap-2 text-base-sm text-text-muted">
+          <a
+            href={locale === 'en' ? 'https://ancora.study/en/' : 'https://ancora.study/'}
+            data-testid="auth-website-link"
+            className="min-h-touch min-w-touch px-2 inline-flex items-center justify-center text-ink font-medium no-underline hover:underline"
+          >
+            {t('auth.websiteLink')}
+          </a>
+          <span aria-hidden="true">·</span>
           <Link
             to="/privacy"
             className="min-h-touch min-w-touch px-2 inline-flex items-center justify-center text-ink font-medium no-underline hover:underline"

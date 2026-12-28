@@ -279,6 +279,183 @@ function PlanSelection() {
   );
 }
 
+const PUBLIC_OFFERS: readonly Pick<PlanOfferDto, 'planTier' | 'displayPriceEur' | 'billingInterval'>[] = [
+  { planTier: 'pro_monthly', displayPriceEur: 7.9, billingInterval: 'month' },
+  { planTier: 'pro_annual', displayPriceEur: 59, billingInterval: 'year' },
+  { planTier: 'session_pass_90d', displayPriceEur: 19, billingInterval: 'once' },
+];
+
+function formatOfferPrice(
+  offer: Pick<PlanOfferDto, 'displayPriceEur' | 'billingInterval'>,
+  locale: string,
+  t: (key: string, params?: Record<string, string | number>) => string
+): string {
+  const price = formatEur(offer.displayPriceEur, locale);
+  if (offer.billingInterval === 'month') {
+    return t('billing.pricePerMonth', { price });
+  }
+  if (offer.billingInterval === 'year') {
+    return t('billing.pricePerYear', { price });
+  }
+  return t('billing.priceOnce', { price });
+}
+
+function PublicCheckoutOverview({ isAuthenticated }: { isAuthenticated: boolean }) {
+  const { t, locale, setLocale } = useI18n();
+  const websiteHref = locale === 'en' ? 'https://ancora.study/en/' : 'https://ancora.study/';
+
+  return (
+    <main
+      data-testid="billing-public-overview"
+      className="px-4 sm:px-5 pt-6 pb-12 max-w-[880px] mx-auto flex flex-col gap-5 text-text"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <a
+          href={websiteHref}
+          className="min-h-touch inline-flex items-center gap-2.5 no-underline"
+        >
+          <img src="/logo.svg" alt="" width={28} height={28} aria-hidden="true" className="shrink-0" />
+          <span className="font-reading text-xl font-semibold lowercase text-ink tracking-tight">ancora</span>
+        </a>
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs text-text-muted">
+            <ShieldCheck size={15} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+            {t('billing.secureCheckoutBadge')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setLocale(locale === 'it' ? 'en' : 'it')}
+            className="min-h-touch min-w-touch px-3 rounded-lg bg-surface border border-border text-sm font-semibold text-ink cursor-pointer"
+          >
+            {locale === 'it' ? 'EN' : 'IT'}
+          </button>
+        </div>
+      </header>
+
+      <section className="flex flex-col gap-2">
+        <h1 className="m-0 font-reading text-2xl sm:text-3xl font-semibold text-text">
+          {t('billing.publicOverviewTitle')}
+        </h1>
+        <p className="m-0 text-base text-text-muted leading-relaxed">
+          {t('billing.publicOverviewSubtitle')}
+        </p>
+      </section>
+
+      <section aria-label={t('billing.plansAria')} className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {PUBLIC_OFFERS.map((offer) => {
+          const isAnnual = offer.planTier === 'pro_annual';
+          const isPass = offer.planTier === 'session_pass_90d';
+          return (
+            <article
+              key={offer.planTier}
+              data-testid={`billing-public-plan-${offer.planTier}`}
+              className={`p-4 rounded-xl bg-surface border flex flex-col gap-3 ${isAnnual ? 'border-ink' : 'border-border'}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="m-0 text-lg font-semibold">{t(`billing.tier.${offer.planTier}`)}</h2>
+                {isAnnual && (
+                  <span className="px-2 py-0.5 rounded-pill bg-amber text-text-dark text-xs font-semibold">
+                    {t('billing.saveBadge')}
+                  </span>
+                )}
+              </div>
+              <p className="m-0 text-2xl font-bold text-ink">{formatOfferPrice(offer, locale, t)}</p>
+              <ul className="m-0 pl-5 text-sm text-text-muted flex flex-col gap-1">
+                <li>{t('billing.featureStorage')}</li>
+                <li>{t('billing.featureAi')}</li>
+                <li>{t('billing.featureTranscription')}</li>
+                <li>{isPass ? t('billing.featureNoRenewal') : t('billing.featureCancelAnytime')}</li>
+              </ul>
+            </article>
+          );
+        })}
+      </section>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        {isAuthenticated ? (
+          <Button variant="primary" asChild data-testid="billing-public-choose-cta">
+            <Link to="/billing" className="no-underline">
+              {t('billing.publicOverviewChooseCta')}
+              <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />
+            </Link>
+          </Button>
+        ) : (
+          <>
+            <Button variant="primary" asChild data-testid="billing-public-signin-cta">
+              <Link to="/login" state={{ from: '/billing' }} className="no-underline">
+                {t('billing.publicOverviewSignInCta')}
+                <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />
+              </Link>
+            </Button>
+            <Button variant="secondary" asChild data-testid="billing-public-demo-cta">
+              <Link to="/demo" className="no-underline">
+                {t('billing.publicOverviewDemoCta')}
+              </Link>
+            </Button>
+          </>
+        )}
+        <Button variant="ghost" asChild data-testid="billing-public-website-cta">
+          <a href={websiteHref} className="no-underline">
+            {t('billing.publicOverviewWebsiteCta')}
+          </a>
+        </Button>
+      </div>
+
+      <section className="p-4 rounded-xl bg-surface-muted border border-border flex gap-3 text-sm">
+        <ShieldCheck size={22} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+        <div className="flex flex-col gap-1">
+          <strong className="text-text">{t('billing.noLockInTitle')}</strong>
+          <span className="text-text-muted">{t('billing.noLockInBody')}</span>
+        </div>
+      </section>
+
+      <section className="p-4 rounded-xl bg-surface border border-border flex gap-3 text-sm">
+        <BadgeCheck size={22} strokeWidth={2} className="text-success shrink-0" aria-hidden="true" />
+        <div className="flex flex-col gap-1">
+          <strong className="text-text">{t('billing.refundGuaranteeTitle')}</strong>
+          <span className="text-text-muted">{t('billing.refundGuaranteeBody')}</span>
+          <Link
+            to="/refund"
+            className="min-h-touch self-start inline-flex items-center font-semibold text-ink no-underline hover:underline"
+          >
+            {t('billing.refundPolicyLink')}
+          </Link>
+        </div>
+      </section>
+
+      <footer className="pt-3 border-t border-divider flex flex-col gap-2 text-xs text-text-muted">
+        <p className="m-0 flex items-center gap-1.5">
+          <CalendarClock size={14} strokeWidth={2} aria-hidden="true" />
+          {t('billing.merchantOfRecordNote')}
+        </p>
+        <p className="m-0">{t('billing.publicOverviewSupportNote')}</p>
+        <nav aria-label={t('nav.ariaLabel')} className="flex flex-wrap items-center gap-2 text-sm">
+          <Link
+            to="/terms"
+            className="min-h-touch min-w-touch px-2 inline-flex items-center text-ink font-medium no-underline hover:underline"
+          >
+            {t('auth.termsLink')}
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link
+            to="/privacy"
+            className="min-h-touch min-w-touch px-2 inline-flex items-center text-ink font-medium no-underline hover:underline"
+          >
+            {t('auth.privacyLink')}
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link
+            to="/refund"
+            className="min-h-touch min-w-touch px-2 inline-flex items-center text-ink font-medium no-underline hover:underline"
+          >
+            {t('auth.refundLink')}
+          </Link>
+        </nav>
+      </footer>
+    </main>
+  );
+}
+
 function CheckoutRunner() {
   const { t, locale } = useI18n();
   const { resolvedTheme } = useTheme();
@@ -420,14 +597,7 @@ function CheckoutRunner() {
   };
 
   if (!paddleTxn && !mockTxn) {
-    return (
-      <main className="px-5 pt-5 pb-8 max-w-[560px] mx-auto flex flex-col gap-3 text-text">
-        <ErrorState message={t('billing.checkoutMissingTxn')} />
-        <Button variant="secondary" asChild className="self-center">
-          <Link to="/billing">{t('billing.backToPlans')}</Link>
-        </Button>
-      </main>
-    );
+    return <PublicCheckoutOverview isAuthenticated={Boolean(user)} />;
   }
 
   const effectiveTier =
