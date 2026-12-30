@@ -335,6 +335,7 @@ class GuestSandboxIntegrationTest {
                 .content("{\"filename\":\"test.pdf\",\"mimeType\":\"application/pdf\",\"sizeBytes\":1024,\"sha256\":\"" + "a".repeat(64) + "\"}"));
         assertGuestBlocked(withCsrf(post("/api/v1/documents/" + docId + "/ocr"), csrf).cookie(guest.sessionCookie())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"force\":true}"));
+        assertGuestBlocked(withCsrf(delete("/api/v1/documents/" + docId + "/ocr"), csrf).cookie(guest.sessionCookie()));
         assertGuestBlocked(withCsrf(put("/api/v1/ai/keys/openrouter"), csrf).cookie(guest.sessionCookie())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"apiKey\":\"sk-or-v1-test1234567890\"}"));
         assertGuestBlocked(withCsrf(delete("/api/v1/ai/keys/openrouter"), csrf).cookie(guest.sessionCookie()));

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -263,6 +264,10 @@ class OcrPipelineIntegrationTest {
         // Simula output OCR deterministico (funziona sia su Windows sia su Linux)
         doAnswer(inv -> {
             Path target = inv.getArgument(1);
+            java.util.function.IntConsumer progress = inv.getArgument(4);
+            if (progress != null) {
+                progress.accept(1);
+            }
             Files.write(target, TestDocumentFixtures.createValidPdf(
                     "Dispensa Termodinamica",
                     "Prof. Bianchi",
@@ -270,7 +275,7 @@ class OcrPipelineIntegrationTest {
                     null
             ));
             return null;
-        }).when(ocrPdfProcessor).runOcrAndLinearize(any(), any(), anyString(), anyBoolean());
+        }).when(ocrPdfProcessor).runOcrAndLinearize(any(), any(), anyString(), anyBoolean(), any(), any());
 
         assertThat(documentJobWorker.processNextAvailableJob()).isTrue();
 
@@ -299,23 +304,40 @@ class OcrPipelineIntegrationTest {
     }
 
     @Test
-    void F_121_ocrFailureKeepsDocumentReadyAndAdminCanRetry() throws Exception {
+    void F_121_defaultManualOcrFailureKeepsDocumentReadyAndAdminCanRetry() throws Exception {
         SessionClient user = createSignedInUser("ocr-fail@esempio.it", "user");
         SessionClient admin = createSignedInUser("admin-ocr@esempio.it", "admin");
 
-        // Auto-enqueue attivo sul PDF scansionato
+        // Anche con ocrmypdf disponibile, il default OCR_AUTO_ENQUEUE=false (ADR 0017) imposta 'recommended'
+        // con ocrLanguage=null e ZERO job OCR_DOCUMENT auto-accodati.
         doReturn(true).when(ocrPdfProcessor).isAvailable();
         doThrow(new DocumentValidationException("ocr-corrupt", "Impossibile eseguire OCR sulla scansione."))
-                .when(ocrPdfProcessor).runOcrAndLinearize(any(), any(), anyString(), anyBoolean());
+                .when(ocrPdfProcessor).runOcrAndLinearize(any(), any(), anyString(), anyBoolean(), any(), any());
 
         UUID docId = uploadPdfAndRunSingleJob(
                 user, "scansione-rotta.pdf", TestDocumentFixtures.createScannedPdfWithoutTextLayer());
 
-        // Auto-accodato subito dopo PROCESS_DOCUMENT
         mockMvc.perform(user.auth(get("/api/v1/documents/" + docId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ready"))
-                .andExpect(jsonPath("$.ocrStatus").value("queued"));
+                .andExpect(jsonPath("$.ocrStatus").value("recommended"))
+                .andExpect(jsonPath("$.ocrLanguage").doesNotExist());
+
+        Integer autoQueued = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM jobs WHERE document_id = ? AND type = ?",
+                Integer.class,
+                docId,
+                OcrPipelineService.JOB_TYPE_OCR_DOCUMENT
+        );
+        assertThat(autoQueued).isZero();
+
+        // L'utente avvia manualmente l'OCR scegliendo la lingua balcanica (hrv+srp_latn)
+        mockMvc.perform(user.auth(post("/api/v1/documents/" + docId + "/ocr")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"language\":\"hrv+srp_latn\",\"force\":false}")))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.ocrStatus").value("queued"))
+                .andExpect(jsonPath("$.ocrLanguage").value("hrv+srp_latn"));
 
         // Eseguiamo il job OCR fallimentare
         assertThat(documentJobWorker.processNextAvailableJob()).isTrue();
@@ -342,6 +364,116 @@ class OcrPipelineIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ocrStatus").value("queued"))
                 .andExpect(jsonPath("$.ocrError").isEmpty());
+    }
+
+    @Test
+    void F_121_F_122_NF_03_cancelQueuedAndRunningOcrAndStaleRecovery() throws Exception {
+        SessionClient owner = createSignedInUser("ocr-cancel-owner@esempio.it", "user");
+        SessionClient intruder = createSignedInUser("ocr-cancel-intruder@esempio.it", "user");
+
+        // 1. Annullamento immediato su job queued + rilascio slot coda utente + isolamento cross-tenant
+        UUID docQueued = uploadPdfAndRunSingleJob(
+                owner, "scansione-coda.pdf", TestDocumentFixtures.createScannedPdfWithoutTextLayer());
+        mockMvc.perform(owner.auth(post("/api/v1/documents/" + docQueued + "/ocr")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"language\":\"script-latn\"}")))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.ocrStatus").value("queued"));
+
+        mockMvc.perform(intruder.auth(delete("/api/v1/documents/" + docQueued + "/ocr")))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(owner.auth(delete("/api/v1/documents/" + docQueued + "/ocr")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ocrStatus").value("recommended"))
+                .andExpect(jsonPath("$.ocrCancelRequested").value(false))
+                .andExpect(jsonPath("$.ocrPagesDone").value(0));
+
+        String jobStatus = jdbcTemplate.queryForObject(
+                "SELECT status FROM jobs WHERE document_id = ? AND type = ? ORDER BY created_at DESC LIMIT 1",
+                String.class,
+                docQueued,
+                OcrPipelineService.JOB_TYPE_OCR_DOCUMENT
+        );
+        assertThat(jobStatus).isEqualTo("cancelled");
+
+        // 2. Annullamento su job in esecuzione: imposta ocrCancelRequested=true, POST /ocr -> 409 ocr-cancelling,
+        //    e quando il worker osserva l'annullamento marca jobs.status='cancelled' (zero retry, renderVersion invariata).
+        mockMvc.perform(owner.auth(post("/api/v1/documents/" + docQueued + "/ocr")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"language\":\"script-cyrl\"}")))
+                .andExpect(status().isAccepted());
+
+        doAnswer(inv -> {
+            java.util.function.BooleanSupplier isCancelled = inv.getArgument(5);
+            // Simula DELETE /ocr arrivato mentre ocrmypdf è in esecuzione
+            mockMvc.perform(owner.auth(delete("/api/v1/documents/" + docQueued + "/ocr")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.ocrStatus").value("processing"))
+                    .andExpect(jsonPath("$.ocrCancelRequested").value(true));
+            // Nuovo POST /ocr mentre il worker sta terminando -> 409 ocr-cancelling
+            mockMvc.perform(owner.auth(post("/api/v1/documents/" + docQueued + "/ocr")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"language\":\"ita+eng\"}")))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("ocr-cancelling"));
+            assertThat(isCancelled.getAsBoolean()).isTrue();
+            throw new study.ancora.library.pipeline.OcrCancelledException("Annullato dal test");
+        }).when(ocrPdfProcessor).runOcrAndLinearize(any(), any(), anyString(), anyBoolean(), any(), any());
+
+        assertThat(documentJobWorker.processNextAvailableJob()).isTrue();
+
+        mockMvc.perform(owner.auth(get("/api/v1/documents/" + docQueued)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ready"))
+                .andExpect(jsonPath("$.ocrStatus").value("recommended"))
+                .andExpect(jsonPath("$.ocrCancelRequested").value(false))
+                .andExpect(jsonPath("$.renderVersion").value(1));
+
+        String runningCancelledStatus = jdbcTemplate.queryForObject(
+                "SELECT status FROM jobs WHERE document_id = ? AND type = ? ORDER BY created_at DESC LIMIT 1",
+                String.class,
+                docQueued,
+                OcrPipelineService.JOB_TYPE_OCR_DOCUMENT
+        );
+        assertThat(runningCancelledStatus).isEqualTo("cancelled");
+
+        // 3. Stale running recovery: recupera OCR bloccato da 60 min ma NON tocca TRANSCRIBE_MEDIA vivo a 35 min
+        DocumentEntity staleOcrDoc = insertQuickDoc(owner.userId, "OCR Orfano", "pdf", "pdf", 12);
+        staleOcrDoc.setOcrStatus("processing");
+        staleOcrDoc.setOcrCancelRequested(true);
+        documentRepository.save(staleOcrDoc);
+        UUID staleOcrJobId = UUID.randomUUID();
+        Instant sixtyMinAgo = Instant.now().minusSeconds(60 * 60L);
+        jdbcTemplate.update(
+                """
+                INSERT INTO jobs (id, user_id, document_id, type, status, attempts, max_attempts, locked_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'running', 1, 2, ?, ?, ?)
+                """,
+                staleOcrJobId, owner.userId, staleOcrDoc.getId(), OcrPipelineService.JOB_TYPE_OCR_DOCUMENT,
+                Timestamp.from(sixtyMinAgo), Timestamp.from(sixtyMinAgo), Timestamp.from(sixtyMinAgo)
+        );
+
+        DocumentEntity liveMediaDoc = insertQuickDoc(owner.userId, "Lezione Audio", "mp3", "media", 0);
+        UUID liveTranscribeJobId = UUID.randomUUID();
+        Instant thirtyFiveMinAgo = Instant.now().minusSeconds(35 * 60L);
+        jdbcTemplate.update(
+                """
+                INSERT INTO jobs (id, user_id, document_id, type, status, attempts, max_attempts, locked_at, created_at, updated_at)
+                VALUES (?, ?, ?, 'TRANSCRIBE_MEDIA', 'running', 1, 2, ?, ?, ?)
+                """,
+                liveTranscribeJobId, owner.userId, liveMediaDoc.getId(),
+                Timestamp.from(thirtyFiveMinAgo), Timestamp.from(thirtyFiveMinAgo), Timestamp.from(thirtyFiveMinAgo)
+        );
+
+        int recovered = documentJobWorker.recoverStaleRunningJobs();
+        assertThat(recovered).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM jobs WHERE id = ?", String.class, staleOcrJobId))
+                .isEqualTo("cancelled");
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM jobs WHERE id = ?", String.class, liveTranscribeJobId))
+                .isEqualTo("running");
+        assertThat(documentRepository.findById(staleOcrDoc.getId()).orElseThrow().getOcrStatus())
+                .isEqualTo("recommended");
     }
 
     @Test

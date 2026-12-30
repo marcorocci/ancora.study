@@ -28,7 +28,7 @@ public record LibraryProperties(
     @ConstructorBinding
     public LibraryProperties {
         if (ocrAutoEnqueue == null) {
-            ocrAutoEnqueue = Boolean.TRUE;
+            ocrAutoEnqueue = Boolean.FALSE;
         }
         if (ocrAutoMaxPages == null || ocrAutoMaxPages < 1) {
             ocrAutoMaxPages = 80;
@@ -69,7 +69,7 @@ public record LibraryProperties(
                 uploadUrlTtl,
                 processTimeout,
                 workerPollDelayMs,
-                Boolean.TRUE,
+                Boolean.FALSE,
                 80,
                 600,
                 1,

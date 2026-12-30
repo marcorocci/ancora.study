@@ -98,7 +98,7 @@ final class OpenAiCompatibleSupport {
         if (hasImage) {
             List<Map<String, Object>> multimodalParts = List.of(
                     Map.of("type", "text", "text", prompt.userPrompt()),
-                    Map.of("type", "image_url", "image_url", Map.of("url", prompt.imageDataUrl()))
+                    Map.of("type", "image_url", "image_url", Map.of("url", prompt.imageDataUrl(), "detail", "high"))
             );
             messages.add(Map.of("role", "user", "content", multimodalParts));
         } else {
@@ -214,7 +214,7 @@ final class OpenAiCompatibleSupport {
 
         int estInput = estimateTokens(
                 (prompt.systemPrompt() == null ? 0 : prompt.systemPrompt().length()) + prompt.userPrompt().length()
-        ) + (hasImage ? 765 : 0);
+        ) + (hasImage ? AiActionStreamService.estimateImageTokensForModel(prompt.model()) : 0);
         int estOutput = streamedChars > 0 ? estimateTokens(streamedChars) : 0;
 
         int finalInput = reportedInputTokens > 0 ? reportedInputTokens : estInput;

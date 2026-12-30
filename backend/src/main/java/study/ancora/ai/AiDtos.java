@@ -58,8 +58,18 @@ public final class AiDtos {
             String name,
             String provider,
             BigDecimal inputCostPerMillionUsd,
-            BigDecimal outputCostPerMillionUsd
+            BigDecimal outputCostPerMillionUsd,
+            Boolean vision
     ) {
+        public AiModelOption(
+                String id,
+                String name,
+                String provider,
+                BigDecimal inputCostPerMillionUsd,
+                BigDecimal outputCostPerMillionUsd
+        ) {
+            this(id, name, provider, inputCostPerMillionUsd, outputCostPerMillionUsd, null);
+        }
     }
 
     public record AiModelsResponse(

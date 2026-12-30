@@ -743,7 +743,8 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         .getByTestId('reader-footer')
         .evaluate((el) => Math.round(el.getBoundingClientRect().height));
 
-      // F-108: Snipping Tool rettangolare (✂️ Ritaglia) -> apre Tutor con chip non preselezionati + composer + KaTeX!
+      // F-108 / ADR 0017: Snipping Tool persistente in 2 tempi (Disegna -> Regola maniglie 44px -> Conferma)
+      // -> allegato dentro il composer in basso + chip Traduci/Formula + auto-consumo + Riusa immagine + KaTeX!
       if (!isDesktop) {
         await page.getByRole('button', { name: 'Chiudi il pannello AI' }).click();
       }
@@ -756,10 +757,18 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         const sy = Math.round(overlayBox.y + overlayBox.height * 0.22);
         await page.mouse.move(sx, sy);
         await page.mouse.down();
-        await page.mouse.move(sx + 120, sy + 70, { steps: 4 });
+        await page.mouse.move(sx + 150, sy + 90, { steps: 4 });
         await page.mouse.up();
       }
+      // Il riquadro resta a schermo con maniglie 44x44 px e barra azioni prima di confermare
+      await expect(page.getByTestId('pdf-snip-selection-box')).toBeVisible();
+      await expect(page.getByTestId('pdf-snip-handle-se')).toBeVisible();
+      await expect(page.getByTestId('pdf-snip-confirm')).toBeVisible();
+      await assertTouchTargetsAndAxe(page);
+
+      await page.getByTestId('pdf-snip-confirm').click();
       await expect(page.getByTestId('tutor-snip-preview')).toBeVisible();
+      await expect(page.getByTestId('tutor-snip-action-translate')).toBeVisible();
 
       // Pillola Contesto interattiva nel Tutor (stile NotebookLM) + ponte diretto dall'Indice su desktop
       await expect(page.getByTestId('tutor-context-pill')).toBeVisible();
@@ -792,12 +801,15 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await expect(page.getByTestId('ai-send-question')).toBeEnabled();
       await expect(page.getByTestId('rendered-math-block')).toHaveCount(0);
 
-      // L'invio parte solo cliccando la freccetta e renderizza anche **$Q[1 : n]$** e **$Q.\text{size}$** con KaTeX!
+      // L'invio auto-consuma il ritaglio dal composer, lo mostra nella bolla e renderizza KaTeX!
       await page.getByTestId('ai-send-question').click();
+      await expect(page.getByTestId('tutor-snip-preview')).toHaveCount(0);
+      await expect(page.getByTestId('tutor-active-bubble-snip')).toBeVisible();
       await expect(page.getByTestId('rendered-math-block')).toBeVisible();
       await expect(page.getByTestId('rendered-math-inline')).toHaveCount(3);
       await expect(page.getByTestId('ai-stream-output')).not.toContainText('$Q[1 : n]$');
       await expect(page.getByTestId('ai-stream-output')).not.toContainText('$Q.\\text{size}$');
+      await expect(page.getByTestId('tutor-reuse-snip-button')).toBeVisible();
       await assertTouchTargetsAndAxe(page);
 
       // F-107: nel Quaderno vede la flashcard salvata, crea una nota contestuale a Pagina 2, modifica inline e footer invariato

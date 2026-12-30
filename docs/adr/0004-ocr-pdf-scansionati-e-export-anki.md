@@ -1,6 +1,6 @@
 # ADR 0004 — OCR per PDF Scansionati nel Worker ed Esportazione Nativa Anki (Fase 12)
 
-- **Stato:** Approvato
+- **Stato:** Approvato (aggiornato da [`ADR 0017`](0017-ocr-manuale-multilingua-tutor-vision-snipping-ux.md): default manuale `OCR_AUTO_ENQUEUE=false`, pacchetti balcanici/alfabeti universali, progresso pagina per pagina e annullamento `DELETE /ocr`)
 - **Data:** 2026-11-26
 - **Requisiti correlati:** `F-05`, `F-12`, `F-13`, `F-33`, `F-34`, `F-50`–`F-53`, `F-112`, `F-116`, `F-120`–`F-124`, `NF-06`, `NF-08`, `NF-20`, `NF-21`, `NF-30`–`NF-34`, `NF-45`
 

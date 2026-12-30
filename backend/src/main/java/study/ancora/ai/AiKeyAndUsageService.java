@@ -260,12 +260,27 @@ public class AiKeyAndUsageService {
             int estimatedInputTokens,
             int estimatedOutputTokens
     ) {
-        return resolve(userId, requestedProvider, requestedModel, true, true, action, estimatedInputTokens, estimatedOutputTokens);
+        return resolveAndReserveForAction(
+                userId, requestedProvider, requestedModel, action, estimatedInputTokens, estimatedOutputTokens, false);
+    }
+
+    public ResolvedKey resolveAndReserveForAction(
+            UUID userId,
+            String requestedProvider,
+            String requestedModel,
+            String action,
+            int estimatedInputTokens,
+            int estimatedOutputTokens,
+            boolean hasImage
+    ) {
+        return resolve(
+                userId, requestedProvider, requestedModel, true, true, action,
+                estimatedInputTokens, estimatedOutputTokens, hasImage);
     }
 
     /** Come la risoluzione per azione ma senza prenotazione (stime di costo, elenco modelli). */
     public ResolvedKey resolveForEstimate(UUID userId, String requestedProvider, String requestedModel) {
-        return resolve(userId, requestedProvider, requestedModel, false, true, "estimate", 0, 0);
+        return resolve(userId, requestedProvider, requestedModel, false, true, "estimate", 0, 0, false);
     }
 
     /**
@@ -274,7 +289,7 @@ public class AiKeyAndUsageService {
      */
     public ResolvedKey resolveForTranslationOrNull(UUID userId, int estimatedInputTokens) {
         try {
-            return resolve(userId, null, null, true, false, "translate", estimatedInputTokens, 260);
+            return resolve(userId, null, null, true, false, "translate", estimatedInputTokens, 260, false);
         } catch (ApiProblemException ex) {
             // Nessuna chiave BYOK, crediti Pro esauriti o non disponibili: ripiego su LibreTranslate
             return null;
@@ -312,7 +327,8 @@ public class AiKeyAndUsageService {
             boolean allowTrial,
             String action,
             int estIn,
-            int estOut
+            int estOut,
+            boolean hasImage
     ) {
         String provider = requestedProvider == null || requestedProvider.isBlank()
                 ? null
@@ -329,7 +345,8 @@ public class AiKeyAndUsageService {
         boolean isEffectivePro = user != null && entitlementService.isEffectivePro(user);
 
         if (wantsTrial) {
-            return resolveExplicitTrial(userId, user, isEffectivePro, settings, requestedModel, reserve, action, estIn, estOut);
+            return resolveExplicitTrial(
+                    userId, user, isEffectivePro, settings, requestedModel, reserve, action, estIn, estOut, hasImage);
         }
 
         boolean proAvailable = user != null && entitlementService.proAiAvailable(user);
@@ -349,7 +366,7 @@ public class AiKeyAndUsageService {
                     && !user.isGuest()
                     && user.getEmailVerifiedAt() != null
                     && trialAiBudgetService.isEnabled()) {
-                return resolveTrialInternal(userId, requestedModel, reserve, action, estIn, estOut);
+                return resolveTrialInternal(userId, requestedModel, reserve, action, estIn, estOut, hasImage);
             }
             throw missingKeyException();
         }
@@ -369,14 +386,24 @@ public class AiKeyAndUsageService {
             throw modelEx;
         }
 
+        if (hasImage) {
+            boolean supportsVision = proAiBudgetService.findProModel(proModel)
+                    .map(study.ancora.billing.BillingProperties.ProModel::vision)
+                    .orElse(true);
+            if (!supportsVision) {
+                throw OpenAiCompatibleSupport.visionUnsupportedProblem("AI Pro");
+            }
+        }
+
         AiProvider openRouter = providersById.get("openrouter");
         if (!reserve) {
             return new ResolvedKey(openRouter, proModel, proAiBudgetService.masterOpenRouterKey(),
                     BillingPlans.BILLING_SOURCE_PRO, null);
         }
+        int totalEstIn = estIn + (hasImage ? AiActionStreamService.estimateImageTokensForModel(proModel) : 0);
         try {
             BillingDtos.ReservationHandle handle =
-                    proAiBudgetService.reserveForText(userId, action, proModel, estIn, estOut);
+                    proAiBudgetService.reserveForText(userId, action, proModel, totalEstIn, estOut);
             return new ResolvedKey(openRouter, proModel, proAiBudgetService.masterOpenRouterKey(),
                     BillingPlans.BILLING_SOURCE_PRO, handle.reservationId());
         } catch (ApiProblemException budgetEx) {
@@ -399,7 +426,8 @@ public class AiKeyAndUsageService {
             boolean reserve,
             String action,
             int estIn,
-            int estOut
+            int estOut,
+            boolean hasImage
     ) {
         if (!trialAiBudgetService.isEnabled()) {
             throw missingKeyException();
@@ -420,7 +448,7 @@ public class AiKeyAndUsageService {
                     "Conferma il tuo indirizzo email per attivare i crediti AI di prova gratuiti."
             );
         }
-        return resolveTrialInternal(userId, requestedModel, reserve, action, estIn, estOut);
+        return resolveTrialInternal(userId, requestedModel, reserve, action, estIn, estOut, hasImage);
     }
 
     private ResolvedKey resolveTrialInternal(
@@ -429,16 +457,26 @@ public class AiKeyAndUsageService {
             boolean reserve,
             String action,
             int estIn,
-            int estOut
+            int estOut,
+            boolean hasImage
     ) {
         String trialModel = trialAiBudgetService.resolveTrialModel(requestedModel);
+        if (hasImage) {
+            boolean supportsVision = trialAiBudgetService.findTrialModel(trialModel)
+                    .map(study.ancora.billing.BillingProperties.ProModel::vision)
+                    .orElse(true);
+            if (!supportsVision) {
+                throw OpenAiCompatibleSupport.visionUnsupportedProblem("AI Prova");
+            }
+        }
         AiProvider openRouter = providersById.get("openrouter");
         if (!reserve) {
             return new ResolvedKey(openRouter, trialModel, trialAiBudgetService.effectiveOpenRouterKey(),
                     BillingPlans.BILLING_SOURCE_TRIAL, null);
         }
+        int totalEstIn = estIn + (hasImage ? AiActionStreamService.estimateImageTokensForModel(trialModel) : 0);
         BillingDtos.ReservationHandle handle =
-                trialAiBudgetService.reserveForTrial(userId, action, trialModel, estIn, estOut);
+                trialAiBudgetService.reserveForTrial(userId, action, trialModel, totalEstIn, estOut);
         return new ResolvedKey(openRouter, trialModel, trialAiBudgetService.effectiveOpenRouterKey(),
                 BillingPlans.BILLING_SOURCE_TRIAL, handle.reservationId());
     }
@@ -670,14 +708,16 @@ public class AiKeyAndUsageService {
     private List<AiDtos.AiModelOption> proModelOptions() {
         return proAiBudgetService.proModels().stream()
                 .map(m -> new AiDtos.AiModelOption(
-                        m.id(), m.name(), BillingPlans.PRO_PROVIDER_ID, m.inputPerMillionUsd(), m.outputPerMillionUsd()))
+                        m.id(), m.name(), BillingPlans.PRO_PROVIDER_ID,
+                        m.inputPerMillionUsd(), m.outputPerMillionUsd(), m.vision()))
                 .toList();
     }
 
     private List<AiDtos.AiModelOption> trialModelOptions() {
         return trialAiBudgetService.trialModels().stream()
                 .map(m -> new AiDtos.AiModelOption(
-                        m.id(), m.name(), BillingPlans.TRIAL_PROVIDER_ID, m.inputPerMillionUsd(), m.outputPerMillionUsd()))
+                        m.id(), m.name(), BillingPlans.TRIAL_PROVIDER_ID,
+                        m.inputPerMillionUsd(), m.outputPerMillionUsd(), m.vision()))
                 .toList();
     }
 

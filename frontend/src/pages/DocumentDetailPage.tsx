@@ -11,8 +11,9 @@ import {
   RefreshCw,
   ScanText,
   Trash2,
+  X,
 } from 'lucide-react';
-import { type FormEvent, lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { BottomSheet } from '../components/ui/BottomSheet';
@@ -30,18 +31,26 @@ import {
 import { ApiError } from '../lib/api';
 import {
   assignDocumentTags,
+  cancelDocumentOcr,
   createTag,
   deleteDocument,
   type DocumentItem,
   fetchDocument,
   fetchTags,
   LIBRARY_QUERY_KEY,
-  OCR_LANGUAGE_CODES,
   type OcrLanguageCode,
   patchDocument,
   requestDocumentOcr,
   TAGS_QUERY_KEY,
 } from '../lib/libraryApi';
+import {
+  formatOcrEstimate,
+  isValidOcrLanguageCode,
+  OCR_MAIN_LANGUAGE_CODES,
+  OCR_OTHER_LANGUAGE_CODES,
+  readLastOcrLanguage,
+  saveLastOcrLanguage,
+} from '../lib/ocrPrefs';
 import { isOfflineNow } from '../lib/offlineSession';
 import {
   buildAnkiExportUrl,
@@ -96,7 +105,8 @@ export function DocumentDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [ocrLang, setOcrLang] = useState<OcrLanguageCode>('ita+eng');
+  const [ocrLang, setOcrLang] = useState<OcrLanguageCode>(() => readLastOcrLanguage(locale));
+  const ocrLangUserTouchedRef = useRef(false);
   const [ocrActionError, setOcrActionError] = useState<string | null>(null);
   const [ocrRerunOpen, setOcrRerunOpen] = useState(false);
 
@@ -211,20 +221,50 @@ export function DocumentDetailPage() {
         doc.language === 'it' || doc.language === 'en' ? doc.language : 'other';
       setEditLanguage(normalized);
       setDraftTagIds(doc.tags.map((tg) => tg.id));
-      if (
-        doc.ocrLanguage &&
-        (OCR_LANGUAGE_CODES as readonly string[]).includes(doc.ocrLanguage)
-      ) {
-        setOcrLang(doc.ocrLanguage as OcrLanguageCode);
-      }
     }
   }, [doc]);
 
+  useEffect(() => {
+    ocrLangUserTouchedRef.current = false;
+  }, [doc?.id]);
+
+  useEffect(() => {
+    if (ocrLangUserTouchedRef.current) {
+      return;
+    }
+    if (isValidOcrLanguageCode(doc?.ocrLanguage)) {
+      setOcrLang(doc.ocrLanguage);
+    } else {
+      setOcrLang(readLastOcrLanguage(locale));
+    }
+  }, [doc?.id, doc?.ocrLanguage, locale]);
+
+  const handleOcrLangSelect = useCallback((next: OcrLanguageCode) => {
+    ocrLangUserTouchedRef.current = true;
+    setOcrLang(next);
+    saveLastOcrLanguage(next);
+  }, []);
+
   const ocrMut = useMutation({
-    mutationFn: (force: boolean) => requestDocumentOcr(id, { language: ocrLang, force }),
+    mutationFn: (force: boolean) => {
+      saveLastOcrLanguage(ocrLang);
+      return requestDocumentOcr(id, { language: ocrLang, force });
+    },
     onSuccess: (updated) => {
       setOcrActionError(null);
       setOcrRerunOpen(false);
+      queryClient.setQueryData(['document', id], updated);
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+    },
+    onError: (err) => {
+      setOcrActionError(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    },
+  });
+
+  const cancelOcrMut = useMutation({
+    mutationFn: () => cancelDocumentOcr(id),
+    onSuccess: (updated) => {
+      setOcrActionError(null);
       queryClient.setQueryData(['document', id], updated);
       void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
     },
@@ -465,7 +505,7 @@ export function DocumentDetailPage() {
         </div>
       )}
 
-      {/* Stato e controllo OCR per PDF scansionati (Fase 12, ADR 0004) */}
+      {/* Stato e controllo OCR per PDF scansionati (Fase 12, ADR 0004, ADR 0017) */}
       {!user?.isGuest && isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'recommended' && (
         <section
           aria-label={t('ocr.languageLabel')}
@@ -481,7 +521,12 @@ export function DocumentDetailPage() {
                 })}
               </strong>
               <p className="m-0 text-sm text-text-muted leading-snug">
-                {t('ocr.recommendedDescription')}
+                {t('ocr.recommendedDescription')}{' '}
+                <span>
+                  {t('ocr.estimateHint', {
+                    estimate: formatOcrEstimate(doc.ocrPagesMissingText ?? doc.pageCount ?? 1, ocrLang),
+                  })}
+                </span>
               </p>
             </div>
           </div>
@@ -493,26 +538,39 @@ export function DocumentDetailPage() {
               id={ocrLangSelectId}
               data-testid="doc-ocr-language-select"
               value={ocrLang}
-              onChange={(e) => setOcrLang(e.target.value as OcrLanguageCode)}
-              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
+              disabled={isOffline || ocrMut.isPending}
+              onChange={(e) => handleOcrLangSelect(e.target.value as OcrLanguageCode)}
+              className="min-h-touch max-w-full min-w-0 px-3 rounded-lg bg-surface border border-border-strong text-sm text-text disabled:opacity-60"
             >
-              {OCR_LANGUAGE_CODES.map((code) => (
-                <option key={code} value={code}>
-                  {t(`ocr.languages.${code}`)}
-                </option>
-              ))}
+              <optgroup label={t('ocr.languageGroupMain')}>
+                {OCR_MAIN_LANGUAGE_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {t(`ocr.languages.${code}`)}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label={t('ocr.languageGroupOther')}>
+                {OCR_OTHER_LANGUAGE_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {t(`ocr.languages.${code}`)}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <Button
               type="button"
               variant="primary"
               data-testid="doc-ocr-start-btn"
-              disabled={ocrMut.isPending}
+              disabled={isOffline || ocrMut.isPending}
               onClick={() => ocrMut.mutate(false)}
             >
               <ScanText size={16} strokeWidth={2} aria-hidden="true" />
               <span>{ocrMut.isPending ? t('ocr.startingButton') : t('ocr.startButton')}</span>
             </Button>
           </div>
+          {isOffline && (
+            <p className="m-0 text-xs text-text-muted">{t('ocr.offlineDisabledHint')}</p>
+          )}
           {ocrActionError && (
             <p role="alert" className="m-0 text-sm text-danger">
               {ocrActionError}
@@ -521,30 +579,80 @@ export function DocumentDetailPage() {
         </section>
       )}
 
-      {isReady &&
+      {!user?.isGuest &&
+        isReady &&
         doc.renderKind === 'pdf' &&
-        (doc.ocrStatus === 'queued' || doc.ocrStatus === 'processing') && (
-          <div
-            role="status"
-            data-testid="doc-ocr-running-banner"
-            className="flex items-start gap-3 p-3.5 rounded-lg bg-surface-muted border border-border text-base-sm text-text"
-          >
-            <Loader2
-              size={18}
-              strokeWidth={2}
-              className="text-ink animate-spin shrink-0 mt-0.5"
-              aria-hidden="true"
-            />
-            <div className="flex flex-col gap-0.5">
-              <strong className="font-semibold">
-                {doc.ocrStatus === 'processing'
-                  ? t('ocr.processingTitle')
-                  : t('ocr.queuedTitle')}
-              </strong>
-              <span className="text-sm text-text-muted">{t('ocr.runningDescription')}</span>
+        (doc.ocrStatus === 'queued' || doc.ocrStatus === 'processing') && (() => {
+          const totalPages = Math.max(1, doc.pageCount ?? doc.ocrPagesMissingText ?? 1);
+          const pagesDone = Math.min(totalPages, Math.max(0, doc.ocrPagesDone ?? 0));
+          const showProgress = doc.ocrStatus === 'processing' && pagesDone > 0;
+          const pct = Math.min(100, Math.round((pagesDone / totalPages) * 100));
+          const cancelling = Boolean(doc.ocrCancelRequested) || cancelOcrMut.isPending;
+          return (
+            <div
+              role="status"
+              data-testid="doc-ocr-running-banner"
+              className="flex flex-col gap-2.5 p-3.5 rounded-lg bg-surface-muted border border-border text-base-sm text-text"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <Loader2
+                    size={18}
+                    strokeWidth={2}
+                    className="text-ink animate-spin shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <strong className="font-semibold">
+                      {showProgress
+                        ? t('ocr.processingProgressTitle', {
+                            done: String(pagesDone),
+                            total: String(totalPages),
+                          })
+                        : doc.ocrStatus === 'processing'
+                          ? t('ocr.processingTitle')
+                          : t('ocr.queuedTitle')}
+                    </strong>
+                    <span className="text-sm text-text-muted">{t('ocr.runningDescription')}</span>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  data-testid="doc-ocr-cancel-btn"
+                  disabled={isOffline || cancelling}
+                  onClick={() => cancelOcrMut.mutate()}
+                >
+                  <X size={15} strokeWidth={2} aria-hidden="true" />
+                  <span>{cancelling ? t('ocr.cancellingButton') : t('ocr.cancelButton')}</span>
+                </Button>
+              </div>
+              {showProgress && (
+                <div
+                  role="progressbar"
+                  aria-valuenow={pagesDone}
+                  aria-valuemin={0}
+                  aria-valuemax={totalPages}
+                  aria-label={t('ocr.processingProgressTitle', {
+                    done: String(pagesDone),
+                    total: String(totalPages),
+                  })}
+                  className="w-full h-1.5 rounded-pill bg-border overflow-hidden"
+                >
+                  <div
+                    className="h-full bg-ink-solid transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              )}
+              {ocrActionError && (
+                <p role="alert" className="m-0 text-sm text-danger">
+                  {ocrActionError}
+                </p>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
       {!user?.isGuest && isReady && doc.renderKind === 'pdf' && doc.ocrStatus === 'failed' && (
         <div
@@ -567,26 +675,41 @@ export function DocumentDetailPage() {
               id={ocrLangSelectId}
               data-testid="doc-ocr-language-select"
               value={ocrLang}
-              onChange={(e) => setOcrLang(e.target.value as OcrLanguageCode)}
-              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
+              disabled={isOffline || ocrMut.isPending}
+              onChange={(e) => handleOcrLangSelect(e.target.value as OcrLanguageCode)}
+              className="min-h-touch max-w-full min-w-0 px-3 rounded-lg bg-surface border border-border-strong text-sm text-text disabled:opacity-60"
             >
-              {OCR_LANGUAGE_CODES.map((code) => (
-                <option key={code} value={code}>
-                  {t(`ocr.languages.${code}`)}
-                </option>
-              ))}
+              <optgroup label={t('ocr.languageGroupMain')}>
+                {OCR_MAIN_LANGUAGE_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {t(`ocr.languages.${code}`)}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label={t('ocr.languageGroupOther')}>
+                {OCR_OTHER_LANGUAGE_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {t(`ocr.languages.${code}`)}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <Button
               type="button"
               variant="secondary"
               data-testid="doc-ocr-retry-btn"
-              disabled={ocrMut.isPending}
+              disabled={isOffline || ocrMut.isPending}
               onClick={() => ocrMut.mutate(false)}
             >
               <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
               <span>{t('ocr.retryButton')}</span>
             </Button>
           </div>
+          {ocrActionError && (
+            <p role="alert" className="m-0 text-sm text-danger">
+              {ocrActionError}
+            </p>
+          )}
         </div>
       )}
 
@@ -600,7 +723,7 @@ export function DocumentDetailPage() {
               <CheckCircle2 size={16} strokeWidth={2} className="text-success shrink-0" aria-hidden="true" />
               <span>
                 {t('ocr.readyBadge', {
-                  lang: doc.ocrLanguage
+                  lang: isValidOcrLanguageCode(doc.ocrLanguage)
                     ? t(`ocr.languages.${doc.ocrLanguage}`)
                     : t('ocr.languages.ita+eng'),
                 })}
@@ -609,8 +732,9 @@ export function DocumentDetailPage() {
             <button
               type="button"
               data-testid="doc-ocr-rerun-toggle"
+              disabled={isOffline}
               onClick={() => setOcrRerunOpen((v) => !v)}
-              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm font-medium text-text hover:bg-surface-muted cursor-pointer"
+              className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm font-medium text-text hover:bg-surface-muted cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {t('ocr.rerunButton')}
             </button>
@@ -624,20 +748,30 @@ export function DocumentDetailPage() {
                 id={ocrLangSelectId}
                 data-testid="doc-ocr-language-select"
                 value={ocrLang}
-                onChange={(e) => setOcrLang(e.target.value as OcrLanguageCode)}
-                className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-sm text-text"
+                disabled={isOffline || ocrMut.isPending}
+                onChange={(e) => handleOcrLangSelect(e.target.value as OcrLanguageCode)}
+                className="min-h-touch max-w-full min-w-0 px-3 rounded-lg bg-surface border border-border-strong text-sm text-text disabled:opacity-60"
               >
-                {OCR_LANGUAGE_CODES.map((code) => (
-                  <option key={code} value={code}>
-                    {t(`ocr.languages.${code}`)}
-                  </option>
-                ))}
+                <optgroup label={t('ocr.languageGroupMain')}>
+                  {OCR_MAIN_LANGUAGE_CODES.map((code) => (
+                    <option key={code} value={code}>
+                      {t(`ocr.languages.${code}`)}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label={t('ocr.languageGroupOther')}>
+                  {OCR_OTHER_LANGUAGE_CODES.map((code) => (
+                    <option key={code} value={code}>
+                      {t(`ocr.languages.${code}`)}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
               <Button
                 type="button"
                 variant="primary"
                 data-testid="doc-ocr-force-btn"
-                disabled={ocrMut.isPending}
+                disabled={isOffline || ocrMut.isPending}
                 onClick={() => ocrMut.mutate(true)}
               >
                 <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />

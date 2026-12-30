@@ -203,7 +203,8 @@ class AiByokStreamingAndTranslateIntegrationTest {
 
             mockMvc.perform(withSession(MockMvcRequestBuilders.get("/api/v1/ai/models").param("provider", "openrouter"), alice))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.models[0].id").value("openai/gpt-4o-mini"));
+                    .andExpect(jsonPath("$.models[0].id").value("openai/gpt-4o-mini"))
+                    .andExpect(jsonPath("$.models[0].vision").value(true));
 
             // Rimozione chiave predefinita -> passa automaticamente a una chiave residua
             mockMvc.perform(withSession(delete("/api/v1/ai/keys/openrouter"), alice))
@@ -563,7 +564,7 @@ class AiByokStreamingAndTranslateIntegrationTest {
                         .withBody("{\"data\":{\"label\":\"ancora\"}}")));
         WIREMOCK.stubFor(get(urlEqualTo("/openrouter/models"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"data\":[{\"id\":\"openai/gpt-4o-mini\",\"name\":\"GPT-4o mini\",\"pricing\":{\"prompt\":\"0.00000015\",\"completion\":\"0.00000060\"}}]}")));
+                        .withBody("{\"data\":[{\"id\":\"openai/gpt-4o-mini\",\"name\":\"GPT-4o mini\",\"pricing\":{\"prompt\":\"0.00000015\",\"completion\":\"0.00000060\"},\"architecture\":{\"input_modalities\":[\"text\",\"image\"]}}]}")));
         WIREMOCK.stubFor(get(urlEqualTo("/openai/models"))
                 .withHeader("Authorization", equalTo("Bearer " + OA_SECRET_KEY))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")

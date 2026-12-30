@@ -91,12 +91,161 @@ export interface PdfReaderHandle {
   getCurrentPage: () => number;
   getTotalPages: () => number;
   extractRangeText: (fromPage: number, toPage: number) => Promise<string>;
+  captureCurrentPageImage: () => Promise<VisualSnipCapture | null>;
+  captureSnipArea: (
+    pageNumber: number,
+    rect: [number, number, number, number]
+  ) => Promise<VisualSnipCapture | null>;
 }
 
 const RANGE_CHUNK_SIZE = 65536;
 const EMPTY_HIGHLIGHTS: HighlightItem[] = [];
 const FALLBACK_SNIP_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+const MAX_VISION_IMAGE_DATA_URL_CHARS = 1_800_000;
+const MAX_SNIP_OUTPUT_SIDE_PX = 1600;
+const MAX_FULL_PAGE_OUTPUT_SIDE_PX = 1536;
+const TARGET_SNIP_RENDER_SCALE = 3.0;
+const TARGET_FULL_PAGE_RENDER_SCALE = 2.2;
+const MIN_SNIP_BOX_PX = 48;
+
+function encodeCanvasForVision(canvas: HTMLCanvasElement): string {
+  try {
+    let preferredMime: 'image/webp' | 'image/jpeg' = 'image/webp';
+    const probe = canvas.toDataURL('image/webp', 0.88);
+    if (!probe || !probe.startsWith('data:image/webp')) {
+      preferredMime = 'image/jpeg';
+    } else if (probe.length <= MAX_VISION_IMAGE_DATA_URL_CHARS) {
+      return probe;
+    }
+
+    for (const quality of [0.88, 0.78, 0.65]) {
+      const encoded = canvas.toDataURL(preferredMime, quality);
+      if (encoded && encoded.startsWith('data:image/') && encoded.length <= MAX_VISION_IMAGE_DATA_URL_CHARS) {
+        return encoded;
+      }
+    }
+
+    // Ultimo fallback: ridimensiona al 75% per rispettare sempre il limite DTO (<= 2.2 MB)
+    const scaled = document.createElement('canvas');
+    scaled.width = Math.max(1, Math.round(canvas.width * 0.75));
+    scaled.height = Math.max(1, Math.round(canvas.height * 0.75));
+    try {
+      const sCtx = scaled.getContext('2d');
+      if (sCtx && typeof sCtx.drawImage === 'function') {
+        sCtx.fillStyle = '#FFFFFF';
+        sCtx.fillRect(0, 0, scaled.width, scaled.height);
+        sCtx.drawImage(canvas, 0, 0, scaled.width, scaled.height);
+        const shrunk = scaled.toDataURL(preferredMime, 0.72);
+        if (shrunk && shrunk.startsWith('data:image/')) {
+          return shrunk;
+        }
+      }
+    } finally {
+      scaled.width = 0;
+      scaled.height = 0;
+    }
+  } catch {
+    // Fallback gestito dal chiamante
+  }
+  return FALLBACK_SNIP_PNG;
+}
+
+function clampNormalizedRect(
+  rect: [number, number, number, number]
+): [number, number, number, number] {
+  const x = Math.max(0, Math.min(0.99, rect[0]));
+  const y = Math.max(0, Math.min(0.99, rect[1]));
+  const w = Math.max(0.01, Math.min(1 - x, rect[2]));
+  const h = Math.max(0.01, Math.min(1 - y, rect[3]));
+  return [x, y, w, h];
+}
+
+async function renderPdfRegionToDataUrl(
+  pdfDoc: PDFDocumentProxy | null,
+  scrollContainer: HTMLDivElement | null,
+  pageNumber: number,
+  rawRect: [number, number, number, number],
+  maxOutputSide: number,
+  targetScale: number
+): Promise<string> {
+  const [nx, ny, nw, nh] = clampNormalizedRect(rawRect);
+
+  if (pdfDoc && typeof pdfDoc.getPage === 'function') {
+    const offscreen = document.createElement('canvas');
+    try {
+      const page = await pdfDoc.getPage(pageNumber);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const regionW = Math.max(1, baseViewport.width * nw);
+      const regionH = Math.max(1, baseViewport.height * nh);
+      const computedScale = Math.max(
+        0.5,
+        Math.min(targetScale, maxOutputSide / Math.max(regionW, regionH))
+      );
+      const viewport = page.getViewport({ scale: computedScale });
+      const sx = Math.floor(nx * viewport.width);
+      const sy = Math.floor(ny * viewport.height);
+      const outW = Math.max(1, Math.min(maxOutputSide, Math.round(nw * viewport.width)));
+      const outH = Math.max(1, Math.min(maxOutputSide, Math.round(nh * viewport.height)));
+
+      offscreen.width = outW;
+      offscreen.height = outH;
+      const ctx = offscreen.getContext('2d');
+      if (ctx && typeof page.render === 'function') {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, outW, outH);
+        const renderTask = page.render({
+          canvasContext: ctx,
+          viewport,
+          transform: [1, 0, 0, 1, -sx, -sy],
+        } as Parameters<typeof page.render>[0]);
+        await renderTask.promise;
+        const encoded = encodeCanvasForVision(offscreen);
+        if (encoded !== FALLBACK_SNIP_PNG) {
+          return encoded;
+        }
+      }
+    } catch {
+      // Ripiega sul canvas visibile (es. mock JSDOM o pagina non ancora pronta)
+    } finally {
+      offscreen.width = 0;
+      offscreen.height = 0;
+    }
+  }
+
+  const pageEl = scrollContainer?.querySelector<HTMLDivElement>(
+    `[data-pdf-page="${pageNumber}"]`
+  );
+  const sourceCanvas = pageEl?.querySelector('canvas') ?? null;
+  if (sourceCanvas && sourceCanvas.width > 0 && sourceCanvas.height > 0) {
+    const sx = Math.max(0, Math.round(nx * sourceCanvas.width));
+    const sy = Math.max(0, Math.round(ny * sourceCanvas.height));
+    const sw = Math.max(1, Math.min(sourceCanvas.width - sx, Math.round(nw * sourceCanvas.width)));
+    const sh = Math.max(1, Math.min(sourceCanvas.height - sy, Math.round(nh * sourceCanvas.height)));
+    const downscale = Math.min(1, maxOutputSide / Math.max(sw, sh));
+    const outW = Math.max(1, Math.round(sw * downscale));
+    const outH = Math.max(1, Math.round(sh * downscale));
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = outW;
+    cropCanvas.height = outH;
+    try {
+      const cropCtx = cropCanvas.getContext('2d');
+      if (cropCtx && typeof cropCtx.drawImage === 'function') {
+        cropCtx.fillStyle = '#FFFFFF';
+        cropCtx.fillRect(0, 0, outW, outH);
+        cropCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
+        return encodeCanvasForVision(cropCanvas);
+      }
+    } catch {
+      return FALLBACK_SNIP_PNG;
+    } finally {
+      cropCanvas.width = 0;
+      cropCanvas.height = 0;
+    }
+  }
+
+  return FALLBACK_SNIP_PNG;
+}
 
 // Canvas scratch singleton per misurare la larghezza reale dei glifi e calibrare scaleX del text layer PDF
 let sharedMeasureCtx: CanvasRenderingContext2D | null | undefined;
@@ -118,39 +267,209 @@ function getTextMeasureContext(): CanvasRenderingContext2D | null {
   return sharedMeasureCtx;
 }
 
+type SnipResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+interface SnipBoxPx {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const HANDLE_CURSORS: Record<SnipResizeHandle, string> = {
+  nw: 'nwse-resize',
+  se: 'nwse-resize',
+  ne: 'nesw-resize',
+  sw: 'nesw-resize',
+  n: 'ns-resize',
+  s: 'ns-resize',
+  e: 'ew-resize',
+  w: 'ew-resize',
+};
+
+function clampSnipBox(box: SnipBoxPx, boundsW: number, boundsH: number): SnipBoxPx {
+  const maxW = Math.max(MIN_SNIP_BOX_PX, boundsW);
+  const maxH = Math.max(MIN_SNIP_BOX_PX, boundsH);
+  const width = Math.max(MIN_SNIP_BOX_PX, Math.min(maxW, box.width));
+  const height = Math.max(MIN_SNIP_BOX_PX, Math.min(maxH, box.height));
+  const left = Math.max(0, Math.min(Math.max(0, boundsW - width), box.left));
+  const top = Math.max(0, Math.min(Math.max(0, boundsH - height), box.top));
+  return { left, top, width, height };
+}
+
 function PdfSnippingOverlay({
   scrollContainerRef,
   fallbackPage,
+  initialSnipRect,
   hintLabel,
+  adjustHintLabel,
+  confirmLabel,
+  redrawLabel,
   cancelLabel,
+  handleResizeLabel,
+  moveBoxLabel,
   onCancel,
   onCapture,
+  onRenderSnipArea,
 }: {
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   fallbackPage: number;
+  initialSnipRect?: { pageNumber: number; rect: [number, number, number, number] } | null;
   hintLabel: string;
+  adjustHintLabel: string;
+  confirmLabel: string;
+  redrawLabel: string;
   cancelLabel: string;
+  handleResizeLabel: (handle: string) => string;
+  moveBoxLabel: string;
   onCancel?: () => void;
   onCapture?: (snip: VisualSnipCapture) => void;
+  onRenderSnipArea: (
+    pageNumber: number,
+    rect: [number, number, number, number]
+  ) => Promise<VisualSnipCapture | null>;
 }) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
-  const dragBoxRef = useRef<{
-    startX: number;
-    startY: number;
-    curX: number;
-    curY: number;
-  } | null>(null);
-  const [dragBox, setDragBox] = useState<{
-    startX: number;
-    startY: number;
-    curX: number;
-    curY: number;
-  } | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'drawing' | 'adjusting'>('idle');
+  const [box, setBox] = useState<SnipBoxPx | null>(null);
+  const [capturing, setCapturing] = useState(false);
 
-  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement | null)?.closest('button')) {
+  const dragStateRef = useRef<
+    | { kind: 'draw'; startX: number; startY: number }
+    | { kind: 'move'; startX: number; startY: number; origin: SnipBoxPx }
+    | {
+        kind: 'resize';
+        handle: SnipResizeHandle;
+        startX: number;
+        startY: number;
+        origin: SnipBoxPx;
+      }
+    | null
+  >(null);
+
+  // Se l'utente riapre un ritaglio esistente in modifica, ricostruisce subito il rettangolo sulla pagina
+  useLayoutEffect(() => {
+    if (!initialSnipRect || !overlayRef.current || !scrollContainerRef.current) {
       return;
     }
+    const pageEl = scrollContainerRef.current.querySelector<HTMLDivElement>(
+      `[data-pdf-page="${initialSnipRect.pageNumber}"]`
+    );
+    const targetEl = pageEl?.querySelector('canvas') ?? pageEl;
+    if (!targetEl) {
+      return;
+    }
+    const oRect = overlayRef.current.getBoundingClientRect();
+    const tRect = targetEl.getBoundingClientRect();
+    if (oRect.width <= 0 || oRect.height <= 0 || tRect.width <= 0 || tRect.height <= 0) {
+      return;
+    }
+    const [nx, ny, nw, nh] = clampNormalizedRect(initialSnipRect.rect);
+    const next = clampSnipBox(
+      {
+        left: tRect.left - oRect.left + nx * tRect.width,
+        top: tRect.top - oRect.top + ny * tRect.height,
+        width: nw * tRect.width,
+        height: nh * tRect.height,
+      },
+      oRect.width,
+      oRect.height
+    );
+    setBox(next);
+    setPhase('adjusting');
+  }, [initialSnipRect, scrollContainerRef]);
+
+  const handleConfirm = useCallback(async () => {
+    if (!box || !overlayRef.current || capturing) {
+      return;
+    }
+    setCapturing(true);
+    try {
+      const overlayRect = overlayRef.current.getBoundingClientRect();
+      const clientLeft = overlayRect.left + box.left;
+      const clientTop = overlayRect.top + box.top;
+      const clientRight = clientLeft + box.width;
+      const clientBottom = clientTop + box.height;
+
+      const container = scrollContainerRef.current;
+      const pageEls = container
+        ? Array.from(container.querySelectorAll<HTMLDivElement>('[data-pdf-page]'))
+        : [];
+
+      let bestPageEl: HTMLDivElement | null = null;
+      let bestArea = 0;
+      for (const el of pageEls) {
+        const r = el.getBoundingClientRect();
+        const ixW = Math.max(0, Math.min(clientRight, r.right) - Math.max(clientLeft, r.left));
+        const ixH = Math.max(0, Math.min(clientBottom, r.bottom) - Math.max(clientTop, r.top));
+        const area = ixW * ixH;
+        if (area > bestArea) {
+          bestArea = area;
+          bestPageEl = el;
+        }
+      }
+      if (!bestPageEl && pageEls[0]) {
+        bestPageEl = pageEls[0];
+      }
+
+      const pageNum = Math.max(
+        1,
+        Number.parseInt(bestPageEl?.getAttribute('data-pdf-page') ?? String(fallbackPage), 10) ||
+          fallbackPage
+      );
+
+      let normalizedRect: [number, number, number, number] = [0.05, 0.05, 0.9, 0.9];
+      const targetEl = bestPageEl?.querySelector('canvas') ?? bestPageEl;
+      if (targetEl) {
+        const cRect = targetEl.getBoundingClientRect();
+        if (cRect.width > 0 && cRect.height > 0) {
+          const ixLeft = Math.max(clientLeft, cRect.left);
+          const ixTop = Math.max(clientTop, cRect.top);
+          const ixRight = Math.min(clientRight, cRect.right);
+          const ixBottom = Math.min(clientBottom, cRect.bottom);
+          const ixW = Math.max(4, ixRight - ixLeft);
+          const ixH = Math.max(4, ixBottom - ixTop);
+          normalizedRect = clampNormalizedRect([
+            (ixLeft - cRect.left) / cRect.width,
+            (ixTop - cRect.top) / cRect.height,
+            ixW / cRect.width,
+            ixH / cRect.height,
+          ]);
+        }
+      }
+
+      const captured = await onRenderSnipArea(pageNum, normalizedRect);
+      if (captured) {
+        onCapture?.(captured);
+      }
+    } finally {
+      setCapturing(false);
+    }
+  }, [box, capturing, fallbackPage, onCapture, onRenderSnipArea, scrollContainerRef]);
+
+  // Scorciatoie tastiera Esc / Invio durante il ritaglio
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancel?.();
+      } else if (e.key === 'Enter' && phase === 'adjusting' && box && !capturing) {
+        const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+        const activeTestId = (document.activeElement as HTMLElement | null)?.getAttribute(
+          'data-testid'
+        );
+        if (activeTag === 'BUTTON' && activeTestId !== 'pdf-snip-confirm') {
+          return;
+        }
+        e.preventDefault();
+        void handleConfirm();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [box, capturing, handleConfirm, onCancel, phase]);
+
+  const startDrawAt = (e: ReactPointerEvent<HTMLDivElement>) => {
     const overlay = overlayRef.current;
     if (!overlay) {
       return;
@@ -163,176 +482,291 @@ function PdfSnippingOverlay({
       // Su Safari/WebKit setPointerCapture può lanciare NotFoundError per puntatori sintetici
     }
     const rect = overlay.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const next = { startX: x, startY: y, curX: x, curY: y };
-    dragBoxRef.current = next;
-    setDragBox(next);
-  };
-
-  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const active = dragBoxRef.current;
-    if (!active || !overlayRef.current) {
-      return;
-    }
-    e.preventDefault();
-    const rect = overlayRef.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
     const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
-    const next = { ...active, curX: x, curY: y };
-    dragBoxRef.current = next;
-    setDragBox(next);
+    dragStateRef.current = { kind: 'draw', startX: x, startY: y };
+    setPhase('drawing');
+    setBox({ left: x, top: y, width: 0, height: 0 });
   };
 
-  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const active = dragBoxRef.current;
-    if (!active || !overlayRef.current) {
+  const handleOverlayPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement | null)?.closest('button,[data-snip-control="true"]')) {
+      return;
+    }
+    startDrawAt(e);
+  };
+
+  const handleBoxMoveStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!box || !overlayRef.current) {
+      return;
+    }
+    if ((e.target as HTMLElement | null)?.closest('button')) {
       return;
     }
     e.preventDefault();
     e.stopPropagation();
     try {
-      overlayRef.current.releasePointerCapture?.(e.pointerId);
+      overlayRef.current.setPointerCapture?.(e.pointerId);
     } catch {
-      // Ignora se il pointer capture non era attivo
+      // Ignora su puntatori sintetici
     }
+    const rect = overlayRef.current.getBoundingClientRect();
+    dragStateRef.current = {
+      kind: 'move',
+      startX: e.clientX - rect.left,
+      startY: e.clientY - rect.top,
+      origin: { ...box },
+    };
+  };
 
-    const overlayRect = overlayRef.current.getBoundingClientRect();
-    const endX = Math.max(0, Math.min(overlayRect.width, e.clientX - overlayRect.left));
-    const endY = Math.max(0, Math.min(overlayRect.height, e.clientY - overlayRect.top));
-    const left = Math.min(active.startX, endX);
-    const top = Math.min(active.startY, endY);
-    const width = Math.abs(endX - active.startX);
-    const height = Math.abs(endY - active.startY);
-    dragBoxRef.current = null;
-    setDragBox(null);
+  const handleResizeStart = (
+    handle: SnipResizeHandle,
+    e: ReactPointerEvent<HTMLButtonElement>
+  ) => {
+    if (!box || !overlayRef.current) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      overlayRef.current.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignora su puntatori sintetici
+    }
+    const rect = overlayRef.current.getBoundingClientRect();
+    dragStateRef.current = {
+      kind: 'resize',
+      handle,
+      startX: e.clientX - rect.left,
+      startY: e.clientY - rect.top,
+      origin: { ...box },
+    };
+  };
 
-    if (width < 14 || height < 14) {
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    const overlay = overlayRef.current;
+    if (!drag || !overlay) {
+      return;
+    }
+    e.preventDefault();
+    const rect = overlay.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+
+    if (drag.kind === 'draw') {
+      setBox({
+        left: Math.min(drag.startX, x),
+        top: Math.min(drag.startY, y),
+        width: Math.abs(x - drag.startX),
+        height: Math.abs(y - drag.startY),
+      });
       return;
     }
 
-    const clientLeft = overlayRect.left + left;
-    const clientTop = overlayRect.top + top;
-    const clientRight = clientLeft + width;
-    const clientBottom = clientTop + height;
+    const dx = x - drag.startX;
+    const dy = y - drag.startY;
+    const o = drag.origin;
 
-    const container = scrollContainerRef.current;
-    const pageEls = container
-      ? Array.from(container.querySelectorAll<HTMLDivElement>('[data-pdf-page]'))
-      : [];
-
-    let bestPageEl: HTMLDivElement | null = null;
-    let bestArea = 0;
-    for (const el of pageEls) {
-      const r = el.getBoundingClientRect();
-      const ixW = Math.max(0, Math.min(clientRight, r.right) - Math.max(clientLeft, r.left));
-      const ixH = Math.max(0, Math.min(clientBottom, r.bottom) - Math.max(clientTop, r.top));
-      const area = ixW * ixH;
-      if (area > bestArea) {
-        bestArea = area;
-        bestPageEl = el;
-      }
-    }
-    if (!bestPageEl && pageEls[0]) {
-      bestPageEl = pageEls[0];
+    if (drag.kind === 'move') {
+      setBox(
+        clampSnipBox(
+          { left: o.left + dx, top: o.top + dy, width: o.width, height: o.height },
+          rect.width,
+          rect.height
+        )
+      );
+      return;
     }
 
-    const pageNum = Math.max(
-      1,
-      Number.parseInt(bestPageEl?.getAttribute('data-pdf-page') ?? String(fallbackPage), 10) ||
-        fallbackPage
-    );
+    let left = o.left;
+    let top = o.top;
+    let right = o.left + o.width;
+    let bottom = o.top + o.height;
 
-    let imageDataUrl = FALLBACK_SNIP_PNG;
-    const sourceCanvas = bestPageEl?.querySelector('canvas') ?? null;
-    if (sourceCanvas) {
-      const cRect = sourceCanvas.getBoundingClientRect();
-      const ixLeft = Math.max(clientLeft, cRect.left);
-      const ixTop = Math.max(clientTop, cRect.top);
-      const ixRight = Math.min(clientRight, cRect.right);
-      const ixBottom = Math.min(clientBottom, cRect.bottom);
-      const ixW = ixRight - ixLeft;
-      const ixH = ixBottom - ixTop;
-
-      if (
-        ixW >= 8 &&
-        ixH >= 8 &&
-        cRect.width > 0 &&
-        cRect.height > 0 &&
-        sourceCanvas.width > 0 &&
-        sourceCanvas.height > 0
-      ) {
-        const scaleX = sourceCanvas.width / cRect.width;
-        const scaleY = sourceCanvas.height / cRect.height;
-        const sx = Math.max(0, Math.round((ixLeft - cRect.left) * scaleX));
-        const sy = Math.max(0, Math.round((ixTop - cRect.top) * scaleY));
-        const sw = Math.max(1, Math.min(sourceCanvas.width - sx, Math.round(ixW * scaleX)));
-        const sh = Math.max(1, Math.min(sourceCanvas.height - sy, Math.round(ixH * scaleY)));
-
-        const maxOutSide = 1400;
-        const downscale = Math.min(1, maxOutSide / Math.max(sw, sh));
-        const outW = Math.max(1, Math.round(sw * downscale));
-        const outH = Math.max(1, Math.round(sh * downscale));
-
-        try {
-          const cropCanvas = document.createElement('canvas');
-          cropCanvas.width = outW;
-          cropCanvas.height = outH;
-          const cropCtx = cropCanvas.getContext('2d');
-          if (cropCtx && typeof cropCtx.drawImage === 'function') {
-            cropCtx.fillStyle = '#FFFFFF';
-            cropCtx.fillRect(0, 0, outW, outH);
-            cropCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
-            const encoded = cropCanvas.toDataURL('image/png');
-            if (encoded && encoded.startsWith('data:image/')) {
-              imageDataUrl = encoded;
-            }
-          }
-        } catch {
-          imageDataUrl = FALLBACK_SNIP_PNG;
-        }
-      }
+    if (drag.handle.includes('w')) {
+      left = Math.max(0, Math.min(right - MIN_SNIP_BOX_PX, o.left + dx));
     }
-
-    const textLayer = container?.querySelector(`[data-testid="pdf-text-layer-${pageNum}"]`);
-    const rawPageText = (textLayer?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const pageContextText = rawPageText
-      ? `[p. ${pageNum}] ${rawPageText.slice(0, 2600)}`
-      : `[p. ${pageNum}]`;
-
-    onCapture?.({
-      id: `snip-${pageNum}-${Date.now()}`,
-      imageDataUrl,
-      pageNumber: pageNum,
-      citation: `[p. ${pageNum}]`,
-      pageContextText,
-    });
+    if (drag.handle.includes('e')) {
+      right = Math.min(rect.width, Math.max(left + MIN_SNIP_BOX_PX, o.left + o.width + dx));
+    }
+    if (drag.handle.includes('n')) {
+      top = Math.max(0, Math.min(bottom - MIN_SNIP_BOX_PX, o.top + dy));
+    }
+    if (drag.handle.includes('s')) {
+      bottom = Math.min(rect.height, Math.max(top + MIN_SNIP_BOX_PX, o.top + o.height + dy));
+    }
+    setBox({ left, top, width: right - left, height: bottom - top });
   };
 
-  const selLeft = dragBox ? Math.min(dragBox.startX, dragBox.curX) : 0;
-  const selTop = dragBox ? Math.min(dragBox.startY, dragBox.curY) : 0;
-  const selWidth = dragBox ? Math.abs(dragBox.curX - dragBox.startX) : 0;
-  const selHeight = dragBox ? Math.abs(dragBox.curY - dragBox.startY) : 0;
-  const hasVisibleRect = Boolean(dragBox && (selWidth >= 4 || selHeight >= 4));
+  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    const overlay = overlayRef.current;
+    if (!drag || !overlay) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      overlay.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignora se non attivo
+    }
+    dragStateRef.current = null;
+
+    if (drag.kind === 'draw') {
+      const rect = overlay.getBoundingClientRect();
+      const endX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const endY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+      const rawW = Math.abs(endX - drag.startX);
+      const rawH = Math.abs(endY - drag.startY);
+      if (rawW < 14 || rawH < 14) {
+        setBox(null);
+        setPhase('idle');
+        return;
+      }
+      const next = clampSnipBox(
+        {
+          left: Math.min(drag.startX, endX),
+          top: Math.min(drag.startY, endY),
+          width: rawW,
+          height: rawH,
+        },
+        rect.width,
+        rect.height
+      );
+      setBox(next);
+      setPhase('adjusting');
+    }
+  };
+
+  const nudgeBoxByKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!box || !overlayRef.current) {
+      return;
+    }
+    const step = e.shiftKey ? 24 : 8;
+    const rect = overlayRef.current.getBoundingClientRect();
+    let dx = 0;
+    let dy = 0;
+    if (e.key === 'ArrowLeft') dx = -step;
+    else if (e.key === 'ArrowRight') dx = step;
+    else if (e.key === 'ArrowUp') dy = -step;
+    else if (e.key === 'ArrowDown') dy = step;
+    else return;
+    e.preventDefault();
+    setBox(
+      clampSnipBox(
+        { left: box.left + dx, top: box.top + dy, width: box.width, height: box.height },
+        rect.width,
+        rect.height
+      )
+    );
+  };
+
+  const resizeHandleByKey = (
+    handle: SnipResizeHandle,
+    e: React.KeyboardEvent<HTMLButtonElement>
+  ) => {
+    if (!box || !overlayRef.current) {
+      return;
+    }
+    const step = e.shiftKey ? 24 : 8;
+    const rect = overlayRef.current.getBoundingClientRect();
+    let dx = 0;
+    let dy = 0;
+    if (e.key === 'ArrowLeft') dx = -step;
+    else if (e.key === 'ArrowRight') dx = step;
+    else if (e.key === 'ArrowUp') dy = -step;
+    else if (e.key === 'ArrowDown') dy = step;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    let left = box.left;
+    let top = box.top;
+    let right = box.left + box.width;
+    let bottom = box.top + box.height;
+    if (handle.includes('w')) left = Math.max(0, Math.min(right - MIN_SNIP_BOX_PX, left + dx));
+    if (handle.includes('e')) right = Math.min(rect.width, Math.max(left + MIN_SNIP_BOX_PX, right + dx));
+    if (handle.includes('n')) top = Math.max(0, Math.min(bottom - MIN_SNIP_BOX_PX, top + dy));
+    if (handle.includes('s')) bottom = Math.min(rect.height, Math.max(top + MIN_SNIP_BOX_PX, bottom + dy));
+    setBox({ left, top, width: right - left, height: bottom - top });
+  };
+
+  const hasVisibleRect = Boolean(box && (box.width >= 4 || box.height >= 4));
+  const showMidHorizontal = Boolean(box && box.width >= 132);
+  const showMidVertical = Boolean(box && box.height >= 132);
+
+  const visibleHandles: SnipResizeHandle[] =
+    phase === 'adjusting' && box
+      ? [
+          'nw',
+          ...(showMidHorizontal ? (['n'] as const) : []),
+          'ne',
+          ...(showMidVertical ? (['e'] as const) : []),
+          'se',
+          ...(showMidHorizontal ? (['s'] as const) : []),
+          'sw',
+          ...(showMidVertical ? (['w'] as const) : []),
+        ]
+      : [];
+
+  const getHandleStyle = (handle: SnipResizeHandle): React.CSSProperties => {
+    const base: React.CSSProperties = {
+      position: 'absolute',
+      width: '44px',
+      height: '44px',
+      cursor: HANDLE_CURSORS[handle],
+      zIndex: 35,
+    };
+    if (handle === 'nw') return { ...base, left: '-22px', top: '-22px' };
+    if (handle === 'ne') return { ...base, right: '-22px', top: '-22px' };
+    if (handle === 'sw') return { ...base, left: '-22px', bottom: '-22px' };
+    if (handle === 'se') return { ...base, right: '-22px', bottom: '-22px' };
+    if (handle === 'n') return { ...base, left: '50%', top: '-22px', transform: 'translateX(-50%)' };
+    if (handle === 's') return { ...base, left: '50%', bottom: '-22px', transform: 'translateX(-50%)' };
+    if (handle === 'w') return { ...base, left: '-22px', top: '50%', transform: 'translateY(-50%)' };
+    return { ...base, right: '-22px', top: '50%', transform: 'translateY(-50%)' };
+  };
+
+  const overlayH = overlayRef.current?.clientHeight ?? 600;
+  const actionBarTop =
+    box && phase === 'adjusting'
+      ? box.top + box.height + 68 <= overlayH
+        ? box.top + box.height + 12
+        : box.top >= 68
+          ? box.top - 58
+          : Math.max(64, overlayH - 64)
+      : 64;
 
   return (
     <div
       ref={overlayRef}
       data-testid="pdf-snipping-overlay"
-      onPointerDown={handlePointerDown}
+      data-snip-phase={phase}
+      onPointerDown={handleOverlayPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => setDragBox(null)}
+      onPointerCancel={() => {
+        dragStateRef.current = null;
+        if (phase === 'drawing') {
+          setBox(null);
+          setPhase('idle');
+        }
+      }}
       className="absolute inset-0 z-20 select-none touch-none cursor-crosshair overflow-hidden"
       style={{
         backgroundColor: hasVisibleRect ? 'transparent' : 'rgba(18, 20, 23, 0.30)',
       }}
     >
       <div
+        data-snip-control="true"
         className="absolute top-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-24px)] px-3.5 py-1.5 rounded-pill shadow-floating flex items-center gap-2.5"
         style={{ backgroundColor: '#1F3A5F', color: '#FFFFFF' }}
       >
-        <span className="text-xs font-medium leading-snug">{hintLabel}</span>
+        <span className="text-xs font-medium leading-snug">
+          {phase === 'adjusting' ? adjustHintLabel : hintLabel}
+        </span>
         <button
           type="button"
           data-testid="pdf-snip-cancel"
@@ -347,21 +781,96 @@ function PdfSnippingOverlay({
         </button>
       </div>
 
-      {hasVisibleRect && (
+      {hasVisibleRect && box && (
         <div
           data-testid="pdf-snip-selection-box"
-          className="pointer-events-none"
+          data-snip-control={phase === 'adjusting' ? 'true' : undefined}
+          role={phase === 'adjusting' ? 'region' : undefined}
+          aria-label={phase === 'adjusting' ? moveBoxLabel : undefined}
+          tabIndex={phase === 'adjusting' ? 0 : undefined}
+          onPointerDown={phase === 'adjusting' ? handleBoxMoveStart : undefined}
+          onKeyDown={phase === 'adjusting' ? nudgeBoxByKey : undefined}
+          className={
+            phase === 'adjusting'
+              ? 'cursor-move focus:outline-none focus-visible:ring-2 focus-visible:ring-white'
+              : 'pointer-events-none'
+          }
           style={{
             position: 'absolute',
-            left: `${selLeft}px`,
-            top: `${selTop}px`,
-            width: `${selWidth}px`,
-            height: `${selHeight}px`,
+            left: `${box.left}px`,
+            top: `${box.top}px`,
+            width: `${box.width}px`,
+            height: `${box.height}px`,
             border: '2px solid #F2B544',
             borderRadius: '6px',
             boxShadow: '0 0 0 9999px rgba(18, 20, 23, 0.42)',
+            zIndex: 25,
           }}
-        />
+        >
+          {visibleHandles.map((handle) => (
+            <button
+              key={handle}
+              type="button"
+              data-testid={`pdf-snip-handle-${handle}`}
+              data-snip-control="true"
+              aria-label={handleResizeLabel(handle)}
+              onPointerDown={(ev) => handleResizeStart(handle, ev)}
+              onKeyDown={(ev) => resizeHandleByKey(handle, ev)}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center bg-transparent border-0 p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-full"
+              style={getHandleStyle(handle)}
+            >
+              <span
+                aria-hidden="true"
+                className="w-3.5 h-3.5 rounded-full shadow-raised"
+                style={{
+                  backgroundColor: '#F2B544',
+                  border: '2px solid #FFFFFF',
+                  borderRadius: '9999px',
+                }}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {phase === 'adjusting' && box && (
+        <div
+          data-testid="pdf-snip-action-bar"
+          data-snip-control="true"
+          className="absolute left-1/2 -translate-x-1/2 z-40 max-w-[calc(100%-16px)] px-2 py-1.5 rounded-xl shadow-floating flex flex-wrap items-center justify-center gap-1.5 border border-border-strong"
+          style={{
+            top: `${actionBarTop}px`,
+            backgroundColor: '#1F3A5F',
+            color: '#FFFFFF',
+          }}
+        >
+          <button
+            type="button"
+            data-testid="pdf-snip-confirm"
+            disabled={capturing}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              void handleConfirm();
+            }}
+            className="min-h-touch px-3.5 rounded-lg border-0 text-xs font-semibold cursor-pointer disabled:opacity-60"
+            style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+          >
+            {confirmLabel}
+          </button>
+          <button
+            type="button"
+            data-testid="pdf-snip-redraw"
+            disabled={capturing}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              setBox(null);
+              setPhase('idle');
+            }}
+            className="min-h-touch px-3 rounded-lg border border-white/30 bg-transparent text-white text-xs font-medium cursor-pointer hover:bg-white/10 disabled:opacity-60"
+          >
+            {redrawLabel}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -492,8 +1001,15 @@ interface PdfReaderViewProps {
   onSelectionClear?: () => void;
   onHighlightClick?: (highlight: HighlightItem, anchorRect?: SelectionAnchorRect) => void;
   snipMode?: boolean;
+  activeSnip?: VisualSnipCapture | null;
+  editingSnipRect?: { pageNumber: number; rect: [number, number, number, number] } | null;
   snipHintLabel?: string;
+  snipAdjustHintLabel?: string;
+  snipConfirmLabel?: string;
+  snipRedrawLabel?: string;
   snipCancelLabel?: string;
+  snipHandleResizeLabel?: (handle: string) => string;
+  snipMoveBoxLabel?: string;
   onCancelSnip?: () => void;
   onSnipCapture?: (snip: VisualSnipCapture) => void;
   prevPageAria?: string;
@@ -836,8 +1352,15 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       onSelectionClear,
       onHighlightClick,
       snipMode = false,
+      activeSnip = null,
+      editingSnipRect = null,
       snipHintLabel = 'Trascina un rettangolo sulla formula o figura da spiegare',
+      snipAdjustHintLabel = 'Trascina i bordi per regolare il ritaglio, poi conferma con Invio',
+      snipConfirmLabel = 'Usa nel Tutor',
+      snipRedrawLabel = 'Ridisegna',
       snipCancelLabel = 'Annulla',
+      snipHandleResizeLabel = (handle: string) => `Ridimensiona ritaglio (${handle})`,
+      snipMoveBoxLabel = 'Sposta area ritaglio con le frecce o trascinando',
       onCancelSnip,
       onSnipCapture,
       prevPageAria = 'Pagina precedente',
@@ -1468,11 +1991,74 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       if (!container) {
         return '';
       }
-      const layer =
-        container.querySelector(`[data-testid="pdf-text-layer-${currentPage}"]`) ??
-        container.querySelector('[data-testid^="pdf-text-layer-"]');
+      const layer = container.querySelector(`[data-testid="pdf-text-layer-${currentPage}"]`);
       return (layer?.textContent ?? '').replace(/\s+/g, ' ').trim();
     }, [currentPage]);
+
+    const captureSeqRef = useRef(0);
+
+    const captureSnipArea = useCallback(
+      async (
+        pageNumber: number,
+        rect: [number, number, number, number]
+      ): Promise<VisualSnipCapture | null> => {
+        const seq = ++captureSeqRef.current;
+        const clampedRect = clampNormalizedRect(rect);
+        const safePage = Math.max(1, pageNumber);
+        const imageDataUrl = await renderPdfRegionToDataUrl(
+          pdfDocRef.current,
+          scrollContainerRef.current,
+          safePage,
+          clampedRect,
+          MAX_SNIP_OUTPUT_SIDE_PX,
+          TARGET_SNIP_RENDER_SCALE
+        );
+        if (seq !== captureSeqRef.current) {
+          return null;
+        }
+        const textLayer = scrollContainerRef.current?.querySelector(
+          `[data-testid="pdf-text-layer-${safePage}"]`
+        );
+        const rawPageText = (textLayer?.textContent ?? '').replace(/\s+/g, ' ').trim();
+        const pageContextText = rawPageText
+          ? `[p. ${safePage}] ${rawPageText.slice(0, 2600)}`
+          : `[p. ${safePage}]`;
+        return {
+          id: `snip-${safePage}-${Date.now()}`,
+          imageDataUrl,
+          pageNumber: safePage,
+          citation: `[p. ${safePage}]`,
+          pageContextText,
+          rect: clampedRect,
+        };
+      },
+      []
+    );
+
+    const captureCurrentPageImage = useCallback(async (): Promise<VisualSnipCapture | null> => {
+      const seq = ++captureSeqRef.current;
+      const safePage = Math.max(1, currentPageRef.current);
+      const imageDataUrl = await renderPdfRegionToDataUrl(
+        pdfDocRef.current,
+        scrollContainerRef.current,
+        safePage,
+        [0, 0, 1, 1],
+        MAX_FULL_PAGE_OUTPUT_SIDE_PX,
+        TARGET_FULL_PAGE_RENDER_SCALE
+      );
+      if (seq !== captureSeqRef.current) {
+        return null;
+      }
+      return {
+        id: `page-vision-${safePage}-${Date.now()}`,
+        imageDataUrl,
+        pageNumber: safePage,
+        citation: `[p. ${safePage}]`,
+        pageContextText: `[p. ${safePage}]`,
+        rect: [0, 0, 1, 1],
+        isFullPageAutoVision: true,
+      };
+    }, []);
 
     const extractRangeText = useCallback(
       async (fromPage: number, toPage: number): Promise<string> => {
@@ -1521,6 +2107,8 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         getCurrentPage: () => currentPage,
         getTotalPages: () => numPages,
         extractRangeText,
+        captureCurrentPageImage,
+        captureSnipArea,
       }),
       [
         goToPage,
@@ -1531,6 +2119,8 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
         currentPage,
         numPages,
         extractRangeText,
+        captureCurrentPageImage,
+        captureSnipArea,
       ]
     );
 
@@ -1981,6 +2571,15 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                 isPageLoadingSlow={showPageLoadingPill}
                 containerRef={scrollContainerRef}
                 pageHighlights={highlightsByPage.get(currentPage) ?? EMPTY_HIGHLIGHTS}
+                activeSnipRect={
+                  !snipMode &&
+                  activeSnip &&
+                  !activeSnip.isFullPageAutoVision &&
+                  activeSnip.pageNumber === currentPage &&
+                  activeSnip.rect
+                    ? activeSnip.rect
+                    : null
+                }
                 onFirstRendered={handleFirstPageRendered}
                 onPageRenderChange={handlePageRenderChange}
                 onLayoutMetrics={handlePrimarySheetLayout}
@@ -2002,6 +2601,15 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                   eagerLoad={Math.abs(pageNumber - currentPage) <= 1}
                   containerRef={scrollContainerRef}
                   pageHighlights={highlightsByPage.get(pageNumber) ?? EMPTY_HIGHLIGHTS}
+                  activeSnipRect={
+                    !snipMode &&
+                    activeSnip &&
+                    !activeSnip.isFullPageAutoVision &&
+                    activeSnip.pageNumber === pageNumber &&
+                    activeSnip.rect
+                      ? activeSnip.rect
+                      : null
+                  }
                   onFirstRendered={
                     pageNumber === currentPage ? handleFirstPageRendered : undefined
                   }
@@ -2073,10 +2681,17 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
           <PdfSnippingOverlay
             scrollContainerRef={scrollContainerRef}
             fallbackPage={currentPage}
+            initialSnipRect={editingSnipRect}
             hintLabel={snipHintLabel}
+            adjustHintLabel={snipAdjustHintLabel}
+            confirmLabel={snipConfirmLabel}
+            redrawLabel={snipRedrawLabel}
             cancelLabel={snipCancelLabel}
+            handleResizeLabel={snipHandleResizeLabel}
+            moveBoxLabel={snipMoveBoxLabel}
             onCancel={onCancelSnip}
             onCapture={onSnipCapture}
+            onRenderSnipArea={captureSnipArea}
           />
         )}
       </div>
@@ -2096,6 +2711,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
   isPageLoadingSlow = false,
   containerRef,
   pageHighlights,
+  activeSnipRect = null,
   onFirstRendered,
   onPageRenderChange,
   onLayoutMetrics,
@@ -2114,6 +2730,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
   isPageLoadingSlow?: boolean;
   containerRef: React.RefObject<HTMLDivElement | null>;
   pageHighlights: HighlightItem[];
+  activeSnipRect?: [number, number, number, number] | null;
   onFirstRendered?: () => void;
   onPageRenderChange?: (pageNumber: number, ready: boolean) => void;
   onLayoutMetrics?: (width: number, height: number) => void;
@@ -2824,6 +3441,26 @@ const PdfPageSurface = memo(function PdfPageSurface({
                 );
               })}
             </div>
+          )}
+
+          {/* Contorno tratteggiato del ritaglio visivo allegato al Tutor (segue scroll/zoom/rotazione) */}
+          {cssSize.width > 0 && activeSnipRect && (
+            <div
+              data-testid={`pdf-active-snip-outline-${pageNumber}`}
+              aria-hidden="true"
+              className="pointer-events-none"
+              style={{
+                position: 'absolute',
+                left: `${activeSnipRect[0] * 100}%`,
+                top: `${activeSnipRect[1] * 100}%`,
+                width: `${activeSnipRect[2] * 100}%`,
+                height: `${activeSnipRect[3] * 100}%`,
+                border: '2px dashed #F2B544',
+                backgroundColor: 'rgba(242, 181, 68, 0.08)',
+                borderRadius: '4px',
+                zIndex: 4,
+              }}
+            />
           )}
 
           {/* Layer testo calibrato con scaleX e angolo (mouse + maniglie touch mobile, F-30, F-31) */}

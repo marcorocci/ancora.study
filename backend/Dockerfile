@@ -16,6 +16,8 @@ RUN apt-get update \
         qpdf pandoc pandoc-data ffmpeg wget ca-certificates \
         ocrmypdf tesseract-ocr tesseract-ocr-ita tesseract-ocr-eng \
         tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa \
+        tesseract-ocr-hrv tesseract-ocr-srp-latn \
+        tesseract-ocr-script-latn tesseract-ocr-script-cyrl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system ancora \
     && useradd --system --gid ancora --create-home ancora

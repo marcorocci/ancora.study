@@ -7,14 +7,19 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.core.sync.ResponseTransformer;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -28,11 +33,13 @@ import study.ancora.library.LibraryProperties;
 import study.ancora.storage.StorageProperties;
 
 /**
- * Orchestrazione OCR per PDF scansionati:
- * - classificazione automatica post-caricamento ({@code none}, {@code queued}, {@code recommended});
- * - richiesta manuale idempotente con limiti anti-abuso e whitelist lingue (F-120..F-122, NF-08, NF-45);
- * - esecuzione nel worker con rigenerazione automatica di {@code render.pdf}, {@code extracted_text},
- *   {@code tsv} e {@code document_chunks} senza mai compromettere la lettura del PDF (ADR 0004).
+ * Orchestrazione OCR per PDF scansionati (ADR 0004, ADR 0017):
+ * - rilevamento automatico post-caricamento ({@code none}, {@code recommended}, oppure {@code queued}
+ *   solo se {@code OCR_AUTO_ENQUEUE=true});
+ * - richiesta manuale idempotente con lock pessimistico, limiti anti-abuso e whitelist lingue (F-120..F-122, NF-08, NF-45);
+ * - annullamento cross-processo atomico ({@code DELETE /api/v1/documents/{id}/ocr}) senza mai sporcare S3;
+ * - esecuzione nel worker con avanzamento pagina per pagina ({@code ocr_pages_done}), heartbeat {@code locked_at}
+ *   e rigenerazione di {@code render.pdf}, {@code extracted_text}, {@code tsv} e {@code document_chunks}.
  */
 @Service
 public class OcrPipelineService {
@@ -41,6 +48,8 @@ public class OcrPipelineService {
     static final int SHORT_PDF_MAX_PAGES = 5;
     static final int LONG_PDF_MIN_SCANNED_PAGES = 3;
     static final int LONG_PDF_MIN_SCANNED_PERCENT = 15;
+    static final int AUTO_DETECT_MIN_NATIVE_TEXT_CHARS = 300;
+    private static final long PROGRESS_UPDATE_MIN_INTERVAL_MS = 1_200L;
     private static final Logger log = LoggerFactory.getLogger(OcrPipelineService.class);
 
     private final DocumentRepository documentRepository;
@@ -52,8 +61,37 @@ public class OcrPipelineService {
     private final StorageProperties storageProperties;
     private final LibraryProperties libraryProperties;
     private final JdbcTemplate jdbcTemplate;
+    private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
+    @Autowired
+    public OcrPipelineService(
+            DocumentRepository documentRepository,
+            OcrPdfProcessor ocrPdfProcessor,
+            PdfProcessor pdfProcessor,
+            LanguageAndSearchConfigResolver languageResolver,
+            DocumentChunkService documentChunkService,
+            S3Client s3Client,
+            StorageProperties storageProperties,
+            LibraryProperties libraryProperties,
+            JdbcTemplate jdbcTemplate,
+            TransactionTemplate transactionTemplate,
+            Clock clock
+    ) {
+        this.documentRepository = documentRepository;
+        this.ocrPdfProcessor = ocrPdfProcessor;
+        this.pdfProcessor = pdfProcessor;
+        this.languageResolver = languageResolver;
+        this.documentChunkService = documentChunkService;
+        this.s3Client = s3Client;
+        this.storageProperties = storageProperties;
+        this.libraryProperties = libraryProperties;
+        this.jdbcTemplate = jdbcTemplate;
+        this.transactionTemplate = transactionTemplate;
+        this.clock = clock;
+    }
+
+    /** Costruttore di comodità per test unitari senza TransactionManager. */
     public OcrPipelineService(
             DocumentRepository documentRepository,
             OcrPdfProcessor ocrPdfProcessor,
@@ -66,27 +104,24 @@ public class OcrPipelineService {
             JdbcTemplate jdbcTemplate,
             Clock clock
     ) {
-        this.documentRepository = documentRepository;
-        this.ocrPdfProcessor = ocrPdfProcessor;
-        this.pdfProcessor = pdfProcessor;
-        this.languageResolver = languageResolver;
-        this.documentChunkService = documentChunkService;
-        this.s3Client = s3Client;
-        this.storageProperties = storageProperties;
-        this.libraryProperties = libraryProperties;
-        this.jdbcTemplate = jdbcTemplate;
-        this.clock = clock;
+        this(
+                documentRepository,
+                ocrPdfProcessor,
+                pdfProcessor,
+                languageResolver,
+                documentChunkService,
+                s3Client,
+                storageProperties,
+                libraryProperties,
+                jdbcTemplate,
+                null,
+                clock
+        );
     }
 
     /**
      * Decide se un PDF appena caricato ha abbastanza pagine immagine prive di testo da giustificare
-     * l'avvio automatico o la raccomandazione dell'OCR (F-120).
-     *
-     * <p>Evita falsi positivi sui libri digitali nativi che contengono copertina, quarta di copertina,
-     * frontespizi grafici o singole figure/tavole a piena pagina senza testo selezionabile:
-     * - PDF brevi (<= 5 pagine, es. singole scansioni o mini-dispense): basta 1 pagina scansionata;
-     * - PDF più lunghi (> 5 pagine): servono almeno 3 pagine scansionate E almeno il 15% del totale.
-     * L'OCR resta comunque avviabile manualmente su qualsiasi PDF pronto.
+     * la segnalazione o l'avvio dell'OCR (F-120).
      */
     public static boolean shouldTriggerPostUploadOcr(int pageCount, int scannedPagesCount) {
         if (scannedPagesCount <= 0) {
@@ -102,7 +137,8 @@ public class OcrPipelineService {
 
     /**
      * Invocato al termine di {@code PROCESS_DOCUMENT} su un PDF: imposta {@code ocr_pages_missing_text}
-     * e decide se accodare automaticamente {@code OCR_DOCUMENT} o segnalarlo come {@code recommended}.
+     * e imposta {@code recommended} (default con {@code OCR_AUTO_ENQUEUE=false}) oppure accoda automaticamente
+     * se abilitato esplicitamente da configurazione.
      */
     @Transactional
     public void configurePostUploadOcr(UUID documentId, int scannedPagesCount, String detectedLanguage) {
@@ -112,6 +148,8 @@ public class OcrPipelineService {
         }
         int safeScanned = Math.max(0, scannedPagesCount);
         doc.setOcrPagesMissingText(safeScanned);
+        doc.setOcrPagesDone(0);
+        doc.setOcrCancelRequested(false);
         doc.setOcrError(null);
         doc.setOcrForce(false);
 
@@ -120,14 +158,11 @@ public class OcrPipelineService {
             doc.setOcrStatus("none");
             documentRepository.save(doc);
             if (safeScanned > 0) {
-                log.info("Skipped auto-OCR for mostly-text PDF documentId={} pageCount={} imageOnlyPages={}",
+                log.info("Skipped OCR recommendation for mostly-text PDF documentId={} pageCount={} imageOnlyPages={}",
                         doc.getId(), pageCount, safeScanned);
             }
             return;
         }
-
-        String defaultLang = OcrPdfProcessor.resolveDefaultLanguageForDocument(detectedLanguage);
-        doc.setOcrLanguage(defaultLang);
 
         boolean underAutoCap = safeScanned <= libraryProperties.ocrAutoMaxPages()
                 && pageCount <= libraryProperties.ocrMaxPages();
@@ -136,8 +171,15 @@ public class OcrPipelineService {
                 && ocrPdfProcessor.isAvailable()
                 && countActiveOcrJobsForUser(doc.getUserId()) < libraryProperties.maxQueuedOcrPerUser();
 
+        Instant now = Instant.now(clock);
         if (canAutoEnqueue) {
-            Instant now = Instant.now(clock);
+            boolean reliableNativeText = doc.getExtractedText() != null
+                    && doc.getExtractedText().trim().length() >= AUTO_DETECT_MIN_NATIVE_TEXT_CHARS
+                    && safeScanned * 2 < pageCount;
+            String defaultLang = reliableNativeText
+                    ? OcrPdfProcessor.resolveDefaultLanguageForDocument(detectedLanguage)
+                    : OcrPdfProcessor.DEFAULT_OCR_LANGUAGE;
+            doc.setOcrLanguage(defaultLang);
             doc.setOcrStatus("queued");
             doc.setUpdatedAt(now);
             documentRepository.save(doc);
@@ -145,20 +187,24 @@ public class OcrPipelineService {
             log.info("Auto-queued OCR job documentId={} scannedPages={} lang={}",
                     doc.getId(), safeScanned, defaultLang);
         } else {
+            // Non sporca ocr_language con un rilevamento basato su pochi caratteri di rumore:
+            // il client pre-seleziona l'ultima lingua OCR scelta dall'utente (o la lingua interfaccia).
+            doc.setOcrLanguage(null);
             doc.setOcrStatus("recommended");
-            doc.setUpdatedAt(Instant.now(clock));
+            doc.setUpdatedAt(now);
             documentRepository.save(doc);
-            log.info("Marked PDF OCR as recommended documentId={} scannedPages={}", doc.getId(), safeScanned);
+            log.info("Marked PDF OCR as recommended documentId={} pageCount={} scannedPages={}",
+                    doc.getId(), pageCount, safeScanned);
         }
     }
 
     /**
-     * Avvia o riavvia l'OCR su richiesta dell'utente (POST /api/v1/documents/{id}/ocr).
-     * Idempotente se l'OCR è già in coda o in esecuzione.
+     * Avvia o riavvia l'OCR su richiesta esplicita dell'utente ({@code POST /api/v1/documents/{id}/ocr}).
+     * Serializzato via {@code FOR UPDATE} sulla riga del documento; rifiuta con 409 se un annullamento è in corso.
      */
     @Transactional
     public void requestOcr(UUID userId, UUID documentId, LibraryDtos.RequestOcrRequest request) {
-        DocumentEntity doc = documentRepository.findByIdAndUserId(documentId, userId)
+        DocumentEntity doc = documentRepository.findByIdAndUserIdForUpdate(documentId, userId)
                 .orElseThrow(() -> new ApiProblemException(
                         HttpStatus.NOT_FOUND,
                         "document-not-found",
@@ -224,7 +270,17 @@ public class OcrPipelineService {
 
         boolean force = request != null && Boolean.TRUE.equals(request.force());
 
-        if ("queued".equalsIgnoreCase(doc.getOcrStatus()) || "processing".equalsIgnoreCase(doc.getOcrStatus())) {
+        boolean inFlight = "queued".equalsIgnoreCase(doc.getOcrStatus())
+                || "processing".equalsIgnoreCase(doc.getOcrStatus());
+        if (inFlight && doc.isOcrCancelRequested()) {
+            throw new ApiProblemException(
+                    HttpStatus.CONFLICT,
+                    "ocr-cancelling",
+                    "Annullamento OCR in corso",
+                    "Attendi qualche secondo il completamento dell'annullamento prima di avviare un nuovo OCR."
+            );
+        }
+        if (inFlight) {
             return;
         }
 
@@ -253,6 +309,8 @@ public class OcrPipelineService {
         doc.setOcrStatus("queued");
         doc.setOcrLanguage(requestedLang);
         doc.setOcrForce(force);
+        doc.setOcrPagesDone(0);
+        doc.setOcrCancelRequested(false);
         doc.setOcrError(null);
         doc.setUpdatedAt(now);
         documentRepository.save(doc);
@@ -263,35 +321,99 @@ public class OcrPipelineService {
     }
 
     /**
-     * Eseguito dal worker asincrono ({@code JOB_TYPE_OCR_DOCUMENT}).
+     * Annulla un OCR in coda o segnala al worker di interrompere subito un OCR in esecuzione
+     * ({@code DELETE /api/v1/documents/{id}/ocr}). Idempotente e serializzato via {@code FOR UPDATE}.
      */
+    @Transactional
+    public void cancelOcr(UUID userId, UUID documentId) {
+        DocumentEntity doc = documentRepository.findByIdAndUserIdForUpdate(documentId, userId)
+                .orElseThrow(() -> new ApiProblemException(
+                        HttpStatus.NOT_FOUND,
+                        "document-not-found",
+                        "Documento non trovato",
+                        "Il documento richiesto non esiste nella tua libreria."
+                ));
+
+        boolean inFlight = "queued".equalsIgnoreCase(doc.getOcrStatus())
+                || "processing".equalsIgnoreCase(doc.getOcrStatus());
+        if (!inFlight) {
+            return;
+        }
+
+        Instant now = Instant.now(clock);
+        Timestamp ts = Timestamp.from(now);
+
+        int cancelledQueued = jdbcTemplate.update(
+                """
+                UPDATE jobs
+                SET status = 'cancelled',
+                    error = 'Annullato dall''utente',
+                    updated_at = ?
+                WHERE document_id = ?
+                  AND user_id = ?
+                  AND type = ?
+                  AND status = 'queued'
+                """,
+                ts,
+                documentId,
+                userId,
+                JOB_TYPE_OCR_DOCUMENT
+        );
+
+        Long runningCount = jdbcTemplate.queryForObject(
+                """
+                SELECT COUNT(*)
+                FROM jobs
+                WHERE document_id = ?
+                  AND user_id = ?
+                  AND type = ?
+                  AND status = 'running'
+                """,
+                Long.class,
+                documentId,
+                userId,
+                JOB_TYPE_OCR_DOCUMENT
+        );
+
+        if (runningCount != null && runningCount > 0L) {
+            doc.setOcrStatus("processing");
+            doc.setOcrCancelRequested(true);
+            doc.setUpdatedAt(now);
+            documentRepository.save(doc);
+            log.info("Requested cooperative cancel for running OCR job userId={} documentId={}",
+                    userId, documentId);
+            return;
+        }
+
+        applyCancelledResetToEntity(doc, now);
+        documentRepository.save(doc);
+        log.info("Cancelled queued OCR job userId={} documentId={} cancelledRows={} restoredStatus={}",
+                userId, documentId, cancelledQueued, doc.getOcrStatus());
+    }
+
+    /** Overload retrocompatibile per test che invocano direttamente il servizio. */
     public void executeOcrJob(UUID documentId) {
-        DocumentEntity doc = documentRepository.findById(documentId).orElse(null);
-        if (doc == null || !"pdf".equalsIgnoreCase(doc.getRenderKind())) {
+        executeOcrJob(null, documentId);
+    }
+
+    /**
+     * Eseguito dal worker asincrono ({@code JOB_TYPE_OCR_DOCUMENT}).
+     * Tutte le transizioni di stato su DB usano {@link TransactionTemplate} + {@code FOR UPDATE}.
+     */
+    public void executeOcrJob(UUID jobId, UUID documentId) {
+        long startNanos = System.nanoTime();
+        OcrExecutionContext ctx = beginOcrProcessing(documentId);
+        if (ctx == null) {
             return;
         }
 
-        String sourceKey = (doc.getOriginalKey() != null && !doc.getOriginalKey().isBlank())
-                ? doc.getOriginalKey()
-                : doc.getRenderKey();
-        if (sourceKey == null || sourceKey.isBlank()) {
-            markOcrFailed(documentId, "File PDF sorgente non disponibile nello storage.");
-            return;
-        }
-
-        String effectiveLang;
-        try {
-            effectiveLang = OcrPdfProcessor.normalizeAndValidateLanguage(doc.getOcrLanguage());
-        } catch (IllegalArgumentException ex) {
-            effectiveLang = OcrPdfProcessor.DEFAULT_OCR_LANGUAGE;
-        }
-        boolean forceOcr = doc.isOcrForce();
-        String existingLanguage = doc.getLanguage();
-        UUID userId = doc.getUserId();
-
-        markOcrProcessing(documentId);
+        String tesseractLang = OcrPdfProcessor.toTesseractLanguageArg(ctx.effectiveLang());
+        log.info("Starting OCR job documentId={} jobId={} lang={} tesseractLang={} pageCount={} force={}",
+                documentId, jobId, ctx.effectiveLang(), tesseractLang, ctx.pageCount(), ctx.forceOcr());
 
         Path workDir = null;
+        AtomicLong lastProgressWriteMs = new AtomicLong(0L);
+        AtomicInteger lastReportedPages = new AtomicInteger(0);
         try {
             workDir = Files.createTempDirectory("ancora-ocr-" + documentId);
             Path sourcePdf = workDir.resolve("source.pdf");
@@ -300,59 +422,84 @@ public class OcrPipelineService {
             s3Client.getObject(
                     GetObjectRequest.builder()
                             .bucket(storageProperties.bucket())
-                            .key(sourceKey)
+                            .key(ctx.sourceKey())
                             .build(),
                     ResponseTransformer.toFile(sourcePdf)
             );
 
-            ocrPdfProcessor.runOcrAndLinearize(sourcePdf, outputPdf, effectiveLang, forceOcr);
+            if (isCancelRequestedOrDeleted(documentId)) {
+                throw new OcrCancelledException("Elaborazione OCR annullata prima dell'avvio di ocrmypdf.");
+            }
 
-            if (!documentRepository.existsById(documentId)) {
-                log.info("Document deleted during OCR execution, skipping upload documentId={}", documentId);
-                return;
+            ocrPdfProcessor.runOcrAndLinearize(
+                    sourcePdf,
+                    outputPdf,
+                    ctx.effectiveLang(),
+                    ctx.forceOcr(),
+                    doneCount -> recordProgressAndHeartbeat(
+                            jobId,
+                            documentId,
+                            doneCount,
+                            ctx.pageCount(),
+                            lastProgressWriteMs,
+                            lastReportedPages
+                    ),
+                    () -> isCancelRequestedOrDeleted(documentId)
+            );
+
+            if (isCancelRequestedOrDeleted(documentId)) {
+                throw new OcrCancelledException("Elaborazione OCR annullata prima del caricamento su S3.");
             }
 
             PdfProcessor.PdfTextScanSummary summary = pdfProcessor.inspectPdfText(outputPdf);
-            String detectedLanguage = languageResolver.detectLanguage(summary.extractedText(), existingLanguage);
+            String detectedLanguage = languageResolver.detectLanguage(summary.extractedText(), ctx.existingLanguage());
             String searchConfig = LanguageAndSearchConfigResolver.toPostgresSearchConfig(detectedLanguage);
 
-            String renderKey = (doc.getRenderKey() != null && !doc.getRenderKey().isBlank())
-                    ? doc.getRenderKey()
-                    : "users/" + userId + "/documents/" + documentId + "/render.pdf";
+            if (isCancelRequestedOrDeleted(documentId)) {
+                throw new OcrCancelledException("Elaborazione OCR annullata prima dell'upload su S3.");
+            }
 
             s3Client.putObject(
                     PutObjectRequest.builder()
                             .bucket(storageProperties.bucket())
-                            .key(renderKey)
+                            .key(ctx.renderKey())
                             .contentType("application/pdf")
                             .build(),
                     RequestBody.fromFile(outputPdf)
             );
 
-            boolean saved = saveOcrReadyResult(
+            boolean saved = saveOcrReadyResultAtomic(
                     documentId,
-                    renderKey,
+                    ctx.renderKey(),
                     detectedLanguage,
                     searchConfig,
                     summary.pageCount(),
                     summary.extractedText(),
                     summary.scannedPagesCount(),
-                    effectiveLang
+                    ctx.effectiveLang()
             );
 
-            if (saved) {
-                documentChunkService.indexRenderedFile(
-                        userId,
-                        documentId,
-                        "pdf",
-                        "pdf",
-                        outputPdf,
-                        summary.extractedText(),
-                        searchConfig
-                );
-                log.info("OCR completed and document_chunks reindexed documentId={} lang={} remainingScanned={}",
-                        documentId, effectiveLang, summary.scannedPagesCount());
+            if (!saved) {
+                throw new OcrCancelledException("Documento eliminato o OCR annullato al completamento.");
             }
+
+            documentChunkService.indexRenderedFile(
+                    ctx.userId(),
+                    documentId,
+                    "pdf",
+                    "pdf",
+                    outputPdf,
+                    summary.extractedText(),
+                    searchConfig
+            );
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            log.info("OCR completed and document_chunks reindexed documentId={} jobId={} lang={} pageCount={} remainingScanned={} elapsedMs={}",
+                    documentId, jobId, ctx.effectiveLang(), summary.pageCount(), summary.scannedPagesCount(), elapsedMs);
+        } catch (OcrCancelledException cancelledEx) {
+            markOcrCancelled(documentId);
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            log.info("Cancelled OCR job documentId={} jobId={} elapsedMs={}", documentId, jobId, elapsedMs);
+            throw cancelledEx;
         } catch (DocumentValidationException ex) {
             markOcrFailed(documentId, ex.getMessage());
             throw ex;
@@ -363,18 +510,63 @@ public class OcrPipelineService {
         }
     }
 
-    @Transactional
-    protected void markOcrProcessing(UUID documentId) {
-        documentRepository.findById(documentId).ifPresent(doc -> {
+    private OcrExecutionContext beginOcrProcessing(UUID documentId) {
+        return runInTransaction(() -> {
+            DocumentEntity doc = lockDocumentById(documentId);
+            if (doc == null || !"pdf".equalsIgnoreCase(doc.getRenderKind())) {
+                return null;
+            }
+            if (doc.isOcrCancelRequested()) {
+                applyCancelledResetToEntity(doc, Instant.now(clock));
+                documentRepository.save(doc);
+                throw new OcrCancelledException("Elaborazione OCR annullata prima dell'avvio.");
+            }
+            String sourceKey = (doc.getOriginalKey() != null && !doc.getOriginalKey().isBlank())
+                    ? doc.getOriginalKey()
+                    : doc.getRenderKey();
+            if (sourceKey == null || sourceKey.isBlank()) {
+                doc.setOcrStatus("failed");
+                doc.setOcrError("File PDF sorgente non disponibile nello storage.");
+                doc.setOcrForce(false);
+                doc.setOcrCancelRequested(false);
+                doc.setOcrPagesDone(0);
+                doc.setUpdatedAt(Instant.now(clock));
+                documentRepository.save(doc);
+                return null;
+            }
+
+            String effectiveLang;
+            try {
+                effectiveLang = OcrPdfProcessor.normalizeAndValidateLanguage(doc.getOcrLanguage());
+            } catch (IllegalArgumentException ex) {
+                effectiveLang = OcrPdfProcessor.DEFAULT_OCR_LANGUAGE;
+            }
+            String renderKey = (doc.getRenderKey() != null && !doc.getRenderKey().isBlank())
+                    ? doc.getRenderKey()
+                    : "users/" + doc.getUserId() + "/documents/" + documentId + "/render.pdf";
+            int totalPages = doc.getPageCount() != null && doc.getPageCount() > 0
+                    ? doc.getPageCount()
+                    : Math.max(1, doc.getOcrPagesMissingText());
+
             doc.setOcrStatus("processing");
+            doc.setOcrPagesDone(0);
             doc.setOcrError(null);
             doc.setUpdatedAt(Instant.now(clock));
             documentRepository.save(doc);
+
+            return new OcrExecutionContext(
+                    doc.getUserId(),
+                    sourceKey,
+                    renderKey,
+                    effectiveLang,
+                    doc.isOcrForce(),
+                    doc.getLanguage(),
+                    totalPages
+            );
         });
     }
 
-    @Transactional
-    protected boolean saveOcrReadyResult(
+    private boolean saveOcrReadyResultAtomic(
             UUID documentId,
             String renderKey,
             String detectedLanguage,
@@ -384,39 +576,158 @@ public class OcrPipelineService {
             int remainingScannedPages,
             String ocrLanguage
     ) {
-        DocumentEntity fresh = documentRepository.findById(documentId).orElse(null);
-        if (fresh == null) {
-            return false;
-        }
-        Instant now = Instant.now(clock);
-        fresh.setRenderKey(renderKey);
-        if (pageCount > 0) {
-            fresh.setPageCount(pageCount);
-        }
-        fresh.setLanguage(detectedLanguage);
-        fresh.setSearchConfig(searchConfig);
-        fresh.setExtractedText(extractedText);
-        fresh.setOcrStatus("ready");
-        fresh.setOcrLanguage(ocrLanguage);
-        fresh.setOcrPagesMissingText(Math.max(0, remainingScannedPages));
-        fresh.setOcrForce(false);
-        fresh.setOcrError(null);
-        fresh.setOcrCompletedAt(now);
-        fresh.setRenderVersion(Math.max(1, fresh.getRenderVersion()) + 1);
-        fresh.setUpdatedAt(now);
-        documentRepository.save(fresh);
-        return true;
+        Boolean saved = runInTransaction(() -> {
+            DocumentEntity fresh = lockDocumentById(documentId);
+            if (fresh == null || fresh.isOcrCancelRequested()) {
+                if (fresh != null) {
+                    applyCancelledResetToEntity(fresh, Instant.now(clock));
+                    documentRepository.save(fresh);
+                }
+                return Boolean.FALSE;
+            }
+            Instant now = Instant.now(clock);
+            fresh.setRenderKey(renderKey);
+            if (pageCount > 0) {
+                fresh.setPageCount(pageCount);
+            }
+            fresh.setLanguage(detectedLanguage);
+            fresh.setSearchConfig(searchConfig);
+            fresh.setExtractedText(extractedText);
+            fresh.setOcrStatus("ready");
+            fresh.setOcrLanguage(ocrLanguage);
+            fresh.setOcrPagesMissingText(Math.max(0, remainingScannedPages));
+            fresh.setOcrPagesDone(pageCount > 0 ? pageCount : fresh.getOcrPagesDone());
+            fresh.setOcrCancelRequested(false);
+            fresh.setOcrForce(false);
+            fresh.setOcrError(null);
+            fresh.setOcrCompletedAt(now);
+            fresh.setRenderVersion(Math.max(1, fresh.getRenderVersion()) + 1);
+            fresh.setUpdatedAt(now);
+            documentRepository.save(fresh);
+            return Boolean.TRUE;
+        });
+        return Boolean.TRUE.equals(saved);
     }
 
-    @Transactional
+    public void markOcrCancelled(UUID documentId) {
+        runInTransaction(() -> {
+            DocumentEntity doc = lockDocumentById(documentId);
+            if (doc == null) {
+                return null;
+            }
+            applyCancelledResetToEntity(doc, Instant.now(clock));
+            documentRepository.save(doc);
+            return null;
+        });
+    }
+
     public void markOcrFailed(UUID documentId, String readableError) {
-        documentRepository.findById(documentId).ifPresent(doc -> {
+        runInTransaction(() -> {
+            DocumentEntity doc = lockDocumentById(documentId);
+            if (doc == null) {
+                return null;
+            }
             doc.setOcrStatus("failed");
             doc.setOcrError(readableError);
             doc.setOcrForce(false);
+            doc.setOcrCancelRequested(false);
+            doc.setOcrPagesDone(0);
             doc.setUpdatedAt(Instant.now(clock));
             documentRepository.save(doc);
+            return null;
         });
+    }
+
+    public void markOcrRequeued(UUID documentId) {
+        runInTransaction(() -> {
+            DocumentEntity doc = lockDocumentById(documentId);
+            if (doc == null) {
+                return null;
+            }
+            doc.setOcrStatus("queued");
+            doc.setOcrPagesDone(0);
+            doc.setOcrCancelRequested(false);
+            doc.setOcrError(null);
+            doc.setUpdatedAt(Instant.now(clock));
+            documentRepository.save(doc);
+            return null;
+        });
+    }
+
+    public boolean isCancelRequestedOrDeleted(UUID documentId) {
+        List<Boolean> rows = jdbcTemplate.queryForList(
+                "SELECT ocr_cancel_requested FROM documents WHERE id = ?",
+                Boolean.class,
+                documentId
+        );
+        return rows.isEmpty() || Boolean.TRUE.equals(rows.getFirst());
+    }
+
+    private void recordProgressAndHeartbeat(
+            UUID jobId,
+            UUID documentId,
+            int rawDoneCount,
+            int totalPages,
+            AtomicLong lastWriteMs,
+            AtomicInteger lastReported
+    ) {
+        int clamped = Math.min(Math.max(1, totalPages), Math.max(0, rawDoneCount));
+        if (clamped <= lastReported.get()) {
+            return;
+        }
+        long nowMs = clock.millis();
+        boolean isFirstOrLast = clamped == 1 || clamped >= totalPages;
+        if (!isFirstOrLast && (nowMs - lastWriteMs.get()) < PROGRESS_UPDATE_MIN_INTERVAL_MS) {
+            return;
+        }
+        lastWriteMs.set(nowMs);
+        lastReported.set(clamped);
+
+        Timestamp ts = Timestamp.from(Instant.now(clock));
+        jdbcTemplate.update(
+                "UPDATE documents SET ocr_pages_done = ?, updated_at = ? WHERE id = ? AND ocr_status = 'processing'",
+                clamped,
+                ts,
+                documentId
+        );
+        if (jobId != null) {
+            jdbcTemplate.update(
+                    "UPDATE jobs SET locked_at = ?, updated_at = ? WHERE id = ? AND status = 'running'",
+                    ts,
+                    ts,
+                    jobId
+            );
+        }
+    }
+
+    private DocumentEntity lockDocumentById(UUID documentId) {
+        return transactionTemplate != null
+                ? documentRepository.findByIdForUpdate(documentId).orElse(null)
+                : documentRepository.findById(documentId).orElse(null);
+    }
+
+    private <T> T runInTransaction(java.util.function.Supplier<T> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        return transactionTemplate.execute(status -> action.get());
+    }
+
+    private static void applyCancelledResetToEntity(DocumentEntity doc, Instant now) {
+        String restoredStatus;
+        if (doc.getOcrCompletedAt() != null && doc.getOcrPagesMissingText() == 0) {
+            restoredStatus = "ready";
+        } else if (doc.getOcrPagesMissingText() > 0) {
+            restoredStatus = "recommended";
+        } else {
+            restoredStatus = "none";
+        }
+        doc.setOcrStatus(restoredStatus);
+        doc.setOcrPagesDone(0);
+        doc.setOcrCancelRequested(false);
+        doc.setOcrForce(false);
+        doc.setOcrError(null);
+        doc.setUpdatedAt(now);
     }
 
     private long countActiveOcrJobsForUser(UUID userId) {
@@ -465,5 +776,16 @@ public class OcrPipelineService {
             });
         } catch (IOException ignored) {
         }
+    }
+
+    private record OcrExecutionContext(
+            UUID userId,
+            String sourceKey,
+            String renderKey,
+            String effectiveLang,
+            boolean forceOcr,
+            String existingLanguage,
+            int pageCount
+    ) {
     }
 }

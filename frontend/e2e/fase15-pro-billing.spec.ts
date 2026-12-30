@@ -188,7 +188,7 @@ test.describe('Fase 15 — Piano Pro: checkout simulato, crediti AI inclusi e mo
             proModels: pro
               ? [
                   { id: 'openai/gpt-4o-mini', name: 'GPT-4o mini', provider: 'pro', inputCostPerMillionUsd: 0.15, outputCostPerMillionUsd: 0.6 },
-                  { id: 'google/gemini-2.0-flash-001', name: 'Gemini 2.0 Flash', provider: 'pro', inputCostPerMillionUsd: 0.1, outputCostPerMillionUsd: 0.4 },
+                  { id: 'google/gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite', provider: 'pro', inputCostPerMillionUsd: 0.1, outputCostPerMillionUsd: 0.4, vision: true },
                 ]
               : [],
             proBudget: pro ? ACTIVE_BUDGET : null,

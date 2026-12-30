@@ -12,13 +12,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import study.ancora.billing.BillingProperties;
+import study.ancora.library.LibraryProperties;
 import study.ancora.media.MediaPipelineService;
 import study.ancora.media.MediaTranscriptionService;
 
 /**
  * Preleva i lavori in coda su PostgreSQL con SELECT ... FOR UPDATE SKIP LOCKED
- * ed esegue le pipeline documenti, media e OCR con priorità agli upload interattivi
- * e fino a 3 tentativi per errori transitori (SPEC.md Pipeline, ADR 0004, NF-45).
+ * ed esegue le pipeline documenti, media e OCR con priorità agli upload interattivi,
+ * gestione annullamento cooperativo OCR, recupero automatico dei job {@code running} orfani
+ * con soglie per tipo e fino a 3 tentativi per errori transitori (SPEC.md Pipeline, ADR 0004, ADR 0017, NF-45).
  */
 @Service
 public class DocumentJobWorker {
@@ -37,6 +40,8 @@ public class DocumentJobWorker {
     private final OcrPipelineService ocrPipelineService;
     private final MediaPipelineService mediaPipelineService;
     private final MediaTranscriptionService mediaTranscriptionService;
+    private final LibraryProperties libraryProperties;
+    private final BillingProperties billingProperties;
     private final Clock clock;
 
     public DocumentJobWorker(
@@ -46,6 +51,8 @@ public class DocumentJobWorker {
             OcrPipelineService ocrPipelineService,
             MediaPipelineService mediaPipelineService,
             MediaTranscriptionService mediaTranscriptionService,
+            LibraryProperties libraryProperties,
+            BillingProperties billingProperties,
             Clock clock
     ) {
         this.jdbcTemplate = jdbcTemplate;
@@ -54,6 +61,8 @@ public class DocumentJobWorker {
         this.ocrPipelineService = ocrPipelineService;
         this.mediaPipelineService = mediaPipelineService;
         this.mediaTranscriptionService = mediaTranscriptionService;
+        this.libraryProperties = libraryProperties;
+        this.billingProperties = billingProperties;
         this.clock = clock;
     }
 
@@ -71,6 +80,107 @@ public class DocumentJobWorker {
         }
     }
 
+    /**
+     * Recupera eventuali job rimasti in stato {@code running} dopo un riavvio o OOM del container worker,
+     * applicando soglie di scadenza differenziate per tipo (ADR 0017):
+     * - {@code OCR_DOCUMENT}: {@code ocrTimeout + processTimeout + 5m} (rinnovato da heartbeat {@code locked_at});
+     * - {@code TRANSCRIBE_MEDIA}: almeno {@code 50m} (rispetta TTL 45m delle trascrizioni Pro);
+     * - altri tipi: almeno {@code 15m} ({@code processTimeout + 10m}).
+     */
+    @Scheduled(fixedDelay = 120_000L, initialDelay = 60_000L)
+    public int recoverStaleRunningJobs() {
+        Instant now = Instant.now(clock);
+        Duration processTimeout = libraryProperties != null && libraryProperties.processTimeout() != null
+                ? libraryProperties.processTimeout()
+                : Duration.ofMinutes(5);
+        Duration ocrTimeout = libraryProperties != null && libraryProperties.ocrTimeout() != null
+                ? libraryProperties.ocrTimeout()
+                : Duration.ofMinutes(20);
+        int transcribeTtlMin = billingProperties != null && billingProperties.proAi() != null
+                ? Math.max(45, billingProperties.proAi().transcriptionReservationTtlMinutes())
+                : 45;
+
+        Instant ocrCutoff = now.minus(ocrTimeout.plus(processTimeout).plusMinutes(5));
+        Instant transcribeCutoff = now.minus(Duration.ofMinutes(Math.max(50L, transcribeTtlMin + 5L)));
+        Instant defaultCutoff = now.minus(Duration.ofMinutes(Math.max(15L, processTimeout.toMinutes() + 10L)));
+
+        Integer recovered = transactionTemplate.execute(status -> {
+            List<ClaimedJob> stale = jdbcTemplate.query(
+                    """
+                    SELECT id, type, document_id, attempts, max_attempts
+                    FROM jobs
+                    WHERE status = 'running'
+                      AND locked_at IS NOT NULL
+                      AND (
+                          (type = 'OCR_DOCUMENT' AND locked_at < ?)
+                          OR (type = 'TRANSCRIBE_MEDIA' AND locked_at < ?)
+                          OR (type NOT IN ('OCR_DOCUMENT', 'TRANSCRIBE_MEDIA') AND locked_at < ?)
+                      )
+                    ORDER BY locked_at ASC
+                    LIMIT 25
+                    FOR UPDATE SKIP LOCKED
+                    """,
+                    (rs, rowNum) -> new ClaimedJob(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("type"),
+                            rs.getObject("document_id", UUID.class),
+                            rs.getInt("attempts"),
+                            rs.getInt("max_attempts")
+                    ),
+                    Timestamp.from(ocrCutoff),
+                    Timestamp.from(transcribeCutoff),
+                    Timestamp.from(defaultCutoff)
+            );
+
+            for (ClaimedJob job : stale) {
+                if (OcrPipelineService.JOB_TYPE_OCR_DOCUMENT.equals(job.type())
+                        && job.documentId() != null
+                        && ocrPipelineService.isCancelRequestedOrDeleted(job.documentId())) {
+                    markJobCancelled(job.id(), "Annullato dall'utente (recupero worker).");
+                    ocrPipelineService.markOcrCancelled(job.documentId());
+                    log.info("Recovered stale cancelled OCR job jobId={} documentId={}", job.id(), job.documentId());
+                    continue;
+                }
+
+                if (job.attempts() >= job.maxAttempts()) {
+                    markJobFailedPermanent(job.id(), "Elaborazione interrotta per riavvio del worker oltre il tempo massimo.");
+                    if (job.documentId() != null) {
+                        if (OcrPipelineService.JOB_TYPE_OCR_DOCUMENT.equals(job.type())) {
+                            ocrPipelineService.markOcrFailed(
+                                    job.documentId(),
+                                    "L'elaborazione OCR è stata interrotta in modo imprevisto. Riprova dal lettore o dalla scheda documento."
+                            );
+                        } else if (JOB_TYPE_PROCESS_DOCUMENT.equals(job.type())
+                                || MediaPipelineService.JOB_TYPE_PROCESS_MEDIA.equals(job.type())) {
+                            pipelineService.markFailed(
+                                    job.documentId(),
+                                    "Elaborazione interrotta in modo imprevisto. Riprova a caricare il contenuto."
+                            );
+                        }
+                    }
+                    log.warn("Marked stale running job failed permanently jobId={} type={} attempts={}",
+                            job.id(), job.type(), job.attempts());
+                } else {
+                    Timestamp ts = Timestamp.from(now);
+                    jdbcTemplate.update(
+                            "UPDATE jobs SET status = 'queued', locked_at = NULL, run_after = ?, error = ?, updated_at = ? WHERE id = ?",
+                            ts,
+                            "Ripristinato in coda dopo interruzione del worker.",
+                            ts,
+                            job.id()
+                    );
+                    if (OcrPipelineService.JOB_TYPE_OCR_DOCUMENT.equals(job.type()) && job.documentId() != null) {
+                        ocrPipelineService.markOcrRequeued(job.documentId());
+                    }
+                    log.warn("Re-queued stale running job jobId={} type={} attempts={}",
+                            job.id(), job.type(), job.attempts());
+                }
+            }
+            return stale.size();
+        });
+        return recovered != null ? recovered : 0;
+    }
+
     public boolean processNextAvailableJob() {
         return processNextJobInFilter(null);
     }
@@ -86,7 +196,7 @@ public class DocumentJobWorker {
                 switch (job.type()) {
                     case JOB_TYPE_PROCESS_DOCUMENT -> pipelineService.processDocument(job.documentId());
                     case OcrPipelineService.JOB_TYPE_OCR_DOCUMENT ->
-                            ocrPipelineService.executeOcrJob(job.documentId());
+                            ocrPipelineService.executeOcrJob(job.id(), job.documentId());
                     case MediaPipelineService.JOB_TYPE_PROCESS_MEDIA ->
                             mediaPipelineService.processMedia(job.documentId());
                     case MediaPipelineService.JOB_TYPE_TRANSCODE_VIDEO_LOW ->
@@ -97,6 +207,8 @@ public class DocumentJobWorker {
                 }
             }
             markJobSucceeded(job.id());
+        } catch (OcrCancelledException cancelledEx) {
+            markJobCancelled(job.id(), cancelledEx.getMessage());
         } catch (DocumentValidationException validationEx) {
             // Gli errori deterministici (DRM, formato non supportato, oltre 2 ore, OCR non disponibile) non vanno ritentati
             markJobFailedPermanent(job.id(), validationEx.getMessage());
@@ -156,6 +268,14 @@ public class DocumentJobWorker {
     private void markJobSucceeded(UUID jobId) {
         jdbcTemplate.update(
                 "UPDATE jobs SET status = 'succeeded', error = NULL WHERE id = ?",
+                jobId
+        );
+    }
+
+    private void markJobCancelled(UUID jobId, String reason) {
+        jdbcTemplate.update(
+                "UPDATE jobs SET status = 'cancelled', error = ? WHERE id = ?",
+                reason != null ? reason : "Annullato dall'utente",
                 jobId
         );
     }

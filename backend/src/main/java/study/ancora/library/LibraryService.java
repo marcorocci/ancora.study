@@ -227,7 +227,8 @@ public class LibraryService {
                        d.size_bytes, d.page_count, d.status, d.error,
                        d.media_source, d.youtube_video_id, d.source_url, d.duration_ms,
                        d.audio_key, d.video_low_key, d.transcript_status, d.transcript_source,
-                       d.ocr_status, d.ocr_language, d.ocr_pages_missing_text, d.ocr_force,
+                       d.ocr_status, d.ocr_language, d.ocr_pages_missing_text, d.ocr_pages_done,
+                       d.ocr_cancel_requested, d.ocr_force,
                        d.ocr_error, d.ocr_completed_at, d.render_version, d.sample_key,
                        d.last_opened_at, d.created_at, d.updated_at,
                        COALESCE(rp.progress, 0.0) AS reading_progress,
@@ -267,6 +268,8 @@ public class LibraryService {
             d.setOcrStatus(rs.getString("ocr_status"));
             d.setOcrLanguage(rs.getString("ocr_language"));
             d.setOcrPagesMissingText(rs.getInt("ocr_pages_missing_text"));
+            d.setOcrPagesDone(rs.getInt("ocr_pages_done"));
+            d.setOcrCancelRequested(rs.getBoolean("ocr_cancel_requested"));
             d.setOcrForce(rs.getBoolean("ocr_force"));
             d.setOcrError(rs.getString("ocr_error"));
             OffsetDateTime ocrCompleted = rs.getObject("ocr_completed_at", OffsetDateTime.class);

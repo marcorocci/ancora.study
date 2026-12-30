@@ -118,7 +118,7 @@ const PRO_KEYS: AiKeysListDto = {
   proDefaultModel: 'openai/gpt-4o-mini',
   proModels: [
     { id: 'openai/gpt-4o-mini', name: 'GPT-4o mini', provider: 'openrouter', inputCostPerMillionUsd: 0.15, outputCostPerMillionUsd: 0.6 },
-    { id: 'google/gemini-2.0-flash-001', name: 'Gemini 2.0 Flash', provider: 'openrouter', inputCostPerMillionUsd: 0.1, outputCostPerMillionUsd: 0.4 },
+    { id: 'google/gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite', provider: 'openrouter', inputCostPerMillionUsd: 0.1, outputCostPerMillionUsd: 0.4, vision: true },
   ],
   proBudget: ACTIVE_BUDGET,
 };
@@ -326,9 +326,9 @@ describe('Fase 15 — Piano Pro, checkout e Portafoglio AI incluso', () => {
     await waitFor(() => expect(settingsPayloads).toContainEqual({ aiBillingMode: 'byok' }));
 
     const modelSelect = await screen.findByTestId('profile-pro-model-select');
-    await user.selectOptions(modelSelect, 'google/gemini-2.0-flash-001');
+    await user.selectOptions(modelSelect, 'google/gemini-2.5-flash-lite');
     await waitFor(() =>
-      expect(settingsPayloads).toContainEqual({ proDefaultModel: 'google/gemini-2.0-flash-001' })
+      expect(settingsPayloads).toContainEqual({ proDefaultModel: 'google/gemini-2.5-flash-lite' })
     );
   });
 

@@ -147,6 +147,17 @@ class OcrPdfProcessorUnitTest {
         assertThat(OcrPdfProcessor.normalizeAndValidateLanguage("fra+eng")).isEqualTo("fra+eng");
         assertThat(OcrPdfProcessor.normalizeAndValidateLanguage("deu+eng")).isEqualTo("deu+eng");
         assertThat(OcrPdfProcessor.normalizeAndValidateLanguage("spa+eng")).isEqualTo("spa+eng");
+        assertThat(OcrPdfProcessor.normalizeAndValidateLanguage("hrv+srp_latn")).isEqualTo("hrv+srp_latn");
+        assertThat(OcrPdfProcessor.normalizeAndValidateLanguage("script-latn")).isEqualTo("script-latn");
+        assertThat(OcrPdfProcessor.normalizeAndValidateLanguage("script-cyrl")).isEqualTo("script-cyrl");
+
+        assertThat(OcrPdfProcessor.toTesseractLanguageArg("hrv+srp_latn")).isEqualTo("hrv+srp_latn");
+        assertThat(OcrPdfProcessor.toTesseractLanguageArg("script-latn")).isEqualTo("Latin");
+        assertThat(OcrPdfProcessor.toTesseractLanguageArg("script-cyrl")).isEqualTo("Cyrillic");
+
+        assertThat(OcrPdfProcessor.parseCompletedPageFromLine("    4 Grafting")).hasValue(4);
+        assertThat(OcrPdfProcessor.parseCompletedPageFromLine("   12 skipping all processing on this page")).hasValue(12);
+        assertThat(OcrPdfProcessor.parseCompletedPageFromLine("    1 Start processing 1 pages concurrently")).isEmpty();
 
         assertThat(OcrPdfProcessor.resolveDefaultLanguageForDocument("it")).isEqualTo("ita+eng");
         assertThat(OcrPdfProcessor.resolveDefaultLanguageForDocument("fr-FR")).isEqualTo("fra+eng");
@@ -160,6 +171,19 @@ class OcrPdfProcessorUnitTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> OcrPdfProcessor.normalizeAndValidateLanguage("jpn"))
                 .isInstanceOf(IllegalArgumentException.class);
+
+        // ADR 0017: default OCR_AUTO_ENQUEUE=false in entrambi i costruttori di LibraryProperties
+        LibraryProperties defaultProps = new LibraryProperties(
+                209_715_200L, 2_147_483_648L, 7200, 5_242_880,
+                Duration.ofMinutes(5), Duration.ofMinutes(15), Duration.ofMinutes(5), 2000L
+        );
+        assertThat(defaultProps.isOcrAutoEnqueueEnabled()).isFalse();
+        LibraryProperties nullAutoProps = new LibraryProperties(
+                209_715_200L, 2_147_483_648L, 7200, 5_242_880,
+                Duration.ofMinutes(5), Duration.ofMinutes(15), Duration.ofMinutes(5), 2000L,
+                null, 80, 600, 1, 1, 3, Duration.ofMinutes(20)
+        );
+        assertThat(nullAutoProps.isOcrAutoEnqueueEnabled()).isFalse();
     }
 
     @Test
@@ -232,20 +256,28 @@ class OcrPdfProcessorUnitTest {
         when(okRunner.isBinaryAvailable("qpdf")).thenReturn(false);
 
         List<String> capturedCmd = new ArrayList<>();
+        List<Integer> reportedPages = new ArrayList<>();
         doAnswer(inv -> {
             List<String> cmd = inv.getArgument(0);
+            java.util.function.Consumer<String> lineConsumer = inv.getArgument(4);
             capturedCmd.addAll(cmd);
+            if (lineConsumer != null) {
+                lineConsumer.accept("    1 Grafting");
+                lineConsumer.accept("    1 Grafting"); // duplicato ignorato
+                lineConsumer.accept("    2 skipping all processing on this page");
+            }
             Path rawTarget = Path.of(cmd.getLast());
             Files.write(rawTarget, TestDocumentFixtures.createValidPdf(
                     "OCR Test", null, "Testo riconosciuto correttamente tramite OCR.", null));
             return "";
-        }).when(okRunner).runWithTimeout(anyList(), any(), any(), anyMap());
+        }).when(okRunner).runStreamingWithCancel(anyList(), any(), any(), anyMap(), any(), any());
 
         OcrPdfProcessor okProc = new OcrPdfProcessor(okRunner, new PdfProcessor(okRunner), libProps);
-        okProc.runOcrAndLinearize(src, out, "fra+eng", true);
+        okProc.runOcrAndLinearize(src, out, "script-latn", true, reportedPages::add, () -> false);
 
-        assertThat(capturedCmd).contains("ocrmypdf", "--output-type", "pdf", "--optimize", "0",
-                "--fast-web-view", "0", "--jobs", "1", "-l", "fra+eng", "--force-ocr");
+        assertThat(capturedCmd).contains("ocrmypdf", "--verbose", "1", "--output-type", "pdf", "--optimize", "0",
+                "--fast-web-view", "0", "--jobs", "1", "-l", "Latin", "--force-ocr");
+        assertThat(reportedPages).containsExactly(1, 2);
         assertThat(Files.exists(out)).isTrue();
         assertThat(Files.size(out)).isGreaterThan(0L);
     }

@@ -277,17 +277,18 @@ public class AiActionStreamService {
             shownPassage = effectiveSelection;
         }
 
-        // Risoluzione (ed eventuale prenotazione crediti Pro) solo dopo tutte le validazioni,
-        // così una richiesta rifiutata non trattiene mai budget o slot di concorrenza.
+        // Risoluzione (ed eventuale prenotazione crediti Pro/Trial) solo dopo tutte le validazioni,
+        // così una richiesta rifiutata (es. modello senza Vision) non trattiene mai budget o slot di concorrenza.
         int chunkEstimate = chapterAction ? Math.max(1, slices.size()) : 1;
-        int estimatedInputTokens = OpenAiCompatibleSupport.estimateTokens(
+        int estimatedTextInputTokens = OpenAiCompatibleSupport.estimateTokens(
                 effectiveSelection.length() + boundedCtx.length()
                         + slices.stream().mapToInt(String::length).sum()
                         + (request.question() != null ? request.question().length() : 0))
-                + 400 + (hasImageSnip ? 1_100 : 0) + (chunkEstimate > 1 ? chunkEstimate * 120 : 0);
+                + 400 + (chunkEstimate > 1 ? chunkEstimate * 120 : 0);
         int estimatedOutputTokens = 1_500 + (chunkEstimate > 1 ? chunkEstimate * 420 : 0);
         AiKeyAndUsageService.ResolvedKey resolved = keyService.resolveAndReserveForAction(
-                userId, request.provider(), request.model(), action, estimatedInputTokens, estimatedOutputTokens);
+                userId, request.provider(), request.model(), action,
+                estimatedTextInputTokens, estimatedOutputTokens, hasImageSnip);
 
         UUID reqId = UUID.randomUUID();
         SseEmitter emitter = new SseEmitter(180_000L);
@@ -728,17 +729,20 @@ public class AiActionStreamService {
         String multiRule = multiSource
                 ? "Stai ragionando su più sorgenti dello stesso progetto di studio: cita SEMPRE ogni fonte usando il suo marcatore esatto tra parentesi quadre (es. [S1 · Titolo, p. X]). "
                 : "";
-        String sys = "Sei il Tutor universitario di Ancora: dai del tu, spiega con chiarezza rigorosa e intuitiva rimanendo fedele alle fonti fornite. "
+        String sys = "Sei il Tutor universitario personale di Ancora: aiuti lo studente a comprendere il materiale didattico di sua proprietà (appunti, dispense e pagine caricate per lo studio). "
+                + "Dai del tu, spiega con chiarezza rigorosa e intuitiva rimanendo fedele alle fonti fornite. "
                 + multiRule
                 + "Quando scrivi formule, simboli o equazioni matematiche usa SEMPRE la sintassi LaTeX standard ($...$ in linea e $$...$$ per blocchi di equazioni). "
                 + "Rispondi solo in " + langName + ".";
 
         if (hasImage) {
             String userInstruction = switch (action) {
-                case "summarize" -> "Sintetizza in punti chiari il contenuto matematico o concettuale mostrato nel ritaglio visivo allegato.";
-                case "translate" -> "Traduci e trascrivi fedelmente in " + langName + " il testo e le notazioni presenti nel ritaglio visivo allegato.";
-                case "ask" -> "Rispondi a questa richiesta osservando attentamente il ritaglio visivo allegato:\n«" + question.trim() + "»";
-                default -> "Analizza e spiega passo-passo la formula matematica, il teorema, la figura o lo pseudocodice mostrato nel ritaglio visivo allegato, chiarendo il significato di ogni simbolo.";
+                case "summarize" -> "Lo studente sta studiando questo estratto visivo dai propri documenti. Riassumi in punti chiari i concetti, i passaggi o le formule presenti nell'immagine allegata.";
+                case "translate" -> "Lo studente sta studiando questo estratto visivo dai propri documenti in una lingua straniera. Leggi attentamente il testo visibile nell'immagine allegata e aiutalo a comprenderlo traducendolo fedelmente in "
+                        + langName + " (mantenendo formule, simboli e termini tecnici). Se qualche parola è poco leggibile, segnalalo invece di inventare.";
+                case "ask" -> "Lo studente sta studiando l'estratto visivo allegato dai propri documenti. Osserva attentamente l'immagine (testo, formule, tabelle o grafici) e rispondi in modo chiaro e didattico a questa domanda:\n«"
+                        + question.trim() + "»";
+                default -> "Lo studente sta studiando l'estratto visivo allegato dai propri documenti. Analizza attentamente l'immagine (testo, formule matematiche, teoremi, tabelle, figure o pseudocodice) e spiega passo-passo il contenuto, chiarendo il significato di ogni termine o simbolo.";
             };
             String usr = userInstruction
                     + "\n\nFonte / Progetto: " + docTitle
@@ -844,8 +848,22 @@ public class AiActionStreamService {
         );
     }
 
+    static int estimateImageTokensForModel(String model) {
+        String low = model == null ? "" : model.toLowerCase(Locale.ROOT);
+        if (low.contains("gpt-4o-mini")) {
+            return 28_000;
+        }
+        if (low.contains("gemini")) {
+            return 500;
+        }
+        return 1_500;
+    }
+
     private static BigDecimal[] ratesPerMillion(String provider, String model) {
         String low = model == null ? "" : model.toLowerCase(Locale.ROOT);
+        if (low.contains("gemini-2.5-flash-lite") || low.contains("claude-haiku-5")) {
+            return new BigDecimal[]{new BigDecimal("0.10"), new BigDecimal("0.40")};
+        }
         if (low.contains("mini") || low.contains("flash")) {
             return new BigDecimal[]{new BigDecimal("0.15"), new BigDecimal("0.60")};
         }
@@ -853,7 +871,7 @@ public class AiActionStreamService {
             return new BigDecimal[]{new BigDecimal("0.80"), new BigDecimal("4.00")};
         }
         if ("anthropic".equals(provider) || low.contains("sonnet") || low.contains("claude")) {
-            return new BigDecimal[]{new BigDecimal("3.00"), new BigDecimal("15.00")};
+            return new BigDecimal[]{new BigDecimal("2.00"), new BigDecimal("10.00")};
         }
         return new BigDecimal[]{new BigDecimal("2.50"), new BigDecimal("10.00")};
     }

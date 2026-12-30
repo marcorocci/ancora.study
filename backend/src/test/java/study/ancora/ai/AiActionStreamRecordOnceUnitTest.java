@@ -1,6 +1,7 @@
 package study.ancora.ai;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -63,7 +64,8 @@ class AiActionStreamRecordOnceUnitTest {
         when(provider.displayName()).thenReturn("OpenRouter");
         AiKeyAndUsageService.ResolvedKey resolved =
                 new AiKeyAndUsageService.ResolvedKey(provider, "openai/gpt-4o-mini", "sk-test-key-0000");
-        when(keyService.resolveAndReserveForAction(eq(userId), isNull(), isNull(), eq("explain"), anyInt(), anyInt()))
+        when(keyService.resolveAndReserveForAction(
+                eq(userId), isNull(), isNull(), eq("explain"), anyInt(), anyInt(), anyBoolean()))
                 .thenReturn(resolved);
 
         CountDownLatch streamStarted = new CountDownLatch(1);
