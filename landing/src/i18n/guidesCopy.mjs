@@ -450,6 +450,13 @@ export const GUIDES_COPY = {
             a: 'Nessun file, nota, verifica Feynman o flashcard viene bloccato o eliminato. Il Pass non si rinnova mai automaticamente, puoi continuare a leggere ed esportare tutto in Markdown, Anki (.apkg) e ZIP, e puoi sempre consultare o rimuovere l’esame.',
           },
         ],
+        toolCta: {
+          badge: 'Strumento gratuito · Senza login',
+          title: 'Calcola subito quante pagine studiare al giorno fino all’appello',
+          body: 'Usa il Calcolatore Piano di Studio Esame & Concorso nel browser per stimare ritmo giornaliero, 3 fasi di studio e buffer finale di solo ripasso, esportabile in Markdown o PDF.',
+          buttonLabel: 'Apri il Calcolatore Piano Esame',
+          href: '/calcolatore-piano-esame',
+        },
         relatedKeys: ['fsrs', 'notebooklm'],
       },
 
@@ -1113,6 +1120,13 @@ export const GUIDES_COPY = {
             a: 'Nothing is locked or deleted. The pass never auto-renews, all your books, notes, Feynman history, and flashcards remain readable and exportable to Markdown, Anki (.apkg), and GDPR ZIP, and you can still view or delete your exam record.',
           },
         ],
+        toolCta: {
+          badge: 'Free tool · No signup',
+          title: 'Calculate your exact daily pages until exam day right now',
+          body: 'Use our free in-browser Exam Study Plan Calculator to map out a 3-phase schedule with a final review-only buffer and export it directly to Markdown or print-ready PDF.',
+          buttonLabel: 'Open Exam Study Plan Calculator',
+          href: '/en/exam-study-plan-calculator',
+        },
         relatedKeys: ['fsrs', 'notebooklm'],
       },
 

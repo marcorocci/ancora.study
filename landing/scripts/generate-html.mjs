@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { GUIDES_COPY } from '../src/i18n/guidesCopy.mjs';
 import { LANDING_COPY } from '../src/i18n/landingCopy.mjs';
 import { LEGAL_COPY } from '../src/i18n/legalCopy.mjs';
+import { TOOLS_COPY } from '../src/i18n/toolsCopy.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
@@ -71,6 +72,14 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function serializeJsonForScript(obj) {
+  return JSON.stringify(obj)
+    .replace(/<\//g, '\\u003c/')
+    .replace(/<!--/g, '\\u003c!--')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 function renderLogoSvg(size = 28) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 56 56" fill="none" aria-hidden="true">
     <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
@@ -96,6 +105,7 @@ function renderHead({
   publishedTime = null,
   modifiedTime = null,
   jsonLd = null,
+  extraScripts = [],
 }) {
   assertSeoMetaBounds({ canonical, title, description });
   const themeBootScript = `(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();`;
@@ -105,6 +115,9 @@ function renderHead({
   ]
     .filter(Boolean)
     .join('\n');
+  const extraScriptTags = extraScripts
+    .map((src) => `\n  <script type="module" src="${src}"></script>`)
+    .join('');
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -137,8 +150,8 @@ ${articleMeta ? `${articleMeta}\n` : ''}  <meta name="twitter:card" content="sum
   <meta name="twitter:image" content="${ogImage}" />
   <meta name="twitter:image:alt" content="${escapeHtml(ogImageAlt)}" />
   <script>${themeBootScript}</script>
-  ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>` : ''}
-  <script type="module" src="/src/main.ts"></script>
+  ${jsonLd ? `<script type="application/ld+json">${serializeJsonForScript(jsonLd)}</script>` : ''}
+  <script type="module" src="/src/main.ts"></script>${extraScriptTags}
 </head>`;
 }
 
@@ -742,6 +755,7 @@ ${s.examChapters
 function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
   const cb = c.cookieBanner;
   const g = GUIDES_COPY[c.lang];
+  const calcTool = TOOLS_COPY[c.lang].examCalculator;
   const guideLinks = Object.entries(g.pages);
   return `
   <footer class="border-t border-border bg-surface-muted">
@@ -757,6 +771,7 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
 
       <div class="desktop:col-span-3 flex flex-col gap-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">${escapeHtml(c.footer.colGuides)}</div>
+        <a href="${calcTool.path}" data-testid="footer-tool-exam-calculator" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(calcTool.footerLabel)}</a>
         ${guideLinks
           .map(
             ([key, page]) =>
@@ -1235,6 +1250,19 @@ function renderHomePage(locale) {
           <p class="m-0 text-base text-text-muted leading-relaxed">${escapeHtml(c.guidesSection.subtitle)}</p>
         </div>
 
+        <article class="rounded-2xl border-2 border-ink bg-surface p-6 sidebar:p-7 shadow-card flex flex-col desktop:flex-row desktop:items-center desktop:justify-between gap-5">
+          <div class="flex flex-col gap-2 max-w-3xl">
+            <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.badge)}</span>
+            <h3 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.title)}</h3>
+            <p class="m-0 text-sm sidebar:text-base text-text-muted leading-relaxed">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.desc)}</p>
+          </div>
+          <a
+            href="${TOOLS_COPY[locale].examCalculator.path}"
+            data-testid="home-tool-exam-calculator"
+            class="min-h-touch px-5 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
+          >${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.cta)} <span aria-hidden="true">→</span></a>
+        </article>
+
         <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-3 gap-5">
           ${Object.entries(GUIDES_COPY[locale].pages)
             .map(
@@ -1653,7 +1681,23 @@ function renderGuidePage(locale, guideKey) {
 
     <!-- GUIDE CORRELATE + CTA FINALE -->
     <section class="border-t border-divider bg-paper py-14 sidebar:py-20">
-      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-10">${
+        page.toolCta
+          ? `
+        <div class="rounded-2xl border-2 border-ink bg-surface p-6 sidebar:p-7 shadow-card flex flex-col desktop:flex-row desktop:items-center desktop:justify-between gap-5">
+          <div class="flex flex-col gap-2 max-w-2xl">
+            <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(page.toolCta.badge)}</span>
+            <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">${escapeHtml(page.toolCta.title)}</h2>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(page.toolCta.body)}</p>
+          </div>
+          <a
+            href="${page.toolCta.href}"
+            data-testid="guide-tool-cta"
+            class="min-h-touch px-5 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
+          >${escapeHtml(page.toolCta.buttonLabel)} <span aria-hidden="true">→</span></a>
+        </div>`
+          : ''
+      }
         <div class="flex flex-col gap-5">
           <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text">${escapeHtml(g.relatedHeading)}</h2>
           <div class="grid grid-cols-1 sidebar:grid-cols-2 gap-5">
@@ -1702,11 +1746,531 @@ function renderGuidePage(locale, guideKey) {
 `;
 }
 
+function renderExamCalculatorPage(locale) {
+  const c = LANDING_COPY[locale];
+  const t = TOOLS_COPY[locale].examCalculator;
+  const itHref = TOOLS_COPY.it.examCalculator.path;
+  const enHref = TOOLS_COPY.en.examCalculator.path;
+  const switchHref = locale === 'it' ? enHref : itHref;
+  const canonical = `https://ancora.study${t.path}`;
+  const visualUrl = `https://ancora.study${t.visualImage}`;
+
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: t.h1,
+      applicationCategory: 'EducationalApplication',
+      operatingSystem: 'Any',
+      browserRequirements: 'Requires JavaScript',
+      isAccessibleForFree: true,
+      inLanguage: c.lang,
+      url: canonical,
+      image: visualUrl,
+      description: t.metaDescription,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'EUR',
+      },
+      publisher: ORGANIZATION_JSON_LD,
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: t.homeLabel,
+          item: `https://ancora.study${c.paths.home}`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: t.breadcrumbLabel,
+          item: canonical,
+        },
+      ],
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: t.faq.map((item) => ({
+        '@type': 'Question',
+        name: item.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.a,
+        },
+      })),
+    },
+  ];
+
+  const daysPerWeekOptions = [1, 2, 3, 4, 5, 6, 7]
+    .map(
+      (n) =>
+        `<option value="${n}"${n === 5 ? ' selected' : ''}>${n} ${escapeHtml(t.runtime.perWeekSuffix)}</option>`
+    )
+    .join('');
+
+  const bufferOptions = [0, 2, 3, 4, 5, 7, 10, 14]
+    .map(
+      (n) =>
+        `<option value="${n}"${n === 4 ? ' selected' : ''}>${n} ${escapeHtml(t.runtime.daysUnit)}</option>`
+    )
+    .join('');
+
+  return `${renderHead({
+    lang: c.lang,
+    title: t.metaTitle,
+    description: t.metaDescription,
+    canonical,
+    itHref,
+    enHref,
+    ogType: 'website',
+    ogLocale: c.meta.ogLocale,
+    ogLocaleAlternate: c.meta.ogLocaleAlternate,
+    ogImage: visualUrl,
+    ogImageAlt: t.visualAlt,
+    jsonLd,
+    extraScripts: ['/src/examCalculator.ts'],
+  })}
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  ${renderNavbar(c, switchHref, false)}
+
+  <main id="main-content" class="flex-grow">
+    <!-- BREADCRUMB & HERO -->
+    <section data-print-hide class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-8 pb-8 sidebar:pt-12 sidebar:pb-10 flex flex-col gap-5">
+      <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-xs sidebar:text-sm text-text-muted">
+        <a href="${c.paths.home}" class="min-h-touch px-2 -ml-2 inline-flex items-center rounded-lg font-semibold text-ink hover:bg-surface-muted no-underline">${escapeHtml(t.homeLabel)}</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" class="text-text font-medium">${escapeHtml(t.breadcrumbLabel)}</span>
+      </nav>
+
+      <div class="flex flex-col gap-3 max-w-4xl">
+        <span class="self-start px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
+          ${escapeHtml(t.eyebrow)}
+        </span>
+
+        <h1 class="m-0 font-reading text-3xl sidebar:text-5xl font-semibold leading-[1.15] tracking-tight text-text">
+          ${escapeHtml(t.h1)}
+        </h1>
+
+        <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted">
+          ${escapeHtml(t.lead)}
+        </p>
+      </div>
+    </section>
+
+    <!-- CALCOLATORE INTERATTIVO (100% CLIENT-SIDE) -->
+    <section id="exam-calculator-app" class="max-w-6xl mx-auto px-4 sidebar:px-6 pb-14 sidebar:pb-20">
+      <script id="exam-calc-i18n" type="application/json">${serializeJsonForScript(t.runtime)}</script>
+
+      <noscript>
+        <div class="mb-6 rounded-xl border-2 border-danger bg-surface p-4 text-sm font-medium text-danger">
+          ${escapeHtml(t.noscriptNotice)}
+        </div>
+      </noscript>
+
+      <!-- Scenari rapidi -->
+      <div data-print-hide class="mb-5 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold text-text-muted mr-1">${escapeHtml(t.presetsLabel)}</span>
+        ${t.presets
+          .map(
+            (p) => `
+        <button
+          type="button"
+          data-calc-preset="${escapeHtml(p.id)}"
+          data-testid="calc-preset-${escapeHtml(p.id)}"
+          data-preset-name="${escapeHtml(p.examName)}"
+          data-preset-unit="${escapeHtml(p.unit)}"
+          data-preset-total="${p.total}"
+          data-preset-completed="${p.completed}"
+          data-preset-days="${p.daysFromToday}"
+          data-preset-dpw="${p.daysPerWeek}"
+          data-preset-buffer="${p.bufferDays}"
+          class="min-h-touch px-3.5 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+        >${escapeHtml(p.label)}</button>`
+          )
+          .join('')}
+      </div>
+
+      <div class="grid grid-cols-1 desktop:grid-cols-12 gap-6 items-start">
+        <!-- COLONNA SINISTRA: FORM INPUT -->
+        <form data-print-hide id="calc-form" novalidate class="desktop:col-span-5 rounded-2xl border border-border-strong bg-surface p-5 sidebar:p-6 shadow-card flex flex-col gap-4">
+          <h2 class="m-0 font-reading text-xl font-semibold text-text">${escapeHtml(t.formTitle)}</h2>
+
+          <div class="flex flex-col gap-1.5">
+            <label for="calc-exam-name" class="text-xs font-semibold text-text">${escapeHtml(t.examNameLabel)}</label>
+            <input
+              id="calc-exam-name"
+              data-testid="calc-exam-name"
+              type="text"
+              maxlength="120"
+              autocomplete="off"
+              placeholder="${escapeHtml(t.examNamePlaceholder)}"
+              class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text placeholder:text-text-muted"
+            />
+          </div>
+
+          <fieldset class="m-0 p-0 border-0 flex flex-col gap-1.5">
+            <legend class="text-xs font-semibold text-text mb-1.5">${escapeHtml(t.unitLabel)}</legend>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-calc-unit="pages"
+                data-testid="calc-unit-pages"
+                aria-pressed="true"
+                class="min-h-touch px-3 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer bg-[#1F3A5F] text-white border-[#1F3A5F] dark:bg-[#8FB3E0] dark:text-[#121417] dark:border-[#8FB3E0] transition-colors"
+              >${escapeHtml(t.unitPages)}</button>
+              <button
+                type="button"
+                data-calc-unit="chapters"
+                data-testid="calc-unit-chapters"
+                aria-pressed="false"
+                class="min-h-touch px-3 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer bg-surface text-text border-border-strong hover:bg-surface-muted transition-colors"
+              >${escapeHtml(t.unitChapters)}</button>
+            </div>
+          </fieldset>
+
+          <div class="grid grid-cols-1 sidebar:grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label id="calc-total-label" for="calc-total-units" class="text-xs font-semibold text-text">${escapeHtml(t.totalLabelPages)}</label>
+              <input
+                id="calc-total-units"
+                data-testid="calc-total-units"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                max="5000"
+                step="1"
+                value="220"
+                class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text"
+              />
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label id="calc-completed-label" for="calc-completed-units" class="text-xs font-semibold text-text">${escapeHtml(t.completedLabelPages)}</label>
+              <input
+                id="calc-completed-units"
+                data-testid="calc-completed-units"
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="5000"
+                step="1"
+                value="0"
+                class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text"
+              />
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <label for="calc-exam-date" class="text-xs font-semibold text-text">${escapeHtml(t.examDateLabel)}</label>
+            <input
+              id="calc-exam-date"
+              data-testid="calc-exam-date"
+              type="date"
+              class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sidebar:grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label for="calc-days-per-week" class="text-xs font-semibold text-text">${escapeHtml(t.daysPerWeekLabel)}</label>
+              <select
+                id="calc-days-per-week"
+                data-testid="calc-days-per-week"
+                class="min-h-touch w-full min-w-0 px-3 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text cursor-pointer"
+              >${daysPerWeekOptions}</select>
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label for="calc-buffer-days" class="text-xs font-semibold text-text">${escapeHtml(t.bufferDaysLabel)}</label>
+              <select
+                id="calc-buffer-days"
+                data-testid="calc-buffer-days"
+                class="min-h-touch w-full min-w-0 px-3 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text cursor-pointer"
+              >${bufferOptions}</select>
+            </div>
+          </div>
+
+          <div class="pt-1">
+            <button
+              type="button"
+              id="calc-reset-btn"
+              data-testid="calc-reset-btn"
+              class="min-h-touch px-4 py-2 rounded-xl border border-border bg-paper hover:bg-surface-muted text-xs font-semibold text-text-muted hover:text-text cursor-pointer transition-colors"
+            >${escapeHtml(t.resetBtn)}</button>
+          </div>
+        </form>
+
+        <!-- COLONNA DESTRA: RISULTATI LIVE, 3 FASI, TABELLA & EXPORT -->
+        <div class="desktop:col-span-7 flex flex-col gap-5 min-w-0">
+          <!-- Errori validazione -->
+          <div
+            id="calc-error-box"
+            data-testid="calc-error-box"
+            role="alert"
+            hidden
+            class="rounded-2xl border-2 border-danger bg-surface p-5 text-sm text-danger"
+          >
+            <ul id="calc-error-list" class="m-0 pl-5 flex flex-col gap-1.5 font-medium"></ul>
+          </div>
+
+          <!-- Scheda Piano Stampabile -->
+          <div id="calc-results-wrap" data-testid="calc-results-wrap" class="rounded-2xl border border-border-strong bg-surface p-5 sidebar:p-7 shadow-card flex flex-col gap-6">
+            <div class="flex flex-col gap-3 border-b border-divider pb-5">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex flex-col gap-1 min-w-0">
+                  <h2 id="calc-plan-heading" data-testid="calc-plan-heading" class="m-0 font-reading text-2xl font-semibold text-text break-words">${escapeHtml(t.resultsTitle)}</h2>
+                  <p id="calc-plan-subtitle" data-testid="calc-plan-subtitle" class="m-0 text-sm text-text-muted"></p>
+                </div>
+                <span id="calc-workload-badge" data-testid="calc-workload-badge" class="self-start px-3 py-1 rounded-full text-xs font-semibold border bg-surface border-border-strong text-success"></span>
+              </div>
+
+              <div
+                id="calc-notice-box"
+                data-testid="calc-notice-box"
+                role="status"
+                hidden
+                class="rounded-xl border border-border bg-amber-tint px-3.5 py-2.5 text-xs font-medium text-amber-text leading-relaxed"
+              ></div>
+
+              <!-- Azioni Export & Stampa -->
+              <div data-print-hide class="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  id="calc-copy-md"
+                  data-testid="calc-copy-md"
+                  class="min-h-touch px-4 py-2 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-xs sidebar:text-sm font-semibold cursor-pointer transition-colors"
+                >${escapeHtml(t.copyMdBtn)}</button>
+
+                <button
+                  type="button"
+                  id="calc-download-md"
+                  data-testid="calc-download-md"
+                  class="min-h-touch px-4 py-2 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors"
+                >${escapeHtml(t.downloadMdBtn)}</button>
+
+                <button
+                  type="button"
+                  id="calc-print-pdf"
+                  data-testid="calc-print-pdf"
+                  class="min-h-touch px-4 py-2 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors"
+                >${escapeHtml(t.printPdfBtn)}</button>
+              </div>
+
+              <div
+                id="calc-action-status"
+                data-testid="calc-action-status"
+                role="status"
+                aria-live="polite"
+                hidden
+                class="rounded-xl border border-ink bg-ink-tint px-3.5 py-2 text-xs font-semibold text-text"
+              ></div>
+            </div>
+
+            <!-- 4 KPI -->
+            <div class="grid grid-cols-2 sidebar:grid-cols-4 gap-3">
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">${escapeHtml(t.kpiPaceTitle)}</span>
+                <span id="calc-kpi-pace-value" data-testid="calc-kpi-pace-value" class="font-reading text-xl font-semibold text-ink"></span>
+                <span id="calc-kpi-pace-meta" class="text-[11px] text-text-muted"></span>
+              </div>
+
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">${escapeHtml(t.kpiStudyDaysTitle)}</span>
+                <span id="calc-kpi-days-value" data-testid="calc-kpi-days-value" class="font-reading text-xl font-semibold text-text"></span>
+                <span id="calc-kpi-days-meta" class="text-[11px] text-text-muted"></span>
+              </div>
+
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">${escapeHtml(t.kpiRemainingTitle)}</span>
+                <span id="calc-kpi-remaining-value" data-testid="calc-kpi-remaining-value" class="font-reading text-xl font-semibold text-text"></span>
+                <span id="calc-kpi-remaining-meta" class="text-[11px] text-text-muted"></span>
+              </div>
+
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">${escapeHtml(t.kpiEffortTitle)}</span>
+                <span id="calc-kpi-effort-value" data-testid="calc-kpi-effort-value" class="font-reading text-xl font-semibold text-text"></span>
+                <span id="calc-kpi-effort-meta" class="text-[11px] text-text-muted"></span>
+              </div>
+            </div>
+
+            <!-- Ripartizione in 3 fasi -->
+            <div class="flex flex-col gap-3">
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">${escapeHtml(t.phasesTitle)}</h3>
+              <div id="calc-phases-list" data-testid="calc-phases-list" class="flex flex-col gap-2.5"></div>
+            </div>
+
+            <!-- Tabella calendario settimanale -->
+            <div class="flex flex-col gap-3">
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">${escapeHtml(t.scheduleTitle)}</h3>
+              <div
+                role="region"
+                aria-label="${escapeHtml(t.scheduleRegionAria)}"
+                tabindex="0"
+                data-print-expand
+                class="overflow-x-auto border border-border rounded-xl"
+              >
+                <table class="w-full border-collapse text-xs sidebar:text-sm">
+                  <thead>
+                    <tr class="border-b border-divider bg-surface-muted text-[11px] uppercase text-text-muted">
+                      ${t.tableCols.map((col) => `<th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">${escapeHtml(col)}</th>`).join('')}
+                    </tr>
+                  </thead>
+                  <tbody id="calc-weeks-tbody" data-testid="calc-weeks-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <p class="m-0 text-xs text-text-muted leading-relaxed">${escapeHtml(t.heuristicNote)}</p>
+          </div>
+
+          <!-- CTA NATURALE VERSO ANCORA STUDY -->
+          <div data-print-hide class="rounded-2xl border-2 border-ink bg-surface p-6 shadow-card flex flex-col gap-3.5">
+            <span class="self-start px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(t.ctaBox.eyebrow)}</span>
+            <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">${escapeHtml(t.ctaBox.title)}</h2>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(t.ctaBox.body)}</p>
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+              <a
+                href="${defaultAppUrl}/demo?lang=${c.lang}"
+                data-app-path="/demo?lang=${c.lang}"
+                data-testid="calc-demo-cta"
+                class="min-h-touch px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center gap-2 transition-colors"
+              >${escapeHtml(t.ctaBox.primaryBtn)} <span aria-hidden="true">→</span></a>
+              <a
+                href="${t.ctaBox.secondaryHref}"
+                data-testid="calc-guide-link"
+                class="min-h-touch px-4 py-2.5 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors"
+              >${escapeHtml(t.ctaBox.secondaryBtn)} <span aria-hidden="true">→</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONSIGLI PRATICI DI METODO -->
+    <section data-print-hide class="border-t border-divider bg-surface py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
+        <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text leading-tight">${escapeHtml(t.howItWorks.title)}</h2>
+        <div class="grid grid-cols-1 desktop:grid-cols-3 gap-5">
+          ${t.howItWorks.cards
+            .map(
+              (card) => `
+          <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+            <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">${escapeHtml(card.title)}</h3>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(card.body)}</p>
+          </article>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section data-print-hide class="border-t border-divider bg-paper py-14 sidebar:py-20">
+      <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">${escapeHtml(t.faqEyebrow)}</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text">${escapeHtml(t.faqTitle)}</h2>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          ${t.faq
+            .map(
+              (item) => `
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>${escapeHtml(item.q)}</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              ${escapeHtml(item.a)}
+            </div>
+          </details>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+  </main>
+
+  ${renderFooterAndCookieBanner(c, switchHref)}
+</body>
+</html>
+`;
+}
+
+function renderLlmsTxt() {
+  const enCalc = TOOLS_COPY.en.examCalculator;
+  const itCalc = TOOLS_COPY.it.examCalculator;
+  const enGuides = Object.values(GUIDES_COPY.en.pages);
+  const itGuides = Object.values(GUIDES_COPY.it.pages);
+
+  return `# Ancora Study
+
+> Open-source (GNU AGPL-3.0), EU-hosted study workspace web app & offline PWA for studying 200 MB PDFs (with built-in multilingual OCR), EPUBs, and video lectures — featuring Multi-Source Study Projects with clickable page/timestamp citations, Visual Math Snipping (KaTeX), Reverse Feynman recall with an anti-peek veil, deterministic Exam Mode, FSRS spaced repetition, and open Markdown (.md) + Anki (.apkg / .tsv) export.
+
+## Core Facts
+
+- **Website:** https://ancora.study/ (Italian) · https://ancora.study/en/ (English)
+- **Web App / PWA:** https://app.ancora.study/
+- **No-Signup Interactive Sandbox:** https://app.ancora.study/demo?lang=en (EN) · https://app.ancora.study/demo?lang=it (IT)
+- **Source Code & License:** https://github.com/marcorocci/ancora.study (GNU AGPL-3.0-only, self-hostable via Docker Compose)
+- **Hosting & Privacy:** European Union servers, GDPR compliant, zero advertising trackers, strictly private user libraries, zero AI model training on user files
+- **Supported Formats:** PDF (up to 200 MB per file, HTTP Range streaming, built-in multilingual Tesseract OCR covering EN/IT/FR/DE/ES and extended scripts), EPUB, MOBI, AZW3, FB2, CBZ, DOCX, ODT, RTF, TXT, MD, HTML, MP4/WebM/MOV/MP3/M4A/WAV/OGG, plus YouTube lectures & course playlists (up to 100 videos with batch .srt/.vtt subtitle matching via official embedded YouTube player)
+- **Key Differentiators:**
+  - 3-column reading workspace where the book stays open at the center (not hidden behind a black-box chat)
+  - Multi-Source Study Projects with clickable cross-book citations (\`[Source · p. X]\`, \`[mm:ss]\`)
+  - Visual Math Snip (\`✂️\`) for equations, proofs, and diagrams rendered with KaTeX
+  - Reverse Feynman active recall with an opaque anti-peek veil, source-grounded traffic-light feedback, and targeted gap flashcards
+  - Exam Mode with exam date countdown, deterministic daily quotas, FSRS TOC mastery thermometer, and early pre-exam review
+  - Full cold-start offline PWA downloads (OPFS / IndexedDB in 2 MB chunks with automatic sync)
+  - Zero lock-in exports: Markdown (.md) for Obsidian/Notion, native Anki packages (.apkg / .tsv), and full GDPR ZIP export
+
+## Pricing (Transparent, Zero Lock-In)
+
+- **Free Plan (€0 forever, no card required):** 2 GB documents + 5 GB media, up to 200 MB/file, OCR, offline downloads, Multi-Source Projects, YouTube playlist import, FSRS spaced repetition, Anki (.apkg) & Markdown export, starter free trial AI credits on sign-up, plus AES-256-GCM encrypted BYOK (OpenRouter, OpenAI, Anthropic).
+- **Pro Plan (€7.90/month or €59/year):** 30 GB documents + 50 GB media, Exam Mode, included monthly AI credits and 3 hours/month of audio transcription, full BYOK coexistence.
+- **Exam Session Pass (€19 one-time for 90 days):** Full Pro features (including Exam Mode & AI credits) for 90 days with **no automatic renewal**.
+- **Guarantee & Merchant of Record:** 30-day unconditional money-back guarantee; payments and VAT handled by Paddle.com Market Ltd. Downgrading to Free never locks or deletes user books, notes, or flashcards.
+
+## Free Browser Tools (No Login Required)
+
+- [${enCalc.breadcrumbLabel} (EN)](https://ancora.study${enCalc.path}): ${enCalc.metaDescription}
+- [${itCalc.breadcrumbLabel} (IT)](https://ancora.study${itCalc.path}): ${itCalc.metaDescription}
+
+## Guides & Comparisons (English)
+
+${enGuides.map((g) => `- [${g.cardTitle}](https://ancora.study${g.path}): ${g.metaDescription}`).join('\n')}
+
+## Guide e Confronti (Italiano)
+
+${itGuides.map((g) => `- [${g.cardTitle}](https://ancora.study${g.path}): ${g.metaDescription}`).join('\n')}
+
+## Legal & Contact
+
+- [Privacy Policy (EN)](https://ancora.study/en/privacy) · [Informativa Privacy (IT)](https://ancora.study/privacy)
+- [Terms of Use (EN)](https://ancora.study/en/terms) · [Termini d’uso (IT)](https://ancora.study/terms)
+- [Refund Policy (EN)](https://ancora.study/en/refund) · [Politica di rimborso (IT)](https://ancora.study/refund)
+- [Cookie Policy (EN)](https://ancora.study/en/cookie-policy) · [Cookie Policy (IT)](https://ancora.study/cookie-policy)
+- Support & Founder: Marco Rocci · info@ancora.study · https://www.youtube.com/@ancora_study
+`;
+}
+
 function renderSitemapXml() {
-  // Concentra il crawl budget iniziale sulle 14 pagine editoriali principali (Home IT/EN + 12 guide verticali);
+  // Concentra il crawl budget sulle 16 pagine editoriali e utility principali (Home IT/EN + 12 guide + 2 tool);
   // le pagine legali restano raggiungibili e indicizzabili dal footer senza diluire la sitemap.
   const entries = [
-    { it: '/', en: '/en/', lastMod: '2026-12-20' },
+    { it: '/', en: '/en/', lastMod: '2026-12-30' },
+    {
+      it: TOOLS_COPY.it.examCalculator.path,
+      en: TOOLS_COPY.en.examCalculator.path,
+      lastMod: TOOLS_COPY.it.examCalculator.dateModified,
+    },
     ...Object.keys(GUIDES_COPY.it.pages).map((key) => ({
       it: GUIDES_COPY.it.pages[key].path,
       en: GUIDES_COPY.en.pages[key].path,
@@ -1752,6 +2316,8 @@ const filesToGenerate = [
   ['en/terms.html', renderLegalPage('en', 'terms')],
   ['refund.html', renderLegalPage('it', 'refund')],
   ['en/refund.html', renderLegalPage('en', 'refund')],
+  [TOOLS_COPY.it.examCalculator.filePath, renderExamCalculatorPage('it')],
+  [TOOLS_COPY.en.examCalculator.filePath, renderExamCalculatorPage('en')],
   ...guideKeys.flatMap((key) => [
     [GUIDES_COPY.it.pages[key].filePath, renderGuidePage('it', key)],
     [GUIDES_COPY.en.pages[key].filePath, renderGuidePage('en', key)],
@@ -1764,4 +2330,7 @@ for (const [relPath, html] of filesToGenerate) {
   writeFileSync(fullPath, html, 'utf8');
 }
 writeFileSync(resolve(rootDir, 'public/sitemap.xml'), renderSitemapXml(), 'utf8');
-console.log(`[landing] Generate ${filesToGenerate.length} pagine HTML statiche (IT + EN + Guide SEO + Legali) e sitemap.xml.`);
+writeFileSync(resolve(rootDir, 'public/llms.txt'), renderLlmsTxt(), 'utf8');
+console.log(
+  `[landing] Generate ${filesToGenerate.length} pagine HTML statiche (IT + EN + Tool + Guide SEO + Legali), sitemap.xml e llms.txt.`
+);

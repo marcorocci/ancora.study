@@ -31,6 +31,8 @@ function cleanStaticRoutesPlugin(): Plugin {
       '/ocr-pdf-scansionati-e-anki/': '/ocr-pdf-scansionati-e-anki.html',
       '/studiare-playlist-youtube': '/studiare-playlist-youtube.html',
       '/studiare-playlist-youtube/': '/studiare-playlist-youtube.html',
+      '/calcolatore-piano-esame': '/calcolatore-piano-esame.html',
+      '/calcolatore-piano-esame/': '/calcolatore-piano-esame.html',
       '/en': '/en/index.html',
       '/en/': '/en/index.html',
       '/en/privacy': '/en/privacy.html',
@@ -53,6 +55,8 @@ function cleanStaticRoutesPlugin(): Plugin {
       '/en/ocr-scanned-pdf-anki-offline/': '/en/ocr-scanned-pdf-anki-offline.html',
       '/en/study-youtube-playlists': '/en/study-youtube-playlists.html',
       '/en/study-youtube-playlists/': '/en/study-youtube-playlists.html',
+      '/en/exam-study-plan-calculator': '/en/exam-study-plan-calculator.html',
+      '/en/exam-study-plan-calculator/': '/en/exam-study-plan-calculator.html',
     };
     const mapped = map[pathname];
     if (!mapped) return url;
@@ -113,6 +117,8 @@ export default defineConfig({
         enGuideOcrAnkiOffline: resolve(__dirname, 'en/ocr-scanned-pdf-anki-offline.html'),
         guideYoutubePlaylists: resolve(__dirname, 'studiare-playlist-youtube.html'),
         enGuideYoutubePlaylists: resolve(__dirname, 'en/study-youtube-playlists.html'),
+        toolExamCalculator: resolve(__dirname, 'calcolatore-piano-esame.html'),
+        enToolExamCalculator: resolve(__dirname, 'en/exam-study-plan-calculator.html'),
       },
     },
   },
