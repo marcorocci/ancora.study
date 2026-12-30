@@ -317,8 +317,31 @@ public class BillingEntitlementService {
     // F-04: nessun addebito fantasma dopo l'eliminazione dell'account
     // =========================================================================
 
-    public void cancelActiveSubscriptionsForAccountDeletion(UUID userId) {
-        for (SubscriptionRow row : listSubscriptions(userId)) {
+    /**
+     * Blocca in ordine deterministico le righe {@code billing_subscriptions} dell'utente dentro la
+     * transazione breve di cancellazione (prevenendo deadlock AB-BA con i webhook Paddle) e restituisce
+     * gli abbonamenti ricorrenti ancora cancellabili da revocare post-commit sul provider esterno.
+     */
+    public List<SubscriptionRow> lockAndFindCancellableSubscriptions(UUID userId) {
+        return jdbcTemplate.query(
+                        "SELECT * FROM billing_subscriptions WHERE user_id = ? ORDER BY id ASC FOR UPDATE",
+                        BillingEntitlementService::mapRow,
+                        userId
+                )
+                .stream()
+                .filter(row -> row.recurring() && CANCELLABLE_STATUSES.contains(row.status()))
+                .toList();
+    }
+
+    /**
+     * Revoca immediatamente sul Merchant of Record gli abbonamenti ricorrenti catturati prima del delete.
+     * Da eseguire fuori da qualsiasi transazione DB per non trattenere lock o connessioni durante l'HTTP.
+     */
+    public void cancelCapturedSubscriptionsForAccountDeletion(List<SubscriptionRow> subscriptions) {
+        if (subscriptions == null || subscriptions.isEmpty()) {
+            return;
+        }
+        for (SubscriptionRow row : subscriptions) {
             if (!row.recurring() || !CANCELLABLE_STATUSES.contains(row.status())) {
                 continue;
             }
@@ -337,6 +360,10 @@ public class BillingEntitlementService {
                         + " (provider " + row.provider() + ") durante l'eliminazione GDPR di un account: chiudilo manualmente.");
             }
         }
+    }
+
+    public void cancelActiveSubscriptionsForAccountDeletion(UUID userId) {
+        cancelCapturedSubscriptionsForAccountDeletion(listSubscriptions(userId));
     }
 
     // =========================================================================

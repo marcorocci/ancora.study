@@ -967,7 +967,20 @@
     "revokePro": "Revoke Pro",
     "grantDurationLabel": "Duration of granted Pro",
     "grantDurationUnlimited": "Pro without expiry",
-    "grantDurationDays": "Pro for {days} days"
+    "grantDurationDays": "Pro for {days} days",
+    "userEmailUnverified": "email unverified",
+    "usersPaginationHint": "Showing the first {shown} of {total} users. Use search to find a specific address.",
+    "deleteUser": "Delete",
+    "deleteUserDialog": {
+      "title": "Permanently delete account",
+      "description": "This action cannot be undone: the account, all documents and stored files, notes, highlights, flashcards, and active sessions will be permanently deleted. This action is recorded in the audit log.",
+      "paidSubscriptionWarning": "Warning: this account has an active paid Pro subscription. Confirming will immediately cancel the recurring subscription on Paddle to prevent future charges.",
+      "paidSessionPassWarning": "Warning: this account has an active Session Pass. Deleting it will permanently remove remaining access and all data.",
+      "confirmLabel": "To confirm, type the account email address: {email}",
+      "cancel": "Cancel",
+      "confirm": "Delete permanently",
+      "deletedNotice": "Account permanently deleted."
+    }
   },
   "studio": {
     "tabStudioAi": "AI Studio",

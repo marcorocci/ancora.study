@@ -967,7 +967,20 @@
     "revokePro": "Revoca Pro",
     "grantDurationLabel": "Durata del Pro concesso",
     "grantDurationUnlimited": "Pro senza scadenza",
-    "grantDurationDays": "Pro per {days} giorni"
+    "grantDurationDays": "Pro per {days} giorni",
+    "userEmailUnverified": "email non verificata",
+    "usersPaginationHint": "Mostrati i primi {shown} di {total} utenti. Usa la ricerca per trovare un indirizzo specifico.",
+    "deleteUser": "Elimina",
+    "deleteUserDialog": {
+      "title": "Elimina definitivamente l'account",
+      "description": "Questa operazione è irreversibile: verranno eliminati l'account, tutti i documenti e file nello storage, le note, le sottolineature, le flashcard e le sessioni attive. L'azione viene registrata nel registro di audit.",
+      "paidSubscriptionWarning": "Attenzione: questo account ha un abbonamento Pro a pagamento attivo. Confermando verrà richiesta la disdetta immediata su Paddle per evitare futuri addebiti.",
+      "paidSessionPassWarning": "Attenzione: questo account ha un Pass Sessione attivo. Eliminandolo l'utente perderà i giorni residui e tutti i dati in modo definitivo.",
+      "confirmLabel": "Per confermare, digita l'indirizzo email dell'account: {email}",
+      "cancel": "Annulla",
+      "confirm": "Elimina definitivamente",
+      "deletedNotice": "Account eliminato definitivamente."
+    }
   },
   "studio": {
     "tabStudioAi": "Studio AI",

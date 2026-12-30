@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -474,6 +475,32 @@ class BillingPaddleAndEntitlementIntegrationTest {
                 "SELECT action FROM admin_audit_log WHERE target_id = ? ORDER BY created_at ASC",
                 String.class, beta.userId().toString());
         assertThat(actions).containsExactly("user.plan_grant", "user.plan_revoke");
+
+        // Eliminazione da console Admin di un utente con abbonamento Paddle ricorrente attivo:
+        // disdice subito su Paddle (post-commit) e registra user.delete nell'audit con zero PII
+        AuthSession paidUser = createAndLogin("paid-admin-delete@esempio.it");
+        Instant t0 = TEST_CLOCK.instant();
+        postWebhook(subscriptionEvent("evt_adm_del_1", "subscription.created", t0, paidUser.userId(), "sub_adm_del",
+                "active", "pri_monthly", t0, t0.plus(Duration.ofDays(30)), false, "ctm_adm_del"))
+                .andExpect(status().isOk());
+        WIREMOCK.stubFor(post(urlEqualTo("/paddle/subscriptions/sub_adm_del/cancel"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"data\":{\"id\":\"sub_adm_del\",\"status\":\"canceled\"}}")));
+
+        mockMvc.perform(withSession(delete("/api/v1/admin/users/" + paidUser.userId()), admin))
+                .andExpect(status().isNoContent());
+
+        assertThat(userRepository.findById(paidUser.userId())).isEmpty();
+        WIREMOCK.verify(postRequestedFor(urlEqualTo("/paddle/subscriptions/sub_adm_del/cancel"))
+                .withRequestBody(equalToJson("{\"effective_from\":\"immediately\"}")));
+        String deleteDetails = jdbcTemplate.queryForObject(
+                "SELECT details::text FROM admin_audit_log WHERE action = 'user.delete' AND target_id = ?",
+                String.class, paidUser.userId().toString());
+        JsonNode deleteDetailsNode = objectMapper.readTree(deleteDetails);
+        assertThat(deleteDetailsNode.get("previousPlan").asText()).isEqualTo("pro");
+        assertThat(deleteDetailsNode.get("previousTier").asText()).isEqualTo("pro_monthly");
+        assertThat(deleteDetailsNode.get("hadRecurringSubscription").asBoolean()).isTrue();
+        assertThat(deleteDetails).doesNotContain("paid-admin-delete@esempio.it");
     }
 
     @Test

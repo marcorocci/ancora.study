@@ -263,6 +263,7 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
     page,
   }) => {
     let targetUserStatus: 'active' | 'suspended' = 'active';
+    let targetUserDeleted = false;
     let fbStatus: 'new' | 'in_progress' | 'closed' = 'new';
     let jobRetried = false;
     const takedowns: Array<{
@@ -377,40 +378,50 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
       }
 
       if (url.pathname === '/api/v1/admin/users' && method === 'GET') {
+        const items = [
+          {
+            id: '00000000-0000-0000-0000-000000000001',
+            email: 'admin@ancora.study',
+            role: 'admin',
+            plan: 'pro',
+            planTier: 'admin_comp',
+            status: 'active',
+            emailVerified: true,
+            onboardingCompleted: true,
+            storageUsedBytes: 0,
+            videoUsedBytes: 0,
+            createdAt: '2026-11-19T07:00:00Z',
+            lastActiveAt: '2026-11-19T10:00:00Z',
+          },
+          ...(targetUserDeleted
+            ? []
+            : [
+                {
+                  id: '00000000-0000-0000-0000-000000000802',
+                  email: 'tester2@ancora.study',
+                  role: 'user',
+                  plan: 'free',
+                  planTier: 'free',
+                  status: targetUserStatus,
+                  emailVerified: false,
+                  onboardingCompleted: true,
+                  storageUsedBytes: 25 * 1024 * 1024,
+                  videoUsedBytes: 120 * 1024 * 1024,
+                  createdAt: '2026-11-19T08:00:00Z',
+                  lastActiveAt: '2026-11-19T09:45:00Z',
+                },
+              ]),
+        ];
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({
-            items: [
-              {
-                id: '00000000-0000-0000-0000-000000000001',
-                email: 'admin@ancora.study',
-                role: 'admin',
-                plan: 'pro',
-                status: 'active',
-                emailVerified: true,
-                onboardingCompleted: true,
-                storageUsedBytes: 0,
-                videoUsedBytes: 0,
-                createdAt: '2026-11-19T07:00:00Z',
-                lastActiveAt: '2026-11-19T10:00:00Z',
-              },
-              {
-                id: '00000000-0000-0000-0000-000000000802',
-                email: 'tester2@ancora.study',
-                role: 'user',
-                plan: 'free',
-                status: targetUserStatus,
-                emailVerified: true,
-                onboardingCompleted: true,
-                storageUsedBytes: 25 * 1024 * 1024,
-                videoUsedBytes: 120 * 1024 * 1024,
-                createdAt: '2026-11-19T08:00:00Z',
-                lastActiveAt: '2026-11-19T09:45:00Z',
-              },
-            ],
-          }),
+          body: JSON.stringify({ items, totalCount: items.length }),
         });
+      }
+
+      if (url.pathname.startsWith('/api/v1/admin/users/') && method === 'DELETE') {
+        targetUserDeleted = true;
+        return route.fulfill({ status: 204, body: '' });
       }
 
       if (url.pathname.startsWith('/api/v1/admin/users/') && method === 'PATCH') {
@@ -590,12 +601,30 @@ test.describe('Fase 8 — PWA, Share Target Android, Primo Avvio, Segnala un Pro
     await expect(page.getByRole('heading', { name: 'Panoramica della beta' })).toBeVisible();
     await assertTouchTargetsAndAxe(page);
 
-    // Tab Utenti + sospensione + audit (F-90)
+    // Tab Utenti + sospensione + eliminazione account con conferma email + audit (F-90, F-04)
     await page.getByTestId('admin-tab-users').click();
     await assertTouchTargetsAndAxe(page);
+    await expect(
+      page.getByTestId('admin-delete-user-00000000-0000-0000-0000-000000000001')
+    ).toHaveCount(0);
     await page.getByTestId('admin-toggle-user-00000000-0000-0000-0000-000000000802').click();
     await expect(page.getByText('Sospeso')).toBeVisible();
     await expect(page.getByTestId('admin-audit-row')).toBeVisible();
+
+    await page.getByTestId('admin-delete-user-00000000-0000-0000-0000-000000000802').click();
+    await expect(page.getByTestId('admin-delete-user-dialog')).toBeVisible();
+    await expect(page.getByTestId('admin-delete-user-confirm-submit')).toBeDisabled();
+    await assertTouchTargetsAndAxe(page);
+
+    await page.getByTestId('admin-delete-user-confirm-input').fill('tester2@ancora.study');
+    await expect(page.getByTestId('admin-delete-user-confirm-submit')).toBeEnabled();
+    await page.getByTestId('admin-delete-user-confirm-submit').click();
+
+    await expect(page.getByTestId('admin-delete-user-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('admin-delete-user-notice')).toBeVisible();
+    await expect(
+      page.getByTestId('admin-delete-user-00000000-0000-0000-0000-000000000802')
+    ).toHaveCount(0);
 
     // Tab Segnalazioni + chiusura in 1 tocco (F-91)
     await page.getByTestId('admin-tab-feedback').click();
