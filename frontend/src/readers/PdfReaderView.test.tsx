@@ -8,6 +8,7 @@ import {
   computeStablePdfViewportBox,
   PdfReaderView,
   type PdfReaderHandle,
+  resolveCaretInLayerAtPoint,
   resolveLineEdgeAnchorInLayer,
   resolvePdfCssFontFamily,
   resolveSpanOffsetInLayer,
@@ -922,5 +923,315 @@ describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerc
         currentMediaSeconds: 45,
       })
     ).toBe(0);
+  });
+
+  it('F_30_F_31_F_122_optionB_normalizesOcrShortFinalWordsFixesSpanOffsetIsolatesTwoColumnsAndCompensatesMinFontSize', () => {
+    // 1. Normalizzazione hit-box verticale su parole finali OCR corte (es. "ora." 6px su riga 14px)
+    const { spans: ocrSpans, fullPageText: ocrText } = buildPdfPositionedSpans({
+      items: [
+        { str: 'Principio', transform: [14, 0, 0, 14, 40, 100], width: 58, fontName: 'f1' },
+        { str: 'di', transform: [12, 0, 0, 12, 104, 100], width: 12, fontName: 'f1' },
+        // Parola finale corta senza ascendenti: fontHeight=6 ma stessa baseline y=100
+        { str: 'ora.', transform: [6, 0, 0, 6, 122, 100], width: 18, fontName: 'f1' },
+        // Apice sopraelevato (baseline 93 vs 100 -> delta 7 > 14*0.25=3.5): resta piccolo
+        { str: '1', transform: [6, 0, 0, 6, 142, 93], width: 4, fontName: 'f1' },
+      ],
+      styles: { f1: { fontFamily: 'sans-serif', ascent: 0.85, descent: -0.15 } },
+      viewportTransform: [1, 0, 0, 1, 0, 0],
+      effectiveScale: 1,
+      measureWidth: (txt, fs) => txt.length * fs * 0.55,
+    });
+    expect(ocrText).toBe('Principio di ora. 1');
+    const oraSpan = ocrSpans.find((s) => s.text === 'ora.')!;
+    expect(oraSpan.fontSize * oraSpan.scaleY).toBeCloseTo(14, 1);
+    expect(oraSpan.top).toBeCloseTo(100 - 14 * 0.85, 1);
+    expect(oraSpan.scaleX).toBeGreaterThanOrEqual(1);
+    const supSpan = ocrSpans.find((s) => s.text === '1')!;
+    expect(supSpan.fontSize * supSpan.scaleY).toBeCloseTo(6, 1);
+
+    // 2. Capilettera (drop-cap singolo maiuscolo 36px) non gonfia la riga normale da 13px
+    const { spans: dropCapSpans } = buildPdfPositionedSpans({
+      items: [
+        { str: 'L', transform: [36, 0, 0, 36, 40, 100], width: 22, fontName: 'f1' },
+        { str: 'a', transform: [7, 0, 0, 7, 66, 100], width: 6, fontName: 'f1' },
+        { str: 'storia', transform: [13, 0, 0, 13, 76, 100], width: 32, fontName: 'f1' },
+        { str: 'inizia.', transform: [12, 0, 0, 12, 114, 100], width: 34, fontName: 'f1' },
+      ],
+      styles: { f1: { fontFamily: 'sans-serif', ascent: 0.85, descent: -0.15 } },
+      viewportTransform: [1, 0, 0, 1, 0, 0],
+      effectiveScale: 1,
+      measureWidth: (txt, fs) => txt.length * fs * 0.55,
+    });
+    const aSpan = dropCapSpans.find((s) => s.text === 'a')!;
+    expect(aSpan.fontSize * aSpan.scaleY).toBeCloseTo(13, 1);
+
+    // 3. Micro-overlap OCR (-4px >= -6px), punteggiatura attaccata (".") senza spazio e space span mai sovrapposto
+    const { spans: punctSpans, fullPageText: punctText } = buildPdfPositionedSpans({
+      items: [
+        { str: 'parola', transform: [12, 0, 0, 12, 40, 100], width: 36, fontName: 'f1' },
+        // Micro-overlap di 4px (-4 >= -12*0.5): resta sulla stessa riga ma non emette span spazio sovrapposto
+        { str: 'due', transform: [12, 0, 0, 12, 72, 100], width: 20, fontName: 'f1' },
+        // Gap reale di 6px (98 - 92 = 6 > 0.5): emette span spazio a left=92 (mai < 92!)
+        { str: 'fine', transform: [12, 0, 0, 12, 98, 100], width: 24, fontName: 'f1' },
+        // Punteggiatura finale attaccata (gap=0.5 <= 12*0.25): nessuno spazio né prima né in fullPageText
+        { str: '.', transform: [5, 0, 0, 5, 122.5, 100], width: 4, fontName: 'f1' },
+      ],
+      styles: { f1: { fontFamily: 'sans-serif', ascent: 0.85, descent: -0.15 } },
+      viewportTransform: [1, 0, 0, 1, 0, 0],
+      effectiveScale: 1,
+      measureWidth: (txt, fs) => txt.length * fs * 0.55,
+    });
+    expect(punctText).toBe('parola due fine.');
+    const dueSpan = punctSpans.find((s) => s.text === 'due')!;
+    expect(dueSpan.lineBreakBefore).toBe(false);
+    const spaceSpans = punctSpans.filter((s) => s.isSpace);
+    expect(spaceSpans).toHaveLength(1);
+    expect(spaceSpans[0]!.left).toBe(92);
+
+    // 4. Compensazione minFontSize del browser (es. Chrome "Dimensione minima carattere" = 12px)
+    const minFsMetrics = computePdfSpanMetrics(6, 30, (fs) => fs * 4, 12);
+    expect(minFsMetrics.fontSize).toBe(12);
+    expect(minFsMetrics.fontSize * minFsMetrics.scaleY).toBeCloseTo(6, 1);
+    expect(minFsMetrics.fontSize * 4 * minFsMetrics.scaleX).toBeCloseTo(30, 0);
+
+    // 5. resolveSpanOffsetInLayer quando node === span (offset DOM 0 = inizio, 1 = fine testo)
+    const layer = document.createElement('div');
+    const helloSpan = document.createElement('span');
+    helloSpan.dataset.charStart = '10';
+    helloSpan.dataset.charEnd = '15';
+    helloSpan.textContent = 'hello';
+    layer.appendChild(helloSpan);
+    expect(resolveSpanOffsetInLayer(layer, helloSpan, 0, false)).toBe(10);
+    expect(resolveSpanOffsetInLayer(layer, helloSpan, 1, false)).toBe(15);
+    expect(resolveSpanOffsetInLayer(layer, helloSpan, 0, true)).toBe(10);
+    expect(resolveSpanOffsetInLayer(layer, helloSpan, 1, true)).toBe(15);
+
+    // 6. Isolamento 2 colonne e 2 righe ravvicinate in resolveLineEdgeAnchorInLayer / resolveCaretInLayerAtPoint
+    const twoColLayer = document.createElement('div');
+    const mkSpan = (txt: string, cs: number, left: number, top: number, right: number, bottom: number) => {
+      const sp = document.createElement('span');
+      sp.dataset.charStart = String(cs);
+      sp.dataset.charEnd = String(cs + txt.length);
+      sp.textContent = txt;
+      vi.spyOn(sp, 'getBoundingClientRect').mockReturnValue({
+        left,
+        top,
+        right,
+        bottom,
+        width: right - left,
+        height: bottom - top,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      });
+      twoColLayer.appendChild(sp);
+      return sp;
+    };
+    const c1L1 = mkSpan('ColUnoRiga1', 0, 40, 40, 200, 54);
+    const c2L1 = mkSpan('ColDueRiga1', 12, 280, 40, 440, 54);
+    const c1L2 = mkSpan('ColUnoRiga2', 24, 40, 56, 200, 70);
+    const c2L2 = mkSpan('ColDueRiga2', 36, 280, 56, 440, 70);
+    document.body.appendChild(twoColLayer);
+    try {
+      // Clic nel gutter lato Colonna 1 (x=215, y=47): ancora alla fine di Col1 Riga1, MAI Col2!
+      const gutterCol1 = resolveLineEdgeAnchorInLayer(twoColLayer, 215, 47);
+      expect(gutterCol1).toEqual({ node: c1L1.firstChild, offset: 'ColUnoRiga1'.length });
+
+      // Clic nel gutter lato Colonna 2 (x=265, y=47): ancora all'inizio di Col2 Riga1
+      const gutterCol2 = resolveLineEdgeAnchorInLayer(twoColLayer, 265, 47);
+      expect(gutterCol2).toEqual({ node: c2L1.firstChild, offset: 0 });
+
+      // Caret su Riga2 Colonna1 (x=120, y=62, soli 2px sotto Riga1): resta su c1L2, mai Riga1 né Col2!
+      const caretL2C1 = resolveCaretInLayerAtPoint(twoColLayer, 120, 62);
+      expect(caretL2C1?.node).toBe(c1L2.firstChild);
+      expect(caretL2C1?.node).not.toBe(c1L1.firstChild);
+      expect(caretL2C1?.node).not.toBe(c2L2.firstChild);
+    } finally {
+      twoColLayer.remove();
+    }
+  });
+
+  it('F_30_dynamicEndOfContentMovesOnSelectionChangeAndResetsOnDragStartAndUnmount', async () => {
+    const { unmount } = render(
+      <PdfReaderView
+        signedUrl="https://garage.local/dynamic-eoc.pdf"
+        sizeBytes={64 * 1024}
+        layout="paginated"
+        theme="light"
+        zoomScale={1}
+        initialPage={1}
+        onLocationChange={() => {}}
+        onTocReady={() => {}}
+        onToggleChrome={() => {}}
+        pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+        errorLabel="Errore PDF"
+      />
+    );
+
+    const textLayer = await screen.findByTestId('pdf-text-layer-1');
+    const endDiv = textLayer.querySelector<HTMLDivElement>('.ancora-pdf-end-of-content');
+    expect(endDiv).not.toBeNull();
+    expect(textLayer.lastElementChild).toBe(endDiv);
+
+    // Verifica spostamento dinamico di endDiv su selectionchange e snap chirurgico sel.extend su endDiv whitespace
+    const firstSpan = textLayer.querySelector('span')!;
+    vi.spyOn(firstSpan, 'getBoundingClientRect').mockReturnValue({
+      left: 40,
+      top: 40,
+      right: 220,
+      bottom: 56,
+      width: 180,
+      height: 16,
+      x: 40,
+      y: 40,
+      toJSON: () => ({}),
+    });
+    const range = document.createRange();
+    range.setStart(firstSpan.firstChild!, 0);
+    range.setEnd(firstSpan.firstChild!, 9);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    const origExtend = sel.extend;
+    const extendSpy = vi.fn();
+    Object.defineProperty(sel, 'extend', { value: extendSpy, configurable: true, writable: true });
+    try {
+      fireEvent.mouseDown(firstSpan, { button: 0, clientX: 42, clientY: 48 });
+      document.dispatchEvent(new Event('selectionchange'));
+      expect(textLayer.classList.contains('ancora-pdf-selecting')).toBe(true);
+      expect(firstSpan.nextElementSibling).toBe(endDiv);
+
+      // Trascinamento nativo oltre il bordo destro sullo spazio vuoto di endDiv estende fino all'ultimo carattere
+      fireEvent.mouseMove(endDiv!, { buttons: 1, clientX: 250, clientY: 48 });
+      expect(extendSpy).toHaveBeenCalledWith(
+        firstSpan.firstChild,
+        firstSpan.textContent!.length
+      );
+
+      // Un dragstart nativo scatenato dentro textLayer viene prevenuto e NON interrompe la selezione attiva
+      const internalDrag = new Event('dragstart', { bubbles: true, cancelable: true });
+      firstSpan.dispatchEvent(internalDrag);
+      expect(internalDrag.defaultPrevented).toBe(true);
+      expect(textLayer.classList.contains('ancora-pdf-selecting')).toBe(true);
+
+      // Un dragstart esterno (non prevenuto, fuori dal textLayer) resetta invece tutto senza bloccare i flag
+      document.dispatchEvent(new Event('dragstart'));
+      expect(textLayer.classList.contains('ancora-pdf-selecting')).toBe(false);
+      expect(textLayer.lastElementChild).toBe(endDiv);
+    } finally {
+      Object.defineProperty(sel, 'extend', { value: origExtend, configurable: true, writable: true });
+      sel.removeAllRanges();
+    }
+
+    expect(() => unmount()).not.toThrow();
+  });
+
+  it('F_30_F_31_F_122_restoresTesseractGlyphLessLastCharWidthSuppressesSkewedFalseEolsAndKeepsShortLastLineIn3Columns', () => {
+    // 1. Fixture reale Tesseract/ocrmypdf (GlyphLessFont: monospace, ascent=1, descent=-1/2048):
+    // - "преношење" (9 car., item.width=9*0.5*51.2=230.4 -> manca il 10° glifo 25.6; seguito da spazio " ")
+    // - "традиције." (10 car. a fine riga senza spazio seguente, item.width=10*0.5*42.4=212 -> ripristinato a 11*21.2=233.2)
+    // - Riga 2 inclinata (-0.97°): PDF.js emette falsi `hasEOL: true` su ogni parola ("Ако", "пођемо", "тип.")
+    const angle = -0.017; // ~ -0.97° in coordinate viewport
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const { spans, fullPageText } = buildPdfPositionedSpans({
+      items: [
+        { str: 'преношење', transform: [51.2, 0, 0, 40, 500, 1480], width: 230.4, fontName: 'g_d0_f1', hasEOL: false },
+        { str: ' ', transform: [51.2, 0, 0, 40, 730.4, 1480], width: 52.6, fontName: 'g_d0_f1', hasEOL: false },
+        { str: 'традиције.', transform: [42.4, 0, 0, 40, 783, 1480], width: 212, fontName: 'g_d0_f1', hasEOL: false },
+        { str: '', transform: [43.5, 0, 0, 43, 568, 1540], width: 0, fontName: 'g_d0_f1', hasEOL: true },
+        {
+          str: 'Ако',
+          transform: [43.5 * cosA, 43.5 * sinA, -43 * sinA, 43 * cosA, 568, 1540],
+          width: 3 * 0.5 * 43.5,
+          fontName: 'g_d0_f1',
+          hasEOL: true,
+        },
+        {
+          str: 'пођемо',
+          transform: [44.6 * cosA, 44.6 * sinA, -43 * sinA, 43 * cosA, 678, 1540 + 110 * Math.tan(angle)],
+          width: 6 * 0.5 * 44.6,
+          fontName: 'g_d0_f1',
+          hasEOL: true,
+        },
+        // Parola finale corta su riga inclinata (altezza 24 su riga 43) -> normalizzata a 43 e larghezza 4/3 ripristinata
+        {
+          str: 'тип.',
+          transform: [36 * cosA, 36 * sinA, -24 * sinA, 24 * cosA, 860, 1540 + 292 * Math.tan(angle)],
+          width: 4 * 0.5 * 36,
+          fontName: 'g_d0_f1',
+          hasEOL: true,
+        },
+      ],
+      styles: {
+        g_d0_f1: { fontFamily: 'monospace', ascent: 1, descent: -0.00048828125 },
+      },
+      viewportTransform: [1, 0, 0, 1, 0, 0],
+      effectiveScale: 1,
+      measureWidth: (txt, fs) => txt.length * fs * 0.6,
+    });
+
+    expect(fullPageText).toBe('преношење традиције. Ако пођемо тип.');
+    const tradSpan = spans.find((s) => s.text === 'традиције.')!;
+    // Larghezza visiva ripristinata da 212 a 212+21.2=233.2 (copre anche "е.")
+    const tradRenderedW = tradSpan.text.length * tradSpan.fontSize * 0.6 * tradSpan.scaleX;
+    expect(tradRenderedW).toBeCloseTo(233.2, 0);
+
+    // Nessun <br> spurio tra "Ако", "пођемо" e "тип." sulla riga inclinata, ma <br> vero prima di "Ако"
+    const akoSpan = spans.find((s) => s.text === 'Ако')!;
+    const podjemoSpan = spans.find((s) => s.text === 'пођемо')!;
+    const tipSpan = spans.find((s) => s.text === 'тип.')!;
+    expect(akoSpan.lineBreakBefore).toBe(true);
+    expect(podjemoSpan.lineBreakBefore).toBe(false);
+    expect(tipSpan.lineBreakBefore).toBe(false);
+    expect(tipSpan.fontSize * tipSpan.scaleY).toBeCloseTo(43, 0);
+
+    // 2. Layout a 3 colonne con riga finale corta in Colonna 1 e riga sfalsata in Colonna 2:
+    // né dx=+18px sulla riga corta né dx=+4, dy=+4 sotto l'ultima parola devono perdere l'ultimo carattere
+    const threeColLayer = document.createElement('div');
+    const addSpan = (txt: string, cs: number, l: number, t: number, r: number, b: number) => {
+      const sp = document.createElement('span');
+      sp.dataset.charStart = String(cs);
+      sp.dataset.charEnd = String(cs + txt.length);
+      sp.textContent = txt;
+      vi.spyOn(sp, 'getBoundingClientRect').mockReturnValue({
+        left: l,
+        top: t,
+        right: r,
+        bottom: b,
+        width: r - l,
+        height: b - t,
+        x: l,
+        y: t,
+        toJSON: () => ({}),
+      });
+      threeColLayer.appendChild(sp);
+      return sp;
+    };
+    addSpan('изванредно', 0, 156, 255.2, 203, 262.9); // Riga sopra più lunga in Colonna 1
+    addSpan('преношење', 11, 91.8, 265.5, 139, 272.9); // Riga finale corta inclinata (parte sinistra)
+    const lastWordCol1 = addSpan('традиције.', 21, 143.9, 264.9, 186.8, 272.3); // Fine paragrafo Colonna 1
+    addSpan('Ако', 32, 104.5, 275.6, 119.5, 283.5); // Paragrafo successivo sotto in Colonna 1
+    addSpan('Col2Sfalsata', 36, 303.8, 268.9, 365.0, 276.3); // Colonna 2 con centerY=272.6 esattamente a y+4!
+    addSpan('Col3Destra', 49, 512.2, 268.9, 570.0, 276.3); // Colonna 3
+
+    document.body.appendChild(threeColLayer);
+    try {
+      const endMidY = (264.9 + 272.3) / 2; // 268.6
+      const caretRight18 = resolveCaretInLayerAtPoint(threeColLayer, 186.8 + 18, endMidY);
+      expect(caretRight18).toEqual({
+        node: lastWordCol1.firstChild,
+        offset: 'традиције.'.length,
+      });
+
+      const caretDownRight4 = resolveCaretInLayerAtPoint(threeColLayer, 186.8 + 4, endMidY + 4);
+      expect(caretDownRight4).toEqual({
+        node: lastWordCol1.firstChild,
+        offset: 'традиције.'.length,
+      });
+    } finally {
+      threeColLayer.remove();
+    }
   });
 });

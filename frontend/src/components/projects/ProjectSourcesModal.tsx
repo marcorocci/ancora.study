@@ -310,6 +310,7 @@ export function ProjectSourcesModal({
       setUploadProgress(null);
       await registerNewSourceInModal(createdDoc);
     } catch (err) {
+      setUploadProgress(null);
       setErrorMsg(err instanceof ApiError ? err.message : t('states.errorDefault'));
     } finally {
       setUploading(false);
@@ -363,6 +364,7 @@ export function ProjectSourcesModal({
       setShowLinkInput(false);
       await registerNewSourceInModal(createdDoc);
     } catch (err) {
+      setUploadProgress(null);
       setErrorMsg(err instanceof ApiError ? err.message : t('states.errorDefault'));
     } finally {
       setAddingLink(false);
@@ -441,6 +443,7 @@ export function ProjectSourcesModal({
       onOpenChange(false);
       onSaved(saved, isNew);
     } catch (err) {
+      setUploadProgress(null);
       setErrorMsg(err instanceof ApiError ? err.message : t('states.errorDefault'));
     } finally {
       setSaving(false);
@@ -645,7 +648,7 @@ export function ProjectSourcesModal({
                   </div>
                 </div>
 
-                {uploadProgress && (
+                {uploading && uploadProgress && (
                   <div className="flex flex-col gap-1 p-2.5 rounded-lg bg-surface-muted border border-border">
                     <div className="flex items-center justify-between text-xs font-medium text-text">
                       <span>

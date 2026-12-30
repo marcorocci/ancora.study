@@ -2878,9 +2878,12 @@ export function ReaderPage() {
       locator: pendingSelection.locator,
       quote: pendingSelection.quote,
     });
+    const anchorRect = pendingSelection.anchorRect ?? null;
     setHighlights((prev) => [...prev.filter((h) => h.id !== created.id), created]);
     setPendingSelection(null);
     setEditingHighlight(created);
+    setEditingHighlightRect(anchorRect);
+    clearNativeReaderSelection();
     if (isProjectMode) {
       void refreshProjectNotebook();
     }

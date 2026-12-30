@@ -121,6 +121,63 @@ function createZoomTestPdfBuffer(): Buffer {
   return Buffer.from(pdf, 'ascii');
 }
 
+/**
+ * PDF sintetico OCR-style multi-parola su 2 colonne (interleaved nel content stream):
+ * - Colonna 1 riga 2 termina con una parola corta a corpo ridotto ("ora." 7pt su riga 14pt),
+ *   riproducendo il caso reale `ocrmypdf`/Tesseract textonly_pdf=1;
+ * - Colonna 2 giace sulle stesse Y con gutter di ~140pt subito dopo nel DOM.
+ */
+function createOcrTwoColumnPdfBuffer(): Buffer {
+  // Ogni parola nel proprio blocco BT...ET (identico all'output parola-per-parola di ocrmypdf/Tesseract)
+  const word = (x: number, y: number, size: number, txt: string) =>
+    `BT /F1 ${size} Tf 1 0 0 1 ${x} ${y} Tm (${txt}) Tj ET`;
+  const stream = [
+    // Riga 1 Colonna 1 (y = 740)
+    word(56, 740, 14, 'Studio'),
+    word(102, 740, 14, 'attivo'),
+    word(144, 740, 14, 'del'),
+    word(170, 740, 14, 'testo'),
+    // Riga 1 Colonna 2 (y = 740, subito dopo nel DOM con gutter > 130pt)
+    word(340, 740, 14, 'Colonna'),
+    word(400, 740, 14, 'destra'),
+    word(448, 740, 14, 'uno.'),
+    // Riga 2 Colonna 1 (y = 718): parola finale corta OCR a corpo dimezzato ("ora.", 7pt su riga 14pt)
+    word(56, 718, 14, 'fino'),
+    word(88, 718, 14, 'alla'),
+    word(118, 718, 14, 'fine'),
+    word(148, 718, 7, 'ora.'),
+    // Riga 2 Colonna 2 (y = 718, subito dopo "ora." nel DOM!)
+    word(340, 718, 14, 'Colonna'),
+    word(400, 718, 14, 'destra'),
+    word(448, 718, 14, 'due.'),
+    // Riga 3 Colonna 1 (y = 682, paragrafo successivo sotto)
+    word(56, 682, 14, 'Secondo'),
+    word(114, 682, 14, 'paragrafo'),
+    word(178, 682, 14, 'sotto.'),
+  ].join('\n');
+  const objects: Record<number, string> = {
+    1: '<< /Type /Catalog /Pages 2 0 R >>',
+    2: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    3: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    4: '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>',
+    5: `<< /Length ${Buffer.byteLength(stream, 'ascii')} >>\nstream\n${stream}\nendstream`,
+  };
+
+  const offsets: number[] = [0];
+  let pdf = '%PDF-1.7\n';
+  for (let i = 1; i <= 5; i++) {
+    offsets[i] = Buffer.byteLength(pdf, 'ascii');
+    pdf += `${i} 0 obj\n${objects[i]}\nendobj\n`;
+  }
+  const xrefOffset = Buffer.byteLength(pdf, 'ascii');
+  pdf += 'xref\n0 6\n0000000000 65535 f \n';
+  for (let i = 1; i <= 5; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(pdf, 'ascii');
+}
+
 async function assertTouchTargetsAndAxe(page: Page): Promise<void> {
   const boxes = await page.evaluate(() => {
     const els = Array.from(document.querySelectorAll('a, button, input, select, textarea'));
@@ -1006,6 +1063,359 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
       const at130 = await measureAlignment();
       expect(Math.abs(at130.hlLeft - at130.wordLeft)).toBeLessThanOrEqual(6);
       expect(Math.abs(at130.hlTop - at130.wordTop)).toBeLessThanOrEqual(6);
+
+      await assertTouchTargetsAndAxe(page);
+    } finally {
+      await new Promise<void>((resolve) => pdfServer.close(() => resolve()));
+    }
+  });
+
+  test('F_30_F_31_F_122_ocrMultiWordTwoColumnPdfSelectsThroughShortFinalWordAndPreservesFocusShortcuts', async ({
+    page,
+  }) => {
+    const pdfBuffer = createOcrTwoColumnPdfBuffer();
+    const pdfServer = createServer((req, res) => {
+      setCorsHeaders(res);
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+      if (req.method === 'HEAD') {
+        res.statusCode = 200;
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Length', String(pdfBuffer.byteLength));
+        res.end();
+        return;
+      }
+      const rangeHeader = req.headers.range;
+      if (rangeHeader) {
+        const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
+        if (match) {
+          const start = Number.parseInt(match[1] ?? '0', 10);
+          const end = match[2]
+            ? Math.min(Number.parseInt(match[2], 10), pdfBuffer.byteLength - 1)
+            : pdfBuffer.byteLength - 1;
+          const slice = pdfBuffer.subarray(start, end + 1);
+          res.statusCode = 206;
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${pdfBuffer.byteLength}`);
+          res.setHeader('Content-Length', String(slice.byteLength));
+          res.end(slice);
+          return;
+        }
+      }
+      res.statusCode = 200;
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Length', String(pdfBuffer.byteLength));
+      res.end(pdfBuffer);
+    });
+
+    await new Promise<void>((resolve) => pdfServer.listen(0, '127.0.0.1', resolve));
+    const port = (pdfServer.address() as AddressInfo).port;
+    const savedHighlights: Array<Record<string, unknown>> = [];
+
+    try {
+      await page.route('**/api/v1/**', async (route) => {
+        const url = new URL(route.request().url());
+        const path = url.pathname;
+        const method = route.request().method();
+
+        if (path === '/api/v1/auth/csrf') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ headerName: 'X-XSRF-TOKEN' }),
+          });
+          return;
+        }
+        if (path === '/api/v1/me') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: '00000000-0000-0000-0000-000000000499',
+              email: 'ocr@ancora.test',
+              displayName: 'Marco OCR',
+              emailVerified: true,
+              locale: 'it',
+              role: 'user',
+              plan: 'free',
+              storageUsedBytes: pdfBuffer.byteLength,
+              storageQuotaBytes: 2 * 1024 * 1024 * 1024,
+              videoUsedBytes: 0,
+              videoQuotaBytes: 5 * 1024 * 1024 * 1024,
+              onboardingCompleted: true,
+              googleLinked: false,
+              createdAt: '2026-12-30T00:00:00Z',
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/settings') {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+          return;
+        }
+        if (path === '/api/v1/ai/keys') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              keys: [
+                {
+                  provider: 'openrouter',
+                  last4: '9a1b',
+                  verifiedAt: '2026-12-30T08:00:00Z',
+                  updatedAt: '2026-12-30T08:00:00Z',
+                },
+              ],
+              defaultProvider: 'openrouter',
+              defaultModel: 'openai/gpt-4o-mini',
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/documents/pdf-ocr-2col') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: 'pdf-ocr-2col',
+              title: 'Dispensa OCR 2 Colonne',
+              author: 'Autore Test',
+              language: 'it',
+              originalFormat: 'pdf',
+              renderKind: 'pdf',
+              category: 'document',
+              hasCover: false,
+              sizeBytes: pdfBuffer.byteLength,
+              pageCount: 1,
+              progress: 0,
+              status: 'ready',
+              error: null,
+              tags: [],
+              ocrStatus: 'completed',
+              lastOpenedAt: null,
+              createdAt: '2026-12-30T10:00:00Z',
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/documents/pdf-ocr-2col/content-url') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              url: `http://127.0.0.1:${port}/ocr-2col.pdf`,
+              renderKind: 'pdf',
+              originalFormat: 'pdf',
+              sizeBytes: pdfBuffer.byteLength,
+              expiresAt: '2026-12-30T14:00:00Z',
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/documents/pdf-ocr-2col/position') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              documentId: 'pdf-ocr-2col',
+              locator: null,
+              progress: 0,
+              updatedAt: null,
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/documents/pdf-ocr-2col/highlights') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(savedHighlights),
+          });
+          return;
+        }
+        if (path === '/api/v1/documents/pdf-ocr-2col/notes') {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+          return;
+        }
+        if (path === '/api/v1/sync' && method === 'POST') {
+          const body = route.request().postDataJSON() as {
+            operations: Array<{
+              opId: string;
+              entityId: string;
+              documentId: string;
+              clientUpdatedAt: string;
+              payload: Record<string, unknown>;
+            }>;
+          };
+          for (const op of body.operations) {
+            savedHighlights.push({
+              id: op.entityId,
+              documentId: op.documentId,
+              color: op.payload.color,
+              locator: op.payload.locator,
+              quote: op.payload.quote,
+              note: op.payload.note ?? null,
+              createdAt: op.clientUpdatedAt,
+              updatedAt: op.clientUpdatedAt,
+            });
+          }
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              serverTime: new Date().toISOString(),
+              appliedOpIds: body.operations.map((o) => o.opId),
+              highlights: savedHighlights,
+              notes: [],
+              positions: [],
+            }),
+          });
+          return;
+        }
+        if (path === '/api/v1/sync') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              serverTime: new Date().toISOString(),
+              hasMore: false,
+              highlights: [],
+              notes: [],
+              positions: [],
+            }),
+          });
+          return;
+        }
+        await route.fulfill({ status: 204 });
+      });
+
+      await page.goto('/read/pdf-ocr-2col');
+      const textLayer = page.getByTestId('pdf-text-layer-1');
+      await expect(textLayer).toContainText('Studio');
+      await expect(textLayer).toContainText('ora.');
+      await expect(textLayer).toContainText('Colonna');
+
+      // Verifica che la hit-box della parola finale corta OCR ("ora.", 7pt) sia stata normalizzata
+      // all'altezza della riga (14pt) e che la selezione LTR fino a 28px oltre il bordo destro
+      // includa "ora." fino al punto finale senza invadere la Colonna 2!
+      const boxes = await textLayer.evaluate((layer) => {
+        const findRect = (word: string) => {
+          const sp = Array.from(layer.querySelectorAll('span')).find(
+            (s) => s.textContent === word
+          )!;
+          const r = sp.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+        };
+        return {
+          studio: findRect('Studio'),
+          attivo: findRect('attivo'),
+          fino: findRect('fino'),
+          ora: findRect('ora.'),
+        };
+      });
+
+      expect(boxes.ora.height).toBeGreaterThanOrEqual(boxes.fino.height * 0.8);
+
+      const line2MidY = (boxes.fino.top + boxes.fino.bottom) / 2;
+      await page.mouse.move(boxes.fino.left + 1, line2MidY);
+      await page.mouse.down();
+      await page.mouse.move(boxes.ora.right + 28, line2MidY, { steps: 12 });
+      await page.mouse.up();
+
+      const ltrSelected = await page.evaluate(() =>
+        (window.getSelection()?.toString() ?? '').replace(/\s+/g, ' ').trim()
+      );
+      expect(ltrSelected).toBe('fino alla fine ora.');
+      expect(ltrSelected).not.toContain('Colonna');
+      expect(ltrSelected).not.toContain('Secondo');
+      await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+      // Opacità di gruppo sul text layer (evita parole/spazi più scuri per doppia sovrapposizione ::selection)
+      const layerOpacity = await textLayer.evaluate((el) =>
+        Number.parseFloat(window.getComputedStyle(el).opacity)
+      );
+      expect(layerOpacity).toBeGreaterThan(0.15);
+      expect(layerOpacity).toBeLessThan(0.5);
+      await page.getByRole('button', { name: 'Chiudi menu selezione' }).click();
+
+      // Anti-regressione drag diagonale multi-riga attraverso lo spazio vuoto tra riga 1 e riga 2:
+      // non deve scatenare dragstart/pointercancel né perdere "ora." alla fine della riga 2!
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      const line1StartY = (boxes.studio.top + boxes.studio.bottom) / 2;
+      await page.mouse.move(boxes.studio.left + 1, line1StartY);
+      await page.mouse.down();
+      await page.mouse.move(boxes.ora.right + 28, line2MidY, { steps: 14 });
+      await page.mouse.up();
+
+      const diagSelected = await page.evaluate(() =>
+        (window.getSelection()?.toString() ?? '').replace(/\s+/g, ' ').trim()
+      );
+      expect(diagSelected).toMatch(/^Studio attivo del testo/);
+      expect(diagSelected).toMatch(/fino alla fine ora\.$/);
+      await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+      await page.getByRole('button', { name: 'Chiudi menu selezione' }).click();
+
+      // Verifica selezione RTL dal gutter della Colonna 1: resta in Colonna 1 fino al punto finale
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      await page.mouse.move(boxes.ora.right + 16, line2MidY);
+      await page.mouse.down();
+      await page.mouse.move(boxes.fino.left + 6, line2MidY, { steps: 10 });
+      await page.mouse.up();
+
+      const rtlSelected = await page.evaluate(() =>
+        (window.getSelection()?.toString() ?? '').replace(/\s+/g, ' ').trim()
+      );
+      expect(rtlSelected).toMatch(/alla fine ora\.$/);
+      expect(rtlSelected).not.toContain('Colonna');
+      expect(rtlSelected).not.toContain('testo');
+      await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+      await page.getByRole('button', { name: 'Chiudi menu selezione' }).click();
+
+      // Su desktop (pannello Tutor affiancato): verifica trasferimento focus dal composer al PDF + scorciatoia "1"
+      const vp = page.viewportSize();
+      if ((vp?.width ?? 0) >= 1024) {
+        await page.evaluate(() => window.getSelection()?.removeAllRanges());
+        const tutorTab = page.getByRole('tab', { name: 'Tutor' });
+        if (!(await tutorTab.isVisible())) {
+          await page.getByTestId('reader-ai-button').click();
+        }
+        await tutorTab.click();
+        const tutorInput = page.getByTestId('ai-question-input');
+        await expect(tutorInput).toBeVisible();
+        await tutorInput.click();
+        await expect(tutorInput).toBeFocused();
+
+        // Rimisura dopo l'eventuale apertura del pannello Tutor (il foglio PDF può ridimensionarsi)
+        await page.waitForTimeout(250);
+        const line1Boxes = await textLayer.evaluate((layer) => {
+          const findRect = (word: string) => {
+            const sp = Array.from(layer.querySelectorAll('span')).find(
+              (s) => s.textContent === word
+            )!;
+            const r = sp.getBoundingClientRect();
+            return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          };
+          return { studio: findRect('Studio'), attivo: findRect('attivo') };
+        });
+
+        const line1MidY = (line1Boxes.studio.top + line1Boxes.studio.bottom) / 2;
+        await page.mouse.move(line1Boxes.studio.left + 1, line1MidY);
+        await page.mouse.down();
+        await page.mouse.move(line1Boxes.attivo.right + 6, line1MidY, { steps: 8 });
+        await page.mouse.up();
+
+        await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+        await page.keyboard.press('1');
+
+        await expect(
+          page.getByTestId('pdf-highlight-layer-1').locator('[data-highlight-id]').first()
+        ).toBeVisible();
+        expect(await tutorInput.inputValue()).toBe('');
+      }
 
       await assertTouchTargetsAndAxe(page);
     } finally {

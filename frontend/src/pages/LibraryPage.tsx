@@ -592,6 +592,18 @@ export function LibraryPage() {
         refreshUser(),
       ]);
     } catch (err) {
+      setUploadProgress(null);
+      const isNonRetryableClientError =
+        err instanceof ApiError &&
+        err.code !== 'part-upload-failed' &&
+        err.status >= 400 &&
+        err.status < 500 &&
+        err.status !== 408 &&
+        err.status !== 429;
+      if (isNonRetryableClientError) {
+        setRetryableFile(null);
+        setRetryableSubtitle(null);
+      }
       setUploadError(err instanceof ApiError ? err.message : t('states.errorDefault'));
     } finally {
       setUploading(false);
@@ -1463,7 +1475,16 @@ export function LibraryPage() {
       {/* Foglio Aggiungi contenuto (Aggiungi.dc.html + F-10 / F-67 sandbox) */}
       <BottomSheet
         open={addSheetOpen}
-        onOpenChange={setAddSheetOpen}
+        onOpenChange={(open) => {
+          setAddSheetOpen(open);
+          if (!open && !uploading) {
+            setUploadProgress(null);
+            if (!retryableFile) {
+              setUploadError(null);
+            }
+            setLinkError(null);
+          }
+        }}
         title={t('library.addSheet.title')}
         closeLabel={t('library.addSheet.close')}
       >
@@ -1521,7 +1542,7 @@ export function LibraryPage() {
           onClick={() => fileInputRef.current?.click()}
           onDragOver={(e) => e.preventDefault()}
           onDrop={handleDropFile}
-          className={`min-h-touch w-full flex items-center gap-3.5 p-4 bg-surface border border-dashed border-ink rounded-lg text-left transition-colors ${
+          className={`min-h-touch shrink-0 w-full flex items-center gap-3.5 p-4 bg-surface border border-dashed border-ink rounded-lg text-left transition-colors ${
             !isEmailVerified || uploading
               ? 'opacity-60 cursor-not-allowed'
               : 'cursor-pointer hover:bg-surface-muted'
@@ -1544,8 +1565,8 @@ export function LibraryPage() {
           </span>
         </button>
 
-        {uploadProgress && (
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg bg-surface border border-border">
+        {uploading && uploadProgress && (
+          <div className="shrink-0 flex flex-col gap-1.5 p-3 rounded-lg bg-surface border border-border">
             <div className="flex items-center justify-between text-base-sm font-medium text-text">
               <span>
                 {t('library.addSheet.uploadingStatus', { percent: uploadProgress.percent })}
