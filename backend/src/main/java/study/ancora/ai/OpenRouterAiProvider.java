@@ -20,25 +20,28 @@ public class OpenRouterAiProvider implements AiProvider {
 
     private static final List<AiDtos.AiModelOption> FALLBACK_MODELS = List.of(
             new AiDtos.AiModelOption(
+                    "google/gemini-2.5-flash-lite",
+                    "Gemini 2.5 Flash Lite (OpenRouter)",
+                    "openrouter",
+                    new BigDecimal("0.10"),
+                    new BigDecimal("0.40"),
+                    Boolean.TRUE
+            ),
+            new AiDtos.AiModelOption(
                     "openai/gpt-4o-mini",
                     "GPT-4o mini (OpenRouter)",
                     "openrouter",
                     new BigDecimal("0.15"),
-                    new BigDecimal("0.60")
+                    new BigDecimal("0.60"),
+                    Boolean.TRUE
             ),
             new AiDtos.AiModelOption(
-                    "anthropic/claude-3.5-sonnet",
-                    "Claude 3.5 Sonnet (OpenRouter)",
+                    "anthropic/claude-sonnet-5.6",
+                    "Claude Sonnet 5.6 (OpenRouter)",
                     "openrouter",
-                    new BigDecimal("3.00"),
-                    new BigDecimal("15.00")
-            ),
-            new AiDtos.AiModelOption(
-                    "google/gemini-2.0-flash-001",
-                    "Gemini 2.0 Flash (OpenRouter)",
-                    "openrouter",
-                    new BigDecimal("0.10"),
-                    new BigDecimal("0.40")
+                    new BigDecimal("2.00"),
+                    new BigDecimal("10.00"),
+                    Boolean.TRUE
             )
     );
 
@@ -99,12 +102,29 @@ public class OpenRouterAiProvider implements AiProvider {
             BigDecimal outputMillion = OpenAiCompatibleSupport.parsePerTokenPriceToMillion(
                     pricing.get("completion"), new BigDecimal("1.50")
             );
-            models.add(new AiDtos.AiModelOption(id, name, providerId(), inputMillion, outputMillion));
+            Boolean vision = parseVisionModality(item);
+            models.add(new AiDtos.AiModelOption(id, name, providerId(), inputMillion, outputMillion, vision));
             if (models.size() >= 60) {
                 break;
             }
         }
         return models.isEmpty() ? FALLBACK_MODELS : models;
+    }
+
+    static Boolean parseVisionModality(JsonNode item) {
+        if (item == null || item.isNull()) {
+            return null;
+        }
+        JsonNode modalities = item.path("architecture").path("input_modalities");
+        if (!modalities.isArray() || modalities.isEmpty()) {
+            return null;
+        }
+        for (JsonNode modality : modalities) {
+            if ("image".equalsIgnoreCase(modality.asText("").trim())) {
+                return Boolean.TRUE;
+            }
+        }
+        return Boolean.FALSE;
     }
 
     @Override

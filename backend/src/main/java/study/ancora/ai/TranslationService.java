@@ -17,6 +17,7 @@ import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
 import study.ancora.account.UserSettingsEntity;
 import study.ancora.account.UserSettingsRepository;
+import study.ancora.billing.BillingPlans;
 import study.ancora.common.error.ApiProblemException;
 import study.ancora.library.DocumentEntity;
 import study.ancora.library.DocumentRepository;
@@ -161,7 +162,9 @@ public class TranslationService {
                 if (usable) {
                     translatedText = extracted[0];
                     lexicalDef = extracted[1];
-                    chosenEngine = provider.providerId();
+                    chosenEngine = resolvedKey.proIncluded()
+                            ? BillingPlans.PRO_PROVIDER_ID
+                            : provider.providerId();
                 }
                 keyService.recordRequest(
                         reqId, userId, doc != null ? doc.getId() : null, "translate",

@@ -177,6 +177,15 @@ public class DocumentController {
         return ResponseEntity.accepted().body(libraryService.getDocument(userId, id));
     }
 
+    @DeleteMapping("/{id}/ocr")
+    @Operation(summary = "Annulla un lavoro OCR in coda o richiede l'interruzione immediata di uno in esecuzione (F-121, F-122, ADR 0017)")
+    public ResponseEntity<LibraryDtos.DocumentResponse> cancelDocumentOcr(@PathVariable UUID id) {
+        UUID userId = CurrentUser.requireUserId();
+        guestGuard.requireNonGuest(userId);
+        ocrPipelineService.cancelOcr(userId, id);
+        return ResponseEntity.ok(libraryService.getDocument(userId, id));
+    }
+
     @GetMapping("/{id}/cover")
     @Operation(summary = "Restituisce la miniatura di copertina WebP <= 400 px (F-12, NF-23)")
     public ResponseEntity<byte[]> serveCover(@PathVariable UUID id) {

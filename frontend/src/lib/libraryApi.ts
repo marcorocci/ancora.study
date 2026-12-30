@@ -41,6 +41,8 @@ export interface DocumentItem {
   ocrStatus?: 'none' | 'recommended' | 'queued' | 'processing' | 'ready' | 'failed' | string;
   ocrLanguage?: string | null;
   ocrPagesMissingText?: number;
+  ocrPagesDone?: number;
+  ocrCancelRequested?: boolean;
   ocrError?: string | null;
   ocrCompletedAt?: string | null;
   renderVersion?: number;
@@ -76,7 +78,16 @@ export interface PatchDocumentPayload {
   language?: string;
 }
 
-export type OcrLanguageCode = 'ita+eng' | 'ita' | 'eng' | 'fra+eng' | 'deu+eng' | 'spa+eng';
+export type OcrLanguageCode =
+  | 'ita+eng'
+  | 'ita'
+  | 'eng'
+  | 'fra+eng'
+  | 'deu+eng'
+  | 'spa+eng'
+  | 'hrv+srp_latn'
+  | 'script-latn'
+  | 'script-cyrl';
 
 export const OCR_LANGUAGE_CODES: readonly OcrLanguageCode[] = [
   'ita+eng',
@@ -85,6 +96,9 @@ export const OCR_LANGUAGE_CODES: readonly OcrLanguageCode[] = [
   'fra+eng',
   'deu+eng',
   'spa+eng',
+  'hrv+srp_latn',
+  'script-latn',
+  'script-cyrl',
 ] as const;
 
 export interface RequestOcrPayload {
@@ -191,6 +205,12 @@ export async function requestDocumentOcr(
   return apiFetch<DocumentItem>(`/api/v1/documents/${encodeURIComponent(id)}/ocr`, {
     method: 'POST',
     json: payload,
+  });
+}
+
+export async function cancelDocumentOcr(id: string): Promise<DocumentItem> {
+  return apiFetch<DocumentItem>(`/api/v1/documents/${encodeURIComponent(id)}/ocr`, {
+    method: 'DELETE',
   });
 }
 

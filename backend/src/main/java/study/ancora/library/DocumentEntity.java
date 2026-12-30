@@ -93,6 +93,12 @@ public class DocumentEntity {
     @Column(name = "ocr_pages_missing_text", nullable = false)
     private int ocrPagesMissingText = 0;
 
+    @Column(name = "ocr_pages_done", nullable = false)
+    private int ocrPagesDone = 0;
+
+    @Column(name = "ocr_cancel_requested", nullable = false)
+    private boolean ocrCancelRequested = false;
+
     @Column(name = "ocr_force", nullable = false)
     private boolean ocrForce = false;
 
@@ -334,6 +340,22 @@ public class DocumentEntity {
 
     public void setOcrPagesMissingText(int ocrPagesMissingText) {
         this.ocrPagesMissingText = ocrPagesMissingText;
+    }
+
+    public int getOcrPagesDone() {
+        return ocrPagesDone;
+    }
+
+    public void setOcrPagesDone(int ocrPagesDone) {
+        this.ocrPagesDone = ocrPagesDone;
+    }
+
+    public boolean isOcrCancelRequested() {
+        return ocrCancelRequested;
+    }
+
+    public void setOcrCancelRequested(boolean ocrCancelRequested) {
+        this.ocrCancelRequested = ocrCancelRequested;
     }
 
     public boolean isOcrForce() {

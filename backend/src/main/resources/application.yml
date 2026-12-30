@@ -142,7 +142,7 @@ ancora:
     upload-url-ttl: ${UPLOAD_URL_TTL:15m}
     process-timeout: ${WORKER_PROCESS_TIMEOUT:5m}
     worker-poll-delay-ms: ${WORKER_POLL_DELAY_MS:2000}
-    ocr-auto-enqueue: ${OCR_AUTO_ENQUEUE:true}
+    ocr-auto-enqueue: ${OCR_AUTO_ENQUEUE:false}
     ocr-auto-max-pages: ${OCR_AUTO_MAX_PAGES:80}
     ocr-max-pages: ${OCR_MAX_PAGES:600}
     max-parallel-ocr: ${MAX_PARALLEL_OCR:1}
@@ -183,7 +183,7 @@ ancora:
     openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
     anthropic-base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com/v1}
     libretranslate-base-url: ${LIBRETRANSLATE_URL:http://libretranslate:5000}
-    openrouter-small-model: ${OPENROUTER_SMALL_MODEL:openai/gpt-4o-mini}
+    openrouter-small-model: ${OPENROUTER_SMALL_MODEL:google/gemini-2.5-flash-lite}
     openai-small-model: ${OPENAI_SMALL_MODEL:gpt-4o-mini}
     anthropic-small-model: ${ANTHROPIC_SMALL_MODEL:claude-3-5-haiku-latest}
     max-selection-context-words: ${AI_MAX_SELECTION_CONTEXT_WORDS:2000}
@@ -239,7 +239,7 @@ ancora:
     pro-ai:
       openrouter-api-key: ${PRO_AI_OPENROUTER_API_KEY:}
       openai-api-key: ${PRO_AI_OPENAI_API_KEY:}
-      default-model: ${PRO_AI_DEFAULT_MODEL:openai/gpt-4o-mini}
+      default-model: ${PRO_AI_DEFAULT_MODEL:google/gemini-2.5-flash-lite}
       monthly-budget-micros: ${PRO_AI_MONTHLY_BUDGET_MICROS:2500000}
       monthly-transcribe-minutes: ${PRO_AI_MONTHLY_TRANSCRIBE_MINUTES:180}
       max-concurrent-requests-per-user: ${PRO_AI_MAX_CONCURRENT:2}
@@ -251,7 +251,7 @@ ancora:
       enabled: ${FREE_TRIAL_AI_ENABLED:false}
       # Se vuota, usa PRO_AI_OPENROUTER_API_KEY
       openrouter-api-key: ${FREE_TRIAL_AI_OPENROUTER_API_KEY:}
-      default-model: ${FREE_TRIAL_AI_DEFAULT_MODEL:openai/gpt-4o-mini}
+      default-model: ${FREE_TRIAL_AI_DEFAULT_MODEL:google/gemini-2.5-flash-lite}
       # 150000 micro-USD = 0,15 $ una tantum per account verificato
       budget-micros: ${FREE_TRIAL_AI_BUDGET_MICROS:150000}
       user-daily-max-actions: ${FREE_TRIAL_AI_USER_DAILY_MAX_ACTIONS:20}

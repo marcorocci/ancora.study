@@ -539,7 +539,7 @@ public class AdminService {
                 );
             } else if (OcrPipelineService.JOB_TYPE_OCR_DOCUMENT.equals(jobType)) {
                 jdbcTemplate.update(
-                        "UPDATE documents SET ocr_status = 'queued', ocr_error = NULL WHERE id = ?",
+                        "UPDATE documents SET ocr_status = 'queued', ocr_pages_done = 0, ocr_cancel_requested = FALSE, ocr_error = NULL WHERE id = ?",
                         docId
                 );
             }

@@ -363,4 +363,92 @@ describe('Fase 2 — Caricamento Multipart, Libreria, Tag e Scheda Dettaglio', (
     expect(await screen.findByText('La tua libreria è vuota')).toBeInTheDocument();
     expect(deleted).toBe(true);
   });
+
+  it('F_10_addSheetHidesStaleZeroPercentProgressAndRetryButtonOnUnsupportedFormatWhileKeepingRetryOnNetworkFailure', async () => {
+    let nextUploadMode: 'unsupported' | 'network-drop' = 'unsupported';
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.endsWith('/api/v1/uploads') && init?.method === 'POST') {
+        if (nextUploadMode === 'unsupported') {
+          return new Response(
+            JSON.stringify({
+              code: 'unsupported-format',
+              title: 'Formato non supportato',
+              status: 400,
+              detail:
+                'Formato non accettato. Carica un documento (PDF, EPUB) oppure un video/audio (MP4, MP3).',
+            }),
+            { status: 400, headers: { 'Content-Type': 'application/problem+json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            uploadId: 'up-net',
+            partSizeBytes: 6,
+            totalParts: 1,
+            resumed: false,
+            completedParts: [],
+            remainingParts: [{ partNumber: 1, url: 'https://s3.test/drop-1' }],
+            expiresAt: '2026-12-31T00:00:00Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.startsWith('https://s3.test/drop-1')) {
+        return new Response('Gateway Timeout', { status: 503 });
+      }
+
+      if (url.endsWith('/api/v1/tags')) {
+        return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.includes('/api/v1/documents')) {
+        return new Response(
+          JSON.stringify({ items: [SAMPLE_DOC], nextCursor: null, totalCount: 1 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/v1/projects')) {
+        return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      return new Response(JSON.stringify(VERIFIED_USER), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const user = userEvent.setup({ applyAccept: false });
+    renderAppAt('/library?openAdd=1');
+
+    const fileInput = await screen.findByTestId('library-file-input');
+
+    // 1. Formato rifiutato (400 unsupported-format): niente barra "Caricamento in corso (0%)..." né "Riprendi caricamento"
+    const badFile = new File([new Uint8Array([1, 2, 3])], 'archivio.exe', {
+      type: 'application/octet-stream',
+    });
+    await user.upload(fileInput, badFile);
+
+    expect(await screen.findByText(/Formato non accettato/)).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Caricamento in corso/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Riprendi caricamento' })
+    ).not.toBeInTheDocument();
+
+    // 2. Errore transitorio di rete (503 part-upload-failed): niente barra 0% bloccata, ma mostra "Riprendi caricamento"
+    nextUploadMode = 'network-drop';
+    const validPdf = new File([new Uint8Array([1, 2, 3, 4])], 'dispensa.pdf', {
+      type: 'application/pdf',
+    });
+    await user.upload(fileInput, validPdf);
+
+    expect(await screen.findByText(/Errore di rete durante l'invio/)).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Riprendi caricamento' })).toBeInTheDocument();
+  });
 });

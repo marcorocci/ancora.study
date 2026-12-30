@@ -9,6 +9,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -59,6 +60,9 @@ public class LibreTranslateClient {
                     request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
             );
+            if (response.statusCode() == 400 && isUnsupportedLanguageResponse(response.body())) {
+                throw unsupportedLanguageProblem();
+            }
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw unavailableProblem();
             }
@@ -96,6 +100,31 @@ public class LibreTranslateClient {
         } catch (Exception ex) {
             throw unavailableProblem();
         }
+    }
+
+    private boolean isUnsupportedLanguageResponse(String body) {
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(body);
+            String err = root.path("error").asText("").toLowerCase(Locale.ROOT);
+            return err.contains("not supported")
+                    || err.contains("unsupported")
+                    || err.contains("invalid target language")
+                    || err.contains("invalid source language");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static ApiProblemException unsupportedLanguageProblem() {
+        return new ApiProblemException(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "translation-language-unsupported",
+                "Lingua non supportata da LibreTranslate",
+                "La traduzione integrata copre solo le lingue configurate sul server (IT, EN, FR, DE, ES). Per altre lingue attiva il Piano Pro o collega una chiave AI nel Profilo."
+        );
     }
 
     private static ApiProblemException unavailableProblem() {

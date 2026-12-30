@@ -11,6 +11,7 @@ import {
   isLanguageDifferent,
   translateSelectionText,
 } from '../lib/aiApi';
+import { ApiError } from '../lib/api';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { AiPanelContent } from './AiPanel';
 import { SelectionToolbar } from './SelectionToolbar';
@@ -154,6 +155,31 @@ describe('Fase 5 — Chiavi BYOK, Traduzione Selezione con Cache e Pannello AI S
     });
     expect(cachedSecond.cached).toBe(true);
     expect(networkCalls).toBe(1);
+
+    // Errore 422 lingua non supportata da LibreTranslate -> messaggio localizzato IT/EN dedicato
+    rerender(
+      <I18nProvider initialLocale="it">
+        <SelectionToolbar
+          activeColor={null}
+          existingNote={null}
+          isExistingHighlight={false}
+          showTranslateButton={true}
+          onSelectColor={() => {}}
+          onSaveNote={onSaveNote}
+          onTranslate={async () => {
+            throw new ApiError(422, {
+              code: 'translation-language-unsupported',
+              title: 'Lingua non supportata da LibreTranslate',
+            });
+          }}
+          onDismiss={() => {}}
+        />
+      </I18nProvider>
+    );
+    await user.click(screen.getByTestId('selection-translate-button'));
+    expect(
+      await screen.findByText(/Questa lingua non è coperta dalla traduzione integrata/)
+    ).toBeInTheDocument();
   });
 
   it('F_48_aiPanelWithoutKeyKeepsActionsVisibleDisabledAndExplainsHowToAddKey', () => {

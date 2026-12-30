@@ -127,8 +127,10 @@ test.describe('Fase 12 — OCR PDF Scansionati & Export Anki (Mobile 390px & Des
       status: 'ready',
       error: null,
       ocrStatus: 'recommended' as 'recommended' | 'queued' | 'processing' | 'ready' | 'failed',
-      ocrLanguage: 'ita+eng',
-      ocrPagesMissingText: 1,
+      ocrLanguage: null as string | null,
+      ocrPagesMissingText: 5,
+      ocrPagesDone: 0,
+      ocrCancelRequested: false,
       ocrError: null as string | null,
       ocrCompletedAt: null as string | null,
       renderVersion: 1,
@@ -210,9 +212,22 @@ test.describe('Fase 12 — OCR PDF Scansionati & Export Anki (Mobile 390px & Des
         if (path === `/api/v1/documents/${docId}` && method === 'GET') {
           if (docState.ocrStatus === 'queued') {
             detailPollAfterOcr++;
-            if (detailPollAfterOcr >= 1) {
+            if (detailPollAfterOcr === 1) {
+              docState.ocrStatus = 'processing';
+              docState.ocrPagesDone = 2;
+            } else if (detailPollAfterOcr >= 2) {
               docState.ocrStatus = 'ready';
               docState.ocrPagesMissingText = 0;
+              docState.ocrPagesDone = 5;
+              docState.ocrCompletedAt = '2026-11-26T09:05:00Z';
+              docState.renderVersion = 2;
+            }
+          } else if (docState.ocrStatus === 'processing') {
+            detailPollAfterOcr++;
+            if (detailPollAfterOcr >= 2) {
+              docState.ocrStatus = 'ready';
+              docState.ocrPagesMissingText = 0;
+              docState.ocrPagesDone = 5;
               docState.ocrCompletedAt = '2026-11-26T09:05:00Z';
               docState.renderVersion = 2;
             }
@@ -229,9 +244,24 @@ test.describe('Fase 12 — OCR PDF Scansionati & Export Anki (Mobile 390px & Des
           const body = JSON.parse(req.postData() || '{}') as Record<string, unknown>;
           ocrRequests.push(body);
           docState.ocrStatus = 'queued';
+          docState.ocrPagesDone = 0;
+          docState.ocrCancelRequested = false;
           docState.ocrLanguage = String(body.language ?? 'ita+eng');
           await route.fulfill({
             status: 202,
+            contentType: 'application/json',
+            body: JSON.stringify(docState),
+          });
+          return;
+        }
+
+        if (path === `/api/v1/documents/${docId}/ocr` && method === 'DELETE') {
+          docState.ocrStatus = 'recommended';
+          docState.ocrPagesDone = 0;
+          docState.ocrCancelRequested = false;
+          detailPollAfterOcr = 0;
+          await route.fulfill({
+            status: 200,
             contentType: 'application/json',
             body: JSON.stringify(docState),
           });
@@ -416,17 +446,32 @@ test.describe('Fase 12 — OCR PDF Scansionati & Export Anki (Mobile 390px & Des
         `/api/v1/cards/export?format=tsv&tag=${tagId}`
       );
 
-      // 4. Lettore PDF con documento scansionato: banner OCR nel lettore + avvio + refresh PDF
+      // 4. Lettore PDF con documento scansionato: selettore lingua balcanico/latino + annulla + riavvio + refresh PDF
       docState.ocrStatus = 'recommended';
-      docState.ocrPagesMissingText = 1;
+      docState.ocrPagesMissingText = 5;
+      docState.ocrPagesDone = 0;
+      docState.ocrCancelRequested = false;
       docState.renderVersion = 1;
       detailPollAfterOcr = 0;
 
       await page.goto(`/read/${docId}`);
       await expect(page.getByTestId('reader-ocr-recommended-banner')).toBeVisible({ timeout: 10000 });
+      await assertTouchTargetsAndAxe(page);
+      await page.getByTestId('reader-ocr-language-select').selectOption('hrv+srp_latn');
       await page.getByTestId('reader-ocr-start-btn').click();
       await expect(page.getByTestId('reader-ocr-running-banner')).toBeVisible();
-      await expect(page.getByTestId('reader-ocr-ready-banner')).toBeVisible({ timeout: 10000 });
+      await assertTouchTargetsAndAxe(page);
+
+      // Annulla l'OCR dal lettore -> torna al banner recommended senza falso banner refresh
+      await page.getByTestId('reader-ocr-cancel-btn').click();
+      await expect(page.getByTestId('reader-ocr-recommended-banner')).toBeVisible();
+      await expect(page.getByTestId('reader-ocr-ready-banner')).toHaveCount(0);
+
+      // Riavvia con alfabeto latino universale e verifica completamento + refresh PDF
+      await page.getByTestId('reader-ocr-language-select').selectOption('script-latn');
+      await page.getByTestId('reader-ocr-start-btn').click();
+      await expect(page.getByTestId('reader-ocr-running-banner')).toBeVisible();
+      await expect(page.getByTestId('reader-ocr-ready-banner')).toBeVisible({ timeout: 12000 });
       await page.getByTestId('reader-ocr-refresh-btn').click();
       await expect(page.getByTestId('reader-ocr-ready-banner')).toHaveCount(0);
     } finally {

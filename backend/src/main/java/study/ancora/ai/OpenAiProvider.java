@@ -14,9 +14,9 @@ import org.springframework.stereotype.Component;
 public class OpenAiProvider implements AiProvider {
 
     private static final List<AiDtos.AiModelOption> CURATED_MODELS = List.of(
-            new AiDtos.AiModelOption("gpt-4o-mini", "GPT-4o mini", "openai", new BigDecimal("0.15"), new BigDecimal("0.60")),
-            new AiDtos.AiModelOption("gpt-4o", "GPT-4o", "openai", new BigDecimal("2.50"), new BigDecimal("10.00")),
-            new AiDtos.AiModelOption("gpt-4.1-mini", "GPT-4.1 mini", "openai", new BigDecimal("0.40"), new BigDecimal("1.60"))
+            new AiDtos.AiModelOption("gpt-4o-mini", "GPT-4o mini", "openai", new BigDecimal("0.15"), new BigDecimal("0.60"), Boolean.TRUE),
+            new AiDtos.AiModelOption("gpt-4o", "GPT-4o", "openai", new BigDecimal("2.50"), new BigDecimal("10.00"), Boolean.TRUE),
+            new AiDtos.AiModelOption("gpt-4.1-mini", "GPT-4.1 mini", "openai", new BigDecimal("0.40"), new BigDecimal("1.60"), Boolean.TRUE)
     );
 
     private final AiProperties properties;

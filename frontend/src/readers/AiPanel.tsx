@@ -10,8 +10,10 @@ import {
   Maximize2,
   Pencil,
   RotateCcw,
+  ScanText,
   Square,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   type FormEvent,
@@ -19,6 +21,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -105,10 +108,36 @@ interface TutorTurn {
   prompt: string;
   response: string;
   snipImageUrl?: string;
+  snipCapture?: VisualSnipCapture;
   citation?: string;
   scope?: 'document' | 'project';
   documentId?: string;
   savedAsNote?: boolean;
+}
+
+const MAX_HISTORY_SNIP_TURNS = 4;
+
+function trimHistorySnipMemory(turns: TutorTurn[]): TutorTurn[] {
+  let keptImages = 0;
+  const result = new Array<TutorTurn>(turns.length);
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i]!;
+    if (turn.snipImageUrl || turn.snipCapture) {
+      if (keptImages < MAX_HISTORY_SNIP_TURNS) {
+        keptImages += 1;
+        result[i] = turn;
+      } else {
+        result[i] = {
+          ...turn,
+          snipImageUrl: undefined,
+          snipCapture: undefined,
+        };
+      }
+    } else {
+      result[i] = turn;
+    }
+  }
+  return result;
 }
 
 interface AiPanelProps {
@@ -123,6 +152,12 @@ interface AiPanelProps {
   activeSnip?: VisualSnipCapture | null;
   onClearSnip?: () => void;
   onStartSnip?: () => void;
+  onEditSnip?: (snip: VisualSnipCapture) => void;
+  onRestoreSnip?: (snip: VisualSnipCapture) => void;
+  onCaptureCurrentPage?: () => Promise<VisualSnipCapture | null>;
+  activeModelVisionSupport?: boolean | null;
+  ocrStatus?: string | null;
+  onTriggerOcrFromTutor?: () => void;
   onJumpToSnipPage?: (pageNumber: number) => void;
   citationSources?: ReadonlyArray<{ documentId: string; title: string }>;
   onJumpCitation?: (citation: ParsedStudioCitation) => void;
@@ -161,6 +196,122 @@ const PROVIDER_NAMES: Record<AiRequestProvider, string> = {
   trial: 'AI Prova',
 };
 
+function isQuoteLongFallback(quote: string): boolean {
+  if (quote.length > 100) {
+    return true;
+  }
+  const lineBreaks = quote.match(/\n/g)?.length ?? 0;
+  return lineBreaks >= 2;
+}
+
+function ComposerQuoteAttachment({
+  quote,
+  headingLabel,
+  ariaLabel,
+  expandLabel,
+  collapseLabel,
+  closeAriaLabel,
+  isModalView,
+  onClear,
+}: {
+  quote: string;
+  headingLabel: string;
+  ariaLabel: string;
+  expandLabel: string;
+  collapseLabel: string;
+  closeAriaLabel: string;
+  isModalView: boolean;
+  onClear?: () => void;
+}) {
+  const textId = useId();
+  const textRef = useRef<HTMLDivElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(() => isQuoteLongFallback(quote));
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [quote]);
+
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) {
+      setCanExpand(isQuoteLongFallback(quote));
+      return;
+    }
+    const measure = () => {
+      if (expanded) {
+        return;
+      }
+      if (el.clientHeight <= 0) {
+        setCanExpand(isQuoteLongFallback(quote));
+      } else {
+        setCanExpand(el.scrollHeight > el.clientHeight + 1);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [expanded, quote]);
+
+  return (
+    <div
+      data-testid={isModalView ? undefined : 'ai-passage-used'}
+      aria-label={ariaLabel}
+      className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-surface-muted border border-border"
+    >
+      <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[11px] font-semibold text-text-muted">{headingLabel}</span>
+          {(canExpand || expanded) && (
+            <button
+              type="button"
+              data-testid={
+                isModalView ? 'ai-passage-expand-toggle-modal' : 'ai-passage-expand-toggle'
+              }
+              aria-expanded={expanded}
+              aria-controls={textId}
+              onClick={() => setExpanded((v) => !v)}
+              className="min-h-touch min-w-touch px-2 -my-2 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-[11px] font-semibold text-ink hover:underline cursor-pointer shrink-0"
+            >
+              <span>{expanded ? collapseLabel : expandLabel}</span>
+              {expanded ? (
+                <ChevronUp size={13} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={13} strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
+        <div
+          id={textId}
+          ref={textRef}
+          className={
+            expanded
+              ? 'font-reading text-xs leading-snug italic text-text max-h-40 overflow-y-auto whitespace-pre-wrap break-words pr-1'
+              : 'font-reading text-xs leading-snug italic text-text line-clamp-2 break-words'
+          }
+        >
+          «{quote}»
+        </div>
+      </div>
+      {onClear && (
+        <button
+          type="button"
+          aria-label={closeAriaLabel}
+          onClick={onClear}
+          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0 -mr-1.5 -my-1"
+        >
+          <X size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * Tutor AI contestuale & multimodale (F-42..F-49, F-108, NF-11):
  * supporta selezione testuale, pagina corrente e ritagli visivi 2x DPI (Snipping Tool)
@@ -178,6 +329,12 @@ export function AiPanelContent({
   activeSnip = null,
   onClearSnip,
   onStartSnip,
+  onEditSnip,
+  onRestoreSnip,
+  onCaptureCurrentPage,
+  activeModelVisionSupport,
+  ocrStatus = null,
+  onTriggerOcrFromTutor,
   onJumpToSnipPage,
   citationSources,
   onJumpCitation,
@@ -214,6 +371,9 @@ export function AiPanelContent({
   const abortRef = useRef<AbortController | null>(null);
   const autoRanRef = useRef<string | null>(null);
   const lastFocusedSnipIdRef = useRef<string | null>(null);
+  const capturingPageRef = useRef(false);
+  const inlineScrollRef = useRef<HTMLDivElement | null>(null);
+  const modalScrollRef = useRef<HTMLDivElement | null>(null);
   const inlineInputRef = useRef<HTMLTextAreaElement | null>(null);
   const modalInputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -242,11 +402,15 @@ export function AiPanelContent({
   const [promptBubble, setPromptBubble] = useState<string | null>(null);
   const [activeStreamAction, setActiveStreamAction] = useState<AiActionType | null>(null);
   const [activeStreamSnipUrl, setActiveStreamSnipUrl] = useState<string | undefined>(undefined);
+  const [activeStreamSnipCapture, setActiveStreamSnipCapture] = useState<
+    VisualSnipCapture | undefined
+  >(undefined);
   const [activeStreamCitation, setActiveStreamCitation] = useState<string | undefined>(undefined);
   const [activeStreamScope, setActiveStreamScope] = useState<'document' | 'project'>('document');
   const [activeStreamDocId, setActiveStreamDocId] = useState<string | undefined>(undefined);
   const [responseText, setResponseText] = useState<string>('');
   const [streaming, setStreaming] = useState(false);
+  const [capturingPage, setCapturingPage] = useState(false);
   const [wasStopped, setWasStopped] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [noteSavedFeedback, setNoteSavedFeedback] = useState(false);
@@ -254,6 +418,7 @@ export function AiPanelContent({
   const [selectedPresetChip, setSelectedPresetChip] = useState<string | null>(null);
   const [contextDrawerOpen, setContextDrawerOpen] = useState(false);
   const [expandedModalOpen, setExpandedModalOpen] = useState(false);
+  const [zoomImage, setZoomImage] = useState<{ src: string; pageNumber?: number } | null>(null);
 
   const [pendingChapterRun, setPendingChapterRun] = useState<{
     action: 'chapter_summary' | 'chapter_questions';
@@ -367,6 +532,30 @@ export function AiPanelContent({
     };
   }, []);
 
+  const effectiveModelVisionSupport: boolean | null = (() => {
+    if (activeModelVisionSupport !== undefined) {
+      return activeModelVisionSupport;
+    }
+    const targetId = selectedModel || providerDefaultModel || '';
+    if (!targetId) {
+      return null;
+    }
+    const pool: AiModelOption[] = [
+      ...models,
+      ...(aiKeys?.proModels ?? []),
+      ...(aiKeys?.trialModels ?? []),
+    ];
+    const match = pool.find((m) => m.id === targetId);
+    return match && typeof match.vision === 'boolean' ? match.vision : null;
+  })();
+
+  const scrollConversationToBottom = useCallback(() => {
+    const scrollEl = expandedModalOpen ? modalScrollRef.current : inlineScrollRef.current;
+    if (scrollEl) {
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+    }
+  }, [expandedModalOpen]);
+
   const executeStreaming = useCallback(
     async (
       action: AiActionType,
@@ -376,6 +565,7 @@ export function AiPanelContent({
         chapterText?: string;
         selectionOverride?: string;
         imageDataUrl?: string;
+        snipCapture?: VisualSnipCapture;
         contextOverride?: string;
         citationBadge?: string;
       } = {}
@@ -384,19 +574,20 @@ export function AiPanelContent({
         return;
       }
 
-      // Archivia eventuale risposta completata precedente nella cronologia multi-turno
+      // Archivia eventuale risposta completata precedente nella cronologia multi-turno (con cap base64 per RAM)
       if (promptBubble && responseText.trim()) {
         const prevTurn: TutorTurn = {
           id: `turn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           prompt: promptBubble,
           response: responseText.trim(),
           snipImageUrl: activeStreamSnipUrl,
+          snipCapture: activeStreamSnipCapture,
           citation: activeStreamCitation,
           scope: activeStreamScope,
           documentId: activeStreamDocId,
           savedAsNote: noteSavedFeedback,
         };
-        setHistory((prev) => [...prev.slice(-9), prevTurn]);
+        setHistory((prev) => trimHistorySnipMemory([...prev.slice(-9), prevTurn]));
       }
 
       abortRef.current?.abort();
@@ -412,11 +603,12 @@ export function AiPanelContent({
             (tutorScope.mode === 'project_sources' || tutorScope.mode === 'project_highlights')
         );
       const fallbackPageExcerpt = sectionText.slice(0, 10_000).trim();
-      const effectiveImage = opts.imageDataUrl ?? activeSnip?.imageDataUrl;
+      const effectiveSnipCapture = opts.snipCapture ?? activeSnip ?? undefined;
+      const effectiveImage = opts.imageDataUrl ?? effectiveSnipCapture?.imageDataUrl;
       const leadingTsMatch = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]/.exec(sectionText.trim());
       const resolvedUnitCitation =
         opts.citationBadge ??
-        activeSnip?.citation ??
+        effectiveSnipCapture?.citation ??
         (leadingTsMatch?.[1] ? `[${leadingTsMatch[1]}]` : undefined) ??
         (!isProjectMultiScope ? currentUnitTag : undefined);
 
@@ -427,16 +619,19 @@ export function AiPanelContent({
           : selectedQuote ?? (compactStudioMode ? fallbackPageExcerpt : undefined));
 
       setErrorText(null);
+      setErrorCode(null);
       setNoteSavedFeedback(false);
       setWasStopped(false);
       setResponseText('');
       setPromptBubble(bubbleLabel);
       setActiveStreamAction(action);
       setActiveStreamSnipUrl(effectiveImage);
+      setActiveStreamSnipCapture(effectiveSnipCapture);
       setActiveStreamCitation(resolvedUnitCitation);
       setActiveStreamScope(isProjectMultiScope ? 'project' : 'document');
       setActiveStreamDocId(documentId || undefined);
       setStreaming(true);
+      setTimeout(() => scrollConversationToBottom(), 0);
 
       let accumulated = '';
       try {
@@ -510,12 +705,11 @@ export function AiPanelContent({
     },
     [
       activeProvider,
-      activeSnip?.citation,
-      activeSnip?.imageDataUrl,
-      activeSnip?.pageContextText,
+      activeSnip,
       activeStreamCitation,
       activeStreamDocId,
       activeStreamScope,
+      activeStreamSnipCapture,
       activeStreamSnipUrl,
       chapterTitle,
       compactStudioMode,
@@ -529,6 +723,7 @@ export function AiPanelContent({
       promptBubble,
       replyLangMode,
       responseText,
+      scrollConversationToBottom,
       selectedModel,
       selectedQuote,
       t,
@@ -549,8 +744,11 @@ export function AiPanelContent({
     setHistory([]);
     setPromptBubble(null);
     setActiveStreamAction(null);
+    setActiveStreamSnipUrl(undefined);
+    setActiveStreamSnipCapture(undefined);
     setResponseText('');
     setErrorText(null);
+    setErrorCode(null);
     setWasStopped(false);
     setNoteSavedFeedback(false);
     setProposedCards([]);
@@ -739,7 +937,7 @@ export function AiPanelContent({
     setTimeout(() => focusActiveComposer(promptTemplate.length), 0);
   };
 
-  const handleSnipPresetClick = (preset: 'math' | 'figure' | 'code') => {
+  const handleSnipPresetClick = (preset: 'math' | 'figure' | 'code' | 'translate') => {
     if (!activeSnip || !hasAnyKey || streaming) {
       return;
     }
@@ -747,6 +945,7 @@ export function AiPanelContent({
       math: t('studio.snipPromptMath'),
       figure: t('studio.snipPromptFigure'),
       code: t('studio.snipPromptCode'),
+      translate: t('studio.snipPromptTranslate'),
     } as const;
 
     togglePromptChip(`snip:${preset}`, promptMap[preset]);
@@ -767,7 +966,7 @@ export function AiPanelContent({
 
   const submitQuestionDraft = () => {
     const q = questionDraft.trim();
-    if (!q || !hasAnyKey || streaming || tutorScope?.guardrailError) {
+    if (!q || !hasAnyKey || streaming || capturingPage || tutorScope?.guardrailError) {
       return;
     }
     const fallbackRangeExcerpt = getActiveSectionText().slice(0, 12_000).trim();
@@ -780,8 +979,14 @@ export function AiPanelContent({
         : '';
 
     if (activeSnip) {
+      if (effectiveModelVisionSupport === false) {
+        setErrorCode('model-vision-unsupported');
+        setErrorText(t('studio.tutorModelNoVisionError'));
+        return;
+      }
+      const snipToSend = activeSnip;
       const hasExpandedScope = Boolean(tutorScope && tutorScope.mode !== 'page' && fallbackRangeExcerpt);
-      const snipPageTxt = activeSnip.pageContextText.trim();
+      const snipPageTxt = snipToSend.pageContextText.trim();
       const baseSnipContext = hasExpandedScope
         ? snipPageTxt && !fallbackRangeExcerpt.includes(snipPageTxt)
           ? `${fallbackRangeExcerpt}\n\n${snipPageTxt}`
@@ -790,11 +995,14 @@ export function AiPanelContent({
 
       setQuestionDraft('');
       setSelectedPresetChip(null);
+      // Auto-consumo solo del ritaglio visivo all'invio (mai di selectedQuote, preservato per Salva come nota)
+      onClearSnip?.();
       void executeStreaming('ask', q, {
         question: q,
-        imageDataUrl: activeSnip.imageDataUrl,
+        imageDataUrl: snipToSend.imageDataUrl,
+        snipCapture: snipToSend,
         contextOverride: `${baseSnipContext}${historyTail}`.trim(),
-        citationBadge: activeSnip.citation,
+        citationBadge: snipToSend.citation,
       });
       return;
     }
@@ -803,14 +1011,69 @@ export function AiPanelContent({
       tutorScope?.projectId &&
         (tutorScope.mode === 'project_sources' || tutorScope.mode === 'project_highlights')
     );
+
+    // Fallback Vision automatico su pagina PDF scansionata (senza testo OCR): non inviare mai chapterTitle!
+    if (
+      !selectedQuote &&
+      !isProjectScope &&
+      !fallbackRangeExcerpt &&
+      compactStudioMode &&
+      tutorScope?.renderKind === 'pdf' &&
+      tutorScope.mode === 'page' &&
+      onCaptureCurrentPage
+    ) {
+      if (effectiveModelVisionSupport === false) {
+        setErrorCode('model-vision-unsupported');
+        setErrorText(t('studio.tutorModelNoVisionError'));
+        return;
+      }
+      if (tutorScope.extracting || capturingPageRef.current) {
+        return;
+      }
+      capturingPageRef.current = true;
+      setCapturingPage(true);
+      setErrorText(null);
+      setErrorCode(null);
+      void onCaptureCurrentPage()
+        .then((captured) => {
+          if (!captured) {
+            setErrorCode('range-empty');
+            setErrorText(t('studio.tutorEmptyScopeError'));
+            return;
+          }
+          setQuestionDraft('');
+          setSelectedPresetChip(null);
+          void executeStreaming('ask', q, {
+            question: q,
+            imageDataUrl: captured.imageDataUrl,
+            snipCapture: captured,
+            contextOverride: `${captured.pageContextText}${historyTail}`.trim(),
+            citationBadge: captured.citation,
+          });
+        })
+        .catch(() => {
+          setErrorCode('range-empty');
+          setErrorText(t('studio.tutorEmptyScopeError'));
+        })
+        .finally(() => {
+          capturingPageRef.current = false;
+          setCapturingPage(false);
+        });
+      return;
+    }
+
     const effectiveSel =
       selectedQuote ??
       (isProjectScope
         ? tutorScope?.label || 'Progetto'
         : compactStudioMode
-          ? fallbackRangeExcerpt || chapterTitle
+          ? fallbackRangeExcerpt
           : '');
     if (!effectiveSel) {
+      if (compactStudioMode) {
+        setErrorCode('range-empty');
+        setErrorText(t('studio.tutorEmptyScopeError'));
+      }
       return;
     }
     setQuestionDraft('');
@@ -896,11 +1159,31 @@ export function AiPanelContent({
     hasAnyKey &&
     !hasScopeGuardrail &&
     (compactStudioMode || Boolean(selectedQuote) || Boolean(activeSnip));
-  const canRunQuickActions = canComposeQuestion && !streaming;
+  const canRunQuickActions = canComposeQuestion && !streaming && !capturingPage;
+
+  const isScannedPdfPageVisionReady = Boolean(
+    compactStudioMode &&
+      !isOffline &&
+      !isGuest &&
+      hasAnyKey &&
+      tutorScope?.renderKind === 'pdf' &&
+      tutorScope.mode === 'page' &&
+      !tutorScope.extracting &&
+      tutorScope.wordCount === 0 &&
+      !selectedQuote &&
+      !activeSnip &&
+      onCaptureCurrentPage
+  );
+  const isChapterStream =
+    activeStreamAction === 'chapter_summary' || activeStreamAction === 'chapter_questions';
+  const composerQuoteText = compactStudioMode
+    ? selectedQuote || (isChapterStream ? passageUsed : '')
+    : passageUsed;
 
   const renderTutorBody = (isModalView: boolean) => {
     const qInputId = isModalView ? modalQuestionInputId : inlineQuestionInputId;
     const qRef = isModalView ? modalInputRef : inlineInputRef;
+    const scrollAreaRef = isModalView ? modalScrollRef : inlineScrollRef;
     const rFromId = isModalView ? modalRangeFromId : inlineRangeFromId;
     const rToId = isModalView ? modalRangeToId : inlineRangeToId;
     const isContextOpen = contextDrawerOpen || Boolean(tutorScope?.guardrailError);
@@ -953,23 +1236,6 @@ export function AiPanelContent({
                     ) : (
                       <ChevronDown size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
                     )}
-                  </button>
-                )}
-
-                {onStartSnip && (
-                  <button
-                    type="button"
-                    data-testid={isModalView ? undefined : 'tutor-start-snip-button'}
-                    onClick={() => {
-                      if (isModalView) {
-                        setExpandedModalOpen(false);
-                      }
-                      onStartSnip();
-                    }}
-                    className="min-h-touch px-3 rounded-pill border border-ink bg-surface hover:bg-surface-muted text-ink text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Crop size={14} strokeWidth={2} aria-hidden="true" />
-                    <span>{t('studio.snipButtonLabel')}</span>
                   </button>
                 )}
               </div>
@@ -1206,8 +1472,11 @@ export function AiPanelContent({
           </div>
         )}
 
-        {/* Area scorrevole: Contesto attivo (Ritaglio / Citazione / Pagina) + Conversazione */}
-        <div className="flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-0.5 relative">
+        {/* Area scorrevole: Avvisi di stato + Conversazione */}
+        <div
+          ref={scrollAreaRef}
+          className="flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-0.5 relative"
+        >
           {/* Stato offline: il Tutor AI richiede connessione (F-142) */}
           {isOffline && (
             <div
@@ -1329,94 +1598,44 @@ export function AiPanelContent({
             </div>
           )}
 
-          {/* CONTESTO 1: Anteprima Ritaglio Visivo dallo Snipping Tool (Decisione 2A, F-108) */}
-          {activeSnip ? (
+          {/* Avviso pagina PDF scansionata senza OCR: fallback Vision automatico + scorciatoia OCR */}
+          {isScannedPdfPageVisionReady && (
             <div
-              data-testid={isModalView ? undefined : 'tutor-snip-preview'}
-              className="p-3 rounded-xl bg-surface-muted border border-amber flex flex-col gap-2 shrink-0"
+              role="status"
+              data-testid={isModalView ? undefined : 'tutor-scanned-vision-notice'}
+              className="p-3 rounded-xl bg-surface-muted border border-border flex flex-wrap items-center justify-between gap-2 shrink-0"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-                  <Crop size={14} strokeWidth={2} aria-hidden="true" />
-                  <span>{t('studio.snipPreviewTitle')}</span>
-                </span>
-
-                <div className="flex items-center gap-1">
-                  {onJumpToSnipPage && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isModalView) {
-                          setExpandedModalOpen(false);
-                        }
-                        onJumpToSnipPage(activeSnip.pageNumber);
-                      }}
-                      className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-surface text-[11px] font-semibold text-ink cursor-pointer"
-                    >
-                      p. {activeSnip.pageNumber} ↗
-                    </button>
-                  )}
-                  {onClearSnip && (
-                    <button
-                      type="button"
-                      data-testid={isModalView ? undefined : 'tutor-clear-snip'}
-                      aria-label={t('studio.snipClearAria')}
-                      onClick={onClearSnip}
-                      className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer"
-                    >
-                      <X size={16} strokeWidth={2} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-white border border-border p-2 flex items-center justify-center overflow-hidden">
-                <img
-                  src={activeSnip.imageDataUrl}
-                  alt={t('studio.snipImageAlt', { page: activeSnip.pageNumber })}
-                  className="max-h-40 w-auto max-w-full object-contain"
-                />
-              </div>
-
-              <span className="text-[11px] text-text-muted leading-snug">
-                {t('studio.snipReadyHint')}
+              <span className="text-xs text-text leading-snug min-w-0 flex-1">
+                {t('studio.tutorScannedPageVisionNotice', {
+                  page: String(Math.max(1, tutorScope?.rangeFrom ?? 1)),
+                })}
               </span>
-            </div>
-          ) : passageUsed ? (
-            /* CONTESTO 2: Passaggio testuale selezionato (NF-11) */
-            <div
-              data-testid={isModalView ? undefined : 'ai-passage-used'}
-              className="flex items-start justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-surface-muted border border-border shrink-0"
-            >
-              <div className="flex flex-col gap-1 min-w-0">
-                <span className="text-xs font-semibold text-text-muted">
-                  {activeStreamAction === 'chapter_summary' ||
-                  activeStreamAction === 'chapter_questions'
-                    ? tutorScope?.renderKind === 'media' && !tutorScope?.activeChapterRange
-                      ? t('ai.basedOnVideo')
-                      : t('ai.basedOnChapter')
-                    : t('ai.basedOnPassage')}
-                </span>
-                <span className="font-reading text-sm leading-relaxed italic text-text line-clamp-4">
-                  «{passageUsed}»
-                </span>
-              </div>
-              {onClearSelection && (
+              {ocrStatus === 'recommended' && onTriggerOcrFromTutor && (
                 <button
                   type="button"
-                  aria-label={t('annotations.closeSelection')}
+                  data-testid={isModalView ? undefined : 'tutor-trigger-ocr-btn'}
                   onClick={() => {
-                    setPassageUsed('');
-                    onClearSelection();
+                    if (isModalView) {
+                      setExpandedModalOpen(false);
+                    }
+                    onTriggerOcrFromTutor();
                   }}
-                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0 -mr-2 -mt-1"
+                  className="min-h-touch px-3 rounded-lg border border-ink bg-surface hover:bg-surface-muted text-ink text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  <X size={15} strokeWidth={2} aria-hidden="true" />
+                  <ScanText size={14} strokeWidth={2} aria-hidden="true" />
+                  <span>{t('studio.tutorScannedPageRunOcr')}</span>
                 </button>
               )}
             </div>
-          ) : compactStudioMode ? (
-            history.length === 0 && !responseText && !streaming ? (
+          )}
+
+          {compactStudioMode ? (
+            history.length === 0 &&
+            !responseText &&
+            !streaming &&
+            !activeSnip &&
+            !composerQuoteText &&
+            !isScannedPdfPageVisionReady ? (
               <div className="p-3 rounded-xl bg-surface-muted border border-border shrink-0">
                 <p className="m-0 text-xs text-text-muted leading-relaxed">
                   {onStartSnip ? t('studio.tutorEmptyHintPdf') : t('studio.tutorEmptyHintText')}
@@ -1424,7 +1643,10 @@ export function AiPanelContent({
               </div>
             ) : null
           ) : (
-            <p className="m-0 text-xs text-text-muted leading-relaxed">{t('ai.noSelectionHint')}</p>
+            !activeSnip &&
+            !composerQuoteText && (
+              <p className="m-0 text-xs text-text-muted leading-relaxed">{t('ai.noSelectionHint')}</p>
+            )
           )}
 
           {/* Avviso costo stimato per capitolo lungo (F-43) */}
@@ -1477,11 +1699,23 @@ export function AiPanelContent({
             <div key={turn.id} className="flex flex-col gap-2 pt-1 border-b border-border pb-3 shrink-0">
               <div className="self-end max-w-[88%] px-3.5 py-2 rounded-xl bg-ink-solid text-on-ink text-xs font-medium leading-snug flex flex-col gap-1.5">
                 {turn.snipImageUrl && (
-                  <img
-                    src={turn.snipImageUrl}
-                    alt=""
-                    className="max-h-20 w-auto rounded bg-white p-1 object-contain"
-                  />
+                  <button
+                    type="button"
+                    aria-label={t('studio.snipZoomAria')}
+                    onClick={() =>
+                      setZoomImage({
+                        src: turn.snipImageUrl!,
+                        pageNumber: turn.snipCapture?.pageNumber,
+                      })
+                    }
+                    className="self-start min-h-touch min-w-touch p-1 rounded bg-white border-0 cursor-pointer"
+                  >
+                    <img
+                      src={turn.snipImageUrl}
+                      alt=""
+                      className="max-h-20 w-auto object-contain rounded-xs"
+                    />
+                  </button>
                 )}
                 <span>{turn.prompt}</span>
               </div>
@@ -1502,7 +1736,7 @@ export function AiPanelContent({
                 }
               />
 
-              <div className="flex justify-start">
+              <div className="flex flex-wrap items-center gap-2 justify-start">
                 <button
                   type="button"
                   onClick={() => void handleSaveTurnAsNote(turn.id)}
@@ -1520,18 +1754,52 @@ export function AiPanelContent({
                     </>
                   )}
                 </button>
+                {turn.snipCapture && onRestoreSnip && (
+                  <button
+                    type="button"
+                    data-testid={isModalView ? undefined : 'tutor-reuse-snip-button'}
+                    onClick={() => {
+                      onRestoreSnip(turn.snipCapture!);
+                      setTimeout(() => focusActiveComposer(), 40);
+                    }}
+                    className="min-h-touch px-3 inline-flex items-center gap-1.5 rounded-md border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer"
+                  >
+                    <Crop size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>{t('studio.snipReuseButton')}</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}
 
           {/* Turno corrente in streaming o appena completato (F-44) */}
           {promptBubble && (
-            <div className="self-end max-w-[88%] px-3.5 py-2.5 rounded-xl bg-ink-solid text-on-ink text-sm leading-snug shrink-0">
-              {promptBubble}
+            <div className="self-end max-w-[88%] px-3.5 py-2.5 rounded-xl bg-ink-solid text-on-ink text-sm leading-snug shrink-0 flex flex-col gap-1.5">
+              {activeStreamSnipUrl && (
+                <button
+                  type="button"
+                  data-testid={isModalView ? undefined : 'tutor-active-bubble-snip'}
+                  aria-label={t('studio.snipZoomAria')}
+                  onClick={() =>
+                    setZoomImage({
+                      src: activeStreamSnipUrl,
+                      pageNumber: activeStreamSnipCapture?.pageNumber,
+                    })
+                  }
+                  className="self-start min-h-touch min-w-touch p-1 rounded bg-white border-0 cursor-pointer"
+                >
+                  <img
+                    src={activeStreamSnipUrl}
+                    alt=""
+                    className="max-h-20 w-auto object-contain rounded-xs"
+                  />
+                </button>
+              )}
+              <span>{promptBubble}</span>
             </div>
           )}
 
-          {(streaming || responseText || errorText) && (
+          {(streaming || capturingPage || responseText || errorText) && (
             <div className="flex flex-col gap-2.5 shrink-0">
               {errorText && (
                 <div
@@ -1572,6 +1840,8 @@ export function AiPanelContent({
                       : undefined
                   }
                 />
+              ) : capturingPage ? (
+                <span className="text-xs text-text-muted">{t('studio.tutorCapturingPage')}</span>
               ) : (
                 streaming && <span className="text-xs text-text-muted">{t('ai.generating')}</span>
               )}
@@ -1600,6 +1870,21 @@ export function AiPanelContent({
                       </>
                     )}
                   </button>
+
+                  {activeStreamSnipCapture && onRestoreSnip && !activeSnip && (
+                    <button
+                      type="button"
+                      data-testid={isModalView ? undefined : 'tutor-reuse-snip-button'}
+                      onClick={() => {
+                        onRestoreSnip(activeStreamSnipCapture);
+                        setTimeout(() => focusActiveComposer(), 40);
+                      }}
+                      className="min-h-touch px-3 inline-flex items-center gap-1.5 rounded-md border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer"
+                    >
+                      <Crop size={14} strokeWidth={2} aria-hidden="true" />
+                      <span>{t('studio.snipReuseButton')}</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1749,13 +2034,18 @@ export function AiPanelContent({
           )}
         </div>
 
-        {/* Barra inferiore fissata: Suggerimenti che compilano il composer + Composer unificato Invia/Stop */}
+        {/* Barra inferiore fissata: Suggerimenti che compilano il composer + Composer multimodale unificato */}
         <div className="pt-2.5 border-t border-border flex flex-col gap-2 shrink-0 relative">
           {activeSnip ? (
-            /* 3 chip di suggerimento neutri (nessuno preselezionato): compilano la textarea senza inviare */
+            /* 4 chip di suggerimento neutri (nessuno preselezionato): compilano la textarea senza inviare */
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
+                  {
+                    id: 'translate' as const,
+                    testId: 'tutor-snip-action-translate',
+                    label: t('studio.snipActionTranslate'),
+                  },
                   {
                     id: 'math' as const,
                     testId: 'tutor-snip-action-math',
@@ -1780,7 +2070,7 @@ export function AiPanelContent({
                     type="button"
                     data-testid={isModalView ? undefined : chip.testId}
                     aria-pressed={isSelected}
-                    disabled={!hasAnyKey || streaming}
+                    disabled={!hasAnyKey || streaming || capturingPage}
                     onClick={() => handleSnipPresetClick(chip.id)}
                     className={`min-h-touch px-3 rounded-pill border text-xs cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                       isSelected
@@ -1834,56 +2124,189 @@ export function AiPanelContent({
           <form
             data-testid={isModalView ? 'tutor-composer-modal' : 'tutor-composer'}
             onSubmit={handleAskSubmit}
-            className="rounded-2xl border border-border-strong bg-paper focus-within:border-ink px-3 py-1.5 flex items-end gap-2 shadow-card relative transition-colors"
+            className="rounded-2xl border border-border-strong bg-paper focus-within:border-ink px-2.5 py-2 flex flex-col gap-2 shadow-card relative transition-colors"
           >
-            <label htmlFor={qInputId} className="sr-only">
-              {t('ai.askLabel')}
-            </label>
-            <textarea
-              ref={qRef}
-              id={qInputId}
-              rows={1}
-              data-testid={isModalView ? 'ai-question-input-modal' : 'ai-question-input'}
-              disabled={!canComposeQuestion}
-              value={questionDraft}
-              onChange={(e) => {
-                const nextVal = e.target.value;
-                setQuestionDraft(nextVal);
-                if (!nextVal.trim()) {
-                  setSelectedPresetChip(null);
+            {/* Allegato compatto dentro il composer: Ritaglio visivo oppure Citazione testuale */}
+            {activeSnip ? (
+              <div
+                data-testid={isModalView ? undefined : 'tutor-snip-preview'}
+                aria-label={t('studio.tutorAttachedSnipAria')}
+                className="flex items-center gap-2 p-1.5 rounded-xl bg-surface-muted border border-amber"
+              >
+                <button
+                  type="button"
+                  data-testid={isModalView ? undefined : 'tutor-snip-zoom-btn'}
+                  aria-label={t('studio.snipZoomAria')}
+                  onClick={() =>
+                    setZoomImage({
+                      src: activeSnip.imageDataUrl,
+                      pageNumber: activeSnip.pageNumber,
+                    })
+                  }
+                  className="relative w-14 h-14 min-w-touch min-h-touch shrink-0 rounded-lg bg-white border border-border p-1 inline-flex items-center justify-center overflow-hidden cursor-pointer group"
+                >
+                  <img
+                    src={activeSnip.imageDataUrl}
+                    alt={t('studio.snipImageAlt', { page: activeSnip.pageNumber })}
+                    className="max-w-full max-h-full object-contain"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded bg-paper/90 text-text inline-flex items-center justify-center opacity-80 group-hover:opacity-100"
+                  >
+                    <ZoomIn size={11} strokeWidth={2} />
+                  </span>
+                </button>
+
+                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                  <span className="text-xs font-semibold text-ink truncate">
+                    {activeSnip.isFullPageAutoVision
+                      ? t('studio.tutorAutoPageVisionBadge', { page: activeSnip.pageNumber })
+                      : t('studio.snipPreviewTitle')}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {onJumpToSnipPage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isModalView) {
+                            setExpandedModalOpen(false);
+                          }
+                          onJumpToSnipPage(activeSnip.pageNumber);
+                        }}
+                        className="min-h-touch min-w-touch px-2 rounded-md border border-border bg-surface text-xs font-semibold text-ink cursor-pointer"
+                      >
+                        p. {activeSnip.pageNumber} ↗
+                      </button>
+                    )}
+                    {onEditSnip && activeSnip.rect && !activeSnip.isFullPageAutoVision && (
+                      <button
+                        type="button"
+                        data-testid={isModalView ? undefined : 'tutor-edit-snip'}
+                        aria-label={t('studio.snipEditAria')}
+                        onClick={() => {
+                          if (isModalView) {
+                            setExpandedModalOpen(false);
+                          }
+                          onEditSnip(activeSnip);
+                        }}
+                        className="min-h-touch min-w-touch px-2.5 rounded-md border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer"
+                      >
+                        {t('studio.snipEditButton')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {onClearSnip && (
+                  <button
+                    type="button"
+                    data-testid={isModalView ? undefined : 'tutor-clear-snip'}
+                    aria-label={t('studio.snipClearAria')}
+                    onClick={onClearSnip}
+                    className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+                  >
+                    <X size={16} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            ) : composerQuoteText ? (
+              <ComposerQuoteAttachment
+                quote={composerQuoteText}
+                headingLabel={
+                  activeStreamAction === 'chapter_summary' ||
+                  activeStreamAction === 'chapter_questions'
+                    ? tutorScope?.renderKind === 'media' && !tutorScope?.activeChapterRange
+                      ? t('ai.basedOnVideo')
+                      : t('ai.basedOnChapter')
+                    : t('ai.basedOnPassage')
                 }
-              }}
-              onKeyDown={handleComposerKeyDown}
-              placeholder={
-                activeSnip ? t('studio.snipQuestionPlaceholder') : t('ai.askPlaceholder')
-              }
-              className="flex-grow min-w-0 min-h-touch max-h-36 py-2.5 px-1 border-0 bg-transparent text-base sidebar:text-sm leading-snug text-text placeholder:text-text-muted focus:outline-none resize-none overflow-y-auto disabled:opacity-50"
-            />
-            {streaming ? (
-              <button
-                type="button"
-                data-testid={isModalView ? 'ai-stop-button-modal' : 'ai-stop-button'}
-                aria-label={t('ai.stopButton')}
-                title={t('ai.stopButton')}
-                onClick={handleStop}
-                className="w-11 h-11 min-w-touch min-h-touch inline-flex items-center justify-center rounded-full border-2 border-danger bg-surface text-danger hover:bg-surface-muted cursor-pointer shrink-0 transition-colors"
-                style={{ borderRadius: '9999px' }}
-              >
-                <Square size={15} fill="currentColor" strokeWidth={2} aria-hidden="true" />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                data-testid={isModalView ? 'ai-send-question-modal' : 'ai-send-question'}
-                aria-label={t('ai.sendQuestionAria')}
-                title={t('ai.sendQuestionAria')}
-                disabled={!canComposeQuestion || !questionDraft.trim()}
-                className="w-11 h-11 min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-ink-solid text-on-ink border-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0 transition-opacity"
-                style={{ borderRadius: '9999px' }}
-              >
-                <ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" />
-              </button>
-            )}
+                ariaLabel={t('studio.tutorAttachedQuoteAria')}
+                expandLabel={t('studio.quoteExpand')}
+                collapseLabel={t('studio.quoteCollapse')}
+                closeAriaLabel={t('annotations.closeSelection')}
+                isModalView={isModalView}
+                onClear={
+                  onClearSelection
+                    ? () => {
+                        setPassageUsed('');
+                        onClearSelection();
+                      }
+                    : undefined
+                }
+              />
+            ) : null}
+
+            <div className="flex items-end gap-1.5">
+              {onStartSnip && !isOffline && !isGuest && (
+                <button
+                  type="button"
+                  data-testid={isModalView ? 'tutor-composer-snip-modal' : 'tutor-composer-snip'}
+                  aria-label={t('studio.snipComposerButtonAria')}
+                  title={t('studio.snipButtonLabel')}
+                  disabled={streaming || capturingPage}
+                  onClick={() => {
+                    if (isModalView) {
+                      setExpandedModalOpen(false);
+                    }
+                    onStartSnip();
+                  }}
+                  className="w-11 h-11 min-w-touch min-h-touch inline-flex items-center justify-center rounded-full border border-border bg-surface hover:bg-surface-muted text-ink cursor-pointer shrink-0 disabled:opacity-40"
+                  style={{ borderRadius: '9999px' }}
+                >
+                  <Crop size={17} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+
+              <label htmlFor={qInputId} className="sr-only">
+                {t('ai.askLabel')}
+              </label>
+              <textarea
+                ref={qRef}
+                id={qInputId}
+                rows={1}
+                data-testid={isModalView ? 'ai-question-input-modal' : 'ai-question-input'}
+                disabled={!canComposeQuestion}
+                value={questionDraft}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setQuestionDraft(nextVal);
+                  if (!nextVal.trim()) {
+                    setSelectedPresetChip(null);
+                  }
+                }}
+                onKeyDown={handleComposerKeyDown}
+                placeholder={
+                  activeSnip ? t('studio.snipQuestionPlaceholder') : t('ai.askPlaceholder')
+                }
+                className="flex-grow min-w-0 min-h-touch max-h-36 py-2.5 px-1 border-0 bg-transparent text-base sidebar:text-sm leading-snug text-text placeholder:text-text-muted focus:outline-none resize-none overflow-y-auto disabled:opacity-50"
+              />
+              {streaming ? (
+                <button
+                  type="button"
+                  data-testid={isModalView ? 'ai-stop-button-modal' : 'ai-stop-button'}
+                  aria-label={t('ai.stopButton')}
+                  title={t('ai.stopButton')}
+                  onClick={handleStop}
+                  className="w-11 h-11 min-w-touch min-h-touch inline-flex items-center justify-center rounded-full border-2 border-danger bg-surface text-danger hover:bg-surface-muted cursor-pointer shrink-0 transition-colors"
+                  style={{ borderRadius: '9999px' }}
+                >
+                  <Square size={15} fill="currentColor" strokeWidth={2} aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  data-testid={isModalView ? 'ai-send-question-modal' : 'ai-send-question'}
+                  aria-label={t('ai.sendQuestionAria')}
+                  title={t('ai.sendQuestionAria')}
+                  disabled={!canComposeQuestion || capturingPage || !questionDraft.trim()}
+                  className="w-11 h-11 min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-ink-solid text-on-ink border-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0 transition-opacity"
+                  style={{ borderRadius: '9999px' }}
+                >
+                  <ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </form>
 
           {!compactStudioMode && (
@@ -1993,6 +2416,45 @@ export function AiPanelContent({
             </div>
 
             {expandedModalOpen && renderTutorBody(true)}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Lightbox ingrandimento ritaglio visivo (z-[80], sopra la modale espansa z-[70]) */}
+      <Dialog.Root
+        open={Boolean(zoomImage)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setZoomImage(null);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-overlay z-[75]" />
+          <Dialog.Content
+            aria-describedby={undefined}
+            data-testid="tutor-snip-lightbox"
+            className="fixed z-[80] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(94vw,920px)] max-h-[90vh] bg-paper text-text border border-border-strong rounded-2xl shadow-floating p-4 flex flex-col gap-3 focus:outline-none"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border shrink-0">
+              <Dialog.Title className="m-0 text-sm font-semibold text-text">
+                {t('studio.snipLightboxTitle', { page: zoomImage?.pageNumber ?? 1 })}
+              </Dialog.Title>
+              <Dialog.Close asChild>
+                <Button variant="ghost" iconOnly aria-label={t('studio.snipLightboxCloseAria')}>
+                  <X size={20} strokeWidth={2} aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
+            </div>
+            {zoomImage && (
+              <div className="flex-1 min-h-0 overflow-auto flex items-center justify-center rounded-xl bg-white p-2 border border-border">
+                <img
+                  src={zoomImage.src}
+                  alt={t('studio.snipImageAlt', { page: zoomImage.pageNumber ?? 1 })}
+                  className="max-h-[74vh] w-auto max-w-full object-contain"
+                />
+              </div>
+            )}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

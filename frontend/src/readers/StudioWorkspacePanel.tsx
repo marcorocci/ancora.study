@@ -271,6 +271,11 @@ interface StudioWorkspacePanelProps {
   activeSnip?: VisualSnipCapture | null;
   onClearSnip?: () => void;
   onStartSnip?: () => void;
+  onEditSnip?: (snip: VisualSnipCapture) => void;
+  onRestoreSnip?: (snip: VisualSnipCapture) => void;
+  onCaptureCurrentPage?: () => Promise<VisualSnipCapture | null>;
+  ocrStatus?: string | null;
+  onTriggerOcrFromTutor?: () => void;
   initialAction?: 'explain' | 'suggest_cards' | 'chapter_summary' | null;
   actionTriggerId?: number;
   aiKeys: AiKeysListDto | null;
@@ -348,6 +353,11 @@ export function StudioWorkspacePanel({
   activeSnip = null,
   onClearSnip,
   onStartSnip,
+  onEditSnip,
+  onRestoreSnip,
+  onCaptureCurrentPage,
+  ocrStatus = null,
+  onTriggerOcrFromTutor,
   initialAction,
   actionTriggerId = 0,
   aiKeys,
@@ -948,9 +958,10 @@ export function StudioWorkspacePanel({
           }
           hasExtractedTextRef.current = false;
           setExtractedRangeText('');
-          if (attempt < 5 && (totalUnits === 0 || readerReadyTick === 0 || attempt < 2)) {
-            retryTimer = setTimeout(() => runExtraction(attempt + 1), 280);
+          if (attempt < 5 && (totalUnits === 0 || readerReadyTick === 0 || attempt < 1)) {
+            retryTimer = setTimeout(() => runExtraction(attempt + 1), 200);
           } else {
+            lastExtractedKeyRef.current = extractionKey;
             setExtractingRange(false);
           }
         })
@@ -1212,6 +1223,18 @@ export function StudioWorkspacePanel({
   );
 
   const effectiveModel = overrideModel || providerDefaultModel || '';
+  const activeModelVisionSupport: boolean | null = useMemo(() => {
+    if (!effectiveModel) {
+      return null;
+    }
+    const pool: AiModelOption[] = [
+      ...availableModels,
+      ...(aiKeys?.proModels ?? []),
+      ...(aiKeys?.trialModels ?? []),
+    ];
+    const match = pool.find((m) => m.id === effectiveModel);
+    return match && typeof match.vision === 'boolean' ? match.vision : null;
+  }, [aiKeys?.proModels, aiKeys?.trialModels, availableModels, effectiveModel]);
   const estimatedCost = useMemo(
     () => estimateStudioCostUsd(rangeWordCount, activeProvider, effectiveModel),
     [activeProvider, effectiveModel, rangeWordCount]
@@ -2941,6 +2964,14 @@ export function StudioWorkspacePanel({
           activeSnip={activeSnip}
           onClearSnip={onClearSnip}
           onStartSnip={renderKind === 'pdf' && Boolean(documentId) ? onStartSnip : undefined}
+          onEditSnip={renderKind === 'pdf' && Boolean(documentId) ? onEditSnip : undefined}
+          onRestoreSnip={onRestoreSnip}
+          onCaptureCurrentPage={
+            renderKind === 'pdf' && Boolean(documentId) ? onCaptureCurrentPage : undefined
+          }
+          activeModelVisionSupport={activeModelVisionSupport}
+          ocrStatus={ocrStatus}
+          onTriggerOcrFromTutor={onTriggerOcrFromTutor}
           onJumpToSnipPage={(pageNum) =>
             onJumpCitation({ kind: 'page', page: pageNum, label: `p. ${pageNum}` })
           }

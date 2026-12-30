@@ -77,20 +77,59 @@ body.ancora-reader-lock {
   overscroll-behavior: none;
 }
 
-/* Layer testo PDF calibrato: selezione nitida senza artefatti tra righe */
+/* Layer testo PDF calibrato: opacità di gruppo solo con selezione attiva (zero parole più scure su OCR e 0 falsi positivi axe sulle sottolineature) */
 .ancora-pdf-text-layer {
+  z-index: 0;
+  overflow: hidden;
+  overflow: clip;
   line-height: 1;
   text-size-adjust: none;
   forced-color-adjust: none;
   -webkit-touch-callout: default;
 }
 
+.ancora-pdf-text-layer.ancora-pdf-has-selection {
+  opacity: 0.28;
+}
+
+[data-reader-theme='dark'] .ancora-pdf-text-layer.ancora-pdf-has-selection {
+  opacity: 0.36;
+}
+
 .ancora-pdf-text-layer span {
+  z-index: 2;
   color: transparent;
   position: absolute;
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
+}
+
+.ancora-pdf-text-layer span[data-pdf-space='true'] {
+  z-index: 1;
+}
+
+.ancora-pdf-text-layer br {
+  position: absolute;
+  color: transparent;
+}
+
+.ancora-pdf-text-layer br::selection {
+  background: transparent;
+}
+
+.ancora-pdf-text-layer .ancora-pdf-end-of-content {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ancora-pdf-text-layer.ancora-pdf-selecting .ancora-pdf-end-of-content {
+  top: 0;
 }
 
 .ancora-pdf-text-layer ::selection {
@@ -100,6 +139,16 @@ body.ancora-reader-lock {
 
 [data-reader-theme='dark'] .ancora-pdf-text-layer ::selection {
   background: rgba(143, 179, 224, 0.36);
+  color: transparent;
+}
+
+.ancora-pdf-text-layer.ancora-pdf-has-selection ::selection {
+  background: #1f3a5f;
+  color: transparent;
+}
+
+[data-reader-theme='dark'] .ancora-pdf-text-layer.ancora-pdf-has-selection ::selection {
+  background: #8fb3e0;
   color: transparent;
 }
 

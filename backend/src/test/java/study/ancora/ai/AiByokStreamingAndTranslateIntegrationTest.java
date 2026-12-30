@@ -203,7 +203,8 @@ class AiByokStreamingAndTranslateIntegrationTest {
 
             mockMvc.perform(withSession(MockMvcRequestBuilders.get("/api/v1/ai/models").param("provider", "openrouter"), alice))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.models[0].id").value("openai/gpt-4o-mini"));
+                    .andExpect(jsonPath("$.models[0].id").value("openai/gpt-4o-mini"))
+                    .andExpect(jsonPath("$.models[0].vision").value(true));
 
             // Rimozione chiave predefinita -> passa automaticamente a una chiave residua
             mockMvc.perform(withSession(delete("/api/v1/ai/keys/openrouter"), alice))
@@ -507,6 +508,44 @@ class AiByokStreamingAndTranslateIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cached").value(false));
         WIREMOCK.verify(2, postRequestedFor(urlEqualTo("/lt/translate")));
+
+        // HTTP 400 da LibreTranslate con lingua non supportata -> 422 chiaro, nessuna riga sporca in cache
+        WIREMOCK.stubFor(post(urlEqualTo("/lt/translate"))
+                .willReturn(aResponse()
+                        .withStatus(400)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":\"cnr is not supported\"}")));
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/translate"), alice)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "text", "Crna Gora",
+                                "from", "cnr",
+                                "to", "it"
+                        ))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("translation-language-unsupported"));
+        Integer cnrCached = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM translation_cache WHERE user_id = ? AND source_lang = 'cnr'",
+                Integer.class,
+                alice.userId()
+        );
+        assertThat(cnrCached).isZero();
+
+        // Altri HTTP 400 generici di LibreTranslate restano 502 translation-service-unavailable
+        WIREMOCK.stubFor(post(urlEqualTo("/lt/translate"))
+                .willReturn(aResponse()
+                        .withStatus(400)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":\"Invalid request payload\"}")));
+        mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/translate"), alice)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "text", "bonjour",
+                                "from", "fr",
+                                "to", "it"
+                        ))))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("translation-service-unavailable"));
     }
 
     static Stream<Arguments> crossUserEndpoints() {
@@ -563,7 +602,7 @@ class AiByokStreamingAndTranslateIntegrationTest {
                         .withBody("{\"data\":{\"label\":\"ancora\"}}")));
         WIREMOCK.stubFor(get(urlEqualTo("/openrouter/models"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"data\":[{\"id\":\"openai/gpt-4o-mini\",\"name\":\"GPT-4o mini\",\"pricing\":{\"prompt\":\"0.00000015\",\"completion\":\"0.00000060\"}}]}")));
+                        .withBody("{\"data\":[{\"id\":\"openai/gpt-4o-mini\",\"name\":\"GPT-4o mini\",\"pricing\":{\"prompt\":\"0.00000015\",\"completion\":\"0.00000060\"},\"architecture\":{\"input_modalities\":[\"text\",\"image\"]}}]}")));
         WIREMOCK.stubFor(get(urlEqualTo("/openai/models"))
                 .withHeader("Authorization", equalTo("Bearer " + OA_SECRET_KEY))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")

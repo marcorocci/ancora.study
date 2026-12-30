@@ -169,15 +169,17 @@ class ProAiBudgetAndCoexistenceIntegrationTest {
                     .andExpect(jsonPath("$.proIncludedAvailable").value(true))
                     .andExpect(jsonPath("$.proTranscriptionAvailable").value(true))
                     .andExpect(jsonPath("$.aiBillingMode").value("auto"))
-                    .andExpect(jsonPath("$.proDefaultModel").value("openai/gpt-4o-mini"))
-                    .andExpect(jsonPath("$.proModels.length()").value(4))
+                    .andExpect(jsonPath("$.proDefaultModel").value("google/gemini-2.5-flash-lite"))
+                    .andExpect(jsonPath("$.proModels.length()").value(5))
+                    .andExpect(jsonPath("$.proModels[0].vision").value(true))
                     .andExpect(jsonPath("$.proBudget.active").value(true))
                     .andExpect(jsonPath("$.proBudget.budgetMicros").value(2_500_000));
 
             mockMvc.perform(withSession(MockMvcRequestBuilders.get("/api/v1/ai/models"), pro))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.provider").value("pro"))
-                    .andExpect(jsonPath("$.models[0].id").value("openai/gpt-4o-mini"));
+                    .andExpect(jsonPath("$.models[0].id").value("google/gemini-2.5-flash-lite"))
+                    .andExpect(jsonPath("$.models[0].vision").value(true));
 
             String secretSelection = "frasePrivataDelLibroDaNonLoggare";
             stubMasterStream("Il limite descrive ", "il comportamento della funzione.", 120, 40);
@@ -240,14 +242,25 @@ class ProAiBudgetAndCoexistenceIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.chapters.length()").value(2));
 
-            // Traduzione rapida con crediti Pro (nessuna chiave BYOK, nessun LibreTranslate)
+            // Traduzione rapida con crediti Pro (nessuna chiave BYOK, nessun LibreTranslate) -> badge AI Pro
             stubMasterCompletion("{\"translation\":\"limit\",\"definition\":\"valore di tendenza\"}", 40, 12);
             mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/translate"), pro)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("text", "limite", "from", "it", "to", "en"))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.translation").value("limit"))
-                    .andExpect(jsonPath("$.engine").value("openrouter"));
+                    .andExpect(jsonPath("$.engine").value("pro"))
+                    .andExpect(jsonPath("$.engineLabel").value("AI Pro"))
+                    .andExpect(jsonPath("$.cached").value(false));
+
+            // Secondo hit dalla cache conserva engine = pro e badge AI Pro senza nuova chiamata AI
+            mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/translate"), pro)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("text", "limite", "from", "it", "to", "en"))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.engine").value("pro"))
+                    .andExpect(jsonPath("$.engineLabel").value("AI Pro"))
+                    .andExpect(jsonPath("$.cached").value(true));
 
             // Trascrizione: dryRun segnala crediti Pro e minuti residui anche senza chiave OpenAI personale
             mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/media/" + lecture.getId() + "/transcribe")
@@ -377,9 +390,9 @@ class ProAiBudgetAndCoexistenceIntegrationTest {
                 .andExpect(jsonPath("$.code").value("pro-model-not-allowed"));
         mockMvc.perform(withSession(put("/api/v1/settings"), pro)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"aiBillingMode\":\"pro_included\",\"proDefaultModel\":\"google/gemini-2.0-flash-001\"}"))
+                        .content("{\"aiBillingMode\":\"pro_included\",\"proDefaultModel\":\"google/gemini-3.1-flash-lite\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.proDefaultModel").value("google/gemini-2.0-flash-001"));
+                .andExpect(jsonPath("$.proDefaultModel").value("google/gemini-3.1-flash-lite"));
 
         // Utente Free senza chiave: F-48 invariato
         AuthSession free = createAndLogin("free-no-key@esempio.it");

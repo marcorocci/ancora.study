@@ -118,11 +118,25 @@ describe('Fase 12 — OCR PDF scansionati & Export Anki (.apkg / .tsv)', () => {
         ocrRequestPayload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
         currentDoc = {
           ...currentDoc,
-          ocrStatus: 'queued',
+          ocrStatus: 'processing',
+          ocrPagesDone: 6,
+          ocrCancelRequested: false,
           ocrLanguage: String(ocrRequestPayload.language ?? 'ita+eng'),
         };
         return new Response(JSON.stringify(currentDoc), {
           status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith(`/api/v1/documents/${docId}/ocr`) && method === 'DELETE') {
+        currentDoc = {
+          ...currentDoc,
+          ocrStatus: 'recommended',
+          ocrPagesDone: 0,
+          ocrCancelRequested: false,
+        };
+        return new Response(JSON.stringify(currentDoc), {
+          status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
@@ -178,12 +192,22 @@ describe('Fase 12 — OCR PDF scansionati & Export Anki (.apkg / .tsv)', () => {
     expect(banner.textContent).toContain('24');
 
     const langSelect = screen.getByTestId('doc-ocr-language-select');
-    await user.selectOptions(langSelect, 'fra+eng');
+    expect(langSelect.textContent).toContain('Balcanico latino');
+    expect(langSelect.textContent).toContain('Alfabeto latino');
+    expect(langSelect.textContent).toContain('Alfabeto cirillico');
+    await user.selectOptions(langSelect, 'hrv+srp_latn');
     await user.click(screen.getByTestId('doc-ocr-start-btn'));
 
     await waitFor(() => {
-      expect(ocrRequestPayload).toEqual({ language: 'fra+eng', force: false });
-      expect(screen.getByTestId('doc-ocr-running-banner')).toBeTruthy();
+      expect(ocrRequestPayload).toEqual({ language: 'hrv+srp_latn', force: false });
+      const running = screen.getByTestId('doc-ocr-running-banner');
+      expect(running.textContent).toContain('pagina 6 di 24');
+    });
+
+    // Annulla l'OCR in corso -> torna allo stato recommended
+    await user.click(screen.getByTestId('doc-ocr-cancel-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('doc-ocr-recommended-banner')).toBeTruthy();
     });
 
     // Passa al tab Carte e verifica i link Anki .apkg e .tsv sul documento

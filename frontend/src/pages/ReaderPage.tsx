@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   BookOpen,
   Check,
   CheckCircle2,
@@ -61,7 +62,7 @@ import {
   translateSelectionText,
   type VisualSnipCapture,
 } from '../lib/aiApi';
-import { apiFetch } from '../lib/api';
+import { ApiError, apiFetch } from '../lib/api';
 import {
   type HighlightColor,
   type HighlightItem,
@@ -78,11 +79,21 @@ import {
   syncDocumentToc,
 } from '../lib/examApi';
 import {
+  cancelDocumentOcr,
   type DocumentItem,
   fetchDocument,
   LIBRARY_QUERY_KEY,
+  type OcrLanguageCode,
   requestDocumentOcr,
 } from '../lib/libraryApi';
+import {
+  formatOcrEstimate,
+  isValidOcrLanguageCode,
+  OCR_MAIN_LANGUAGE_CODES,
+  OCR_OTHER_LANGUAGE_CODES,
+  readLastOcrLanguage,
+  saveLastOcrLanguage,
+} from '../lib/ocrPrefs';
 import { formatTimestampMs, type MediaChapterDto } from '../lib/mediaApi';
 import {
   deleteCardOfflineFirst,
@@ -351,6 +362,51 @@ function writeFollowActiveSourcePref(projectId: string, enabled: boolean): void 
   }
 }
 
+export function resolveActiveTocIndex(params: {
+  renderKind: 'pdf' | 'ebook' | 'media';
+  toc: ReadonlyArray<TocItem>;
+  mediaChapters: ReadonlyArray<Pick<MediaChapterDto, 'startMs'>>;
+  currentPdfPage: number;
+  currentEbookSection: number;
+  currentMediaSeconds: number;
+}): number {
+  if (params.renderKind === 'media') {
+    const curMs = Math.max(0, params.currentMediaSeconds) * 1000;
+    let bestIdx = -1;
+    let bestVal = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < params.mediaChapters.length; i++) {
+      const start = params.mediaChapters[i]?.startMs;
+      if (typeof start === 'number' && start <= curMs && start >= bestVal) {
+        bestVal = start;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+  if (params.renderKind === 'pdf') {
+    let bestIdx = -1;
+    let bestVal = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < params.toc.length; i++) {
+      const p = params.toc[i]?.pageNumber;
+      if (typeof p === 'number' && p <= params.currentPdfPage && p >= bestVal) {
+        bestVal = p;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+  let bestIdx = -1;
+  let bestVal = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < params.toc.length; i++) {
+    const s = params.toc[i]?.sectionIndex;
+    if (typeof s === 'number' && s <= params.currentEbookSection && s >= bestVal) {
+      bestVal = s;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
 export function ReaderPage() {
   const { id: routeDocId = '', projectId = '' } = useParams();
   const isProjectMode = Boolean(projectId);
@@ -382,6 +438,8 @@ export function ReaderPage() {
   } | null>(null);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const desktopTocListRef = useRef<HTMLDivElement | null>(null);
+  const mobileTocListRef = useRef<HTMLDivElement | null>(null);
   const aaPopoverRef = useRef<HTMLElement | null>(null);
   const aaToggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const projectMetaPopoverRef = useRef<HTMLElement | null>(null);
@@ -454,7 +512,13 @@ export function ReaderPage() {
   const [chromeVisible, setChromeVisible] = useState(true);
   const [ocrBannerDismissedForDocId, setOcrBannerDismissedForDocId] = useState<string | null>(null);
   const [ocrStarting, setOcrStarting] = useState(false);
+  const [ocrCancelling, setOcrCancelling] = useState(false);
+  const [ocrErrorMessage, setOcrErrorMessage] = useState<string | null>(null);
   const [ocrRefreshReady, setOcrRefreshReady] = useState(false);
+  const [readerOcrLang, setReaderOcrLang] = useState<OcrLanguageCode>(() =>
+    readLastOcrLanguage(locale)
+  );
+  const readerOcrLangTouchedRef = useRef(false);
   const [pdfReloadSeq, setPdfReloadSeq] = useState(0);
 
   // Stato mobile sheets (< 1024 px) e popover/colonne desktop (>= 1024 px, ADR 0002 / F-100 / ADR 0003)
@@ -508,6 +572,10 @@ export function ReaderPage() {
   const [aiActionTriggerId, setAiActionTriggerId] = useState(0);
   const [snipMode, setSnipMode] = useState(false);
   const [activeSnip, setActiveSnip] = useState<VisualSnipCapture | null>(null);
+  const [editingSnipRect, setEditingSnipRect] = useState<{
+    pageNumber: number;
+    rect: [number, number, number, number];
+  } | null>(null);
   const [feynmanVeilRequested, setFeynmanVeilRequested] = useState(false);
   const [citationSpotlightLabel, setCitationSpotlightLabel] = useState<string | null>(null);
   const citationSpotlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2350,56 +2418,114 @@ export function ReaderPage() {
     return () => clearInterval(timer);
   }, [id, loading, fatalError, localBlob, isOffline, doc]);
 
-  // Polling leggero mentre l'OCR gira in background sul PDF aperto (Fase 12, ADR 0004)
+  // Polling leggero mentre l'OCR gira in background sul PDF aperto (Fase 12, ADR 0004, ADR 0017)
   useEffect(() => {
     setOcrRefreshReady(false);
+    setOcrErrorMessage(null);
+    readerOcrLangTouchedRef.current = false;
   }, [id]);
+
+  useEffect(() => {
+    if (readerOcrLangTouchedRef.current) {
+      return;
+    }
+    if (isValidOcrLanguageCode(doc?.ocrLanguage)) {
+      setReaderOcrLang(doc.ocrLanguage);
+    } else {
+      setReaderOcrLang(readLastOcrLanguage(locale));
+    }
+  }, [doc?.id, doc?.ocrLanguage, locale]);
+
+  const handleReaderOcrLangChange = useCallback((next: OcrLanguageCode) => {
+    readerOcrLangTouchedRef.current = true;
+    setReaderOcrLang(next);
+    saveLastOcrLanguage(next);
+  }, []);
+
+  const docRenderKind = doc?.renderKind;
+  const docOcrStatus = doc?.ocrStatus;
+  const docRenderVersion = doc?.renderVersion ?? 1;
 
   useEffect(() => {
     if (
       !id ||
       loading ||
       fatalError ||
-      !doc ||
-      doc.renderKind !== 'pdf' ||
-      (doc.ocrStatus !== 'queued' && doc.ocrStatus !== 'processing')
+      isOffline ||
+      docRenderKind !== 'pdf' ||
+      (docOcrStatus !== 'queued' && docOcrStatus !== 'processing')
     ) {
       return;
     }
-    const prevVersion = doc.renderVersion ?? 1;
+    const prevVersion = docRenderVersion;
     const timer = setInterval(() => {
       void fetchDocument(id)
         .then((fresh) => {
           setDoc(fresh);
-          if (fresh.ocrStatus === 'ready' || (fresh.renderVersion ?? 1) > prevVersion) {
+          if (fresh.ocrStatus === 'ready' && (fresh.renderVersion ?? 1) > prevVersion) {
             setOcrRefreshReady(true);
+            void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+          } else if (fresh.ocrStatus !== 'queued' && fresh.ocrStatus !== 'processing') {
             void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
           }
         })
         .catch(() => {});
-    }, 4000);
+    }, 3000);
     return () => clearInterval(timer);
-  }, [id, loading, fatalError, doc, queryClient]);
+  }, [id, loading, fatalError, isOffline, docRenderKind, docOcrStatus, docRenderVersion, queryClient]);
 
   const handleStartReaderOcr = useCallback(async () => {
-    if (!id || !doc || ocrStarting) {
+    if (!id || !doc || ocrStarting || isOffline) {
       return;
     }
     setOcrStarting(true);
+    setOcrErrorMessage(null);
+    saveLastOcrLanguage(readerOcrLang);
     try {
       const updated = await requestDocumentOcr(id, {
-        language: doc.ocrLanguage ?? 'ita+eng',
+        language: readerOcrLang,
         force: false,
       });
       setDoc(updated);
       setOcrBannerDismissedForDocId(null);
       void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
-    } catch {
-      // Errore silenzioso nel lettore; l'utente può ritentare dalla scheda documento
+    } catch (err) {
+      setOcrErrorMessage(err instanceof ApiError ? err.message : t('states.errorDefault'));
     } finally {
       setOcrStarting(false);
     }
-  }, [id, doc, ocrStarting, queryClient]);
+  }, [id, doc, ocrStarting, isOffline, readerOcrLang, queryClient, t]);
+
+  const handleCancelReaderOcr = useCallback(async () => {
+    if (!id || !doc || ocrCancelling || isOffline) {
+      return;
+    }
+    setOcrCancelling(true);
+    setOcrErrorMessage(null);
+    try {
+      const updated = await cancelDocumentOcr(id);
+      setDoc(updated);
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY });
+    } catch (err) {
+      setOcrErrorMessage(err instanceof ApiError ? err.message : t('states.errorDefault'));
+    } finally {
+      setOcrCancelling(false);
+    }
+  }, [id, doc, ocrCancelling, isOffline, queryClient, t]);
+
+  const handleTriggerOcrFromTutor = useCallback(() => {
+    setOcrBannerDismissedForDocId(null);
+    setOcrErrorMessage(null);
+    if (!isThreeColumnDesktop) {
+      setMobileAiSheetOpen(false);
+    }
+    setTimeout(() => {
+      const el = document.querySelector<HTMLSelectElement>(
+        '[data-testid="reader-ocr-language-select"]'
+      );
+      el?.focus();
+    }, 60);
+  }, [isThreeColumnDesktop]);
 
   const handleRefreshPdfAfterOcr = useCallback(async () => {
     if (!id) {
@@ -2752,9 +2878,12 @@ export function ReaderPage() {
       locator: pendingSelection.locator,
       quote: pendingSelection.quote,
     });
+    const anchorRect = pendingSelection.anchorRect ?? null;
     setHighlights((prev) => [...prev.filter((h) => h.id !== created.id), created]);
     setPendingSelection(null);
     setEditingHighlight(created);
+    setEditingHighlightRect(anchorRect);
+    clearNativeReaderSelection();
     if (isProjectMode) {
       void refreshProjectNotebook();
     }
@@ -2921,15 +3050,53 @@ export function ReaderPage() {
     setPendingSelection(null);
     setEditingHighlight(null);
     setEditingHighlightRect(null);
+    setEditingSnipRect(null);
     if (!isThreeColumnDesktop) {
       setMobileAiSheetOpen(false);
     }
     setSnipMode(true);
   }, [isThreeColumnDesktop]);
 
+  const handleEditSnip = useCallback(
+    (snip: VisualSnipCapture) => {
+      if (!snip.rect) {
+        handleStartSnipMode();
+        return;
+      }
+      setRightPanelExpanded(false);
+      setFeynmanVeilRequested(false);
+      setSettingsOpen(false);
+      setHandMode(false);
+      setPendingSelection(null);
+      setEditingHighlight(null);
+      setEditingHighlightRect(null);
+      if (!isThreeColumnDesktop) {
+        setMobileAiSheetOpen(false);
+      }
+      if (pdfRef.current && snip.pageNumber !== currentPdfPage) {
+        pdfRef.current.goToPage(snip.pageNumber);
+      }
+      setEditingSnipRect({ pageNumber: snip.pageNumber, rect: snip.rect });
+      setSnipMode(true);
+    },
+    [currentPdfPage, handleStartSnipMode, isThreeColumnDesktop]
+  );
+
+  const handleRestoreSnip = useCallback((snip: VisualSnipCapture) => {
+    setActiveSnip({ ...snip, id: `snip-reuse-${snip.pageNumber}-${Date.now()}` });
+  }, []);
+
+  const handleCaptureCurrentPdfPage = useCallback(async (): Promise<VisualSnipCapture | null> => {
+    if (!pdfRef.current || typeof pdfRef.current.captureCurrentPageImage !== 'function') {
+      return null;
+    }
+    return pdfRef.current.captureCurrentPageImage();
+  }, []);
+
   const handleSnipCapture = useCallback(
     (snip: VisualSnipCapture) => {
       setSnipMode(false);
+      setEditingSnipRect(null);
       setPendingSelection(null);
       setEditingHighlight(null);
       setAiInitialAction(null);
@@ -3701,6 +3868,65 @@ export function ReaderPage() {
     pdfTotalPages,
     resolvedMediaDurationMs,
     toc,
+  ]);
+
+  const activeTocIndex = useMemo(() => {
+    if (!doc) {
+      return -1;
+    }
+    const kind: 'pdf' | 'ebook' | 'media' =
+      doc.renderKind === 'media'
+        ? 'media'
+        : doc.renderKind === 'pdf' || doc.originalFormat === 'pdf'
+          ? 'pdf'
+          : 'ebook';
+    return resolveActiveTocIndex({
+      renderKind: kind,
+      toc,
+      mediaChapters,
+      currentPdfPage,
+      currentEbookSection,
+      currentMediaSeconds,
+    });
+  }, [currentEbookSection, currentMediaSeconds, currentPdfPage, doc, mediaChapters, toc]);
+
+  useEffect(() => {
+    if (activeTocIndex < 0) {
+      return;
+    }
+    const desktopVisible =
+      isThreeColumnDesktop &&
+      leftPanelOpen &&
+      !focusMode &&
+      (!isProjectMode || leftColumnTab === 'toc');
+    const mobileVisible =
+      !isThreeColumnDesktop && tocOpen && (!isProjectMode || leftColumnTab === 'toc');
+    if (!desktopVisible && !mobileVisible) {
+      return;
+    }
+    const rafId = requestAnimationFrame(() => {
+      const container = desktopVisible ? desktopTocListRef.current : mobileTocListRef.current;
+      const activeEl = container?.querySelector<HTMLElement>('[data-toc-active="true"]');
+      if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        const reducedMotion =
+          typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        activeEl.scrollIntoView({
+          block: 'nearest',
+          behavior: reducedMotion ? 'auto' : 'smooth',
+        });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    activeTocIndex,
+    focusMode,
+    isProjectMode,
+    isThreeColumnDesktop,
+    leftColumnTab,
+    leftPanelOpen,
+    tocOpen,
   ]);
 
   const handleApplyMediaChapterRangeToStudio = (chapterIndex: number) => {
@@ -4925,7 +5151,7 @@ export function ReaderPage() {
           )}
 
           {/* Su Desktop: Ritaglia (PDF) e Cerca (PDF e Trascrizione Video); su Mobile resta pulito per 360px (NF-30) */}
-          {isThreeColumnDesktop && isPdf && !user?.isGuest && (
+          {isThreeColumnDesktop && isPdf && !user?.isGuest && !isOffline && (
             <button
               type="button"
               data-testid="reader-snip-button"
@@ -5274,55 +5500,77 @@ export function ReaderPage() {
                 )}
 
                 {/* Indice dei capitoli con pre-impostazione range Studio AI a 1 clic */}
-                <div className="flex flex-col gap-1">
+                <div ref={desktopTocListRef} className="flex flex-col gap-1">
                   {isMedia ? (
                     mediaChapters.length === 0 ? (
                       <p className="m-0 text-xs text-text-muted py-2">{t('media.noChaptersYet')}</p>
                     ) : (
-                      mediaChapters.map((ch, chIdx) => (
-                        <div
-                          key={ch.id}
-                          className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
-                        >
-                          <button
-                            type="button"
-                            data-testid={`project-media-chapter-${ch.idx}`}
-                            onClick={() => {
-                              setRightPanelExpanded(false);
-                              mediaRef.current?.seekToMs(ch.startMs);
-                            }}
-                            className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+                      mediaChapters.map((ch, chIdx) => {
+                        const isActiveChapter = chIdx === activeTocIndex;
+                        return (
+                          <div
+                            key={ch.id}
+                            className={`flex items-center gap-1 rounded-lg border pr-1 transition-colors ${
+                              isActiveChapter
+                                ? 'bg-ink-tint border-ink border-l-[3px] border-l-ink'
+                                : 'border-border bg-surface hover:bg-surface-muted'
+                            }`}
                           >
-                            <span className="truncate font-medium">{ch.title}</span>
-                            <span className="text-[11px] text-ink font-semibold shrink-0 tabular-nums">
-                              {formatTimestampMs(ch.startMs)}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            data-testid={`media-chapter-use-range-${ch.idx}`}
-                            aria-label={`${t('studio.useChapterRange')}: ${ch.title}`}
-                            title={t('studio.useChapterRange')}
-                            onClick={() => handleApplyMediaChapterRangeToStudio(chIdx)}
-                            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
-                          >
-                            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))
+                            <button
+                              type="button"
+                              data-testid={`project-media-chapter-${ch.idx}`}
+                              data-toc-active={isActiveChapter ? 'true' : undefined}
+                              aria-current={isActiveChapter ? 'location' : undefined}
+                              onClick={() => {
+                                setRightPanelExpanded(false);
+                                mediaRef.current?.seekToMs(ch.startMs);
+                              }}
+                              className={`min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+                                isActiveChapter ? 'text-ink font-semibold' : 'text-text'
+                              }`}
+                            >
+                              <span
+                                className={`truncate ${isActiveChapter ? 'font-semibold' : 'font-medium'}`}
+                              >
+                                {ch.title}
+                              </span>
+                              <span className="text-[11px] text-ink font-semibold shrink-0 tabular-nums">
+                                {formatTimestampMs(ch.startMs)}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`media-chapter-use-range-${ch.idx}`}
+                              aria-label={`${t('studio.useChapterRange')}: ${ch.title}`}
+                              title={t('studio.useChapterRange')}
+                              onClick={() => handleApplyMediaChapterRangeToStudio(chIdx)}
+                              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
+                            >
+                              <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      })
                     )
                   ) : toc.length === 0 ? (
                     <p className="m-0 text-xs text-text-muted py-2">{t('reader.tocEmpty')}</p>
                   ) : (
                     toc.map((item, tocIdx) => {
                       const chMastery = tocMasteryByIndex.get(tocIdx);
+                      const isActiveToc = tocIdx === activeTocIndex;
                       return (
                         <div
                           key={item.id}
-                          className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
+                          className={`flex items-center gap-1 rounded-lg border pr-1 transition-colors ${
+                            isActiveToc
+                              ? 'bg-ink-tint border-ink border-l-[3px] border-l-ink'
+                              : 'border-border bg-surface hover:bg-surface-muted'
+                          }`}
                         >
                           <button
                             type="button"
+                            data-toc-active={isActiveToc ? 'true' : undefined}
+                            aria-current={isActiveToc ? 'location' : undefined}
                             onClick={() => {
                               setRightPanelExpanded(false);
                               if (isPdf && typeof item.pageNumber === 'number') {
@@ -5339,10 +5587,18 @@ export function ReaderPage() {
                                 ? { paddingLeft: `${10 + Math.min(item.level, 3) * 12}px` }
                                 : undefined
                             }
-                            className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+                            className={`min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+                              isActiveToc ? 'text-ink font-semibold' : 'text-text'
+                            }`}
                           >
                             <span
-                              className={`truncate ${item.level && item.level > 0 ? 'font-normal text-text-muted' : 'font-medium'}`}
+                              className={`truncate ${
+                                isActiveToc
+                                  ? 'font-semibold text-ink'
+                                  : item.level && item.level > 0
+                                    ? 'font-normal text-text-muted'
+                                    : 'font-medium'
+                              }`}
                             >
                               {item.label}
                             </span>
@@ -5359,7 +5615,11 @@ export function ReaderPage() {
                                 </span>
                               )}
                               {typeof item.pageNumber === 'number' && (
-                                <span className="text-[11px] text-text-muted shrink-0 tabular-nums">
+                                <span
+                                  className={`text-[11px] shrink-0 tabular-nums ${
+                                    isActiveToc ? 'font-semibold text-ink' : 'text-text-muted'
+                                  }`}
+                                >
                                   {item.pageNumber}
                                 </span>
                               )}
@@ -5489,61 +5749,227 @@ export function ReaderPage() {
 
               {isPdf &&
                 !user?.isGuest &&
+                !isOffline &&
                 doc.status === 'ready' &&
                 !ocrRefreshReady &&
                 doc.ocrStatus === 'recommended' &&
                 ocrBannerDismissedForDocId !== doc.id && (
                   <div
                     data-testid="reader-ocr-recommended-banner"
-                    className="shrink-0 px-3 py-2 bg-surface-muted border-b border-border flex flex-wrap items-center justify-between gap-2 text-sm text-text"
+                    className="shrink-0 px-3 py-2 bg-surface-muted border-b border-border flex flex-col gap-1.5 text-sm text-text"
                   >
-                    <span className="inline-flex items-center gap-2 min-w-0">
-                      <ScanText size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
-                      <span>
-                        {t('ocr.readerRecommendedBanner', {
-                          pages: String(Math.max(1, doc.ocrPagesMissingText ?? 1)),
-                        })}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <ScanText size={16} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+                        <span>
+                          {t('ocr.readerRecommendedBanner', {
+                            pages: String(Math.max(1, doc.ocrPagesMissingText ?? 1)),
+                          })}
+                        </span>
                       </span>
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Button
-                        type="button"
-                        variant="primary"
-                        data-testid="reader-ocr-start-btn"
-                        disabled={ocrStarting}
-                        onClick={() => void handleStartReaderOcr()}
-                      >
-                        <span>{ocrStarting ? t('ocr.startingButton') : t('ocr.startButton')}</span>
-                      </Button>
-                      <button
-                        type="button"
-                        aria-label={t('ocr.dismissBannerAria')}
-                        onClick={() => setOcrBannerDismissedForDocId(doc.id)}
-                        className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text-muted hover:text-text hover:bg-surface cursor-pointer border-0 bg-transparent"
-                      >
-                        <X size={16} strokeWidth={2} aria-hidden="true" />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
+                        <select
+                          aria-label={t('ocr.languageLabel')}
+                          data-testid="reader-ocr-language-select"
+                          value={readerOcrLang}
+                          disabled={ocrStarting}
+                          onChange={(e) =>
+                            handleReaderOcrLangChange(e.target.value as OcrLanguageCode)
+                          }
+                          className="min-h-touch max-w-full min-w-0 flex-1 sm:flex-initial px-2.5 rounded-lg bg-surface border border-border-strong text-sm text-text"
+                        >
+                          <optgroup label={t('ocr.languageGroupMain')}>
+                            {OCR_MAIN_LANGUAGE_CODES.map((code) => (
+                              <option key={code} value={code}>
+                                {t(`ocr.languages.${code}`)}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label={t('ocr.languageGroupOther')}>
+                            {OCR_OTHER_LANGUAGE_CODES.map((code) => (
+                              <option key={code} value={code}>
+                                {t(`ocr.languages.${code}`)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </select>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          data-testid="reader-ocr-start-btn"
+                          disabled={ocrStarting}
+                          onClick={() => void handleStartReaderOcr()}
+                        >
+                          <span>
+                            {ocrStarting
+                              ? t('ocr.startingButton')
+                              : t('ocr.startWithEstimate', {
+                                  estimate: formatOcrEstimate(
+                                    doc.ocrPagesMissingText ?? doc.pageCount ?? 1,
+                                    readerOcrLang
+                                  ),
+                                })}
+                          </span>
+                        </Button>
+                        <button
+                          type="button"
+                          aria-label={t('ocr.dismissBannerAria')}
+                          onClick={() => setOcrBannerDismissedForDocId(doc.id)}
+                          className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text-muted hover:text-text hover:bg-surface cursor-pointer border-0 bg-transparent shrink-0"
+                        >
+                          <X size={16} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
+                    {ocrErrorMessage && (
+                      <p role="alert" data-testid="reader-ocr-error" className="m-0 text-xs text-danger">
+                        {ocrErrorMessage}
+                      </p>
+                    )}
                   </div>
                 )}
 
               {isPdf &&
+                !user?.isGuest &&
+                !isOffline &&
                 doc.status === 'ready' &&
                 !ocrRefreshReady &&
-                (doc.ocrStatus === 'queued' || doc.ocrStatus === 'processing') && (
+                doc.ocrStatus === 'failed' &&
+                ocrBannerDismissedForDocId !== doc.id && (
                   <div
-                    role="status"
-                    data-testid="reader-ocr-running-banner"
-                    className="shrink-0 px-3 py-2 bg-surface-muted border-b border-border flex items-center gap-2 text-sm text-text"
+                    role="alert"
+                    data-testid="reader-ocr-failed-banner"
+                    className="shrink-0 px-3 py-2 bg-surface border-b border-danger flex flex-col gap-1.5 text-sm text-text"
                   >
-                    <Loader2 size={15} strokeWidth={2} className="text-ink animate-spin shrink-0" aria-hidden="true" />
-                    <span>
-                      {doc.ocrStatus === 'processing'
-                        ? t('ocr.processingTitle')
-                        : t('ocr.queuedTitle')}
-                    </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 min-w-0 text-danger">
+                        <AlertTriangle size={16} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                        <span className="text-text">
+                          <strong className="font-semibold text-danger">{t('ocr.failedTitle')}</strong>
+                          {doc.ocrError ? ` — ${doc.ocrError}` : ''}
+                        </span>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
+                        <select
+                          aria-label={t('ocr.languageLabel')}
+                          data-testid="reader-ocr-language-select"
+                          value={readerOcrLang}
+                          disabled={ocrStarting}
+                          onChange={(e) =>
+                            handleReaderOcrLangChange(e.target.value as OcrLanguageCode)
+                          }
+                          className="min-h-touch max-w-full min-w-0 flex-1 sm:flex-initial px-2.5 rounded-lg bg-surface border border-border-strong text-sm text-text"
+                        >
+                          <optgroup label={t('ocr.languageGroupMain')}>
+                            {OCR_MAIN_LANGUAGE_CODES.map((code) => (
+                              <option key={code} value={code}>
+                                {t(`ocr.languages.${code}`)}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label={t('ocr.languageGroupOther')}>
+                            {OCR_OTHER_LANGUAGE_CODES.map((code) => (
+                              <option key={code} value={code}>
+                                {t(`ocr.languages.${code}`)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </select>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          data-testid="reader-ocr-retry-btn"
+                          disabled={ocrStarting}
+                          onClick={() => void handleStartReaderOcr()}
+                        >
+                          <RefreshCw size={15} strokeWidth={2} aria-hidden="true" />
+                          <span>{ocrStarting ? t('ocr.startingButton') : t('ocr.retryButton')}</span>
+                        </Button>
+                        <button
+                          type="button"
+                          aria-label={t('ocr.dismissBannerAria')}
+                          onClick={() => setOcrBannerDismissedForDocId(doc.id)}
+                          className="w-touch h-touch inline-flex items-center justify-center rounded-lg text-text-muted hover:text-text hover:bg-surface-muted cursor-pointer border-0 bg-transparent shrink-0"
+                        >
+                          <X size={16} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                    {ocrErrorMessage && (
+                      <p role="alert" data-testid="reader-ocr-error" className="m-0 text-xs text-danger">
+                        {ocrErrorMessage}
+                      </p>
+                    )}
                   </div>
                 )}
+
+              {isPdf &&
+                !user?.isGuest &&
+                doc.status === 'ready' &&
+                !ocrRefreshReady &&
+                (doc.ocrStatus === 'queued' || doc.ocrStatus === 'processing') && (() => {
+                  const totalPages = Math.max(1, doc.pageCount ?? doc.ocrPagesMissingText ?? 1);
+                  const pagesDone = Math.min(totalPages, Math.max(0, doc.ocrPagesDone ?? 0));
+                  const showProgress = doc.ocrStatus === 'processing' && pagesDone > 0;
+                  const pct = Math.min(100, Math.round((pagesDone / totalPages) * 100));
+                  const cancelling = Boolean(doc.ocrCancelRequested) || ocrCancelling;
+                  return (
+                    <div
+                      role="status"
+                      data-testid="reader-ocr-running-banner"
+                      className="shrink-0 px-3 py-2 bg-surface-muted border-b border-border flex flex-col gap-1.5 text-sm text-text"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <Loader2 size={15} strokeWidth={2} className="text-ink animate-spin shrink-0" aria-hidden="true" />
+                          <span className="truncate">
+                            {showProgress
+                              ? t('ocr.processingProgressTitle', {
+                                  done: String(pagesDone),
+                                  total: String(totalPages),
+                                })
+                              : doc.ocrStatus === 'processing'
+                                ? t('ocr.processingTitle')
+                                : t('ocr.queuedTitle')}
+                          </span>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          data-testid="reader-ocr-cancel-btn"
+                          disabled={isOffline || cancelling}
+                          onClick={() => void handleCancelReaderOcr()}
+                        >
+                          <X size={14} strokeWidth={2} aria-hidden="true" />
+                          <span>{cancelling ? t('ocr.cancellingButton') : t('ocr.cancelButton')}</span>
+                        </Button>
+                      </div>
+                      {showProgress && (
+                        <div
+                          role="progressbar"
+                          aria-valuenow={pagesDone}
+                          aria-valuemin={0}
+                          aria-valuemax={totalPages}
+                          aria-label={t('ocr.processingProgressTitle', {
+                            done: String(pagesDone),
+                            total: String(totalPages),
+                          })}
+                          className="w-full h-1.5 rounded-pill bg-border overflow-hidden"
+                        >
+                          <div
+                            className="h-full bg-ink-solid transition-all duration-300"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      )}
+                      {ocrErrorMessage && (
+                        <p role="alert" data-testid="reader-ocr-error" className="m-0 text-xs text-danger">
+                          {ocrErrorMessage}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
               <Suspense
                 fallback={
@@ -5658,9 +6084,19 @@ export function ReaderPage() {
                     onSelectionClear={handleSelectionClear}
                     onHighlightClick={handleHighlightClick}
                     snipMode={snipMode}
+                    activeSnip={activeSnip}
+                    editingSnipRect={editingSnipRect}
                     snipHintLabel={t('studio.snipOverlayHint')}
+                    snipAdjustHintLabel={t('studio.snipOverlayAdjustHint')}
+                    snipConfirmLabel={t('studio.snipConfirmButton')}
+                    snipRedrawLabel={t('studio.snipRedrawButton')}
                     snipCancelLabel={t('annotations.cancel')}
-                    onCancelSnip={() => setSnipMode(false)}
+                    snipHandleResizeLabel={(handle) => t('studio.snipHandleResizeAria', { handle })}
+                    snipMoveBoxLabel={t('studio.snipMoveBoxAria')}
+                    onCancelSnip={() => {
+                      setSnipMode(false);
+                      setEditingSnipRect(null);
+                    }}
                     onSnipCapture={handleSnipCapture}
                     prevPageAria={t('reader.prevPageAria')}
                     nextPageAria={t('reader.nextPageAria')}
@@ -5864,6 +6300,13 @@ export function ReaderPage() {
                   activeSnip={activeSnip}
                   onClearSnip={() => setActiveSnip(null)}
                   onStartSnip={isPdf && !user?.isGuest ? handleStartSnipMode : undefined}
+                  onEditSnip={isPdf && !user?.isGuest ? handleEditSnip : undefined}
+                  onRestoreSnip={handleRestoreSnip}
+                  onCaptureCurrentPage={isPdf ? handleCaptureCurrentPdfPage : undefined}
+                  ocrStatus={doc?.ocrStatus ?? null}
+                  onTriggerOcrFromTutor={
+                    isPdf && !user?.isGuest && !isOffline ? handleTriggerOcrFromTutor : undefined
+                  }
                   initialAction={aiInitialAction}
                   actionTriggerId={aiActionTriggerId}
                   aiKeys={aiKeys}
@@ -6150,7 +6593,7 @@ export function ReaderPage() {
               </div>
 
               {/* Comandi al pollice su mobile (mantengono l'header mobile pulito e leggibile) */}
-              {!isThreeColumnDesktop && isPdf && (
+              {!isThreeColumnDesktop && isPdf && !user?.isGuest && !isOffline && (
                 <button
                   type="button"
                   data-testid="reader-snip-button"
@@ -6252,6 +6695,13 @@ export function ReaderPage() {
                     activeSnip={activeSnip}
                     onClearSnip={() => setActiveSnip(null)}
                     onStartSnip={isPdf && !user?.isGuest ? handleStartSnipMode : undefined}
+                    onEditSnip={isPdf && !user?.isGuest ? handleEditSnip : undefined}
+                    onRestoreSnip={handleRestoreSnip}
+                    onCaptureCurrentPage={isPdf ? handleCaptureCurrentPdfPage : undefined}
+                    ocrStatus={doc?.ocrStatus ?? null}
+                    onTriggerOcrFromTutor={
+                      isPdf && !user?.isGuest && !isOffline ? handleTriggerOcrFromTutor : undefined
+                    }
                     initialAction={aiInitialAction}
                     actionTriggerId={aiActionTriggerId}
                     aiKeys={aiKeys}
@@ -6400,36 +6850,48 @@ export function ReaderPage() {
                         {t('media.noChaptersYet')}
                       </p>
                     ) : (
-                      <div className="flex flex-col gap-1">
-                        {mediaChapters.map((ch) => (
-                          <button
-                            key={ch.id}
-                            type="button"
-                            data-testid={`mobile-project-media-chapter-${ch.idx}`}
-                            onClick={() => {
-                              mediaRef.current?.seekToMs(ch.startMs);
-                              setTocOpen(false);
-                            }}
-                            className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span className="truncate">{ch.title}</span>
-                            <span className="text-sm font-semibold text-ink shrink-0 tabular-nums">
-                              {formatTimestampMs(ch.startMs)}
-                            </span>
-                          </button>
-                        ))}
+                      <div ref={mobileTocListRef} className="flex flex-col gap-1">
+                        {mediaChapters.map((ch, chIdx) => {
+                          const isActiveChapter = chIdx === activeTocIndex;
+                          return (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              data-testid={`mobile-project-media-chapter-${ch.idx}`}
+                              data-toc-active={isActiveChapter ? 'true' : undefined}
+                              aria-current={isActiveChapter ? 'location' : undefined}
+                              onClick={() => {
+                                mediaRef.current?.seekToMs(ch.startMs);
+                                setTocOpen(false);
+                              }}
+                              className={`min-h-touch px-3 rounded-md border text-left text-base flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                isActiveChapter
+                                  ? 'bg-ink-tint border-ink border-l-[3px] border-l-ink text-ink font-semibold'
+                                  : 'bg-surface hover:bg-surface-muted border-border text-text'
+                              }`}
+                            >
+                              <span className="truncate">{ch.title}</span>
+                              <span className="text-sm font-semibold text-ink shrink-0 tabular-nums">
+                                {formatTimestampMs(ch.startMs)}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     )
                   ) : toc.length === 0 ? (
                     <p className="m-0 text-base-sm text-text-muted py-3">{t('reader.tocEmpty')}</p>
                   ) : (
-                    <div className="flex flex-col gap-1">
+                    <div ref={mobileTocListRef} className="flex flex-col gap-1">
                       {toc.map((item, tocIdx) => {
                         const chMastery = tocMasteryByIndex.get(tocIdx);
+                        const isActiveToc = tocIdx === activeTocIndex;
                         return (
                           <button
                             key={item.id}
                             type="button"
+                            data-toc-active={isActiveToc ? 'true' : undefined}
+                            aria-current={isActiveToc ? 'location' : undefined}
                             onClick={() => {
                               if (isPdf && typeof item.pageNumber === 'number') {
                                 pdfRef.current?.goToPage(item.pageNumber);
@@ -6446,10 +6908,20 @@ export function ReaderPage() {
                                 ? { paddingLeft: `${12 + Math.min(item.level, 3) * 14}px` }
                                 : undefined
                             }
-                            className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
+                            className={`min-h-touch px-3 rounded-md border text-left text-base flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              isActiveToc
+                                ? 'bg-ink-tint border-ink border-l-[3px] border-l-ink text-ink font-semibold'
+                                : 'bg-surface hover:bg-surface-muted border-border text-text'
+                            }`}
                           >
                             <span
-                              className={`truncate ${item.level && item.level > 0 ? 'text-text-muted' : ''}`}
+                              className={`truncate ${
+                                isActiveToc
+                                  ? 'text-ink font-semibold'
+                                  : item.level && item.level > 0
+                                    ? 'text-text-muted'
+                                    : ''
+                              }`}
                             >
                               {item.label}
                             </span>
@@ -6466,7 +6938,11 @@ export function ReaderPage() {
                                 </span>
                               )}
                               {typeof item.pageNumber === 'number' && (
-                                <span className="text-sm text-text-muted shrink-0">
+                                <span
+                                  className={`text-sm shrink-0 tabular-nums ${
+                                    isActiveToc ? 'font-semibold text-ink' : 'text-text-muted'
+                                  }`}
+                                >
                                   {item.pageNumber}
                                 </span>
                               )}

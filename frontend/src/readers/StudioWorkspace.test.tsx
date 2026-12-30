@@ -751,7 +751,16 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
         return new Response(
           JSON.stringify({
             provider: 'openrouter',
-            models: [{ id: 'google/gemini-2.0-flash-001', name: 'Gemini Flash', provider: 'openrouter' }],
+            models: [
+              {
+                id: 'google/gemini-2.5-flash-lite',
+                name: 'Gemini 2.5 Flash Lite',
+                provider: 'openrouter',
+                inputCostPerMillionUsd: 0.1,
+                outputCostPerMillionUsd: 0.4,
+                vision: true,
+              },
+            ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
@@ -766,7 +775,7 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
         capturedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
         await new Promise((r) => setTimeout(r, 60));
         const sse = [
-          'event:meta\ndata:{"requestId":"r-snip-1","action":"ask","provider":"openrouter","providerLabel":"OpenRouter","model":"google/gemini-2.0-flash-001","responseLanguage":"it","passageUsed":"[Ritaglio visivo [p. 15]]","chunkCount":1}\n\n',
+          'event:meta\ndata:{"requestId":"r-snip-1","action":"ask","provider":"openrouter","providerLabel":"OpenRouter","model":"google/gemini-2.5-flash-lite","responseLanguage":"it","passageUsed":"[Ritaglio visivo [p. 15]]","chunkCount":1}\n\n',
           'event:delta\ndata:{"delta":"La coda usa il sottoarray **$Q[1 : n]$** e l\'attributo **$Q.\\\\text{size}$** (oppure `$Q.\\\\text{max_size}$`):\\n\\n$$T(n) = 2T(n/2) + \\\\Theta(n)$$\\n\\nha complessità $O(n \\\\log n)$."}\n\n',
           'event:done\ndata:{"requestId":"r-snip-1","inputTokens":820,"outputTokens":46,"status":"succeeded"}\n\n',
         ].join('');
@@ -780,6 +789,9 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
 
     const sampleSnipPng =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+
+    const onClearSnip = vi.fn();
+    const onRestoreSnip = vi.fn();
 
     render(
       <MemoryRouter>
@@ -807,8 +819,10 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
               pageNumber: 15,
               citation: '[p. 15]',
               pageContextText: '[p. 15] Master method for recurrences.',
+              rect: [0.1, 0.2, 0.5, 0.3],
             }}
-            onClearSnip={() => {}}
+            onClearSnip={onClearSnip}
+            onRestoreSnip={onRestoreSnip}
             onStartSnip={() => {}}
             initialAction={null}
             aiKeys={{
@@ -821,7 +835,7 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
                 },
               ],
               defaultProvider: 'openrouter',
-              defaultModel: 'google/gemini-2.0-flash-001',
+              defaultModel: 'google/gemini-2.5-flash-lite',
             }}
             defaultResponseLanguage="ui"
             highlights={[]}
@@ -870,16 +884,26 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     });
     await user.click(ctxPill); // richiude il selettore compatto
 
-    // Nessun chip preselezionato di default (aria-pressed="false" su tutti e 3)
+    // Nessun chip preselezionato di default (aria-pressed="false" su tutti e 4, incluso Traduci)
     expect(screen.getByTestId('tutor-snip-preview')).toBeVisible();
+    const translateChip = screen.getByTestId('tutor-snip-action-translate');
     const mathChip = screen.getByTestId('tutor-snip-action-math');
     const figChip = screen.getByTestId('tutor-snip-action-figure');
     const codeChip = screen.getByTestId('tutor-snip-action-code');
+    expect(translateChip).toHaveAttribute('aria-pressed', 'false');
     expect(mathChip).toHaveAttribute('aria-pressed', 'false');
     expect(figChip).toHaveAttribute('aria-pressed', 'false');
     expect(codeChip).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('ai-send-question')).toBeDisabled();
     expect(capturedBodies).toHaveLength(0);
+
+    // Miniatura nel composer cliccabile per ingrandimento in lightbox z-[80]
+    await user.click(screen.getByTestId('tutor-snip-zoom-btn'));
+    expect(await screen.findByTestId('tutor-snip-lightbox')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByTestId('tutor-snip-lightbox')).not.toBeInTheDocument();
+    });
 
     // Cliccando «Decifra formula passo-passo» popola il composer ma NON invia subito la richiesta!
     await user.click(mathChip);
@@ -890,9 +914,11 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     expect(screen.getByTestId('ai-send-question')).toBeEnabled();
     expect(capturedBodies).toHaveLength(0);
 
-    // L'invio parte solo premendo la freccetta (che durante lo stream cambia stato in Stop!)
+    // L'invio parte solo premendo la freccetta (che durante lo stream cambia stato in Stop!) e auto-consuma il ritaglio
     await user.click(screen.getByTestId('ai-send-question'));
+    expect(onClearSnip).toHaveBeenCalledTimes(1);
     expect(await screen.findByTestId('ai-stop-button')).toBeVisible();
+    expect(screen.getByTestId('tutor-active-bubble-snip')).toBeVisible();
 
     expect(await screen.findByTestId('rendered-math-block')).toBeInTheDocument();
     await waitFor(() => {
@@ -908,6 +934,214 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     await user.click(screen.getByTestId('tutor-expand-modal-button'));
     expect(await screen.findByTestId('tutor-expanded-modal')).toBeVisible();
     expect(screen.getByTestId('ai-stream-output-modal')).toBeVisible();
+  });
+
+  it('ADR_0017_tutorAutoCapturesScannedPdfPageForVisionAndBlocksNonVisionModelFailFast', async () => {
+    const user = userEvent.setup({ delay: null });
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const autoPagePng =
+      'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+    const onCaptureCurrentPage = vi.fn(async () => ({
+      id: 'page-vision-4-1',
+      imageDataUrl: autoPagePng,
+      pageNumber: 4,
+      citation: '[p. 4]',
+      pageContextText: '[p. 4]',
+      rect: [0, 0, 1, 1] as [number, number, number, number],
+      isFullPageAutoVision: true,
+    }));
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/v1/ai/models')) {
+        return new Response(
+          JSON.stringify({
+            provider: 'pro',
+            models: [
+              {
+                id: 'google/gemini-2.5-flash-lite',
+                name: 'Gemini 2.5 Flash Lite',
+                provider: 'pro',
+                inputCostPerMillionUsd: 0.1,
+                outputCostPerMillionUsd: 0.4,
+                vision: true,
+              },
+              {
+                id: 'text/no-vision',
+                name: 'Text Only',
+                provider: 'pro',
+                inputCostPerMillionUsd: 0.1,
+                outputCostPerMillionUsd: 0.4,
+                vision: false,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/studio/artifacts')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/ai/actions')) {
+        capturedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        const sse = [
+          'event:meta\ndata:{"requestId":"r-auto-1","action":"ask","provider":"pro","providerLabel":"AI Pro","model":"google/gemini-2.5-flash-lite","responseLanguage":"it","passageUsed":"[Ritaglio visivo [p. 4]]","chunkCount":1}\n\n',
+          'event:delta\ndata:{"delta":"Traduzione della pagina scansionata."}\n\n',
+          'event:done\ndata:{"requestId":"r-auto-1","inputTokens":600,"outputTokens":20,"status":"succeeded"}\n\n',
+        ].join('');
+        return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const extractEmptyRange = async () => '';
+    const getEmptyActiveText = () => '';
+    const emptyHighlights: never[] = [];
+    const emptyNotes: never[] = [];
+    const noop = () => {};
+    const noopAsync = async () => {};
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <I18nProvider>
+          <StudioWorkspacePanel
+            documentId="doc-montenegrino"
+            documentLanguage={null}
+            renderKind="pdf"
+            currentUnit={4}
+            totalUnits={34}
+            readerReadyTick={1}
+            chapterTitle="Pagina 4 di 34"
+            activeTab="tutor"
+            onChangeTab={noop}
+            externalRangePreset={null}
+            selectedQuote={null}
+            activeSnip={null}
+            onCaptureCurrentPage={onCaptureCurrentPage}
+            ocrStatus="recommended"
+            aiKeys={{
+              keys: [],
+              defaultProvider: null,
+              defaultModel: null,
+              proIncludedAvailable: true,
+              aiBillingMode: 'auto',
+              proDefaultModel: 'google/gemini-2.5-flash-lite',
+              proModels: [
+                {
+                  id: 'google/gemini-2.5-flash-lite',
+                  name: 'Gemini 2.5 Flash Lite',
+                  provider: 'pro',
+                  inputCostPerMillionUsd: 0.1,
+                  outputCostPerMillionUsd: 0.4,
+                  vision: true,
+                },
+              ],
+            }}
+            defaultResponseLanguage="ui"
+            highlights={emptyHighlights}
+            notes={emptyNotes}
+            colorFilter="all"
+            onChangeColorFilter={noop}
+            extractUnitRangeText={extractEmptyRange}
+            getActiveSectionText={getEmptyActiveText}
+            onJumpCitation={noop}
+            onJumpToHighlight={noop}
+            onSaveAsNote={noopAsync}
+            onConfirmCard={noopAsync}
+            onSaveStudioCard={noopAsync}
+            onAddFreeNote={noopAsync}
+            onUpdateFreeNote={noopAsync}
+            onDeleteFreeNote={noop}
+            onUpdateHighlightNote={noopAsync}
+            onDeleteHighlight={noop}
+            onClose={noop}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('tutor-scanned-vision-notice')).toBeVisible();
+    await user.type(screen.getByTestId('ai-question-input'), 'Traduci questa pagina');
+    await user.click(screen.getByTestId('ai-send-question'));
+
+    expect(await screen.findByTestId('ai-stream-output')).toHaveTextContent(
+      'Traduzione della pagina scansionata.'
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-send-question')).toBeInTheDocument();
+    });
+    expect(onCaptureCurrentPage).toHaveBeenCalledTimes(1);
+    expect(capturedBodies).toHaveLength(1);
+    expect(capturedBodies[0]?.imageDataUrl).toBe(autoPagePng);
+    expect(capturedBodies[0]?.selection).not.toBe('Pagina 4 di 34');
+
+    // Con modello vision: false -> blocco fail-fast client prima di chiamare /api/v1/ai/actions
+    rerender(
+      <MemoryRouter>
+        <I18nProvider>
+          <StudioWorkspacePanel
+            documentId="doc-montenegrino"
+            documentLanguage={null}
+            renderKind="pdf"
+            currentUnit={4}
+            totalUnits={34}
+            readerReadyTick={1}
+            chapterTitle="Pagina 4 di 34"
+            activeTab="tutor"
+            onChangeTab={noop}
+            externalRangePreset={null}
+            selectedQuote={null}
+            activeSnip={null}
+            onCaptureCurrentPage={onCaptureCurrentPage}
+            aiKeys={{
+              keys: [],
+              defaultProvider: null,
+              defaultModel: null,
+              proIncludedAvailable: true,
+              aiBillingMode: 'auto',
+              proDefaultModel: 'text/no-vision',
+              proModels: [
+                {
+                  id: 'text/no-vision',
+                  name: 'Text Only',
+                  provider: 'pro',
+                  inputCostPerMillionUsd: 0.1,
+                  outputCostPerMillionUsd: 0.4,
+                  vision: false,
+                },
+              ],
+            }}
+            defaultResponseLanguage="ui"
+            highlights={emptyHighlights}
+            notes={emptyNotes}
+            colorFilter="all"
+            onChangeColorFilter={noop}
+            extractUnitRangeText={extractEmptyRange}
+            getActiveSectionText={getEmptyActiveText}
+            onJumpCitation={noop}
+            onJumpToHighlight={noop}
+            onSaveAsNote={noopAsync}
+            onConfirmCard={noopAsync}
+            onSaveStudioCard={noopAsync}
+            onAddFreeNote={noopAsync}
+            onUpdateFreeNote={noopAsync}
+            onDeleteFreeNote={noop}
+            onUpdateHighlightNote={noopAsync}
+            onDeleteHighlight={noop}
+            onClose={noop}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('tutor-scanned-vision-notice')).toBeVisible();
+    await user.type(screen.getByTestId('ai-question-input'), 'Traduci di nuovo');
+    await user.click(screen.getByTestId('ai-send-question'));
+    expect(await screen.findByTestId('ai-error-banner')).toHaveTextContent(/non supporta le immagini/i);
+    expect(capturedBodies).toHaveLength(1);
   });
 
   it('F_113_F_114_F_115_supportsMultiSourceProjectCitationsScopeUnifiedNotebookAndCrossSourceJump', async () => {
@@ -2151,5 +2385,109 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
       </MemoryRouter>
     );
     expect(screen.queryByTestId('notebook-start-review-link')).toBeNull();
+  });
+
+  it('F_108_removesDuplicateTutorSnipButtonAndAllowsExpandingLongAttachedQuoteInInlineAndModalComposer', async () => {
+    const user = userEvent.setup();
+    const longQuote =
+      'Il teorema fondamentale del calcolo integrale stabilisce la connessione profonda tra derivazione e integrazione di una funzione continua su un intervallo chiuso e limitato [a, b], consentendo di valutare integrali definiti tramite una primitiva.';
+    const shortQuote = 'Breve citazione.';
+
+    const makeTutorProps = (quote: string) => ({
+      documentId: 'doc-quote-1',
+      documentLanguage: 'it',
+      renderKind: 'pdf' as const,
+      currentUnit: 3,
+      totalUnits: 12,
+      chapterTitle: 'Pagina 3 di 12',
+      activeTab: 'tutor' as WorkspaceRightTab,
+      onChangeTab: vi.fn(),
+      externalRangePreset: null,
+      selectedQuote: quote,
+      onClearSelection: vi.fn(),
+      activeSnip: null,
+      onClearSnip: vi.fn(),
+      onStartSnip: vi.fn(),
+      aiKeys: {
+        keys: [
+          {
+            id: 'k1',
+            provider: 'openrouter' as const,
+            last4: '1234',
+            verifiedAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-01T00:00:00Z',
+          },
+        ],
+        defaultProvider: 'openrouter' as const,
+        defaultModel: 'google/gemini-2.5-flash-lite',
+      },
+      onRefreshAiKeys: vi.fn(),
+      defaultResponseLanguage: 'ui',
+      highlights: [],
+      notes: [],
+      cards: [],
+      colorFilter: 'all' as const,
+      onChangeColorFilter: vi.fn(),
+      extractUnitRangeText: vi.fn().mockResolvedValue('[p. 3] Contesto'),
+      getActiveSectionText: vi.fn().mockReturnValue('Contesto'),
+      onJumpCitation: vi.fn(),
+      onJumpToHighlight: vi.fn(),
+      onJumpToCard: vi.fn(),
+      onSaveAsNote: vi.fn().mockResolvedValue(undefined),
+      onConfirmCard: vi.fn().mockResolvedValue(undefined),
+      onSaveStudioCard: vi.fn().mockResolvedValue(undefined),
+      onUpdateCard: vi.fn().mockResolvedValue(undefined),
+      onDeleteCard: vi.fn(),
+      onAddFreeNote: vi.fn().mockResolvedValue(undefined),
+      onUpdateFreeNote: vi.fn().mockResolvedValue(undefined),
+      onDeleteFreeNote: vi.fn(),
+      onUpdateHighlightNote: vi.fn().mockResolvedValue(undefined),
+      onDeleteHighlight: vi.fn(),
+      onClose: vi.fn(),
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <StudioWorkspacePanel {...makeTutorProps(longQuote)} />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    // 1. Nessuna pillola duplicata in alto nel Tutor; resta solo il pulsante compatto nel composer
+    expect(screen.queryByTestId('tutor-start-snip-button')).toBeNull();
+    expect(screen.getByTestId('tutor-composer-snip')).toBeInTheDocument();
+
+    // 2. Citazione lunga nel composer: troncata di default, espandibile integralmente al clic
+    const toggleBtn = screen.getByTestId('ai-passage-expand-toggle');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleBtn).toHaveTextContent('Mostra tutto');
+    const quoteBox = document.getElementById(toggleBtn.getAttribute('aria-controls')!);
+    expect(quoteBox?.className).toContain('line-clamp-2');
+
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleBtn).toHaveTextContent('Riduci');
+    expect(quoteBox?.className).not.toContain('line-clamp-2');
+    expect(quoteBox?.className).toContain('overflow-y-auto');
+    expect(quoteBox).toHaveTextContent('tramite una primitiva.');
+
+    // 3. Anche nella modale Tutor espansa ha un testid distinto e funziona in autonomia
+    await user.click(screen.getByTestId('tutor-expand-modal-button'));
+    const modalToggle = await screen.findByTestId('ai-passage-expand-toggle-modal');
+    expect(modalToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(modalToggle);
+    expect(modalToggle).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+
+    // 4. Al cambio selezione verso una citazione breve scompare il toggle e si azzera lo stato
+    rerender(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <StudioWorkspacePanel {...makeTutorProps(shortQuote)} />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('ai-passage-expand-toggle')).toBeNull();
   });
 });

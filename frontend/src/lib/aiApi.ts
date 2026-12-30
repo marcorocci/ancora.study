@@ -44,9 +44,10 @@ export interface AiKeysListDto {
 export interface AiModelOption {
   id: string;
   name: string;
-  provider: AiProviderId;
+  provider: AiProviderId | 'pro' | 'trial';
   inputCostPerMillionUsd: number;
   outputCostPerMillionUsd: number;
+  vision?: boolean | null;
 }
 
 export interface AiModelsResponseDto {
@@ -161,6 +162,10 @@ export interface VisualSnipCapture {
   pageNumber: number;
   citation: string;
   pageContextText: string;
+  /** Coordinate normalizzate [left, top, width, height] in 0..1 sulla pagina PDF (per contorno persistente e modifica). */
+  rect?: [number, number, number, number];
+  /** True quando l'immagine è stata catturata automaticamente per una pagina scansionata senza OCR. */
+  isFullPageAutoVision?: boolean;
 }
 
 export interface AiActionPayload {

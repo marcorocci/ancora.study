@@ -619,7 +619,7 @@ sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml 
 sudo -u ancora docker compose --env-file infra/.env -f infra/docker-compose.yml exec glitchtip-web ./manage.py migrate
 ```
 
-All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`..`V12__ocr_metadata.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`), `ocrmypdf` + `tesseract-ocr` (`ita`, `eng`, `fra`, `deu`, `spa`, eseguiti a bassa priorità su coda separata con `MAX_PARALLEL_OCR=1` e `OMP_THREAD_LIMIT=1`, `NF-45`), `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), `ffmpeg` + `ffprobe` (estrazione audio Opus ~48 kbps `F-77`/`NF-27`, video leggero H.264 480p `+faststart` `F-80` e spezzettamento audio per `gpt-4o-transcribe` `F-74`, limitati a **massimo 2 lavori `ffmpeg` in parallelo** a bassa priorità `nice` per non rallentare la VPS, `NF-45`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
+All'avvio di `backend-api`, **Flyway** applica automaticamente tutte le migrazioni (`V1__initial_foundation.sql`..`V21__ocr_progress_and_cancel.sql`). L'immagine Docker `ancora-backend` include già al proprio interno `qpdf` (per linearizzare i PDF, `NF-21`), `ocrmypdf` + `tesseract-ocr` (`ita`, `eng`, `fra`, `deu`, `spa`, `hrv`, `srp-latn`, `script-latn` e `script-cyrl`, avviati su richiesta dell'utente con `OCR_AUTO_ENQUEUE=false`, eseguiti a bassa priorità su coda separata con `MAX_PARALLEL_OCR=1` e `OMP_THREAD_LIMIT=1`, `NF-45`), `pandoc` (eseguito con `--sandbox` nel container `backend-worker` senza porte pubbliche, `NF-08`), `ffmpeg` + `ffprobe` (estrazione audio Opus ~48 kbps `F-77`/`NF-27`, video leggero H.264 480p `+faststart` `F-80` e spezzettamento audio per `gpt-4o-transcribe` `F-74`, limitati a **massimo 2 lavori `ffmpeg` in parallelo** a bassa priorità `nice` per non rallentare la VPS, `NF-45`), oltre al codec nativo WebP per generare le copertine `<= 400 px` (`NF-23`).
 
 Il servizio interno **`libretranslate`** (`mem_limit: 2g` secondo `NF-45`, non esposto su porte pubbliche) scarica automaticamente al primo avvio nel volume persistente `libretranslate_models` i soli modelli linguistici elencati in `LIBRETRANSLATE_LANGS` (`it,en,fr,de,es`, `F-36`). Puoi verificarne il completamento con:
 
@@ -1279,12 +1279,13 @@ I crediti inclusi usano chiavi **del server**, mai visibili nel browser. Imposta
 
 1. **OpenRouter** (*Settings → Keys → Create key*): imposta il **Credit limit** mensile (es. `50 $` per la beta) → `PRO_AI_OPENROUTER_API_KEY`.
 2. **OpenAI** (opzionale, solo trascrizioni `gpt-4o-transcribe`): *Settings → Limits → Monthly budget* sul progetto dedicato → `PRO_AI_OPENAI_API_KEY`.
-3. Budget per utente ogni 30 giorni (default già sensati):
+3. Budget per utente ogni 30 giorni (default già sensati, modelli OpenRouter Vision verificati — `ADR 0017`):
    ```bash
-   PRO_AI_DEFAULT_MODEL=openai/gpt-4o-mini
+   PRO_AI_DEFAULT_MODEL=google/gemini-2.5-flash-lite
    PRO_AI_MONTHLY_BUDGET_MICROS=2500000      # 2,50 $
    PRO_AI_MONTHLY_TRANSCRIBE_MINUTES=180     # 3 ore
    ```
+   > **Aggiornamento di una VPS già attiva (`ADR 0017`):** se `/opt/ancora/infra/.env` era stato generato da una versione precedente, aggiorna esplicitamente `OCR_AUTO_ENQUEUE=false`, `PRO_AI_DEFAULT_MODEL=google/gemini-2.5-flash-lite` e `FREE_TRIAL_AI_DEFAULT_MODEL=google/gemini-2.5-flash-lite` (poiché i vecchi valori nel file `.env` sovrascrivono i default di `docker-compose.yml` e i vecchi modelli `gemini-2.0-flash-001` / `claude-3.5-haiku` restituiscono `404` su OpenRouter), poi ricostruisci i container con `docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --build backend-api backend-worker frontend`.
 4. Riavvia `backend-api` **e** `backend-worker` (il worker esegue le trascrizioni incluse).
 
 ### 13.2-bis Crediti AI di prova gratuiti per account Free verificati (Fase 19)
@@ -1295,7 +1296,7 @@ Per sbloccare subito Studio/Tutor/Feynman ai nuovi utenti Free verificati senza 
 FREE_TRIAL_AI_ENABLED=true
 # Opzionale: se vuota riusa PRO_AI_OPENROUTER_API_KEY (imposta un Credit limit su OpenRouter superiore al tetto mensile del trial)
 FREE_TRIAL_AI_OPENROUTER_API_KEY=
-FREE_TRIAL_AI_DEFAULT_MODEL=openai/gpt-4o-mini
+FREE_TRIAL_AI_DEFAULT_MODEL=google/gemini-2.5-flash-lite
 FREE_TRIAL_AI_BUDGET_MICROS=150000               # 0,15 $ una tantum per account
 FREE_TRIAL_AI_USER_DAILY_MAX_ACTIONS=20          # max 20 azioni/giorno UTC per utente
 FREE_TRIAL_AI_MAX_CONCURRENT=1                   # max 1 richiesta simultanea

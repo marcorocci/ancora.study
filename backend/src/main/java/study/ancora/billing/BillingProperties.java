@@ -97,7 +97,7 @@ public record BillingProperties(
     public record ProAi(
             String openrouterApiKey,
             String openaiApiKey,
-            @DefaultValue("openai/gpt-4o-mini") String defaultModel,
+            @DefaultValue("google/gemini-2.5-flash-lite") String defaultModel,
             @DefaultValue("2500000") long monthlyBudgetMicros,
             @DefaultValue("180") int monthlyTranscribeMinutes,
             @DefaultValue("2") int maxConcurrentRequestsPerUser,
@@ -131,21 +131,23 @@ public record BillingProperties(
             boolean vision
     ) {
         public static final List<ProModel> DEFAULTS = List.of(
+                new ProModel("google/gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite",
+                        new BigDecimal("0.10"), new BigDecimal("0.40"), true),
+                new ProModel("google/gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite",
+                        new BigDecimal("0.25"), new BigDecimal("1.50"), true),
+                new ProModel("anthropic/claude-haiku-5.5", "Claude Haiku 5.5",
+                        new BigDecimal("0.10"), new BigDecimal("0.50"), true),
                 new ProModel("openai/gpt-4o-mini", "GPT-4o mini",
                         new BigDecimal("0.15"), new BigDecimal("0.60"), true),
-                new ProModel("google/gemini-2.0-flash-001", "Gemini 2.0 Flash",
-                        new BigDecimal("0.10"), new BigDecimal("0.40"), true),
-                new ProModel("anthropic/claude-3.5-haiku", "Claude 3.5 Haiku",
-                        new BigDecimal("0.80"), new BigDecimal("4.00"), false),
                 new ProModel("openai/gpt-4o", "GPT-4o (avanzato)",
                         new BigDecimal("2.50"), new BigDecimal("10.00"), true)
         );
 
         public static final List<ProModel> TRIAL_DEFAULTS = List.of(
+                new ProModel("google/gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite",
+                        new BigDecimal("0.10"), new BigDecimal("0.40"), true),
                 new ProModel("openai/gpt-4o-mini", "GPT-4o mini",
-                        new BigDecimal("0.15"), new BigDecimal("0.60"), true),
-                new ProModel("google/gemini-2.0-flash-001", "Gemini 2.0 Flash",
-                        new BigDecimal("0.10"), new BigDecimal("0.40"), true)
+                        new BigDecimal("0.15"), new BigDecimal("0.60"), true)
         );
     }
 
@@ -156,7 +158,7 @@ public record BillingProperties(
     public record FreeTrialAi(
             @DefaultValue("false") boolean enabled,
             String openrouterApiKey,
-            @DefaultValue("openai/gpt-4o-mini") String defaultModel,
+            @DefaultValue("google/gemini-2.5-flash-lite") String defaultModel,
             @DefaultValue("150000") long budgetMicros,
             @DefaultValue("20") int userDailyMaxActions,
             @DefaultValue("1") int maxConcurrentRequestsPerUser,
@@ -169,7 +171,7 @@ public record BillingProperties(
     ) {
         public static FreeTrialAi disabledDefaults() {
             return new FreeTrialAi(
-                    false, "", "openai/gpt-4o-mini", 150_000L, 20, 1,
+                    false, "", "google/gemini-2.5-flash-lite", 150_000L, 20, 1,
                     2_000_000L, 20_000_000L, 10, 365, 2_000, ProModel.TRIAL_DEFAULTS
             );
         }
