@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -33,8 +34,13 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -68,6 +74,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
@@ -509,11 +517,220 @@ class AdminFeedbackAndOnboardingIntegrationTest {
                 .doesNotContain(secretBookTitle);
     }
 
+    @Test
+    void F_90_F_04_adminDeleteUserGuardsCascadeS3CleanupSessionsRevokedAuditZeroPiiAndConcurrency()
+            throws Exception {
+        SessionAuth admin = createAndLoginUser("marco-owner@ancora.study", "admin");
+        SessionAuth otherAdmin = createAndLoginUser("co-admin@ancora.study", "admin");
+        SessionAuth testUser = createAndLoginUser("test-delete@ancora.study", "user");
+
+        // Utente di test con email non verificata per verificare emailVerified=false e test di concorrenza
+        Instant now = Instant.now();
+        UUID unverifiedUserId = UUID.randomUUID();
+        UserEntity unverified = new UserEntity();
+        unverified.setId(unverifiedUserId);
+        unverified.setEmail("unverified-test@ancora.study");
+        unverified.setDisplayName("Unverified");
+        unverified.setPasswordHash(passwordEncoder.encode(USER_PASS));
+        unverified.setEmailVerifiedAt(null);
+        unverified.setLocale("it");
+        unverified.setRole("user");
+        unverified.setStatus("active");
+        unverified.setPlan("free");
+        unverified.setAgeConfirmedAt(now);
+        unverified.setTermsAcceptedAt(now);
+        unverified.setLastActiveAt(now);
+        unverified.setCreatedAt(now);
+        unverified.setUpdatedAt(now);
+        userRepository.saveAndFlush(unverified);
+
+        // Utente guest temporaneo (non eliminabile da questo endpoint)
+        UUID guestUserId = UUID.randomUUID();
+        UserEntity guest = new UserEntity();
+        guest.setId(guestUserId);
+        guest.setEmail("guest-" + guestUserId + "@guest.ancora.invalid");
+        guest.setDisplayName("Ospite");
+        guest.setLocale("it");
+        guest.setRole("user");
+        guest.setStatus("active");
+        guest.setPlan("free");
+        guest.setGuest(true);
+        guest.setGuestExpiresAt(now.plusSeconds(3600));
+        guest.setAgeConfirmedAt(now);
+        guest.setTermsAcceptedAt(now);
+        guest.setLastActiveAt(now);
+        guest.setCreatedAt(now);
+        guest.setUpdatedAt(now);
+        userRepository.saveAndFlush(guest);
+
+        // Piano Pro scaduto sul testUser per verificare che l'audit registri il piano EFFETTIVO ('free'), non il raw
+        jdbcTemplate.update(
+                "UPDATE users SET plan = 'pro', plan_tier = 'admin_comp', plan_expires_at = ? WHERE id = ?",
+                Timestamp.from(now.minusSeconds(3600)),
+                testUser.userId()
+        );
+
+        // Documento reale su DB + Garage S3, sottolineatura e wallet trial F-191
+        String secretTitle = "Libro Privato Test Da Cancellare";
+        DocumentEntity doc = createStoredDocument(testUser.userId(), secretTitle, 524_288L, "ready");
+        jdbcTemplate.update(
+                """
+                INSERT INTO highlights (id, user_id, document_id, color, locator, quote, search_config, created_at, updated_at)
+                VALUES (?, ?, ?, 'yellow', '{"kind":"ebook","cfi":"epubcfi(/6/2)"}'::jsonb, 'Citazione privata', 'italian', NOW(), NOW())
+                """,
+                UUID.randomUUID(),
+                testUser.userId(),
+                doc.getId()
+        );
+        UUID trialWalletId = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO trial_ai_wallets (id, user_id, email_hmac, budget_micros, spent_micros)
+                VALUES (?, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 100000, 10000)
+                """,
+                trialWalletId,
+                testUser.userId()
+        );
+
+        // Verifica che GET /api/v1/admin/users esponga emailVerified correttamente (true / false)
+        mockMvc.perform(withSession(admin, get("/api/v1/admin/users")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.email == 'test-delete@ancora.study')].emailVerified").value(true))
+                .andExpect(jsonPath("$.items[?(@.email == 'unverified-test@ancora.study')].emailVerified").value(false));
+
+        // 1. Protezioni: senza CSRF -> 403
+        mockMvc.perform(delete("/api/v1/admin/users/" + testUser.userId())
+                        .cookie(admin.sessionCookie()))
+                .andExpect(status().isForbidden());
+
+        // 2. Protezioni: auto-eliminazione -> 400 cannot-delete-self
+        mockMvc.perform(withSession(admin, delete("/api/v1/admin/users/" + admin.userId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("cannot-delete-self"));
+        assertThat(userRepository.findById(admin.userId())).isPresent();
+
+        // 3. Protezioni: eliminazione di un altro admin -> 400 cannot-delete-admin
+        mockMvc.perform(withSession(admin, delete("/api/v1/admin/users/" + otherAdmin.userId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("cannot-delete-admin"));
+        assertThat(userRepository.findById(otherAdmin.userId())).isPresent();
+
+        // 4. Protezioni: eliminazione ospite temporaneo -> 400 cannot-delete-guest
+        mockMvc.perform(withSession(admin, delete("/api/v1/admin/users/" + guestUserId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("cannot-delete-guest"));
+        assertThat(userRepository.findById(guestUserId)).isPresent();
+
+        // 5. Protezioni: utente inesistente -> 404 user-not-found (mai 401!)
+        mockMvc.perform(withSession(admin, delete("/api/v1/admin/users/" + UUID.randomUUID())))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("user-not-found"));
+
+        // 6. Eliminazione reale dell'account di test: DB cascade, Garage S3, sessioni, wallet trial F-191 e audit zero-PII
+        mockMvc.perform(withSession(admin, delete("/api/v1/admin/users/" + testUser.userId())))
+                .andExpect(status().isNoContent());
+
+        assertThat(userRepository.findById(testUser.userId())).isEmpty();
+        assertThat(documentRepository.findById(doc.getId())).isEmpty();
+        Integer hlCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM highlights WHERE user_id = ?",
+                Integer.class,
+                testUser.userId()
+        );
+        assertThat(hlCount).isZero();
+
+        // Oggetti Garage S3 sotto users/{id}/ completamente svuotati
+        ListObjectsV2Response s3After = s3Client.listObjectsV2(ListObjectsV2Request.builder()
+                .bucket(storageProperties.bucket())
+                .prefix("users/" + testUser.userId() + "/")
+                .build());
+        assertThat(s3After.contents()).isEmpty();
+
+        // Wallet trial F-191 resta orfano con retention_until valorizzato (anti-abuso intatto)
+        Map<String, Object> walletRow = jdbcTemplate.queryForMap(
+                "SELECT user_id, retention_until FROM trial_ai_wallets WHERE id = ?",
+                trialWalletId
+        );
+        assertThat(walletRow.get("user_id")).isNull();
+        assertThat(walletRow.get("retention_until")).isNotNull();
+
+        // Sessione dell'utente eliminato subito revocata (401) e login fallito (401)
+        mockMvc.perform(withSession(testUser, get("/api/v1/me")))
+                .andExpect(status().isUnauthorized());
+
+        MvcResult csrfRes = mockMvc.perform(get("/api/v1/auth/csrf")).andReturn();
+        Cookie csrf = csrfRes.getResponse().getCookie("XSRF-TOKEN");
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "test-delete@ancora.study",
+                                "password", USER_PASS
+                        ))))
+                .andExpect(status().isUnauthorized());
+
+        // Ripetizione idempotente del DELETE -> 404 senza raddoppiare l'audit
+        mockMvc.perform(withSession(admin, delete("/api/v1/admin/users/" + testUser.userId())))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("user-not-found"));
+
+        // Audit immutabile: 1 sola voce user.delete, piano effettivo 'free', zero PII (niente email né titoli)
+        List<Map<String, Object>> deleteAudits = jdbcTemplate.queryForList(
+                "SELECT action, target_type, target_id, details::text AS details_json "
+                        + "FROM admin_audit_log WHERE action = 'user.delete' AND target_id = ?",
+                testUser.userId().toString()
+        );
+        assertThat(deleteAudits).hasSize(1);
+        String detailsJson = (String) deleteAudits.getFirst().get("details_json");
+        JsonNode detailsNode = objectMapper.readTree(detailsJson);
+        assertThat(detailsNode.get("previousPlan").asText()).isEqualTo("free");
+        assertThat(detailsNode.get("previousTier").asText()).isEqualTo("free");
+        assertThat(detailsNode.get("hadRecurringSubscription").asBoolean()).isFalse();
+        assertThat(detailsNode.get("storageUsedBytes").asLong()).isEqualTo(524_288L);
+        assertThat(detailsJson)
+                .doesNotContain("test-delete@ancora.study")
+                .doesNotContain(secretTitle);
+
+        // 7. Stress concorrenza: 2 DELETE paralleli sullo stesso account -> esattamente 1 x 204 e 1 x 404, 1 solo audit
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        try {
+            Future<Integer> f1 = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return mockMvc.perform(withSession(admin, delete("/api/v1/admin/users/" + unverifiedUserId)))
+                        .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> f2 = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return mockMvc.perform(withSession(admin, delete("/api/v1/admin/users/" + unverifiedUserId)))
+                        .andReturn().getResponse().getStatus();
+            });
+            ready.await();
+            go.countDown();
+            List<Integer> statuses = List.of(f1.get(), f2.get());
+            assertThat(statuses).containsExactlyInAnyOrder(204, 404);
+        } finally {
+            pool.shutdownNow();
+        }
+        Integer concurrentAudits = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM admin_audit_log WHERE action = 'user.delete' AND target_id = ?",
+                Integer.class,
+                unverifiedUserId.toString()
+        );
+        assertThat(concurrentAudits).isEqualTo(1);
+    }
+
     static Stream<Arguments> protectedAdminEndpoints() {
         UUID fakeId = UUID.fromString("00000000-0000-0000-0000-000000000001");
         return Stream.of(
                 Arguments.of("GET", "/api/v1/admin/users", null),
                 Arguments.of("PATCH", "/api/v1/admin/users/" + fakeId, "{\"status\":\"suspended\"}"),
+                Arguments.of("PATCH", "/api/v1/admin/users/" + fakeId + "/plan", "{\"plan\":\"pro\"}"),
+                Arguments.of("DELETE", "/api/v1/admin/users/" + fakeId, null),
                 Arguments.of("GET", "/api/v1/admin/feedback", null),
                 Arguments.of("PATCH", "/api/v1/admin/feedback/" + fakeId, "{\"status\":\"closed\"}"),
                 Arguments.of("GET", "/api/v1/admin/feedback/" + fakeId + "/screenshot", null),
@@ -540,6 +757,7 @@ class AdminFeedbackAndOnboardingIntegrationTest {
         MockHttpServletRequestBuilder req = switch (method) {
             case "POST" -> post(path);
             case "PATCH" -> patch(path);
+            case "DELETE" -> delete(path);
             default -> get(path);
         };
         if (body != null) {

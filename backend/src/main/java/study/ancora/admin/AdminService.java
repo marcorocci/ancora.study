@@ -22,10 +22,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import study.ancora.account.AccountService;
 import study.ancora.account.SessionManager;
 import study.ancora.account.UserEntity;
 import study.ancora.account.UserRepository;
@@ -70,10 +73,12 @@ public class AdminService {
     private final LibraryProperties libraryProperties;
     private final StorageProperties storageProperties;
     private final S3Presigner s3Presigner;
+    private final AccountService accountService;
     private final SessionManager sessionManager;
     private final EmailService emailService;
     private final BillingEntitlementService entitlementService;
     private final TrialAiBudgetService trialAiBudgetService;
+    private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -85,10 +90,12 @@ public class AdminService {
             LibraryProperties libraryProperties,
             StorageProperties storageProperties,
             S3Presigner s3Presigner,
+            AccountService accountService,
             SessionManager sessionManager,
             EmailService emailService,
             BillingEntitlementService entitlementService,
             TrialAiBudgetService trialAiBudgetService,
+            PlatformTransactionManager transactionManager,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -99,10 +106,12 @@ public class AdminService {
         this.libraryProperties = libraryProperties;
         this.storageProperties = storageProperties;
         this.s3Presigner = s3Presigner;
+        this.accountService = accountService;
         this.sessionManager = sessionManager;
         this.emailService = emailService;
         this.entitlementService = entitlementService;
         this.trialAiBudgetService = trialAiBudgetService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -138,7 +147,7 @@ public class AdminService {
         Instant now = Instant.now(clock);
         List<AdminDtos.AdminUserItem> items = jdbcTemplate.query(
                 "SELECT id, email, display_name, role, status, plan, plan_tier, plan_expires_at, "
-                        + "storage_used_bytes, video_used_bytes, onboarding_done_at, "
+                        + "storage_used_bytes, video_used_bytes, email_verified_at, onboarding_done_at, "
                         + "last_active_at, created_at FROM users"
                         + where
                         + " ORDER BY created_at DESC LIMIT ?",
@@ -155,6 +164,7 @@ public class AdminService {
                             effectivePro ? "pro" : "free",
                             rs.getLong("storage_used_bytes"),
                             rs.getLong("video_used_bytes"),
+                            rs.getObject("email_verified_at", OffsetDateTime.class) != null,
                             rs.getObject("onboarding_done_at", OffsetDateTime.class) != null,
                             toInstant(rs.getObject("last_active_at", OffsetDateTime.class)),
                             toInstant(rs.getObject("created_at", OffsetDateTime.class)),
@@ -262,6 +272,95 @@ public class AdminService {
         return toAdminUserItem(target);
     }
 
+    /**
+     * Elimina definitivamente un account non amministratore (F-90, F-04):
+     * - Fase 1 (transazione DB breve, zero HTTP): valida admin e protezioni (self/admin/guest),
+     *   acquisisce lock in ordine gerarchico fisso (billing_subscriptions -> trial_ai_wallets -> users),
+     *   imposta retention anti-abuso F-191 sul wallet trial, revoca tutte le sessioni, elimina l'utente
+     *   (cascade Postgres su contenuti/note/carte/progetti/job) e scrive l'audit immutabile senza PII.
+     * - Fase 2 (post-commit, fuori transazione): revoca eventuali abbonamenti ricorrenti su Paddle
+     *   e svuota il prefisso S3 {@code users/{id}/}; in caso di errore S3 registra una voce di audit
+     *   dedicata ({@code user.delete_s3_incomplete}) per l'intervento manuale.
+     */
+    public void deleteUser(UUID adminId, UUID targetUserId) {
+        if (adminId.equals(targetUserId)) {
+            transactionTemplate.executeWithoutResult(status -> requireActiveAdmin(adminId));
+            throw new ApiProblemException(
+                    HttpStatus.BAD_REQUEST,
+                    "cannot-delete-self",
+                    "Operazione non consentita",
+                    "Non puoi eliminare il tuo stesso account amministratore."
+            );
+        }
+
+        List<BillingEntitlementService.SubscriptionRow> cancellableSubs = transactionTemplate.execute(status -> {
+            requireActiveAdmin(adminId);
+
+            // Ordine lock gerarchico fisso: billing_subscriptions -> trial_ai_wallets -> users (zero deadlock AB-BA)
+            List<BillingEntitlementService.SubscriptionRow> subs =
+                    accountService.lockDependenciesForDeletion(targetUserId);
+
+            UserEntity target = userRepository.findByIdForUpdate(targetUserId)
+                    .orElseThrow(() -> new ApiProblemException(
+                            HttpStatus.NOT_FOUND,
+                            "user-not-found",
+                            "Utente non trovato",
+                            "L'account indicato non esiste."
+                    ));
+
+            if ("admin".equalsIgnoreCase(target.getRole())) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "cannot-delete-admin",
+                        "Operazione non consentita",
+                        "Non puoi eliminare un account amministratore dal pannello."
+                );
+            }
+            if (target.isGuest()) {
+                throw new ApiProblemException(
+                        HttpStatus.BAD_REQUEST,
+                        "cannot-delete-guest",
+                        "Operazione non consentita",
+                        "Le sessioni demo temporanee vengono pulite automaticamente dal sistema."
+                );
+            }
+
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("previousStatus", target.getStatus());
+            details.put("previousPlan", entitlementService.effectivePlan(target));
+            details.put("previousTier", entitlementService.effectiveTier(target));
+            details.put("storageUsedBytes", target.getStorageUsedBytes());
+            details.put("videoUsedBytes", target.getVideoUsedBytes());
+            details.put("hadRecurringSubscription", !subs.isEmpty());
+
+            accountService.deleteLockedUserInTx(target);
+
+            recordAudit(
+                    adminId,
+                    "user.delete",
+                    "user",
+                    targetUserId.toString(),
+                    details
+            );
+            return subs;
+        });
+
+        boolean s3Cleaned = accountService.cleanupDeletedAccountExternals(targetUserId, cancellableSubs);
+        if (!s3Cleaned) {
+            log.warn("Admin deleted user account with incomplete S3 cleanup adminId={} targetUserId={}",
+                    adminId, targetUserId);
+            transactionTemplate.executeWithoutResult(status -> recordAudit(
+                    adminId,
+                    "user.delete_s3_incomplete",
+                    "user",
+                    targetUserId.toString(),
+                    Map.of("s3Cleaned", false)
+            ));
+        }
+        log.info("Admin deleted user account adminId={} targetUserId={} s3Cleaned={}",
+                adminId, targetUserId, s3Cleaned);
+    }
+
     private AdminDtos.AdminUserItem toAdminUserItem(UserEntity target) {
         boolean effectivePro = entitlementService.isEffectivePro(target);
         return new AdminDtos.AdminUserItem(
@@ -273,6 +372,7 @@ public class AdminService {
                 entitlementService.effectivePlan(target),
                 target.getStorageUsedBytes(),
                 target.getVideoUsedBytes(),
+                target.getEmailVerifiedAt() != null,
                 target.getOnboardingDoneAt() != null,
                 target.getLastActiveAt(),
                 target.getCreatedAt(),

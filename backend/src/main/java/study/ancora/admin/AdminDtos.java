@@ -63,6 +63,7 @@ public final class AdminDtos {
             String plan,
             long storageUsedBytes,
             long videoUsedBytes,
+            boolean emailVerified,
             boolean onboardingCompleted,
             Instant lastActiveAt,
             Instant createdAt,

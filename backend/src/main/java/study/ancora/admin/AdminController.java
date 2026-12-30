@@ -51,6 +51,13 @@ public class AdminController {
         return adminService.patchUserPlan(CurrentUser.requireUserId(), id, request);
     }
 
+    @DeleteMapping("/users/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Elimina definitivamente un account non amministratore, i suoi file su S3 e le sue sessioni con audit obbligatorio (F-90, F-04)")
+    public void deleteUser(@PathVariable("id") UUID id) {
+        adminService.deleteUser(CurrentUser.requireUserId(), id);
+    }
+
     @GetMapping("/feedback")
     @Operation(summary = "Elenco delle segnalazioni inviate dagli utenti (F-91)")
     public List<AdminDtos.FeedbackResponse> listFeedback(

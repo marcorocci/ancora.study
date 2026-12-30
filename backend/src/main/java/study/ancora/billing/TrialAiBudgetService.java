@@ -516,6 +516,18 @@ public class TrialAiBudgetService {
     // GDPR (F-04): retention anti-abuso 365 giorni e purge automatico
     // =========================================================================
 
+    /**
+     * Acquisisce il lock sul wallet trial dell'utente prima del lock su {@code users}
+     * per mantenere lo stesso ordine gerarchico di {@code reserveForTrial} (zero deadlock AB-BA).
+     */
+    public void lockWalletForUser(UUID userId) {
+        jdbcTemplate.queryForList(
+                "SELECT id FROM trial_ai_wallets WHERE user_id = ? ORDER BY id ASC FOR UPDATE",
+                UUID.class,
+                userId
+        );
+    }
+
     public void markWalletOrphanedOnAccountDeletion(UUID userId) {
         BillingProperties.FreeTrialAi cfg = properties.freeTrialAi();
         int retentionDays = cfg != null && cfg.retentionDays() > 0 ? cfg.retentionDays() : 365;

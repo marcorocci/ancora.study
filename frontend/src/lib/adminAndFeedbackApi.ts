@@ -26,6 +26,7 @@ export interface AdminUserItem {
   plan: string;
   storageUsedBytes: number;
   videoUsedBytes: number;
+  emailVerified?: boolean;
   onboardingCompleted: boolean;
   lastActiveAt: string | null;
   createdAt: string;
@@ -183,6 +184,13 @@ export async function patchAdminUserPlanApi(
   return apiFetch<AdminUserItem>(`/api/v1/admin/users/${encodeURIComponent(userId)}/plan`, {
     method: 'PATCH',
     json: { plan, expiresAt: expiresAt ?? null, note: note ?? null },
+  });
+}
+
+/** Elimina definitivamente un account non amministratore, i suoi file S3 e le sue sessioni (F-90, F-04). */
+export async function deleteAdminUserApi(userId: string): Promise<void> {
+  await apiFetch<void>(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
   });
 }
 

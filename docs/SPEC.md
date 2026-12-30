@@ -217,7 +217,7 @@ Ogni requisito ha un ID e un criterio di accettazione verificabile. I valori num
 
 | ID | Requisito | Criterio di accettazione |
 | --- | --- | --- |
-| F-90 | Ruolo admin; elenco utenti con piano, spazio usato e ultimo accesso; sospensione di un account | Solo gli admin vedono queste schermate; ogni azione finisce nel registro di audit |
+| F-90 | Ruolo admin; elenco utenti con piano, spazio usato e ultimo accesso; sospensione, grant manuale Pro ed eliminazione definitiva di un account non amministratore | Solo gli admin vedono queste schermate; ogni azione finisce nel registro di audit |
 | F-91 | Elenco delle segnalazioni (F-63) con stato: nuova, in corso, chiusa | Lo stato si cambia con un tocco |
 | F-92 | Lavori falliti (conversioni, trascrizioni, ricodifiche) con errore e Riprova | Riprova rimette il lavoro in coda |
 | F-93 | Richieste di rimozione: registrazione, contenuto nascosto all'utente, notifica all'utente, decisione finale | Ogni passaggio resta tracciato con data |
@@ -574,7 +574,7 @@ Tutte le rotte sono sotto `/api/v1` e sono descritte in OpenAPI (springdoc). Gli
 | `POST /feedback` | Segnalazione di un problema | F-63 |
 | GET /search?q=&types= | Ricerca in titoli, sottolineature, note e trascrizioni | F-35 |
 | POST /push/subscriptions, DELETE /push/subscriptions/{id} | Registra o rimuove un dispositivo per le notifiche | F-56 |
-| GET /admin/users, PATCH /admin/users/{id} | Elenco utenti e sospensione | F-90 |
+| GET /admin/users, PATCH /admin/users/{id}, PATCH /admin/users/{id}/plan, DELETE /admin/users/{id} | Elenco utenti, sospensione/riattivazione, grant manuale Pro ed eliminazione definitiva di account non amministratori | F-90, F-04 |
 | GET /admin/feedback, PATCH /admin/feedback/{id} | Segnalazioni e loro stato | F-91 |
 | GET /admin/jobs?status=failed, POST /admin/jobs/{id}/retry | Lavori falliti e nuovo tentativo | F-92 |
 | GET /admin/takedowns, POST /admin/takedowns, PATCH /admin/takedowns/{id} | Richieste di rimozione | F-93 |

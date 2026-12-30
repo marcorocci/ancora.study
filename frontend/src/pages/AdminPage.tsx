@@ -1,14 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, ExternalLink, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
+import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { ErrorState, LoadingState } from '../components/ui/ScreenStates';
 import { useI18n } from '../i18n/I18nProvider';
 import {
   createAdminTakedownApi,
+  deleteAdminUserApi,
   fetchAdminAuditLogApi,
   fetchAdminFeedbackApi,
   fetchAdminJobsApi,
@@ -20,6 +22,7 @@ import {
   patchAdminUserPlanApi,
   patchAdminUserStatusApi,
   retryAdminJobApi,
+  type AdminUserItem,
   type FeedbackStatus,
 } from '../lib/adminAndFeedbackApi';
 import { ApiError } from '../lib/api';
@@ -58,6 +61,8 @@ export default function AdminPage() {
 
   const userSearchId = useId();
   const grantDaysId = useId();
+  const deleteConfirmInputId = useId();
+  const deleteDialogDescId = useId();
   const tdDocInputId = useId();
   const tdEmailInputId = useId();
   const tdReasonInputId = useId();
@@ -65,6 +70,10 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [userSearch, setUserSearch] = useState('');
   const [grantDays, setGrantDays] = useState('0');
+  const [deleteTarget, setDeleteTarget] = useState<AdminUserItem | null>(null);
+  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
   const [feedbackFilter, setFeedbackFilter] = useState<'all' | FeedbackStatus>('all');
   const [tdDocId, setTdDocId] = useState('');
   const [tdReporterEmail, setTdReporterEmail] = useState('');
@@ -118,6 +127,7 @@ export default function AdminPage() {
       patchAdminUserStatusApi(id, status),
     onSuccess: () => {
       setActionError(null);
+      setDeleteNotice(null);
       void invalidateAllAdmin();
     },
     onError: (err) => setActionError(err instanceof ApiError ? err.message : t('states.errorDefault')),
@@ -134,9 +144,24 @@ export default function AdminPage() {
     },
     onSuccess: () => {
       setActionError(null);
+      setDeleteNotice(null);
       void invalidateAllAdmin();
     },
     onError: (err) => setActionError(err instanceof ApiError ? err.message : t('states.errorDefault')),
+  });
+
+  const deleteUserMut = useMutation({
+    mutationFn: (id: string) => deleteAdminUserApi(id),
+    onSuccess: () => {
+      setDeleteTarget(null);
+      setDeleteConfirmEmail('');
+      setDeleteError(null);
+      setActionError(null);
+      setDeleteNotice(t('admin.deleteUserDialog.deletedNotice'));
+      void invalidateAllAdmin();
+    },
+    onError: (err) =>
+      setDeleteError(err instanceof ApiError ? err.message : t('states.errorDefault')),
   });
 
   const feedbackStatusMut = useMutation({
@@ -192,6 +217,36 @@ export default function AdminPage() {
   if (!user || !isAdmin) {
     return <Navigate to="/library" replace />;
   }
+
+  const openDeleteDialog = (target: AdminUserItem) => {
+    setDeleteTarget(target);
+    setDeleteConfirmEmail('');
+    setDeleteError(null);
+    setDeleteNotice(null);
+  };
+
+  const closeDeleteDialog = () => {
+    if (deleteUserMut.isPending) {
+      return;
+    }
+    setDeleteTarget(null);
+    setDeleteConfirmEmail('');
+    setDeleteError(null);
+  };
+
+  const deleteEmailMatches = Boolean(
+    deleteTarget &&
+      deleteConfirmEmail.trim().toLowerCase() === deleteTarget.email.trim().toLowerCase()
+  );
+
+  const handleConfirmDeleteUser = (e: FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget || !deleteEmailMatches || deleteUserMut.isPending) {
+      return;
+    }
+    setDeleteError(null);
+    deleteUserMut.mutate(deleteTarget.id);
+  };
 
   const handleCreateTakedown = (e: FormEvent) => {
     e.preventDefault();
@@ -261,7 +316,10 @@ export default function AdminPage() {
                 type="button"
                 data-testid={`admin-tab-${item.id}`}
                 aria-current={active ? 'page' : undefined}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setDeleteNotice(null);
+                }}
                 className="min-h-touch px-3 rounded-lg border-0 flex items-center gap-2 text-sm cursor-pointer whitespace-nowrap text-left"
                 style={{
                   backgroundColor: active ? 'rgba(255,255,255,0.16)' : 'transparent',
@@ -702,6 +760,27 @@ export default function AdminPage() {
               </div>
             </div>
 
+            {deleteNotice && (
+              <div
+                role="status"
+                data-testid="admin-delete-user-notice"
+                className="p-3 rounded-lg bg-surface border border-border text-text text-sm"
+              >
+                {deleteNotice}
+              </div>
+            )}
+
+            {usersQuery.data &&
+              typeof usersQuery.data.totalCount === 'number' &&
+              usersQuery.data.totalCount > usersQuery.data.items.length && (
+                <p className="m-0 text-xs text-text-muted">
+                  {t('admin.usersPaginationHint', {
+                    shown: String(usersQuery.data.items.length),
+                    total: String(usersQuery.data.totalCount),
+                  })}
+                </p>
+              )}
+
             {usersQuery.isLoading ? (
               <LoadingState />
             ) : (
@@ -724,9 +803,14 @@ export default function AdminPage() {
                       return (
                         <tr key={u.id} className="border-b border-divider last:border-b-0">
                           <td className="p-3 font-medium text-text">
-                            {u.email}
+                            <span>{u.email}</span>
                             {u.role === 'admin' && (
                               <span className="ml-2 text-xs font-semibold text-ink">(admin)</span>
+                            )}
+                            {u.emailVerified === false && (
+                              <span className="ml-2 text-xs font-medium text-text-muted">
+                                ({t('admin.userEmailUnverified')})
+                              </span>
                             )}
                           </td>
                           <td className="p-3 text-xs font-semibold text-text-muted">
@@ -750,36 +834,49 @@ export default function AdminPage() {
                             </span>
                           </td>
                           <td className="p-3 text-right whitespace-nowrap">
-                            {(u.plan !== 'pro' || u.planTier === 'admin_comp') && (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                className="mr-2"
-                                data-testid={`admin-toggle-plan-${u.id}`}
-                                disabled={userPlanMut.isPending}
-                                onClick={() =>
-                                  userPlanMut.mutate({ id: u.id, plan: u.plan === 'pro' ? 'free' : 'pro' })
-                                }
-                              >
-                                {u.plan === 'pro' ? t('admin.revokePro') : t('admin.grantPro')}
-                              </Button>
-                            )}
-                            {!isSelf && (
-                              <Button
-                                type="button"
-                                variant={suspended ? 'secondary' : 'danger'}
-                                data-testid={`admin-toggle-user-${u.id}`}
-                                disabled={userStatusMut.isPending}
-                                onClick={() =>
-                                  userStatusMut.mutate({
-                                    id: u.id,
-                                    status: suspended ? 'active' : 'suspended',
-                                  })
-                                }
-                              >
-                                {suspended ? t('admin.reactivateUser') : t('admin.suspendUser')}
-                              </Button>
-                            )}
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {(u.plan !== 'pro' || u.planTier === 'admin_comp') && (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  data-testid={`admin-toggle-plan-${u.id}`}
+                                  disabled={userPlanMut.isPending}
+                                  onClick={() =>
+                                    userPlanMut.mutate({ id: u.id, plan: u.plan === 'pro' ? 'free' : 'pro' })
+                                  }
+                                >
+                                  {u.plan === 'pro' ? t('admin.revokePro') : t('admin.grantPro')}
+                                </Button>
+                              )}
+                              {!isSelf && (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  data-testid={`admin-toggle-user-${u.id}`}
+                                  disabled={userStatusMut.isPending}
+                                  onClick={() =>
+                                    userStatusMut.mutate({
+                                      id: u.id,
+                                      status: suspended ? 'active' : 'suspended',
+                                    })
+                                  }
+                                >
+                                  {suspended ? t('admin.reactivateUser') : t('admin.suspendUser')}
+                                </Button>
+                              )}
+                              {!isSelf && u.role !== 'admin' && (
+                                <Button
+                                  type="button"
+                                  variant="danger"
+                                  data-testid={`admin-delete-user-${u.id}`}
+                                  disabled={deleteUserMut.isPending}
+                                  onClick={() => openDeleteDialog(u)}
+                                >
+                                  <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                                  <span>{t('admin.deleteUser')}</span>
+                                </Button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1080,6 +1177,105 @@ export default function AdminPage() {
             )}
           </section>
         )}
+        <BottomSheet
+          open={Boolean(deleteTarget)}
+          onOpenChange={(open) => {
+            if (!open) {
+              closeDeleteDialog();
+            }
+          }}
+          title={t('admin.deleteUserDialog.title')}
+          closeLabel={t('reader.close')}
+          data-testid="admin-delete-user-dialog"
+          ariaDescribedBy={deleteDialogDescId}
+        >
+          {deleteTarget && (
+            <form onSubmit={handleConfirmDeleteUser} className="flex flex-col gap-3.5">
+              <p id={deleteDialogDescId} className="m-0 text-sm text-text-muted leading-relaxed">
+                {t('admin.deleteUserDialog.description')}
+              </p>
+
+              <div className="p-3 rounded-lg bg-surface border border-border flex flex-col gap-1 text-xs text-text-muted">
+                <strong className="text-sm text-text break-all">{deleteTarget.email}</strong>
+                <span>
+                  {t('admin.usersTable.plan')}:{' '}
+                  <strong className="text-text">
+                    {deleteTarget.planTier && deleteTarget.planTier !== 'free'
+                      ? deleteTarget.planTier
+                      : deleteTarget.plan}
+                  </strong>{' '}
+                  · {t('admin.usersTable.storage')}:{' '}
+                  <strong className="text-text tabular-nums">
+                    {formatGbShort(deleteTarget.storageUsedBytes)} /{' '}
+                    {formatGbShort(deleteTarget.videoUsedBytes)}
+                  </strong>
+                </span>
+              </div>
+
+              {deleteTarget.plan === 'pro' && deleteTarget.planTier !== 'admin_comp' && (
+                <div
+                  data-testid="admin-delete-user-paid-warning"
+                  className="p-3 rounded-lg bg-surface border border-danger-border text-danger text-xs leading-relaxed"
+                >
+                  {deleteTarget.planTier === 'session_pass_90d'
+                    ? t('admin.deleteUserDialog.paidSessionPassWarning')
+                    : t('admin.deleteUserDialog.paidSubscriptionWarning')}
+                </div>
+              )}
+
+              {deleteError && (
+                <div
+                  role="alert"
+                  data-testid="admin-delete-user-error"
+                  className="p-3 rounded-lg bg-surface border border-danger-border text-danger text-sm"
+                >
+                  {deleteError}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={deleteConfirmInputId} className="text-xs font-semibold text-text">
+                  {t('admin.deleteUserDialog.confirmLabel', { email: deleteTarget.email })}
+                </label>
+                <input
+                  id={deleteConfirmInputId}
+                  data-testid="admin-delete-user-confirm-input"
+                  type="email"
+                  value={deleteConfirmEmail}
+                  onChange={(e) => setDeleteConfirmEmail(e.target.value)}
+                  disabled={deleteUserMut.isPending}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder={deleteTarget.email}
+                  className="min-h-touch px-3 rounded-lg bg-surface border border-border-strong text-base text-text w-full"
+                />
+              </div>
+
+              <div className="flex flex-col sidebar:flex-row gap-2.5 justify-end pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  data-testid="admin-delete-user-cancel"
+                  disabled={deleteUserMut.isPending}
+                  onClick={closeDeleteDialog}
+                >
+                  {t('admin.deleteUserDialog.cancel')}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  data-testid="admin-delete-user-confirm-submit"
+                  disabled={!deleteEmailMatches || deleteUserMut.isPending}
+                >
+                  {deleteUserMut.isPending
+                    ? t('states.loading')
+                    : t('admin.deleteUserDialog.confirm')}
+                </Button>
+              </div>
+            </form>
+          )}
+        </BottomSheet>
       </main>
     </div>
   );

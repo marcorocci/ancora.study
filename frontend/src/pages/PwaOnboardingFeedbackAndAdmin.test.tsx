@@ -590,6 +590,229 @@ describe('Fase 8 — Primo avvio, Share Target PWA, Segnala un problema, Console
     });
   });
 
+  it('F_90_F_04_adminDeleteUserConfirmationFlowPaidWarningsAndErrorHandling', async () => {
+    const user = userEvent.setup();
+    const deleteCalls: string[] = [];
+    let failNextDelete = true;
+
+    const users = [
+      {
+        id: ADMIN_USER.id,
+        email: ADMIN_USER.email,
+        role: 'admin',
+        plan: 'free',
+        planTier: 'free',
+        status: 'active',
+        emailVerified: true,
+        onboardingCompleted: true,
+        storageUsedBytes: 0,
+        videoUsedBytes: 0,
+        createdAt: '2026-11-19T08:00:00Z',
+        lastActiveAt: '2026-11-19T10:00:00Z',
+      },
+      {
+        id: '00000000-0000-0000-0000-000000000002',
+        email: 'other-admin@ancora.study',
+        role: 'admin',
+        plan: 'pro',
+        planTier: 'admin_comp',
+        status: 'active',
+        emailVerified: true,
+        onboardingCompleted: true,
+        storageUsedBytes: 0,
+        videoUsedBytes: 0,
+        createdAt: '2026-11-19T08:00:00Z',
+        lastActiveAt: '2026-11-19T10:00:00Z',
+      },
+      {
+        id: '00000000-0000-0000-0000-000000000201',
+        email: 'test-unverified@ancora.study',
+        role: 'user',
+        plan: 'free',
+        planTier: 'free',
+        status: 'active',
+        emailVerified: false,
+        onboardingCompleted: false,
+        storageUsedBytes: 5 * 1024 * 1024,
+        videoUsedBytes: 0,
+        createdAt: '2026-11-19T08:00:00Z',
+        lastActiveAt: '2026-11-19T09:00:00Z',
+      },
+      {
+        id: '00000000-0000-0000-0000-000000000202',
+        email: 'paid-pro@ancora.study',
+        role: 'user',
+        plan: 'pro',
+        planTier: 'pro_monthly',
+        status: 'active',
+        emailVerified: true,
+        onboardingCompleted: true,
+        storageUsedBytes: 20 * 1024 * 1024,
+        videoUsedBytes: 0,
+        createdAt: '2026-11-19T08:00:00Z',
+        lastActiveAt: '2026-11-19T09:30:00Z',
+      },
+      {
+        id: '00000000-0000-0000-0000-000000000203',
+        email: 'pass-user@ancora.study',
+        role: 'user',
+        plan: 'pro',
+        planTier: 'session_pass_90d',
+        status: 'active',
+        emailVerified: true,
+        onboardingCompleted: true,
+        storageUsedBytes: 10 * 1024 * 1024,
+        videoUsedBytes: 0,
+        createdAt: '2026-11-19T08:00:00Z',
+        lastActiveAt: '2026-11-19T09:30:00Z',
+      },
+    ];
+    const deletedIds = new Set<string>();
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (url.includes('/api/v1/admin/metrics')) {
+        return new Response(
+          JSON.stringify({
+            totalUsers: users.length - deletedIds.size,
+            retention7dPercent: 50,
+            dailyReviewsPerActiveUser: 10,
+            documentsWithHighlightPercent: 50,
+            onboardingCompletedPercent: 80,
+            failedProcessingPercent: 0,
+            openBlockingFeedbackCount: 0,
+            openFeedbackCount: 0,
+            failedJobsCount: 0,
+            openTakedownsCount: 0,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/v1/admin/users/') && method === 'DELETE') {
+        const id = url.split('/api/v1/admin/users/')[1]!;
+        deleteCalls.push(id);
+        if (failNextDelete) {
+          failNextDelete = false;
+          return new Response(
+            JSON.stringify({
+              title: 'Utente non trovato',
+              detail: 'Errore simulato durante eliminazione.',
+              code: 'user-not-found',
+            }),
+            { status: 404, headers: { 'Content-Type': 'application/problem+json' } }
+          );
+        }
+        deletedIds.add(id);
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes('/api/v1/admin/users')) {
+        const visible = users.filter((u) => !deletedIds.has(u.id));
+        return new Response(JSON.stringify({ items: visible, totalCount: visible.length }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/v1/admin/audit')) {
+        return new Response(
+          JSON.stringify({
+            items: [...deletedIds].map((id) => ({
+              id: `aud-del-${id}`,
+              adminId: ADMIN_USER.id,
+              adminEmail: ADMIN_USER.email,
+              action: 'user.delete',
+              targetType: 'user',
+              targetId: id,
+              details: { previousPlan: 'free' },
+              createdAt: '2026-11-19T10:15:00Z',
+            })),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    renderWithAppProviders(ADMIN_USER, '/admin');
+
+    await user.click(screen.getByTestId('admin-tab-users'));
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('admin-delete-user-00000000-0000-0000-0000-000000000201')
+      ).toBeInTheDocument();
+    });
+
+    // Self e altri admin NON mostrano mai il pulsante Elimina
+    expect(screen.queryByTestId(`admin-delete-user-${ADMIN_USER.id}`)).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('admin-delete-user-00000000-0000-0000-0000-000000000002')
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/email non verificata/i)).toBeInTheDocument();
+
+    // 1. Verifica avviso Paddle su utente Pro mensile e avviso Pass Sessione
+    await user.click(screen.getByTestId('admin-delete-user-00000000-0000-0000-0000-000000000202'));
+    expect(screen.getByTestId('admin-delete-user-paid-warning')).toHaveTextContent(/Paddle/i);
+    await user.click(screen.getByRole('button', { name: 'Annulla' }));
+
+    await user.click(screen.getByTestId('admin-delete-user-00000000-0000-0000-0000-000000000203'));
+    expect(screen.getByTestId('admin-delete-user-paid-warning')).toHaveTextContent(/Pass Sessione/i);
+    await user.click(screen.getByRole('button', { name: 'Annulla' }));
+
+    // 2. Apre conferma per l'account di test non verificato: bottone disabilitato finché email non combacia
+    await user.click(screen.getByTestId('admin-delete-user-00000000-0000-0000-0000-000000000201'));
+    expect(screen.queryByTestId('admin-delete-user-paid-warning')).not.toBeInTheDocument();
+    const confirmInput = screen.getByTestId('admin-delete-user-confirm-input');
+    const confirmBtn = screen.getByTestId('admin-delete-user-confirm-submit');
+    expect(confirmBtn).toBeDisabled();
+
+    await user.type(confirmInput, 'wrong@ancora.study');
+    expect(confirmBtn).toBeDisabled();
+
+    await user.clear(confirmInput);
+    await user.type(confirmInput, '  TEST-UNVERIFIED@ancora.study ');
+    expect(confirmBtn).toBeEnabled();
+
+    // Primo tentativo restituisce errore 404 -> errore mostrato DENTRO la modale senza chiuderla
+    await user.click(confirmBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('admin-delete-user-error')).toHaveTextContent(
+        'Errore simulato durante eliminazione.'
+      );
+    });
+    expect(screen.getByTestId('admin-delete-user-dialog')).toBeInTheDocument();
+
+    // Riaprendo la modale su un altro account resetta input ed errore residuo
+    await user.click(screen.getByRole('button', { name: 'Annulla' }));
+    await user.click(screen.getByTestId('admin-delete-user-00000000-0000-0000-0000-000000000201'));
+    expect(screen.queryByTestId('admin-delete-user-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('admin-delete-user-confirm-input')).toHaveValue('');
+
+    // Secondo tentativo va a buon fine -> chiude dialog, mostra avviso e rimuove riga
+    await user.type(
+      screen.getByTestId('admin-delete-user-confirm-input'),
+      'test-unverified@ancora.study'
+    );
+    await user.click(screen.getByTestId('admin-delete-user-confirm-submit'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('admin-delete-user-dialog')).not.toBeInTheDocument();
+      expect(screen.getByTestId('admin-delete-user-notice')).toHaveTextContent(
+        'Account eliminato definitivamente.'
+      );
+      expect(
+        screen.queryByTestId('admin-delete-user-00000000-0000-0000-0000-000000000201')
+      ).not.toBeInTheDocument();
+    });
+    expect(deleteCalls).toEqual([
+      '00000000-0000-0000-0000-000000000201',
+      '00000000-0000-0000-0000-000000000201',
+    ]);
+  });
+
   it('NF_10_legalPagesRenderSubprocessorsTableRetentionScheduleAndTakedownPolicy', () => {
     const privacyView = renderWithAppProviders(REGULAR_USER, '/privacy');
     expect(screen.getByText('Fornitori e responsabili del trattamento')).toBeInTheDocument();

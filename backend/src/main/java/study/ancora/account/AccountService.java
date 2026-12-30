@@ -17,7 +17,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
@@ -65,6 +68,7 @@ public class AccountService {
     private final ProAiBudgetService proAiBudgetService;
     private final TrialAiBudgetService trialAiBudgetService;
     private final GuestGuard guestGuard;
+    private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -86,6 +90,7 @@ public class AccountService {
             ProAiBudgetService proAiBudgetService,
             TrialAiBudgetService trialAiBudgetService,
             GuestGuard guestGuard,
+            PlatformTransactionManager transactionManager,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -106,6 +111,7 @@ public class AccountService {
         this.proAiBudgetService = proAiBudgetService;
         this.trialAiBudgetService = trialAiBudgetService;
         this.guestGuard = guestGuard;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -358,25 +364,65 @@ public class AccountService {
         }
     }
 
-    @Transactional
+    /**
+     * Eliminazione self-service dell'account (F-04): transazione DB breve (zero HTTP dentro i lock)
+     * seguita da disdetta Paddle e pulizia storage S3 post-commit.
+     */
     public void deleteAccount(UUID userId) {
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiProblemException(
-                        HttpStatus.UNAUTHORIZED,
-                        "unauthorized",
-                        "Autenticazione richiesta",
-                        "Account non trovato."
-                ));
-        guestGuard.requireNonGuest(user);
+        List<BillingEntitlementService.SubscriptionRow> cancellableSubs = transactionTemplate.execute(status -> {
+            List<BillingEntitlementService.SubscriptionRow> subs = lockDependenciesForDeletion(userId);
+            UserEntity user = userRepository.findByIdForUpdate(userId)
+                    .orElseThrow(() -> new ApiProblemException(
+                            HttpStatus.UNAUTHORIZED,
+                            "unauthorized",
+                            "Autenticazione richiesta",
+                            "Account non trovato."
+                    ));
+            guestGuard.requireNonGuest(user);
+            deleteLockedUserInTx(user);
+            return subs;
+        });
 
-        // F-04: nessun addebito fantasma — l'abbonamento attivo viene revocato prima della cancellazione GDPR
-        entitlementService.cancelActiveSubscriptionsForAccountDeletion(user.getId());
-        // F-191: imposta la scadenza di retention 365g sull'impronta HMAC anti-abuso prima del SET NULL
+        boolean s3Cleaned = cleanupDeletedAccountExternals(userId, cancellableSubs);
+        log.info("Deleted user account and associated data userId={} s3Cleaned={}", userId, s3Cleaned);
+    }
+
+    /**
+     * Acquisisce i lock sulle tabelle collegate prima del lock su {@code users} (ordine gerarchico
+     * fisso: {@code billing_subscriptions} -> {@code trial_ai_wallets} -> {@code users}) per evitare
+     * deadlock AB-BA con webhook Paddle e prenotazioni trial AI.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<BillingEntitlementService.SubscriptionRow> lockDependenciesForDeletion(UUID userId) {
+        List<BillingEntitlementService.SubscriptionRow> cancellableSubs =
+                entitlementService.lockAndFindCancellableSubscriptions(userId);
+        trialAiBudgetService.lockWalletForUser(userId);
+        return cancellableSubs;
+    }
+
+    /**
+     * Elimina nel DB un account già bloccato con {@code FOR UPDATE} e validato:
+     * imposta la retention anti-abuso sul wallet trial (F-191), revoca tutte le sessioni JDBC
+     * ed elimina la riga {@code users} (con cascade immediato su tutti i dati dell'utente).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deleteLockedUserInTx(UserEntity user) {
         trialAiBudgetService.markWalletOrphanedOnAccountDeletion(user.getId());
-        purgeUserStoragePrefix(user.getId());
         sessionManager.deleteAllUserSessions(user.getId());
         userRepository.delete(user);
-        log.info("Deleted user account and associated data userId={}", userId);
+        userRepository.flush();
+    }
+
+    /**
+     * Esegue le pulizie esterne (Paddle + storage S3) fuori da qualsiasi transazione DB,
+     * solo dopo il commit della cancellazione account (F-04).
+     */
+    public boolean cleanupDeletedAccountExternals(
+            UUID userId,
+            List<BillingEntitlementService.SubscriptionRow> cancellableSubs
+    ) {
+        entitlementService.cancelCapturedSubscriptionsForAccountDeletion(cancellableSubs);
+        return tryPurgeUserStoragePrefix(userId);
     }
 
     public void requireVerifiedEmail(UUID userId) {
