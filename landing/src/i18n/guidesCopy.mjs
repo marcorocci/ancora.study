@@ -344,6 +344,13 @@ export const GUIDES_COPY = {
             a: 'Sì. La coda di ripasso FSRS e le valutazioni vengono salvate in locale nella PWA (senza limiti oltre le 200 carte) e si sincronizzano automaticamente appena torni online.',
           },
         ],
+        toolCta: {
+          badge: 'Strumento gratuito · Senza login',
+          title: 'Hai già appunti Markdown o un CSV Excel da portare in Anki?',
+          body: 'Usa il Convertitore gratuito 100% browser di Ancora Study per trasformare Markdown (Obsidian), CSV/TSV, Cloze e formule MathJax in un pacchetto nativo Anki .apkg senza registrarti.',
+          buttonLabel: 'Apri il Convertitore Anki .apkg',
+          href: '/convertitore-anki-apkg',
+        },
         relatedKeys: ['examFeynman', 'ocrAnkiOffline'],
       },
 
@@ -558,6 +565,13 @@ export const GUIDES_COPY = {
             a: 'Sì. I pacchetti .apkg e i file .tsv esportati da Ancora conservano carte Domanda/Risposta, sintassi Cloze, tag e indicazione della fonte/pagina così da funzionare subito in Anki Desktop e AnkiDroid.',
           },
         ],
+        toolCta: {
+          badge: 'Strumento gratuito · Senza login',
+          title: 'Devi convertire subito appunti Markdown o un CSV in Anki .apkg?',
+          body: 'Prova il nostro Convertitore gratuito nel browser: zero upload, supporto Cloze e MathJax ed export immediato in pacchetto .apkg nativo o .tsv.',
+          buttonLabel: 'Apri il Convertitore Anki .apkg',
+          href: '/convertitore-anki-apkg',
+        },
         relatedKeys: ['pdf', 'fsrs'],
       },
 
@@ -1014,6 +1028,13 @@ export const GUIDES_COPY = {
             a: 'Yes. Your FSRS queue and review ratings are stored locally inside the PWA (with full sync beyond 200 items) and reconcile automatically as soon as you reconnect.',
           },
         ],
+        toolCta: {
+          badge: 'Free tool · No signup',
+          title: 'Already have Markdown notes or a CSV sheet to turn into Anki?',
+          body: 'Use Ancora Study’s free 100% browser converter to turn Obsidian Markdown, Excel CSV/TSV, Cloze deletions, and MathJax equations into a native Anki .apkg deck with zero uploads.',
+          buttonLabel: 'Open Anki .apkg Converter',
+          href: '/en/markdown-csv-to-anki-apkg',
+        },
         relatedKeys: ['examFeynman', 'ocrAnkiOffline'],
       },
 
@@ -1228,6 +1249,13 @@ export const GUIDES_COPY = {
             a: 'Yes. Both .apkg packages and .tsv files exported by Ancora keep Q&A cards, Cloze syntax, tags, and source/page metadata so they import cleanly into Anki Desktop and AnkiDroid.',
           },
         ],
+        toolCta: {
+          badge: 'Free tool · No signup',
+          title: 'Need to convert Markdown or CSV into Anki .apkg right now?',
+          body: 'Try our free client-side Anki .apkg converter: zero uploads, Cloze & MathJax support, and instant .apkg or .tsv export in your browser.',
+          buttonLabel: 'Open Anki .apkg Converter',
+          href: '/en/markdown-csv-to-anki-apkg',
+        },
         relatedKeys: ['pdf', 'fsrs'],
       },
 

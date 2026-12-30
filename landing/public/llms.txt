@@ -30,6 +30,8 @@
 
 - [Exam Study Plan Calculator (EN)](https://ancora.study/en/exam-study-plan-calculator): Calculate how many pages or chapters to study per day until your exam: 3-phase study plan with FSRS review buffer, Markdown export & print-ready PDF.
 - [Calcolatore Piano Esame (IT)](https://ancora.study/calcolatore-piano-esame): Calcola quante pagine o capitoli studiare al giorno fino all’esame o concorso: piano in 3 fasi con buffer ripasso FSRS, export Markdown e stampa PDF.
+- [Markdown & CSV to Anki .apkg (EN)](https://ancora.study/en/markdown-csv-to-anki-apkg): Convert Markdown notes (Obsidian) and CSV/Excel sheets into native Anki .apkg decks or .tsv free in your browser: Cloze, MathJax, tags, zero signup.
+- [Convertitore Anki .apkg (IT)](https://ancora.study/convertitore-anki-apkg): Converti gratis appunti Markdown (Obsidian) e file CSV/Excel in mazzi Anki .apkg o .tsv direttamente nel browser: supporto Cloze, MathJax e 0 login.
 
 ## Guides & Comparisons (English)
 

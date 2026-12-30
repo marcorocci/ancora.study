@@ -128,20 +128,23 @@ function toMarkdownLabels(i18n: RuntimeI18n): MarkdownLabels {
   };
 }
 
+const byId = <T extends HTMLElement = HTMLElement>(id: string): T | null =>
+  document.getElementById(id) as T | null;
+
 function initExamCalculator(): void {
-  const root = document.getElementById('exam-calculator-app');
+  const root = byId('exam-calculator-app');
   const i18n = readRuntimeI18n();
   if (!root || !i18n) return;
 
-  const examNameInput = document.getElementById('calc-exam-name') as HTMLInputElement | null;
-  const totalInput = document.getElementById('calc-total-units') as HTMLInputElement | null;
-  const completedInput = document.getElementById('calc-completed-units') as HTMLInputElement | null;
-  const totalLabelEl = document.getElementById('calc-total-label');
-  const completedLabelEl = document.getElementById('calc-completed-label');
-  const dateInput = document.getElementById('calc-exam-date') as HTMLInputElement | null;
-  const daysPerWeekSelect = document.getElementById('calc-days-per-week') as HTMLSelectElement | null;
-  const bufferDaysSelect = document.getElementById('calc-buffer-days') as HTMLSelectElement | null;
-  const resetBtn = document.getElementById('calc-reset-btn') as HTMLButtonElement | null;
+  const examNameInput = byId<HTMLInputElement>('calc-exam-name');
+  const totalInput = byId<HTMLInputElement>('calc-total-units');
+  const completedInput = byId<HTMLInputElement>('calc-completed-units');
+  const totalLabelEl = byId('calc-total-label');
+  const completedLabelEl = byId('calc-completed-label');
+  const dateInput = byId<HTMLInputElement>('calc-exam-date');
+  const daysPerWeekSelect = byId<HTMLSelectElement>('calc-days-per-week');
+  const bufferDaysSelect = byId<HTMLSelectElement>('calc-buffer-days');
+  const resetBtn = byId<HTMLButtonElement>('calc-reset-btn');
   const unitButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-calc-unit]')
   );
@@ -149,31 +152,31 @@ function initExamCalculator(): void {
     document.querySelectorAll<HTMLButtonElement>('[data-calc-preset]')
   );
 
-  const errorBox = document.getElementById('calc-error-box');
-  const errorList = document.getElementById('calc-error-list');
-  const resultsWrap = document.getElementById('calc-results-wrap');
-  const noticeBox = document.getElementById('calc-notice-box');
+  const errorBox = byId('calc-error-box');
+  const errorList = byId('calc-error-list');
+  const resultsWrap = byId('calc-results-wrap');
+  const noticeBox = byId('calc-notice-box');
 
-  const planHeading = document.getElementById('calc-plan-heading');
-  const planSubtitle = document.getElementById('calc-plan-subtitle');
-  const workloadBadge = document.getElementById('calc-workload-badge');
+  const planHeading = byId('calc-plan-heading');
+  const planSubtitle = byId('calc-plan-subtitle');
+  const workloadBadge = byId('calc-workload-badge');
 
-  const kpiPaceValue = document.getElementById('calc-kpi-pace-value');
-  const kpiPaceMeta = document.getElementById('calc-kpi-pace-meta');
-  const kpiStudyDaysValue = document.getElementById('calc-kpi-days-value');
-  const kpiStudyDaysMeta = document.getElementById('calc-kpi-days-meta');
-  const kpiRemainingValue = document.getElementById('calc-kpi-remaining-value');
-  const kpiRemainingMeta = document.getElementById('calc-kpi-remaining-meta');
-  const kpiEffortValue = document.getElementById('calc-kpi-effort-value');
-  const kpiEffortMeta = document.getElementById('calc-kpi-effort-meta');
+  const kpiPaceValue = byId('calc-kpi-pace-value');
+  const kpiPaceMeta = byId('calc-kpi-pace-meta');
+  const kpiStudyDaysValue = byId('calc-kpi-days-value');
+  const kpiStudyDaysMeta = byId('calc-kpi-days-meta');
+  const kpiRemainingValue = byId('calc-kpi-remaining-value');
+  const kpiRemainingMeta = byId('calc-kpi-remaining-meta');
+  const kpiEffortValue = byId('calc-kpi-effort-value');
+  const kpiEffortMeta = byId('calc-kpi-effort-meta');
 
-  const phasesContainer = document.getElementById('calc-phases-list');
-  const weeksTbody = document.getElementById('calc-weeks-tbody');
+  const phasesContainer = byId('calc-phases-list');
+  const weeksTbody = byId('calc-weeks-tbody');
 
-  const copyMdBtn = document.getElementById('calc-copy-md') as HTMLButtonElement | null;
-  const downloadMdBtn = document.getElementById('calc-download-md') as HTMLButtonElement | null;
-  const printPdfBtn = document.getElementById('calc-print-pdf') as HTMLButtonElement | null;
-  const actionStatus = document.getElementById('calc-action-status');
+  const copyMdBtn = byId<HTMLButtonElement>('calc-copy-md');
+  const downloadMdBtn = byId<HTMLButtonElement>('calc-download-md');
+  const printPdfBtn = byId<HTMLButtonElement>('calc-print-pdf');
+  const actionStatus = byId('calc-action-status');
 
   if (!totalInput || !completedInput || !dateInput || !daysPerWeekSelect || !bufferDaysSelect) {
     return;

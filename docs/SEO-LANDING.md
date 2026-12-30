@@ -17,7 +17,7 @@ Bing Webmaster Tools (Site Scan / URL Inspection) e Google Search segnalano erro
 ### Guardia automatica (anti-regressione)
 
 Le soglie sopra sono applicate automaticamente in due punti — non vanno mai abbassate né aggirate:
-1. **In fase di build:** `assertSeoMetaBounds()` in [`landing/scripts/generate-html.mjs`](../landing/scripts/generate-html.mjs) interrompe `pnpm --dir landing run build` e `typecheck` se anche una sola delle 24 pagine (Home IT/EN, 2 pagine tool Calcolatore Piano Esame IT/EN, 12 guide verticali IT/EN, 8 pagine legali IT/EN) ha `<title>` fuori `30–60` caratteri o `<meta description>` fuori `110–155` caratteri.
+1. **In fase di build:** `assertSeoMetaBounds()` in [`landing/scripts/generate-html.mjs`](../landing/scripts/generate-html.mjs) interrompe `pnpm --dir landing run build` e `typecheck` se anche una sola delle 26 pagine (Home IT/EN, 4 pagine tool gratuiti IT/EN, 12 guide verticali IT/EN, 8 pagine legali IT/EN) ha `<title>` fuori `30–60` caratteri o `<meta description>` fuori `110–155` caratteri.
 2. **In fase di E2E:** `assertSeoMetaLengths()` in [`landing/e2e/landing.spec.ts`](../landing/e2e/landing.spec.ts) verifica su browser reale (`390 px` e `1280 px`) la lunghezza di `document.title`, di `meta[name="description"]` e `h1Count === 1`.
 
 ---
@@ -32,13 +32,13 @@ Le soglie sopra sono applicate automaticamente in due punti — non vanno mai ab
 3. **Markup strutturato (JSON-LD + Open Graph):**
    - In Bing URL Inspection la voce **«2 Markup types found»** è un segnale positivo: indica che Bing ha riconosciuto entrambi i formati presenti (**JSON-LD** e **Open Graph**).
    - **Home IT/EN:** `Organization` (con `founder` e `sameAs` verso GitHub e YouTube), `WebSite`, `SoftwareApplication`, `FAQPage`.
-   - **Strumenti gratuiti interattivi IT/EN (es. Calcolatore Piano Esame):** `WebApplication` (`isAccessibleForFree: true`, `price: "0"`), `BreadcrumbList`, `FAQPage`, `og:type="website"` e visual dedicato `1200×630` PNG (`landing/public/guides/exam-calculator-{it,en}.png`).
+   - **Strumenti gratuiti interattivi IT/EN (Calcolatore Piano Esame, Convertitore Markdown/CSV → Anki `.apkg`):** `WebApplication` (`isAccessibleForFree: true`, `price: "0"`), `BreadcrumbList`, `FAQPage`, `og:type="website"` e visual dedicati `1200×630` PNG (`landing/public/guides/exam-calculator-{it,en}.png`, `anki-converter-{it,en}.png`).
    - **Guide verticali IT/EN:** `Article` (con `datePublished`, `dateModified`, `author`, `publisher`, `image`), `SoftwareApplication`, `BreadcrumbList`, `FAQPage`, `og:type="article"`, `article:published_time`, `article:modified_time` e immagine dedicata `1200×630` PNG (`landing/public/guides/*.png`).
 4. **Immagini e banner cookie:**
    - Ogni guida verticale ha almeno un visual dedicato `1200×630` con `width`, `height` e `alt` descrittivo (zero immagini senza `alt`).
    - `#cookie-banner` e `#cookie-toast` mantengono sempre l’attributo `data-nosnippet` così il testo legale del banner non entra negli snippet di Google e Bing.
 5. **Sitemap focalizzata (`landing/public/sitemap.xml`):**
-   - Include **solo** le pagine editoriali e utility canoniche (Home IT/EN + tool gratuiti IT/EN + guide verticali IT/EN — attualmente `16` URL) con `<lastmod>` reale (`YYYY-MM-DD`) e `xhtml:link` `hreflang`.
+   - Include **solo** le pagine editoriali e utility canoniche (Home IT/EN + tool gratuiti IT/EN + guide verticali IT/EN — attualmente `18` URL) con `<lastmod>` reale (`YYYY-MM-DD`) e `xhtml:link` `hreflang`.
    - Le pagine legali (`/privacy`, `/cookie-policy`, `/terms`, `/refund` IT/EN) restano raggiungibili dal footer ma **non** entrano nella sitemap per non diluire il crawl budget. Anche `/llms.txt` resta fuori da `sitemap.xml`. Non aggiungere tag deprecati (`<changefreq>`, `<priority>`).
 6. **File `llms.txt` per crawler AI (`https://ancora.study/llms.txt`):**
    - Generato automaticamente in `landing/public/llms.txt` da [`landing/scripts/generate-html.mjs`](../landing/scripts/generate-html.mjs) (a partire da `LANDING_COPY`, `GUIDES_COPY` e `TOOLS_COPY`) secondo lo standard `llmstxt.org`, con fatti verificabili, prezzi trasparenti e tutti i link canonici EN + IT.
@@ -74,7 +74,7 @@ L’applicazione privata (`app.ancora.study`) **non** deve comparire nei risulta
   ```bash
   curl -i -X POST "https://api.indexnow.org/indexnow" \
     -H "Content-Type: application/json; charset=utf-8" \
-    -d '{"host":"ancora.study","key":"8f3c2a91e4b7d605a2c8f19e3b74d5a0","keyLocation":"https://ancora.study/8f3c2a91e4b7d605a2c8f19e3b74d5a0.txt","urlList":["https://ancora.study/","https://ancora.study/en/","https://ancora.study/calcolatore-piano-esame","https://ancora.study/en/exam-study-plan-calculator","https://ancora.study/alternativa-notebooklm","https://ancora.study/en/notebooklm-alternative","https://ancora.study/studiare-pdf-universitari","https://ancora.study/en/study-pdf-textbooks","https://ancora.study/flashcard-fsrs-da-pdf","https://ancora.study/en/pdf-to-fsrs-flashcards","https://ancora.study/metodo-feynman-e-modalita-esame","https://ancora.study/en/feynman-technique-exam-mode","https://ancora.study/ocr-pdf-scansionati-e-anki","https://ancora.study/en/ocr-scanned-pdf-anki-offline","https://ancora.study/studiare-playlist-youtube","https://ancora.study/en/study-youtube-playlists"]}'
+    -d '{"host":"ancora.study","key":"8f3c2a91e4b7d605a2c8f19e3b74d5a0","keyLocation":"https://ancora.study/8f3c2a91e4b7d605a2c8f19e3b74d5a0.txt","urlList":["https://ancora.study/","https://ancora.study/en/","https://ancora.study/calcolatore-piano-esame","https://ancora.study/en/exam-study-plan-calculator","https://ancora.study/convertitore-anki-apkg","https://ancora.study/en/markdown-csv-to-anki-apkg","https://ancora.study/alternativa-notebooklm","https://ancora.study/en/notebooklm-alternative","https://ancora.study/studiare-pdf-universitari","https://ancora.study/en/study-pdf-textbooks","https://ancora.study/flashcard-fsrs-da-pdf","https://ancora.study/en/pdf-to-fsrs-flashcards","https://ancora.study/metodo-feynman-e-modalita-esame","https://ancora.study/en/feynman-technique-exam-mode","https://ancora.study/ocr-pdf-scansionati-e-anki","https://ancora.study/en/ocr-scanned-pdf-anki-offline","https://ancora.study/studiare-playlist-youtube","https://ancora.study/en/study-youtube-playlists"]}'
   ```
 - **Regola di sicurezza:** non cambiare o rinominare la chiave `8f3c2a91e4b7d605a2c8f19e3b74d5a0` senza aggiornare insieme file `.txt`, script `ping-indexnow.mjs` e test E2E.
 

@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Convertitore Markdown/CSV in Anki .apkg — Ancora Study</title>
+  <meta name="description" content="Converti gratis appunti Markdown (Obsidian) e file CSV/Excel in mazzi Anki .apkg o .tsv direttamente nel browser: supporto Cloze, MathJax e 0 login." />
+  <link rel="canonical" href="https://ancora.study/convertitore-anki-apkg" />
+  <link rel="alternate" hreflang="it" href="https://ancora.study/convertitore-anki-apkg" />
+  <link rel="alternate" hreflang="en" href="https://ancora.study/en/markdown-csv-to-anki-apkg" />
+  <link rel="alternate" hreflang="x-default" href="https://ancora.study/en/markdown-csv-to-anki-apkg" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Ancora Study" />
+  <meta property="og:locale" content="it_IT" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta property="og:title" content="Convertitore Markdown/CSV in Anki .apkg — Ancora Study" />
+  <meta property="og:description" content="Converti gratis appunti Markdown (Obsidian) e file CSV/Excel in mazzi Anki .apkg o .tsv direttamente nel browser: supporto Cloze, MathJax e 0 login." />
+  <meta property="og:url" content="https://ancora.study/convertitore-anki-apkg" />
+  <meta property="og:image" content="https://ancora.study/guides/anki-converter-it.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Anteprima del Convertitore Markdown e CSV in Anki .apkg di Ancora Study: supporto sintassi Obsidian, CSV Excel con punto e virgola, Cloze, MathJax ed export nativo .apkg e .tsv nel browser" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Convertitore Markdown/CSV in Anki .apkg — Ancora Study" />
+  <meta name="twitter:description" content="Converti gratis appunti Markdown (Obsidian) e file CSV/Excel in mazzi Anki .apkg o .tsv direttamente nel browser: supporto Cloze, MathJax e 0 login." />
+  <meta name="twitter:image" content="https://ancora.study/guides/anki-converter-it.png" />
+  <meta name="twitter:image:alt" content="Anteprima del Convertitore Markdown e CSV in Anki .apkg di Ancora Study: supporto sintassi Obsidian, CSV Excel con punto e virgola, Cloze, MathJax ed export nativo .apkg e .tsv nel browser" />
+  <script>(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"WebApplication","name":"Convertitore Markdown & CSV in Anki (.apkg e .tsv)","applicationCategory":"EducationalApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"inLanguage":"it","url":"https://ancora.study/convertitore-anki-apkg","image":"https://ancora.study/guides/anki-converter-it.png","description":"Converti gratis appunti Markdown (Obsidian) e file CSV/Excel in mazzi Anki .apkg o .tsv direttamente nel browser: supporto Cloze, MathJax e 0 login.","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"publisher":{"@context":"https://schema.org","@type":"Organization","name":"Ancora Study","alternateName":"Ancora","url":"https://ancora.study/","logo":"https://ancora.study/logo.svg","email":"info@ancora.study","address":{"@type":"PostalAddress","streetAddress":"Via Nizza 78","addressLocality":"Roma","postalCode":"00198","addressCountry":"IT"},"contactPoint":{"@type":"ContactPoint","contactType":"customer support","email":"info@ancora.study","availableLanguage":["Italian","English"]},"founder":{"@type":"Person","name":"Marco Rocci","url":"https://github.com/marcorocci"},"sameAs":["https://github.com/marcorocci/ancora.study","https://www.youtube.com/@ancora_study"]}},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://ancora.study/"},{"@type":"ListItem","position":2,"name":"Convertitore Anki .apkg","item":"https://ancora.study/convertitore-anki-apkg"}]},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Come importo il file .apkg in Anki Desktop o AnkiDroid?","acceptedAnswer":{"@type":"Answer","text":"Su Anki Desktop (Windows, macOS, Linux) fai doppio clic sul file .apkg scaricato oppure vai su File → Importa. Su AnkiDroid tocca il file .apkg dal gestore file o scegli Importa dal menu principale: mazzo, carte Basic/Cloze, MathJax e tag vengono caricati subito."}},{"@type":"Question","name":"Qual è la differenza tra scaricare .apkg e scaricare .tsv?","acceptedAnswer":{"@type":"Answer","text":"Il pacchetto .apkg è pronto all’uso in un clic con mazzo, stile tipografico chiaro/scuro e tipi di nota Basic e Cloze già configurati. Il file .tsv include le direttive native di Anki 2.1.54+ (#separator:tab, #html:true, #deck, #tags) ed è ideale se vuoi mappare le colonne su un tuo modello personalizzato."}},{"@type":"Question","name":"I miei appunti o i miei file CSV vengono caricati su un server?","acceptedAnswer":{"@type":"Answer","text":"No, mai. Il parsing e la compilazione del database SQLite interno ad Anki (.apkg) girano al 100% nel tuo browser in locale: funziona persino scollegando Internet dopo aver aperto la pagina."}},{"@type":"Question","name":"Come gestite formule MathJax e punti e virgola di Excel italiano?","acceptedAnswer":{"@type":"Answer","text":"Le formule racchiuse tra $...$ e $$...$$ vengono convertite automaticamente nella sintassi MathJax nativa di Anki (\\(...\\) e \\[...\\]) senza toccare importi come «$19 al mese». Per i CSV esportati da Excel in italiano, il delimitatore punto e virgola (;) viene riconosciuto automaticamente."}}]}]</script>
+  <script type="module" src="/src/main.ts"></script>
+  <script type="module" src="/src/ankiConverter.ts"></script>
+</head>
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  
+  <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
+    Salta al contenuto principale
+  </a>
+  <header class="sticky top-0 z-30 border-b border-border bg-paper">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-2 sidebar:gap-3">
+      <a href="/" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-1.5 sidebar:gap-2.5 no-underline" aria-label="Ancora Study — Home">
+        <svg width="24" height="24" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+        <span class="font-reading text-[15px] sidebar:text-2xl font-semibold text-ink tracking-tight whitespace-nowrap">Ancora Study</span>
+      </a>
+
+      <nav aria-label="Navigazione principale" class="hidden desktop:flex items-center gap-1">
+        <a href="/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Perché Ancora</a>
+        <a href="/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Demo Workspace</a>
+        <a href="/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Come funziona</a>
+        <a href="/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Prezzi</a>
+        <a href="/#guide" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Guide</a>
+        <a href="/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">FAQ</a>
+      </nav>
+
+      <div class="flex items-center gap-1 sidebar:gap-1.5">
+        <a
+          href="/en/markdown-csv-to-anki-apkg"
+          data-testid="locale-switch"
+          data-locale-switch-target="en"
+          title="Switch to English"
+          aria-label="EN — Switch to English"
+          class="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >EN</a>
+
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          aria-label="Cambia tema chiaro o scuro"
+          title="Cambia tema chiaro o scuro"
+          class="min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text hover:bg-surface-muted cursor-pointer transition-colors"
+        >
+          <svg class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+        </button>
+
+        <a
+          href="https://app.ancora.study/login"
+          data-app-path="/login"
+          data-testid="nav-signin-cta"
+          class="hidden sidebar:inline-flex min-h-touch px-3.5 items-center justify-center rounded-lg border border-border-strong bg-surface text-sm font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >Accedi</a>
+
+        <a
+          href="https://app.ancora.study/register"
+          data-app-path="/register"
+          data-testid="nav-register-cta"
+          class="min-h-touch px-3 sidebar:px-4 inline-flex items-center justify-center rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline transition-colors"
+        >Inizia gratis</a>
+
+        <button
+          type="button"
+          data-testid="mobile-menu-toggle"
+          aria-expanded="false"
+          aria-controls="mobile-nav-drawer"
+          aria-label="Apri o chiudi il menu di navigazione"
+          class="desktop:hidden min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text cursor-pointer"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-nav-drawer" hidden class="desktop:hidden border-t border-border bg-surface px-4 py-3">
+      <div class="flex flex-col gap-1">
+        <a href="/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Perché Ancora</a>
+        <a href="/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Demo Workspace</a>
+        <a href="/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Come funziona</a>
+        <a href="/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Prezzi</a>
+        <a href="/#guide" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Guide</a>
+        <a href="/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">FAQ</a>
+        <a href="https://app.ancora.study/login" data-app-path="/login" class="sidebar:hidden min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">Accedi →</a>
+      </div>
+    </div>
+  </header>
+
+  <aside
+    id="locale-suggestion-bar"
+    data-testid="locale-suggestion-bar"
+    data-nosnippet
+    lang="en"
+    aria-label="Language suggestion"
+    hidden
+    class="border-b border-border bg-surface text-text"
+  >
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-1 flex items-center justify-between gap-2">
+      <span class="hidden sidebar:inline text-sm font-medium text-text">This page is also available in English.</span>
+      <span class="sidebar:hidden text-xs font-medium text-text">Prefer English?</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <a
+          href="/en/markdown-csv-to-anki-apkg"
+          data-testid="locale-suggestion-switch"
+          data-locale-switch-target="en"
+          class="min-h-touch px-3 sidebar:px-3.5 inline-flex items-center justify-center gap-1 rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-xs sidebar:text-sm font-semibold no-underline whitespace-nowrap transition-colors"
+        >View in English <span aria-hidden="true">→</span></a>
+        <button
+          type="button"
+          id="locale-suggestion-dismiss"
+          data-testid="locale-suggestion-dismiss"
+          aria-label="Keep Italian and dismiss language suggestion"
+          title="Keep Italian and dismiss language suggestion"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-paper hover:bg-surface-muted text-text cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+    </div>
+  </aside>
+
+  <main id="main-content" class="flex-grow">
+    <!-- BREADCRUMB & HERO -->
+    <section class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-8 pb-8 sidebar:pt-12 sidebar:pb-10 flex flex-col gap-5">
+      <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-xs sidebar:text-sm text-text-muted">
+        <a href="/" class="min-h-touch px-2 -ml-2 inline-flex items-center rounded-lg font-semibold text-ink hover:bg-surface-muted no-underline">Home</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" class="text-text font-medium">Convertitore Anki .apkg</span>
+      </nav>
+
+      <div class="flex flex-col gap-3 max-w-4xl">
+        <span class="self-start px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
+          Strumento gratuito · Zero login · 100% nel browser
+        </span>
+
+        <h1 class="m-0 font-reading text-3xl sidebar:text-5xl font-semibold leading-[1.15] tracking-tight text-text">
+          Convertitore Markdown &amp; CSV in Anki (.apkg e .tsv)
+        </h1>
+
+        <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted">
+          Trasforma appunti Markdown (Obsidian, Logseq, Notion) o fogli CSV/TSV di Excel e Google Sheets in un vero pacchetto Anki .apkg (SQLite v11) o .tsv pronto da importare — con supporto Cloze, MathJax e tag, senza caricare i tuoi file su alcun server.
+        </p>
+      </div>
+    </section>
+
+    <!-- CONVERTITORE INTERATTIVO 100% BROWSER -->
+    <section id="anki-converter-app" class="max-w-6xl mx-auto px-4 sidebar:px-6 pb-14 sidebar:pb-20">
+      <script id="anki-conv-i18n" type="application/json">{"defaultDeckName":"Università::Algoritmi","defaultInput":"Cos’è FSRS? :: Algoritmo moderno di ripetizione spaziata che stima **stabilità** e difficoltà di ogni carta. #fsrs #metodo\nComplessità di Dijkstra con Heap Binario :: $O((V + E) \\log V)$ su liste di adiacenza, richiedendo pesi $w(u,v) \\ge 0$. #algoritmi #grafi\nCon un arco negativo {{c1::Dijkstra}} fallisce e occorre usare {{c2::Bellman-Ford}} in tempo $O(V \\cdot E)$. #grafi\n\nD: Perché usare il Metodo Feynman Inverso prima di un orale?\nR: Spiegare a libro chiuso con il velo anti-sbirciata rivela subito le lacune reali invece dell’illusione di sapere. #feynman","presets":{"obsidian":{"deck":"Università::Algoritmi","tags":"esame","mode":"markdown","text":"Cos’è FSRS? :: Algoritmo moderno di ripetizione spaziata che stima **stabilità** e difficoltà di ogni carta. #fsrs\nComplessità di Dijkstra con Heap Binario :: $O((V + E) \\log V)$ con pesi $w(u,v) \\ge 0$. #grafi\nCon un arco negativo {{c1::Dijkstra}} fallisce e occorre passare a {{c2::Bellman-Ford}}. #grafi"},"csv_excel":{"deck":"Concorso::Diritto Privato","tags":"diritto","mode":"csv","text":"Fronte;Retro;Tag\n\"Art. 2043 c.c. — Fatto illecito\";\"Qualunque fatto doloso o colposo che cagiona ad altri un danno ingiusto obbliga al risarcimento.\";obbligazioni\n\"Art. 1321 c.c. — Contratto\";\"Accordo di due o più parti per costituire, regolare o estinguere un rapporto giuridico patrimoniale.\";contratti\n\"La prescrizione ordinaria si compie in {{c1::10 anni}} (art. 2946 c.c.).\";\"Salvo casi di prescrizione breve.\";termini"},"qa_blocks":{"deck":"Biologia::Cellula","tags":"biologia","mode":"markdown","text":"D: Qual è la funzione principale dei mitocondri?\nR: Produzione di **ATP** tramite fosforilazione ossidativa. #metabolismo\n\n## Trascrizione del DNA\nSintesi di `mRNA` a partire dallo stampo di DNA catalizzata dalla **RNA polimerasi**. #genetica"}},"modeNames":{"markdown":"Markdown","csv":"CSV / TSV"},"delimiterNames":{",":"virgola (,)",";":"punto e virgola (;)","\t":"tabulazione (Tab)"},"typeNames":{"basic":"Basic","cloze":"Cloze"},"detectedTemplate":"Formato attivo: {mode}","detectedCsvTemplate":"Formato attivo: {mode} · delimitatore {delim}","previewCapNotice":"Anteprima limitata alle prime {shown} di {total} note (il file scaricato le include tutte).","skippedNotice":"{count} righe vuote o incomplete saltate","extraColsNotice":"{count} righe con più di 3 colonne (colonne extra ignorate)","truncatedNotice":"Raggiunto il limite di {max} note per singolo export browser","emptyNotice":"Incolla almeno una carta valida (es. «Domanda :: Risposta» oppure righe CSV) per vedere l’anteprima e scaricare il mazzo.","fileTooLargeError":"File troppo grande: il limite nel browser è 2 MB per garantire fluidità anche su telefono.","fileBadExtError":"Estensione non supportata: carica un file .md, .markdown, .txt, .csv oppure .tsv.","fileReadError":"Impossibile leggere il file selezionato. Riprova o incolla il testo direttamente.","fileLoadedStatus":"File «{name}» caricato in locale.","apkgDownloadedStatus":"Scaricato «{file}» ({cards} carte Anki pronte per l’import).","tsvDownloadedStatus":"Scaricato «{file}» (formato Anki 2.1.54+ con intestazioni).","exportErrorStatus":"Errore durante la generazione del file. Controlla le righe inserite e riprova.","noTagsLabel":"—","clozeCardsSuffix":" carte"}</script>
+
+      <noscript>
+        <div class="mb-6 rounded-xl border-2 border-danger bg-surface p-4 text-sm font-medium text-danger">
+          Abilita JavaScript per convertire appunti e CSV in pacchetti Anki .apkg direttamente nel browser. Nessun file lascia il tuo dispositivo.
+        </div>
+      </noscript>
+
+      <!-- Esempi rapidi -->
+      <div class="mb-5 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold text-text-muted mr-1">Esempi rapidi (1 tocco):</span>
+        
+        <button
+          type="button"
+          data-anki-preset="obsidian"
+          data-testid="anki-preset-obsidian"
+          class="min-h-touch px-3.5 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+        >Obsidian (:: + Cloze + MathJax)</button>
+        <button
+          type="button"
+          data-anki-preset="csv_excel"
+          data-testid="anki-preset-csv_excel"
+          class="min-h-touch px-3.5 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+        >CSV Excel italiano (; + Tag)</button>
+        <button
+          type="button"
+          data-anki-preset="qa_blocks"
+          data-testid="anki-preset-qa_blocks"
+          class="min-h-touch px-3.5 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+        >Blocchi D:/R: &amp; Titoli ##</button>
+      </div>
+
+      <div class="grid grid-cols-1 desktop:grid-cols-12 gap-6 items-start">
+        <!-- COLONNA SINISTRA: INPUT, UPLOAD & OPZIONI -->
+        <div class="desktop:col-span-5 min-w-0 rounded-2xl border border-border-strong bg-surface p-5 sidebar:p-6 shadow-card flex flex-col gap-4">
+          <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-1 gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label for="anki-deck-name" class="text-xs font-semibold text-text">Nome mazzo Anki (supporta sottocartelle ::)</label>
+              <input
+                id="anki-deck-name"
+                data-testid="anki-deck-name"
+                type="text"
+                maxlength="120"
+                autocomplete="off"
+                placeholder="Es. Università::Algoritmi"
+                class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text placeholder:text-text-muted"
+              />
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label for="anki-global-tags" class="text-xs font-semibold text-text">Tag globali opzionali (separati da spazio)</label>
+              <input
+                id="anki-global-tags"
+                data-testid="anki-global-tags"
+                type="text"
+                maxlength="180"
+                autocomplete="off"
+                placeholder="Es. esame sessione_invernale"
+                class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text placeholder:text-text-muted"
+              />
+            </div>
+          </div>
+
+          <fieldset class="m-0 p-0 border-0 flex flex-col gap-1.5">
+            <legend class="text-xs font-semibold text-text mb-1.5">Formato sorgente</legend>
+            <div class="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                data-anki-mode="auto"
+                data-testid="anki-mode-auto"
+                aria-pressed="true"
+                class="min-h-touch px-2.5 py-2 rounded-xl border text-xs sidebar:text-sm font-semibold cursor-pointer bg-[#1F3A5F] text-white border-[#1F3A5F] dark:bg-[#8FB3E0] dark:text-[#121417] dark:border-[#8FB3E0] transition-colors"
+              >Auto</button>
+              <button
+                type="button"
+                data-anki-mode="markdown"
+                data-testid="anki-mode-markdown"
+                aria-pressed="false"
+                class="min-h-touch px-2.5 py-2 rounded-xl border text-xs sidebar:text-sm font-semibold cursor-pointer bg-surface text-text border-border-strong hover:bg-surface-muted transition-colors"
+              >Markdown</button>
+              <button
+                type="button"
+                data-anki-mode="csv"
+                data-testid="anki-mode-csv"
+                aria-pressed="false"
+                class="min-h-touch px-2.5 py-2 rounded-xl border text-xs sidebar:text-sm font-semibold cursor-pointer bg-surface text-text border-border-strong hover:bg-surface-muted transition-colors"
+              >CSV / TSV</button>
+            </div>
+          </fieldset>
+
+          <!-- Opzioni CSV (visibili quando CSV/TSV è attivo o rilevato) -->
+          <div id="anki-csv-options" data-testid="anki-csv-options" hidden class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label for="anki-csv-delimiter" class="text-xs font-semibold text-text">Delimitatore CSV</label>
+              <select
+                id="anki-csv-delimiter"
+                data-testid="anki-csv-delimiter"
+                class="min-h-touch w-full min-w-0 px-3 py-2 rounded-xl border border-border-strong bg-surface text-sm text-text cursor-pointer"
+              >
+                <option value="auto" selected>Rileva automaticamente (, ; Tab)</option>
+                <option value=",">Virgola (,)</option>
+                <option value=";">Punto e virgola (; Excel IT)</option>
+                <option value="&#9;">Tabulazione (TSV)</option>
+              </select>
+            </div>
+
+            <label for="anki-has-header" class="flex items-center justify-between gap-3 cursor-pointer">
+              <span class="text-xs font-medium text-text leading-snug">La prima riga è un’intestazione (es. Fronte, Retro, Tag)</span>
+              <span class="min-h-touch min-w-touch inline-flex items-center justify-center shrink-0">
+                <input
+                  id="anki-has-header"
+                  data-testid="anki-has-header"
+                  type="checkbox"
+                  checked
+                  class="w-5 h-5 accent-[#1F3A5F] cursor-pointer"
+                />
+              </span>
+            </label>
+          </div>
+
+          <!-- Upload locale / Drag & Drop (input file sr-only fuori dal button per WCAG) -->
+          <div
+            id="anki-drop-zone"
+            class="rounded-xl border-2 border-dashed border-border-strong bg-paper p-4 flex flex-col gap-2.5 transition-colors"
+          >
+            <div class="text-xs font-semibold text-text">Carica un file .md, .txt, .csv o .tsv dal dispositivo (max 2 MB)</div>
+            <p class="m-0 text-xs text-text-muted leading-relaxed">Trascina il file qui oppure scegli dal dispositivo — elaborazione 100% locale.</p>
+            <input
+              id="anki-file-input"
+              data-testid="anki-file-input"
+              type="file"
+              accept=".md,.markdown,.txt,.csv,.tsv"
+              tabindex="-1"
+              aria-hidden="true"
+              class="sr-only"
+            />
+            <div>
+              <button
+                type="button"
+                id="anki-file-trigger"
+                data-testid="anki-file-trigger"
+                class="min-h-touch px-4 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-ink cursor-pointer transition-colors"
+              >Scegli file locale</button>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="anki-source-input" class="text-xs font-semibold text-text">Testo Markdown o CSV da convertire</label>
+              <button
+                type="button"
+                id="anki-clear-btn"
+                data-testid="anki-clear-btn"
+                class="min-h-touch px-3 rounded-lg border border-border bg-paper hover:bg-surface-muted text-xs font-semibold text-text-muted hover:text-text cursor-pointer transition-colors"
+              >Svuota testo</button>
+            </div>
+            <textarea
+              id="anki-source-input"
+              data-testid="anki-source-input"
+              rows="9"
+              spellcheck="false"
+              placeholder="Domanda :: Risposta #tag
+Oppure incolla righe CSV da Excel o Google Sheets…"
+              class="w-full min-w-0 p-3.5 rounded-xl border border-border-strong bg-paper text-xs sidebar:text-sm font-mono leading-relaxed text-text placeholder:text-text-muted resize-y"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- COLONNA DESTRA: ANTEPRIMA LIVE & EXPORT .APKG / .TSV -->
+        <div class="desktop:col-span-7 min-w-0 flex flex-col gap-5">
+          <div
+            id="anki-error-box"
+            data-testid="anki-error-box"
+            role="alert"
+            hidden
+            class="rounded-2xl border-2 border-danger bg-surface p-4 text-sm font-medium text-danger"
+          ></div>
+
+          <div class="rounded-2xl border border-border-strong bg-surface p-5 sidebar:p-7 shadow-card flex flex-col gap-5">
+            <div class="flex flex-col gap-3 border-b border-divider pb-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="m-0 font-reading text-2xl font-semibold text-text">Anteprima mazzo &amp; Download</h2>
+                <span id="anki-detected-pill" data-testid="anki-detected-pill" class="px-3 py-1 rounded-full bg-surface-muted border border-border text-xs font-semibold text-ink"></span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  id="anki-download-apkg"
+                  data-testid="anki-download-apkg"
+                  class="min-h-touch px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold cursor-pointer shadow-raised transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >Scarica mazzo Anki (.apkg)</button>
+
+                <button
+                  type="button"
+                  id="anki-download-tsv"
+                  data-testid="anki-download-tsv"
+                  class="min-h-touch px-4 py-2.5 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >Scarica tabella Anki (.tsv)</button>
+              </div>
+
+              <div
+                id="anki-action-status"
+                data-testid="anki-action-status"
+                role="status"
+                aria-live="polite"
+                hidden
+                class="rounded-xl border border-ink bg-ink-tint px-3.5 py-2 text-xs font-semibold text-text"
+              ></div>
+            </div>
+
+            <!-- 4 KPI -->
+            <div class="grid grid-cols-2 sidebar:grid-cols-4 gap-3">
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Note</span>
+                <span id="anki-kpi-notes" data-testid="anki-kpi-notes" class="font-reading text-2xl font-semibold text-ink">0</span>
+              </div>
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Carte Anki</span>
+                <span id="anki-kpi-cards" data-testid="anki-kpi-cards" class="font-reading text-2xl font-semibold text-text">0</span>
+              </div>
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Basic</span>
+                <span id="anki-kpi-basic" data-testid="anki-kpi-basic" class="font-reading text-2xl font-semibold text-text">0</span>
+              </div>
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Cloze</span>
+                <span id="anki-kpi-cloze" data-testid="anki-kpi-cloze" class="font-reading text-2xl font-semibold text-text">0</span>
+              </div>
+            </div>
+
+            <div
+              id="anki-warnings-box"
+              data-testid="anki-warnings-box"
+              role="status"
+              hidden
+              class="rounded-xl border border-border bg-amber-tint px-3.5 py-2.5 text-xs font-medium text-amber-text leading-relaxed"
+            ></div>
+
+            <div
+              id="anki-empty-box"
+              data-testid="anki-empty-box"
+              hidden
+              class="rounded-xl border border-border bg-paper p-6 text-center text-sm text-text-muted"
+            ></div>
+
+            <div id="anki-preview-wrap" data-testid="anki-preview-wrap" class="flex flex-col gap-2.5 min-w-0">
+              <div
+                role="region"
+                aria-label="Tabella di anteprima delle flashcard Anki generate"
+                tabindex="0"
+                class="overflow-x-auto border border-border rounded-xl"
+              >
+                <table class="w-full border-collapse text-xs sidebar:text-sm">
+                  <thead>
+                    <tr class="border-b border-divider bg-surface-muted text-[11px] uppercase text-text-muted">
+                      <th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Tipo</th><th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Fronte / Testo</th><th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Retro / Extra</th><th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Tag</th>
+                    </tr>
+                  </thead>
+                  <tbody id="anki-preview-tbody" data-testid="anki-preview-tbody"></tbody>
+                </table>
+              </div>
+              <p id="anki-preview-cap" hidden class="m-0 text-xs text-text-muted"></p>
+            </div>
+
+            <p class="m-0 text-xs text-text-muted leading-relaxed">100% privato nel browser: il file collection.anki2 (SQLite 3 v11) e l’archivio .apkg vengono creati nella memoria del tuo dispositivo senza mai inviare i tuoi appunti a server esterni.</p>
+          </div>
+
+          <!-- CTA NATURALE VERSO ANCORA STUDY -->
+          <div class="rounded-2xl border-2 border-ink bg-surface p-6 shadow-card flex flex-col gap-3.5">
+            <span class="self-start px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Vuoi generare .apkg direttamente dai tuoi PDF e videolezioni?</span>
+            <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Crea flashcard FSRS ancorate alla pagina del libro con Ancora Study</h2>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">In Ancora Study apri PDF universitari fino a 200 MB (anche scansionati con OCR), sottolinei il passaggio, generi flashcard Basic/Cloze con link [p. X ↗], ripassi offline con FSRS ed esporti quando vuoi in Anki .apkg e Markdown.</p>
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+              <a
+                href="https://app.ancora.study/demo?lang=it"
+                data-app-path="/demo?lang=it"
+                data-testid="anki-demo-cta"
+                class="min-h-touch px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center gap-2 transition-colors"
+              >Prova la demo live senza account <span aria-hidden="true">→</span></a>
+              <a
+                href="/flashcard-fsrs-da-pdf"
+                data-testid="anki-guide-link"
+                class="min-h-touch px-4 py-2.5 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors"
+              >Guida FSRS &amp; Export Anki .apkg <span aria-hidden="true">→</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SINTASSI SUPPORTATE -->
+    <section class="border-t border-divider bg-surface py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
+        <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text leading-tight">Sintassi supportate subito senza configurazioni</h2>
+        <div class="grid grid-cols-1 desktop:grid-cols-3 gap-5">
+          
+          <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+            <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">1. Obsidian &amp; Markdown (::, D:/R:, ##)</h3>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">Scrivi «Fronte :: Retro #tag» su una riga, blocchi «D: / R:» («Q: / A:») oppure titoli «## Domanda» seguiti dalla risposta. Supporta **grassetto**, *corsivo*, `codice` e formule MathJax $...$ / $$...$$.</p>
+          </article>
+          <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+            <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">2. Cloze deletion multipli automatici</h3>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">Usa {{c1::termine}} oppure la forma breve {{termine}} (numerata in automatico): ogni indice genera la propria carta Cloze pronta per Anki Desktop e AnkiDroid.</p>
+          </article>
+          <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+            <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">3. CSV Excel italiano (;) &amp; Google Sheets</h3>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">Rileva automaticamente virgola, punto e virgola (tipico di Excel in italiano) e tabulazione, gestisce BOM UTF-8, virgolette con a-capo interni e la 3ª colonna opzionale dei tag.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="border-t border-divider bg-paper py-14 sidebar:py-20">
+      <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Domande frequenti</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text">Come importare e usare i file .apkg e .tsv generati</h2>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Come importo il file .apkg in Anki Desktop o AnkiDroid?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Su Anki Desktop (Windows, macOS, Linux) fai doppio clic sul file .apkg scaricato oppure vai su File → Importa. Su AnkiDroid tocca il file .apkg dal gestore file o scegli Importa dal menu principale: mazzo, carte Basic/Cloze, MathJax e tag vengono caricati subito.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Qual è la differenza tra scaricare .apkg e scaricare .tsv?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Il pacchetto .apkg è pronto all’uso in un clic con mazzo, stile tipografico chiaro/scuro e tipi di nota Basic e Cloze già configurati. Il file .tsv include le direttive native di Anki 2.1.54+ (#separator:tab, #html:true, #deck, #tags) ed è ideale se vuoi mappare le colonne su un tuo modello personalizzato.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>I miei appunti o i miei file CSV vengono caricati su un server?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              No, mai. Il parsing e la compilazione del database SQLite interno ad Anki (.apkg) girano al 100% nel tuo browser in locale: funziona persino scollegando Internet dopo aver aperto la pagina.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Come gestite formule MathJax e punti e virgola di Excel italiano?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Le formule racchiuse tra $...$ e $$...$$ vengono convertite automaticamente nella sintassi MathJax nativa di Anki (\(...\) e \[...\]) senza toccare importi come «$19 al mese». Per i CSV esportati da Excel in italiano, il delimitatore punto e virgola (;) viene riconosciuto automaticamente.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  
+  <footer class="border-t border-border bg-surface-muted">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-12 grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-12 gap-8">
+      <div class="desktop:col-span-3 flex flex-col gap-3">
+        <a href="/" class="min-h-touch self-start inline-flex items-center gap-2.5 no-underline">
+          <svg width="26" height="26" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+          <span class="font-reading text-2xl font-semibold text-ink">Ancora Study</span>
+        </a>
+        <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">Il libro al centro. Leggi, verifica, collega le fonti e ricorda fino all’esame.</p>
+        <p class="m-0 text-xs text-text-muted">© 2026 Ancora Study (ancora.study) · Marco Rocci · Server nell’Unione Europea.</p>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Guide e confronti</div>
+        <a href="/calcolatore-piano-esame" data-testid="footer-tool-exam-calculator" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Calcolatore Piano Esame (Gratis)</a>
+        <a href="/convertitore-anki-apkg" data-testid="footer-tool-anki-converter" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Convertitore Anki .apkg (Gratis)</a>
+        <a href="/alternativa-notebooklm" data-testid="footer-guide-notebooklm" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Alternativa a NotebookLM</a>
+        <a href="/studiare-pdf-universitari" data-testid="footer-guide-pdf" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Studiare PDF universitari</a>
+        <a href="/flashcard-fsrs-da-pdf" data-testid="footer-guide-fsrs" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Flashcard FSRS e Export Anki</a>
+        <a href="/metodo-feynman-e-modalita-esame" data-testid="footer-guide-examFeynman" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Metodo Feynman &amp; Modalità Esame</a>
+        <a href="/ocr-pdf-scansionati-e-anki" data-testid="footer-guide-ocrAnkiOffline" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">OCR PDF, Offline &amp; Export Anki</a>
+        <a href="/studiare-playlist-youtube" data-testid="footer-guide-youtubePlaylists" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Studiare playlist YouTube</a>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Privacy &amp; Note legali (Italia / UE)</div>
+        <a href="/privacy" data-testid="footer-privacy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Informativa Privacy (GDPR)</a>
+        <a href="/cookie-policy" data-testid="footer-cookie-policy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Cookie Policy</a>
+        <a href="/terms" data-testid="footer-terms-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Termini d’uso</a>
+        <a href="/refund" data-testid="footer-refund-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Politica di rimborso</a>
+        <button
+          type="button"
+          data-open-cookie-prefs="true"
+          data-testid="footer-cookie-preferences"
+          class="min-h-touch self-start inline-flex items-center bg-transparent border-0 p-0 text-sm font-semibold text-ink hover:underline cursor-pointer"
+        >Preferenze cookie</button>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Contatti</div>
+        <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Supporto: info@ancora.study</a>
+        <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
+        <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
+        <p data-testid="footer-operator-address" class="m-0 py-1.5 text-xs text-text-muted leading-relaxed">Marco Rocci · Via Nizza 78, 00198 Roma (RM), Italia</p>
+        <a href="https://github.com/marcorocci/ancora.study" target="_blank" rel="noopener noreferrer" data-testid="footer-github-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">GitHub (Open Source AGPL-3.0)</a>
+        <a href="https://www.youtube.com/@ancora_study" target="_blank" rel="noopener noreferrer" data-testid="footer-youtube-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">YouTube (@ancora_study)</a>
+        <a href="/en/markdown-csv-to-anki-apkg" data-locale-switch-target="en" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Switch to English (EN)</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Banner Cookie & Privacy conforme alle Linee Guida del Garante Privacy italiano (10 giugno 2021):
+       - Pari evidenza grafica tra «Rifiuta» e «Accetta tutti»
+       - Pulsante ✕ in alto a destra che mantiene le impostazioni di default (= solo tecnici necessari)
+       - Pannello granulare «Personalizza» e blocco preventivo di qualsiasi script statistico
+       - data-nosnippet evita che il testo legale del banner entri negli snippet Google -->
+  <aside
+    id="cookie-banner"
+    data-testid="cookie-banner"
+    data-nosnippet
+    aria-label="Informativa sui cookie e preferenze privacy"
+    hidden
+    class="fixed bottom-0 inset-x-0 z-50 p-2 sidebar:p-4 pointer-events-none"
+  >
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-2.5 sidebar:p-5 pointer-events-auto flex flex-col gap-2 sidebar:gap-3">
+      <div class="flex items-start justify-between gap-2 sidebar:gap-3">
+        <div class="flex flex-col gap-1 min-w-0">
+          <h2 class="hidden sidebar:block m-0 font-reading text-lg font-semibold text-text">Informativa sull’uso dei cookie e scelte di privacy</h2>
+          <p class="hidden sidebar:block m-0 text-sm leading-relaxed text-text-muted">
+            Sul sito pubblico <strong>ancora.study</strong> utilizziamo strumenti tecnici strettamente necessari per memorizzare la tua scelta e il tema grafico, e — <strong>solo previo tuo consenso</strong> — statistiche aggregate anonime ospitate in UE (Umami, senza cookie pubblicitari né profilazione). Chiudendo questo banner con la <strong>✕</strong> o scegliendo <strong>«Rifiuta»</strong> continuerai la navigazione esclusivamente con gli strumenti tecnici necessari. Per tutti i dettagli consulta l’<a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Informativa Privacy</a> e la <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+          <p class="sidebar:hidden m-0 text-[11px] leading-snug text-text-muted">
+            Usiamo strumenti tecnici necessari e, solo col tuo consenso, statistiche UE anonime (Umami). <strong>✕</strong> o <strong>Rifiuta</strong>: solo tecnici. <a href="/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy</a> · <a href="/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          id="cookie-close-x"
+          data-testid="cookie-close-x"
+          aria-label="Chiudi e continua solo con i cookie tecnici strettamente necessari"
+          title="Chiudi e continua solo con i cookie tecnici strettamente necessari"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-surface-muted text-text hover:bg-paper cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+
+      <!-- Pannello granulare espandibile «Personalizza» -->
+      <div id="cookie-customize-panel" data-testid="cookie-customize-panel" hidden class="rounded-xl border border-border bg-paper p-4 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 pb-3 border-b border-divider">
+          <div class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Strumenti tecnici strettamente necessari</span>
+            <span class="text-xs text-text-muted leading-relaxed">Indispensabili per ricordare questa preferenza sui cookie, la lingua/tema scelti e, sull’applicazione app.ancora.study, mantenere l’accesso sicuro (sessione e protezione CSRF). Non richiedono consenso ai sensi dell’art. 122 D.Lgs. 196/2003.</span>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-surface-muted border border-border text-xs font-semibold text-text shrink-0">
+            Sempre attivi
+          </span>
+        </div>
+
+        <label for="cookie-analytics-checkbox" class="flex items-start justify-between gap-3 cursor-pointer">
+          <span class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Misurazione statistica aggregata (Umami self-hosted in UE)</span>
+            <span class="text-xs text-text-muted leading-relaxed">Ci aiuta a capire in forma aggregata quali sezioni della pagina vengono lette, senza cookie di terze parti e senza mai tracciarti su altri siti.</span>
+          </span>
+          <span class="min-h-touch min-w-touch inline-flex items-center justify-center shrink-0">
+            <input
+              id="cookie-analytics-checkbox"
+              data-testid="cookie-analytics-checkbox"
+              type="checkbox"
+              class="w-5 h-5 accent-[#1F3A5F] cursor-pointer"
+            />
+          </span>
+        </label>
+      </div>
+
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti (1 riga compatta anche a 360 px) -->
+      <div class="flex flex-wrap items-center justify-end gap-1.5 sidebar:gap-2.5">
+        <button
+          type="button"
+          id="cookie-customize-btn"
+          data-testid="cookie-customize-btn"
+          aria-expanded="false"
+          aria-controls="cookie-customize-panel"
+          class="min-h-touch px-2.5 sidebar:px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors mr-auto whitespace-nowrap"
+        >Personalizza</button>
+
+        <button
+          type="button"
+          id="cookie-save-prefs-btn"
+          data-testid="cookie-save-prefs-btn"
+          hidden
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
+        >Salva le mie scelte</button>
+
+        <button
+          type="button"
+          id="cookie-reject-btn"
+          data-testid="cookie-reject-btn"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
+        >Rifiuta</button>
+
+        <button
+          type="button"
+          id="cookie-accept-btn"
+          data-testid="cookie-accept-btn"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-xs sidebar:text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors whitespace-nowrap"
+        >Accetta tutti</button>
+      </div>
+    </div>
+  </aside>
+
+  <div
+    id="cookie-toast"
+    data-testid="cookie-toast"
+    data-nosnippet
+    role="status"
+    aria-live="polite"
+    hidden
+    data-saved-msg="Preferenze privacy salvate correttamente."
+    class="fixed bottom-4 right-4 z-40 px-4 py-2.5 rounded-xl bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold shadow-raised"
+  >Preferenze privacy salvate correttamente.</div>
+</body>
+</html>
