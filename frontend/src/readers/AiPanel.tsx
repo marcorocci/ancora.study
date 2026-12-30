@@ -9,6 +9,7 @@ import {
   MapPin,
   Maximize2,
   Pencil,
+  Quote,
   RotateCcw,
   ScanText,
   Square,
@@ -48,6 +49,7 @@ import {
   type VisualSnipCapture,
 } from '../lib/aiApi';
 import { ApiError } from '../lib/api';
+import type { HighlightLocator } from '../lib/annotationsApi';
 import {
   extractNoteContextCitation,
   type ParsedStudioCitation,
@@ -64,10 +66,20 @@ export type TutorScopeMode =
   | 'project_sources'
   | 'project_highlights';
 
+export interface TutorQuoteAttachment {
+  id: string;
+  quote: string;
+  locator: HighlightLocator;
+  existingHighlightId?: string;
+  documentId?: string;
+  locationLabel?: string;
+}
+
 export interface SaveAiNoteOptions {
   scope?: 'document' | 'project';
   documentId?: string | null;
   unitCitation?: string;
+  quoteAttachment?: TutorQuoteAttachment | null;
 }
 
 export interface ConfirmAiCardOptions {
@@ -77,6 +89,7 @@ export interface ConfirmAiCardOptions {
   citation?: string | null;
   parsedCitation?: ParsedStudioCitation | null;
   originQuote?: string | null;
+  quoteAttachment?: TutorQuoteAttachment | null;
 }
 
 export interface ActiveChapterRangeInfo {
@@ -109,6 +122,8 @@ interface TutorTurn {
   response: string;
   snipImageUrl?: string;
   snipCapture?: VisualSnipCapture;
+  quote?: string;
+  quoteAttachment?: TutorQuoteAttachment;
   citation?: string;
   scope?: 'document' | 'project';
   documentId?: string;
@@ -148,7 +163,10 @@ interface AiPanelProps {
   currentUnitTag?: string;
   tutorScope?: TutorScopeControl;
   selectedQuote: string | null;
+  attachedQuote?: TutorQuoteAttachment | null;
   onClearSelection?: () => void;
+  onRestoreQuote?: (quote: TutorQuoteAttachment) => void;
+  onJumpToQuote?: (quote: TutorQuoteAttachment) => void;
   activeSnip?: VisualSnipCapture | null;
   onClearSnip?: () => void;
   onStartSnip?: () => void;
@@ -207,6 +225,9 @@ function isQuoteLongFallback(quote: string): boolean {
 function ComposerQuoteAttachment({
   quote,
   headingLabel,
+  locationLabel,
+  locationJumpAria,
+  onJumpLocation,
   ariaLabel,
   expandLabel,
   collapseLabel,
@@ -216,6 +237,9 @@ function ComposerQuoteAttachment({
 }: {
   quote: string;
   headingLabel: string;
+  locationLabel?: string;
+  locationJumpAria?: string;
+  onJumpLocation?: () => void;
   ariaLabel: string;
   expandLabel: string;
   collapseLabel: string;
@@ -265,7 +289,21 @@ function ComposerQuoteAttachment({
     >
       <div className="flex flex-col gap-0.5 min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-[11px] font-semibold text-text-muted">{headingLabel}</span>
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <span className="text-[11px] font-semibold text-text-muted">{headingLabel}</span>
+            {locationLabel && onJumpLocation && (
+              <button
+                type="button"
+                data-testid={isModalView ? undefined : 'ai-passage-jump-location'}
+                title={locationJumpAria}
+                onClick={onJumpLocation}
+                className="min-h-touch min-w-touch px-1.5 -my-2 inline-flex items-center rounded-md bg-transparent border-0 text-[11px] font-semibold text-ink hover:underline cursor-pointer shrink-0"
+              >
+                <span>{locationLabel}</span>
+                <span aria-hidden="true">&nbsp;↗</span>
+              </button>
+            )}
+          </div>
           {(canExpand || expanded) && (
             <button
               type="button"
@@ -325,7 +363,10 @@ export function AiPanelContent({
   currentUnitTag,
   tutorScope,
   selectedQuote,
+  attachedQuote = null,
   onClearSelection,
+  onRestoreQuote,
+  onJumpToQuote,
   activeSnip = null,
   onClearSnip,
   onStartSnip,
@@ -371,6 +412,7 @@ export function AiPanelContent({
   const abortRef = useRef<AbortController | null>(null);
   const autoRanRef = useRef<string | null>(null);
   const lastFocusedSnipIdRef = useRef<string | null>(null);
+  const lastFocusedQuoteIdRef = useRef<string | null>(null);
   const capturingPageRef = useRef(false);
   const inlineScrollRef = useRef<HTMLDivElement | null>(null);
   const modalScrollRef = useRef<HTMLDivElement | null>(null);
@@ -405,6 +447,10 @@ export function AiPanelContent({
   const [activeStreamSnipCapture, setActiveStreamSnipCapture] = useState<
     VisualSnipCapture | undefined
   >(undefined);
+  const [activeStreamQuote, setActiveStreamQuote] = useState<string | undefined>(undefined);
+  const [activeStreamQuoteAttachment, setActiveStreamQuoteAttachment] = useState<
+    TutorQuoteAttachment | undefined
+  >(undefined);
   const [activeStreamCitation, setActiveStreamCitation] = useState<string | undefined>(undefined);
   const [activeStreamScope, setActiveStreamScope] = useState<'document' | 'project'>('document');
   const [activeStreamDocId, setActiveStreamDocId] = useState<string | undefined>(undefined);
@@ -438,6 +484,7 @@ export function AiPanelContent({
           citation: string | null;
           parsedCitation: ParsedStudioCitation | null;
           originQuote: string | null;
+          quoteAttachment: TutorQuoteAttachment | null;
         };
       }
     >
@@ -484,6 +531,25 @@ export function AiPanelContent({
     }, 60);
     return () => clearTimeout(timer);
   }, [activeSnip, expandedModalOpen]);
+
+  // Appena l'utente clicca «Chiedi» sulla selezione (o «Riusa citazione»), porta subito a fuoco il composer senza auto-inviare
+  useEffect(() => {
+    if (!attachedQuote || (!isTabActive && !expandedModalOpen)) {
+      return;
+    }
+    if (lastFocusedQuoteIdRef.current === attachedQuote.id) {
+      return;
+    }
+    lastFocusedQuoteIdRef.current = attachedQuote.id;
+    const timer = setTimeout(() => {
+      if (expandedModalOpen) {
+        modalInputRef.current?.focus();
+      } else {
+        inlineInputRef.current?.focus();
+      }
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [attachedQuote, expandedModalOpen, isTabActive]);
 
   useEffect(() => {
     setReplyLangMode(externalReplyLang || defaultResponseLanguage || 'ui');
@@ -566,6 +632,8 @@ export function AiPanelContent({
         selectionOverride?: string;
         imageDataUrl?: string;
         snipCapture?: VisualSnipCapture;
+        quoteText?: string;
+        quoteAttachment?: TutorQuoteAttachment;
         contextOverride?: string;
         citationBadge?: string;
       } = {}
@@ -582,6 +650,8 @@ export function AiPanelContent({
           response: responseText.trim(),
           snipImageUrl: activeStreamSnipUrl,
           snipCapture: activeStreamSnipCapture,
+          quote: activeStreamQuote,
+          quoteAttachment: activeStreamQuoteAttachment,
           citation: activeStreamCitation,
           scope: activeStreamScope,
           documentId: activeStreamDocId,
@@ -627,9 +697,11 @@ export function AiPanelContent({
       setActiveStreamAction(action);
       setActiveStreamSnipUrl(effectiveImage);
       setActiveStreamSnipCapture(effectiveSnipCapture);
+      setActiveStreamQuote(effectiveImage ? undefined : opts.quoteText);
+      setActiveStreamQuoteAttachment(effectiveImage ? undefined : opts.quoteAttachment);
       setActiveStreamCitation(resolvedUnitCitation);
       setActiveStreamScope(isProjectMultiScope ? 'project' : 'document');
-      setActiveStreamDocId(documentId || undefined);
+      setActiveStreamDocId(opts.quoteAttachment?.documentId || documentId || undefined);
       setStreaming(true);
       setTimeout(() => scrollConversationToBottom(), 0);
 
@@ -708,6 +780,8 @@ export function AiPanelContent({
       activeSnip,
       activeStreamCitation,
       activeStreamDocId,
+      activeStreamQuote,
+      activeStreamQuoteAttachment,
       activeStreamScope,
       activeStreamSnipCapture,
       activeStreamSnipUrl,
@@ -746,6 +820,8 @@ export function AiPanelContent({
     setActiveStreamAction(null);
     setActiveStreamSnipUrl(undefined);
     setActiveStreamSnipCapture(undefined);
+    setActiveStreamQuote(undefined);
+    setActiveStreamQuoteAttachment(undefined);
     setResponseText('');
     setErrorText(null);
     setErrorCode(null);
@@ -787,9 +863,15 @@ export function AiPanelContent({
 
   const handleSuggestCards = useCallback(
     async (customQuote?: string) => {
-      const attachedToSelection = Boolean(customQuote || selectedQuote);
+      const effectiveQuoteAttachment = attachedQuote ?? activeStreamQuoteAttachment ?? null;
+      const attachedToSelection = Boolean(
+        customQuote || selectedQuote || activeStreamQuoteAttachment
+      );
       const sourceText = customQuote ?? selectedQuote ?? responseText.trim();
-      const targetDocId = (!attachedToSelection ? activeStreamDocId : undefined) || documentId;
+      const targetDocId =
+        effectiveQuoteAttachment?.documentId ||
+        (!attachedToSelection ? activeStreamDocId : undefined) ||
+        documentId;
       if (!hasAnyKey || !activeProvider || !sourceText || !targetDocId) {
         return;
       }
@@ -800,7 +882,9 @@ export function AiPanelContent({
         ? extractNoteContextCitation(responseText, citationSources).citation
         : null;
       const fallbackCitation = attachedToSelection
-        ? (currentUnitTag ?? null)
+        ? (effectiveQuoteAttachment?.locationLabel
+            ? `[${effectiveQuoteAttachment.locationLabel}]`
+            : (activeStreamCitation ?? currentUnitTag ?? null))
         : (activeStreamCitation ??
           (responseCitation ? `[${responseCitation.label}]` : null) ??
           (streamScope === 'document' ? (currentUnitTag ?? null) : null));
@@ -830,7 +914,8 @@ export function AiPanelContent({
               documentId: targetDocId,
               citation: fallbackCitation,
               parsedCitation: fallbackParsedCitation,
-              originQuote: sourceText.slice(0, 500),
+              originQuote: (effectiveQuoteAttachment?.quote ?? sourceText).slice(0, 500),
+              quoteAttachment: effectiveQuoteAttachment,
             },
           }))
         );
@@ -851,7 +936,9 @@ export function AiPanelContent({
       activeProvider,
       activeStreamCitation,
       activeStreamDocId,
+      activeStreamQuoteAttachment,
       activeStreamScope,
+      attachedQuote,
       citationSources,
       currentUnitTag,
       documentId,
@@ -1062,8 +1149,10 @@ export function AiPanelContent({
       return;
     }
 
+    const quoteToSend = attachedQuote ?? null;
+    const explicitQuoteText = quoteToSend?.quote ?? selectedQuote ?? null;
     const effectiveSel =
-      selectedQuote ??
+      explicitQuoteText ??
       (isProjectScope
         ? tutorScope?.label || 'Progetto'
         : compactStudioMode
@@ -1078,9 +1167,17 @@ export function AiPanelContent({
     }
     setQuestionDraft('');
     setSelectedPresetChip(null);
+    // In modalità Tutor del lettore, auto-consuma la citazione allegata all'invio (come il ritaglio visivo):
+    // citazione e locator restano sul turno per cronologia, «Salva come nota» e «Riusa citazione».
+    if (compactStudioMode && explicitQuoteText && onClearSelection) {
+      onClearSelection();
+    }
     void executeStreaming('ask', q, {
       question: q,
       selectionOverride: effectiveSel,
+      quoteText: explicitQuoteText ?? undefined,
+      quoteAttachment: quoteToSend ?? undefined,
+      citationBadge: quoteToSend?.locationLabel ? `[${quoteToSend.locationLabel}]` : undefined,
       contextOverride: `${fallbackRangeExcerpt}${historyTail}`.trim(),
     });
   };
@@ -1100,6 +1197,16 @@ export function AiPanelContent({
   const handleSaveReplyAsNote = async () => {
     const cleanReply = responseText.trim();
     if (!cleanReply) {
+      return;
+    }
+    if (activeStreamQuoteAttachment) {
+      await onSaveAsNote(cleanReply, true, {
+        scope: 'document',
+        documentId: activeStreamQuoteAttachment.documentId ?? activeStreamDocId ?? (documentId || null),
+        unitCitation: activeStreamCitation,
+        quoteAttachment: activeStreamQuoteAttachment,
+      });
+      setNoteSavedFeedback(true);
       return;
     }
     if (selectedQuote) {
@@ -1123,6 +1230,18 @@ export function AiPanelContent({
   const handleSaveTurnAsNote = async (turnId: string) => {
     const target = history.find((h) => h.id === turnId);
     if (!target || target.savedAsNote) {
+      return;
+    }
+    if (target.quoteAttachment) {
+      await onSaveAsNote(target.response, true, {
+        scope: 'document',
+        documentId: target.quoteAttachment.documentId ?? target.documentId ?? (documentId || null),
+        unitCitation: target.citation,
+        quoteAttachment: target.quoteAttachment,
+      });
+      setHistory((prev) =>
+        prev.map((h) => (h.id === turnId ? { ...h, savedAsNote: true } : h))
+      );
       return;
     }
     const targetScope = target.scope ?? 'document';
@@ -1717,6 +1836,34 @@ export function AiPanelContent({
                     />
                   </button>
                 )}
+                {!turn.snipImageUrl && turn.quote && (
+                  <div
+                    className="px-2.5 py-1.5 rounded-lg flex flex-col gap-1"
+                    style={{ backgroundColor: 'rgba(255,255,255,0.12)' }}
+                  >
+                    {turn.quoteAttachment?.locationLabel && onJumpToQuote && (
+                      <button
+                        type="button"
+                        title={t('studio.quoteJumpAria', {
+                          location: turn.quoteAttachment.locationLabel,
+                        })}
+                        onClick={() => {
+                          if (isModalView) {
+                            setExpandedModalOpen(false);
+                          }
+                          onJumpToQuote(turn.quoteAttachment!);
+                        }}
+                        className="self-start min-h-touch min-w-touch -my-2 -ml-1 px-1 rounded bg-transparent border-0 text-[11px] font-semibold text-on-ink underline cursor-pointer"
+                      >
+                        <span>{turn.quoteAttachment.locationLabel}</span>
+                        <span aria-hidden="true">&nbsp;↗</span>
+                      </button>
+                    )}
+                    <span className="font-reading italic text-[11px] leading-snug line-clamp-2 break-words opacity-95">
+                      «{turn.quote}»
+                    </span>
+                  </div>
+                )}
                 <span>{turn.prompt}</span>
               </div>
 
@@ -1768,6 +1915,20 @@ export function AiPanelContent({
                     <span>{t('studio.snipReuseButton')}</span>
                   </button>
                 )}
+                {turn.quoteAttachment && onRestoreQuote && (
+                  <button
+                    type="button"
+                    data-testid={isModalView ? undefined : 'tutor-reuse-quote-button'}
+                    onClick={() => {
+                      onRestoreQuote(turn.quoteAttachment!);
+                      setTimeout(() => focusActiveComposer(), 40);
+                    }}
+                    className="min-h-touch px-3 inline-flex items-center gap-1.5 rounded-md border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer"
+                  >
+                    <Quote size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>{t('studio.quoteReuseButton')}</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -1794,6 +1955,35 @@ export function AiPanelContent({
                     className="max-h-20 w-auto object-contain rounded-xs"
                   />
                 </button>
+              )}
+              {!activeStreamSnipUrl && activeStreamQuote && (
+                <div
+                  data-testid={isModalView ? undefined : 'tutor-active-bubble-quote'}
+                  className="px-2.5 py-1.5 rounded-lg flex flex-col gap-1"
+                  style={{ backgroundColor: 'rgba(255,255,255,0.12)' }}
+                >
+                  {activeStreamQuoteAttachment?.locationLabel && onJumpToQuote && (
+                    <button
+                      type="button"
+                      title={t('studio.quoteJumpAria', {
+                        location: activeStreamQuoteAttachment.locationLabel,
+                      })}
+                      onClick={() => {
+                        if (isModalView) {
+                          setExpandedModalOpen(false);
+                        }
+                        onJumpToQuote(activeStreamQuoteAttachment);
+                      }}
+                      className="self-start min-h-touch min-w-touch -my-2 -ml-1 px-1 rounded bg-transparent border-0 text-[11px] font-semibold text-on-ink underline cursor-pointer"
+                    >
+                      <span>{activeStreamQuoteAttachment.locationLabel}</span>
+                      <span aria-hidden="true">&nbsp;↗</span>
+                    </button>
+                  )}
+                  <span className="font-reading italic text-xs leading-snug line-clamp-2 break-words opacity-95">
+                    «{activeStreamQuote}»
+                  </span>
+                </div>
               )}
               <span>{promptBubble}</span>
             </div>
@@ -1883,6 +2073,21 @@ export function AiPanelContent({
                     >
                       <Crop size={14} strokeWidth={2} aria-hidden="true" />
                       <span>{t('studio.snipReuseButton')}</span>
+                    </button>
+                  )}
+
+                  {activeStreamQuoteAttachment && onRestoreQuote && !attachedQuote && (
+                    <button
+                      type="button"
+                      data-testid={isModalView ? undefined : 'tutor-reuse-quote-button'}
+                      onClick={() => {
+                        onRestoreQuote(activeStreamQuoteAttachment);
+                        setTimeout(() => focusActiveComposer(), 40);
+                      }}
+                      className="min-h-touch px-3 inline-flex items-center gap-1.5 rounded-md border border-border bg-surface hover:bg-surface-muted text-xs font-medium text-text cursor-pointer"
+                    >
+                      <Quote size={14} strokeWidth={2} aria-hidden="true" />
+                      <span>{t('studio.quoteReuseButton')}</span>
                     </button>
                   )}
 
@@ -1981,6 +2186,7 @@ export function AiPanelContent({
                           citation: inlineCit ? `[${inlineCit.label}]` : card.meta.citation,
                           parsedCitation: inlineCit ?? card.meta.parsedCitation,
                           originQuote: card.meta.originQuote,
+                          quoteAttachment: card.meta.quoteAttachment,
                         };
                         setSavingCardIds((prev) => ({ ...prev, [card.clientId]: true }));
                         setErrorText(null);
@@ -2219,7 +2425,29 @@ export function AiPanelContent({
                     ? tutorScope?.renderKind === 'media' && !tutorScope?.activeChapterRange
                       ? t('ai.basedOnVideo')
                       : t('ai.basedOnChapter')
-                    : t('ai.basedOnPassage')
+                    : attachedQuote?.locationLabel && !onJumpToQuote
+                      ? t('ai.basedOnPassageWithLoc', { location: attachedQuote.locationLabel })
+                      : t('ai.basedOnPassage')
+                }
+                locationLabel={
+                  attachedQuote && attachedQuote.quote === composerQuoteText
+                    ? attachedQuote.locationLabel
+                    : undefined
+                }
+                locationJumpAria={
+                  attachedQuote?.locationLabel
+                    ? t('studio.quoteJumpAria', { location: attachedQuote.locationLabel })
+                    : undefined
+                }
+                onJumpLocation={
+                  attachedQuote && onJumpToQuote
+                    ? () => {
+                        if (isModalView) {
+                          setExpandedModalOpen(false);
+                        }
+                        onJumpToQuote(attachedQuote);
+                      }
+                    : undefined
                 }
                 ariaLabel={t('studio.tutorAttachedQuoteAria')}
                 expandLabel={t('studio.quoteExpand')}

@@ -861,11 +861,45 @@ test.describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116, NF-3
         'Ripassare heap binario prima dell’orale'
       );
 
-      // 5. Filtro Progetto nello Studio FSRS (/study, F-116) + verifica mobile 390px
+      // 4b. Regressione Progetto + PDF: selezione testo -> Nota -> popup resta aperto > 150ms e compare subito nel Quaderno
+      const projectPdfLayer = page.getByTestId('pdf-text-layer-2');
+      await expect(projectPdfLayer).toBeVisible();
+      const selBox = await projectPdfLayer.evaluate((layer) => {
+        const sp = Array.from(layer.querySelectorAll('span')).find(
+          (s) => (s.textContent ?? '').trim().length >= 4
+        );
+        if (!sp) return null;
+        const r = sp.getBoundingClientRect();
+        return { left: r.left, right: r.right, midY: (r.top + r.bottom) / 2 };
+      });
+      expect(selBox).not.toBeNull();
+      await page.mouse.move(selBox!.left + 1, selBox!.midY);
+      await page.mouse.down();
+      await page.mouse.move(selBox!.right + 4, selBox!.midY, { steps: 6 });
+      await page.mouse.up();
+
+      await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+      await page.getByTestId('selection-note-button').click();
+      await page.waitForTimeout(350);
+      await expect(page.getByTestId('selection-note-textarea')).toBeVisible();
+      await expect(page.getByTestId('selection-note-textarea')).toBeFocused();
+      await page.getByTestId('selection-note-textarea').fill('Nota ancorata su PDF di progetto');
+      await page.getByTestId('save-note-button').click();
+      await expect(page.getByTestId('studio-notebook-view')).toContainText(
+        'Nota ancorata su PDF di progetto'
+      );
+
+      // 5. Filtro Progetto nello Studio FSRS (/study, F-116) + ponte contestuale Modalità Esame + verifica mobile 390px
       await page.goto('/study');
       const projectChip = page.getByTestId('study-project-proj-algo-f10');
       await expect(projectChip).toBeVisible();
+      await expect(page.getByTestId('study-project-exam-link')).toHaveCount(0);
       await projectChip.click();
+      await expect(page.getByTestId('study-project-exam-link')).toBeVisible();
+      await expect(page.getByTestId('study-project-exam-link')).toHaveAttribute(
+        'href',
+        '/projects/proj-algo-f10/exam'
+      );
       await assertTouchTargetsAndAxe(page);
 
       // 6. Verifica Mobile (390x844) sul workspace Progetto: touch target >= 44px e 0 violazioni axe-core

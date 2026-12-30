@@ -4077,6 +4077,14 @@ const PdfPageSurface = memo(function PdfPageSurface({
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       if (hadOwnSelectionRef.current) {
+        const toolbarEl = document.querySelector('[data-testid="selection-toolbar"]');
+        if (
+          toolbarEl &&
+          ((document.activeElement instanceof Node && toolbarEl.contains(document.activeElement)) ||
+            toolbarEl.querySelector('form'))
+        ) {
+          return;
+        }
         hadOwnSelectionRef.current = false;
         onSelectionClear?.();
       }

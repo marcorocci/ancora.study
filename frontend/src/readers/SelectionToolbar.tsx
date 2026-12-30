@@ -1,4 +1,4 @@
-import { Languages, Layers, MessageSquare, Pencil, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, Copy, Languages, Layers, MessageSquare, Pencil, Sparkles, Trash2, X } from 'lucide-react';
 import {
   type CSSProperties,
   type FormEvent,
@@ -27,12 +27,13 @@ interface SelectionToolbarProps {
   activeColor: HighlightColor | null;
   existingNote: string | null;
   isExistingHighlight: boolean;
+  highlightId?: string | null;
   selectedQuote?: string;
   anchorRect?: SelectionAnchorRect | null;
   containerRect?: SelectionAnchorRect | null;
   showTranslateButton?: boolean;
   onSelectColor: (color: HighlightColor) => void;
-  onSaveNote: (noteText: string, fallbackColor: HighlightColor) => void;
+  onSaveNote: (noteText: string, fallbackColor: HighlightColor) => Promise<void> | void;
   onSaveQuickCard?: (type: CardType, front: string, back: string) => Promise<void> | void;
   onDeleteHighlight?: () => void;
   onTranslate?: () => Promise<TranslateSelectionResponse>;
@@ -48,12 +49,13 @@ const COLORS: HighlightColor[] = ['yellow', 'green', 'blue', 'pink'];
  * - Su desktop (>= 1024 px) si ancora direttamente sopra/sotto la selezione (stile Readwise),
  *   clampato dentro la colonna centrale del lettore così non deborda mai sulle barre laterali.
  * - Su mobile (< 1024 px) resta un dock stabile in basso sopra la safe-area, lontano dalle maniglie OS.
- * - Supporta scorciatoie rapide stile Readwise: 1-4 colore evidenziazione, N nota, C flashcard, Esc chiudi.
+ * - Supporta scorciatoie rapide stile Readwise: 1-4 colore evidenziazione, N nota, C flashcard, A chiedi, Esc chiudi.
  */
 export function SelectionToolbar({
   activeColor,
   existingNote,
   isExistingHighlight,
+  highlightId = null,
   selectedQuote = '',
   anchorRect = null,
   containerRect = null,
@@ -75,6 +77,8 @@ export function SelectionToolbar({
 
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(existingNote ?? '');
+  const [noteColor, setNoteColor] = useState<HighlightColor>(activeColor ?? 'yellow');
+  const [savingNote, setSavingNote] = useState(false);
 
   const [editingCard, setEditingCard] = useState(false);
   const [cardType, setCardType] = useState<CardType>('cloze');
@@ -87,6 +91,13 @@ export function SelectionToolbar({
   const [translationResult, setTranslationResult] = useState<TranslateSelectionResponse | null>(
     null
   );
+  const [copiedFeedback, setCopiedFeedback] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const translateSeqRef = useRef(0);
+  const prevSelectionRef = useRef<{ quote: string; hlId: string | null }>({
+    quote: selectedQuote,
+    hlId: highlightId,
+  });
   const [floatingPos, setFloatingPos] = useState<{
     left: number;
     top: number;
@@ -96,6 +107,36 @@ export function SelectionToolbar({
   useEffect(() => {
     setNoteDraft(existingNote ?? '');
   }, [existingNote]);
+
+  useEffect(() => {
+    setNoteColor(activeColor ?? 'yellow');
+  }, [activeColor]);
+
+  // Azzera traduzione/form/stati se l'utente passa a una selezione o evidenziazione diversa
+  useEffect(() => {
+    const prev = prevSelectionRef.current;
+    const quoteChanged = prev.quote !== selectedQuote;
+    const switchedHighlight =
+      Boolean(prev.hlId) && Boolean(highlightId) && prev.hlId !== highlightId;
+    prevSelectionRef.current = { quote: selectedQuote, hlId: highlightId };
+    if (quoteChanged || switchedHighlight) {
+      setEditingNote(false);
+      setEditingCard(false);
+      setInfoBanner(null);
+      setTranslationResult(null);
+      setTranslating(false);
+      setCopiedFeedback(false);
+      translateSeqRef.current += 1;
+    }
+  }, [highlightId, selectedQuote]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleOpenQuickCard = () => {
     if (!onSaveQuickCard) {
@@ -108,11 +149,61 @@ export function SelectionToolbar({
     }
     setInfoBanner(null);
     setEditingNote(false);
+    setTranslationResult(null);
     const built = autoBuildClozeFromQuote(selectedQuote);
     setCardType('cloze');
     setCardFront(built.front);
     setCardBack(built.back);
     setEditingCard(true);
+  };
+
+  const handleOpenNoteEditor = () => {
+    setInfoBanner(null);
+    setEditingCard(false);
+    setTranslationResult(null);
+    setNoteColor(activeColor ?? 'yellow');
+    setEditingNote(true);
+  };
+
+  const handleCopySelection = async () => {
+    const text = selectedQuote.trim();
+    if (!text) {
+      return;
+    }
+    let ok = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopiedFeedback(true);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedFeedback(false);
+        copyTimerRef.current = null;
+      }, 1600);
+    }
   };
 
   // Calcolo posizione ancorata su desktop (>= 1024 px) clampata nella colonna centrale di lettura
@@ -166,9 +257,45 @@ export function SelectionToolbar({
       top: Math.round(nextTop),
       width: Math.round(desiredW),
     });
-  }, [anchorRect, containerRect, editingCard, editingNote, infoBanner, translationResult, translating]);
+  }, [anchorRect, containerRect, editingCard, editingNote, existingNote, infoBanner, isExistingHighlight, translationResult, translating]);
 
-  // Scorciatoie rapide da tastiera stile Readwise (1-4 evidenzia, N nota, C flashcard)
+  // Su desktop ancorato, chiude la toolbar se l'utente scorre il lettore (evita popup sospeso nel vuoto),
+  // lasciandola però aperta mentre scrive una nota, crea una flashcard o legge una traduzione.
+  useEffect(() => {
+    if (!floatingPos || editingNote || editingCard || translationResult || translating) {
+      return;
+    }
+    const openedAt = Date.now();
+    const initialTopByTarget = new WeakMap<Element, number>();
+    const onScroll = (e: Event) => {
+      if (Date.now() - openedAt < 250) {
+        return;
+      }
+      const target = e.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+      if (toolbarRef.current?.contains(target)) {
+        return;
+      }
+      if (!target.closest('main')) {
+        return;
+      }
+      const currentTop = target.scrollTop;
+      const startTop = initialTopByTarget.get(target);
+      if (startTop === undefined) {
+        initialTopByTarget.set(target, currentTop);
+        return;
+      }
+      if (Math.abs(currentTop - startTop) > 24) {
+        onDismiss();
+      }
+    };
+    window.addEventListener('scroll', onScroll, true);
+    return () => window.removeEventListener('scroll', onScroll, true);
+  }, [editingCard, editingNote, floatingPos, onDismiss, translating, translationResult]);
+
+  // Scorciatoie rapide da tastiera stile Readwise (1-4 evidenzia, N nota, C flashcard, A chiedi)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) {
@@ -205,21 +332,29 @@ export function SelectionToolbar({
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
         e.stopPropagation();
-        setInfoBanner(null);
-        setEditingCard(false);
-        setEditingNote(true);
+        handleOpenNoteEditor();
         return;
       }
       if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
         e.stopPropagation();
         handleOpenQuickCard();
+        return;
+      }
+      if (e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (onAskAi) {
+          onAskAi();
+        } else {
+          setInfoBanner(t('annotations.aiUnavailableHint'));
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onSelectColor, onSaveQuickCard, onSuggestCards, selectedQuote]);
+  }, [onAskAi, onSelectColor, onSaveQuickCard, onSuggestCards, selectedQuote]);
 
   const handleCardTypeSwitch = (nextType: CardType) => {
     setCardType(nextType);
@@ -247,29 +382,46 @@ export function SelectionToolbar({
     }
   };
 
-  const handleNoteSubmit = (e: FormEvent) => {
+  const handleNoteSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    onSaveNote(noteDraft, activeColor ?? 'yellow');
-    setEditingNote(false);
+    if (savingNote) {
+      return;
+    }
+    setSavingNote(true);
+    try {
+      await onSaveNote(noteDraft, noteColor);
+      setEditingNote(false);
+    } finally {
+      setSavingNote(false);
+    }
   };
 
   const handleTranslateClick = async () => {
     if (!onTranslate || translating) {
       return;
     }
+    const seq = ++translateSeqRef.current;
     setInfoBanner(null);
     setTranslating(true);
     try {
       const res = await onTranslate();
+      if (translateSeqRef.current !== seq) {
+        return;
+      }
       setTranslationResult(res);
     } catch (err) {
+      if (translateSeqRef.current !== seq) {
+        return;
+      }
       if (err instanceof ApiError && err.code === 'translation-language-unsupported') {
         setInfoBanner(t('annotations.translationLanguageUnsupported'));
       } else {
         setInfoBanner(t('annotations.translationError'));
       }
     } finally {
-      setTranslating(false);
+      if (translateSeqRef.current === seq) {
+        setTranslating(false);
+      }
     }
   };
 
@@ -324,7 +476,7 @@ export function SelectionToolbar({
       onPointerDown={(e) => {
         e.stopPropagation();
         const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        if (!editingNote && !editingCard && tag !== 'INPUT' && tag !== 'TEXTAREA') {
           e.preventDefault();
         }
       }}
@@ -410,7 +562,8 @@ export function SelectionToolbar({
         </span>
 
         {COLORS.map((color, idx) => {
-          const isSelected = activeColor === color;
+          const displayedColor = editingNote ? noteColor : activeColor;
+          const isSelected = displayedColor === color;
           return (
             <button
               key={color}
@@ -421,7 +574,11 @@ export function SelectionToolbar({
               aria-pressed={isSelected}
               onClick={() => {
                 setInfoBanner(null);
-                onSelectColor(color);
+                if (editingNote) {
+                  setNoteColor(color);
+                } else {
+                  onSelectColor(color);
+                }
               }}
               className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-transparent border-0 cursor-pointer"
             >
@@ -437,6 +594,28 @@ export function SelectionToolbar({
             </button>
           );
         })}
+
+        {selectedQuote.trim() && (
+          <button
+            type="button"
+            data-testid="selection-copy-button"
+            aria-label={
+              copiedFeedback ? t('annotations.copiedSelection') : t('annotations.copySelection')
+            }
+            title={
+              copiedFeedback ? t('annotations.copiedSelection') : t('annotations.copySelection')
+            }
+            onClick={() => void handleCopySelection()}
+            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 cursor-pointer"
+            style={{ color: copiedFeedback ? '#F2B544' : '#C9D5E6' }}
+          >
+            {copiedFeedback ? (
+              <Check size={17} strokeWidth={2.2} aria-hidden="true" />
+            ) : (
+              <Copy size={16} strokeWidth={2} aria-hidden="true" />
+            )}
+          </button>
+        )}
 
         {isExistingHighlight && onDeleteHighlight && (
           <button
@@ -514,6 +693,7 @@ export function SelectionToolbar({
             id={cardFrontId}
             data-testid="quick-card-front"
             type="text"
+            autoFocus
             required
             value={cardFront}
             onChange={(e) => setCardFront(e.target.value)}
@@ -562,12 +742,13 @@ export function SelectionToolbar({
           </div>
         </form>
       ) : editingNote ? (
-        <form onSubmit={handleNoteSubmit} className="flex flex-col gap-2">
+        <form onSubmit={(e) => void handleNoteSubmit(e)} className="flex flex-col gap-2">
           <label htmlFor={noteInputId} className="sr-only">
             {t('annotations.notePlaceholder')}
           </label>
           <textarea
             id={noteInputId}
+            data-testid="selection-note-textarea"
             rows={3}
             autoFocus
             value={noteDraft}
@@ -575,8 +756,13 @@ export function SelectionToolbar({
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                 e.preventDefault();
-                onSaveNote(noteDraft, activeColor ?? 'yellow');
-                setEditingNote(false);
+                if (!savingNote) {
+                  setSavingNote(true);
+                  void Promise.resolve(onSaveNote(noteDraft, noteColor)).finally(() => {
+                    setSavingNote(false);
+                    setEditingNote(false);
+                  });
+                }
               }
             }}
             placeholder={t('annotations.notePlaceholder')}
@@ -598,7 +784,9 @@ export function SelectionToolbar({
             </button>
             <button
               type="submit"
-              className="min-w-touch min-h-touch px-4 rounded-md border-0 text-sm font-semibold cursor-pointer"
+              data-testid="save-note-button"
+              disabled={savingNote}
+              className="min-w-touch min-h-touch px-4 rounded-md border-0 text-sm font-semibold cursor-pointer disabled:opacity-50"
               style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
             >
               {t('annotations.saveNote')}
@@ -606,69 +794,109 @@ export function SelectionToolbar({
           </div>
         </form>
       ) : (
-        <div className={`grid ${showTranslateButton ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5`}>
-          <button
-            type="button"
-            onClick={() => {
-              setInfoBanner(null);
-              setEditingNote(true);
-            }}
-            className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-medium cursor-pointer"
-            style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF' }}
-          >
-            <Pencil size={17} strokeWidth={2} aria-hidden="true" />
-            <span>{t('annotations.noteButton')}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="selection-flashcard-button"
-            onClick={handleOpenQuickCard}
-            className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-medium cursor-pointer"
-            style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF' }}
-          >
-            <Layers size={17} strokeWidth={2} aria-hidden="true" />
-            <span>{t('annotations.flashcardButton')}</span>
-          </button>
-
-          {showTranslateButton && (
+        <>
+          {isExistingHighlight && existingNote?.trim() && (
             <button
               type="button"
-              data-testid="selection-translate-button"
-              aria-pressed={Boolean(translationResult)}
-              disabled={translating}
-              onClick={() => void handleTranslateClick()}
-              className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-medium cursor-pointer"
-              style={{
-                backgroundColor: translationResult
-                  ? 'rgba(255,255,255,0.26)'
-                  : 'rgba(255,255,255,0.12)',
-                boxShadow: translationResult ? 'inset 0 0 0 2px #FFFFFF' : 'none',
-                color: '#FFFFFF',
-              }}
+              data-testid="selection-existing-note-preview"
+              title={t('annotations.existingNotePreviewAria')}
+              onClick={handleOpenNoteEditor}
+              className="w-full text-left px-2.5 py-2 rounded-lg border-0 cursor-pointer flex items-start gap-2"
+              style={{ backgroundColor: 'rgba(255,255,255,0.10)', color: '#EAF1FA' }}
             >
-              <Languages size={17} strokeWidth={2} aria-hidden="true" />
-              <span>{t('annotations.translateButton')}</span>
+              <Pencil
+                size={13}
+                strokeWidth={2}
+                aria-hidden="true"
+                className="shrink-0 mt-0.5"
+                style={{ color: '#F2B544' }}
+              />
+              <span className="text-xs leading-snug line-clamp-2 break-words">
+                {existingNote.trim()}
+              </span>
             </button>
           )}
 
-          <button
-            type="button"
-            data-testid="selection-ask-ai-button"
-            onClick={() => {
-              if (onAskAi) {
-                onAskAi();
-              } else {
-                setInfoBanner(t('annotations.aiUnavailableHint'));
-              }
-            }}
-            className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-semibold cursor-pointer"
-            style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
-          >
-            <Sparkles size={17} strokeWidth={2} aria-hidden="true" />
-            <span>{t('annotations.askAiButton')}</span>
-          </button>
-        </div>
+          <div className={`grid ${showTranslateButton ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5`}>
+            <button
+              type="button"
+              data-testid="selection-note-button"
+              title={`${
+                isExistingHighlight && existingNote?.trim()
+                  ? t('annotations.editNoteButton')
+                  : t('annotations.noteButton')
+              } (N)`}
+              onClick={handleOpenNoteEditor}
+              className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-medium cursor-pointer relative"
+              style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF' }}
+            >
+              <span className="relative inline-flex">
+                <Pencil size={17} strokeWidth={2} aria-hidden="true" />
+                {isExistingHighlight && existingNote?.trim() && (
+                  <span
+                    aria-hidden="true"
+                    className="w-2 h-2 rounded-full absolute -top-0.5 -right-1"
+                    style={{ backgroundColor: '#F2B544' }}
+                  />
+                )}
+              </span>
+              <span className="truncate max-w-full">
+                {t('annotations.noteButton')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="selection-flashcard-button"
+              title={`${t('annotations.flashcardButton')} (C)`}
+              onClick={handleOpenQuickCard}
+              className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-medium cursor-pointer"
+              style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF' }}
+            >
+              <Layers size={17} strokeWidth={2} aria-hidden="true" />
+              <span>{t('annotations.flashcardButton')}</span>
+            </button>
+
+            {showTranslateButton && (
+              <button
+                type="button"
+                data-testid="selection-translate-button"
+                aria-pressed={Boolean(translationResult)}
+                disabled={translating}
+                onClick={() => void handleTranslateClick()}
+                className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-medium cursor-pointer"
+                style={{
+                  backgroundColor: translationResult
+                    ? 'rgba(255,255,255,0.26)'
+                    : 'rgba(255,255,255,0.12)',
+                  boxShadow: translationResult ? 'inset 0 0 0 2px #FFFFFF' : 'none',
+                  color: '#FFFFFF',
+                }}
+              >
+                <Languages size={17} strokeWidth={2} aria-hidden="true" />
+                <span>{t('annotations.translateButton')}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="selection-ask-ai-button"
+              title={`${t('annotations.askAiButton')} (A)`}
+              onClick={() => {
+                if (onAskAi) {
+                  onAskAi();
+                } else {
+                  setInfoBanner(t('annotations.aiUnavailableHint'));
+                }
+              }}
+              className="min-h-[52px] px-1.5 rounded-[10px] border-0 inline-flex flex-col items-center justify-center gap-1 text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+            >
+              <Sparkles size={17} strokeWidth={2} aria-hidden="true" />
+              <span>{t('annotations.askAiButton')}</span>
+            </button>
+          </div>
+        </>
       )}
 
       {infoBanner && (

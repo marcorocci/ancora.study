@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Bell, Download } from 'lucide-react';
+import { ArrowRight, Bell, Download, GraduationCap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
@@ -319,6 +319,33 @@ export function StudyPage() {
             );
           })}
         </div>
+      )}
+
+      {/* Ponte contestuale verso la Modalità Esame solo quando è selezionato un Progetto (zero import examApi, NF-20) */}
+      {activeProject && !isOffline && !user?.isGuest && (
+        <Link
+          to={`/projects/${encodeURIComponent(activeProject.id)}/exam`}
+          data-testid="study-project-exam-link"
+          className="min-h-touch px-4 py-3 rounded-xl bg-surface border border-border hover:bg-surface-muted no-underline text-text flex items-center justify-between gap-3 transition-colors"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span
+              aria-hidden="true"
+              className="w-9 h-9 rounded-lg bg-ink-tint text-ink inline-flex items-center justify-center shrink-0"
+            >
+              <GraduationCap size={18} strokeWidth={2} />
+            </span>
+            <span className="flex flex-col min-w-0">
+              <span className="text-sm font-semibold text-text truncate">
+                {t('study.projectExamTitle', { title: activeProject.title })}
+              </span>
+              <span className="text-xs text-text-muted leading-snug">
+                {t('study.projectExamSubtitle')}
+              </span>
+            </span>
+          </span>
+          <ArrowRight size={17} strokeWidth={2} className="text-ink shrink-0" aria-hidden="true" />
+        </Link>
       )}
 
       {/* Filtri per tag (Studio.dc.html righe 37-41, F-53, NF-30 >= 44px) */}

@@ -146,6 +146,7 @@ test.describe('Fase 5 — AI con chiave propria (BYOK), Streaming SSE + Stop, No
     }> = [];
     const storedHighlights: Array<Record<string, unknown>> = [];
     let translateCalls = 0;
+    let aiActionCalls = 0;
 
     try {
       await page.route('**/api/v1/**', async (route) => {
@@ -440,6 +441,7 @@ test.describe('Fase 5 — AI con chiave propria (BYOK), Streaming SSE + Stop, No
           return;
         }
         if (path === '/api/v1/ai/actions' && method === 'POST') {
+          aiActionCalls += 1;
           const sse = [
             'event:meta\ndata:{"requestId":"req-e2e-1","action":"explain","provider":"openrouter","providerLabel":"OpenRouter","model":"openai/gpt-4o-mini","responseLanguage":"it","passageUsed":"good fortune","chunkCount":1}\n\n',
             'event:delta\ndata:{"delta":"Jane Austen apre il romanzo con ironia: "}\n\n',
@@ -515,6 +517,7 @@ test.describe('Fase 5 — AI con chiave propria (BYOK), Streaming SSE + Stop, No
 
       await expect(page.getByTestId('selection-toolbar')).toBeVisible();
       await expect(page.getByTestId('selection-translate-button')).toBeVisible();
+      await expect(page.getByTestId('ai-passage-used')).toHaveCount(0);
       expect(translateCalls).toBe(0);
 
       await page.getByTestId('selection-translate-button').click();
@@ -535,12 +538,31 @@ test.describe('Fase 5 — AI con chiave propria (BYOK), Streaming SSE + Stop, No
       );
       expect(translateCalls).toBe(1);
 
-      // Clicca Chiedi -> Spiega risponde in streaming e diventa una nota ancorata (F-44, F-45)
+      // Clicca Chiedi -> allega il passaggio nel composer con focus immediato e ZERO chiamate AI automatiche
       await page.getByTestId('selection-ask-ai-button').click();
       await expect(page.getByTestId('ai-passage-used')).toContainText('good fortune');
+      await expect(page.getByTestId('ai-question-input')).toBeFocused();
+      expect(aiActionCalls).toBe(0);
+
+      // Cliccare nel campo domanda non fa sparire il passaggio allegato
+      await page.getByTestId('ai-question-input').click();
+      await page.waitForTimeout(220);
+      await expect(page.getByTestId('ai-passage-used')).toContainText('good fortune');
+      expect(aiActionCalls).toBe(0);
+
+      // Chip «Spiega» compila la casella senza inviare; Invio avvia lo streaming, consuma l'allegato e resta ancorato (F-44, F-45)
+      await page.getByTestId('ai-action-explain').click();
+      await expect(page.getByTestId('ai-question-input')).not.toHaveValue('');
+      expect(aiActionCalls).toBe(0);
+
+      await page.getByTestId('ai-send-question').click();
       await expect(page.getByTestId('ai-stream-output')).toContainText(
         'Jane Austen apre il romanzo con ironia: una grande ricchezza attira subito le famiglie del vicinato.'
       );
+      expect(aiActionCalls).toBe(1);
+      await expect(page.getByTestId('ai-passage-used')).toHaveCount(0);
+      await expect(page.getByTestId('tutor-active-bubble-quote')).toContainText('good fortune');
+      await expect(page.getByTestId('tutor-reuse-quote-button')).toBeVisible();
       await assertAxeWcagAA(page);
 
       await page.getByTestId('ai-save-as-note-button').click();
