@@ -756,8 +756,14 @@ describe('Fase 10 — Progetti di Studio Multi-Sorgente (F-110..F-116)', () => {
 
     await user.click(screen.getByRole('link', { name: /Studio/i }));
     const studyProjChip = await screen.findByTestId('study-project-proj-cs');
+    expect(screen.queryByTestId('study-project-exam-link')).toBeNull();
     await user.click(studyProjChip);
     expect(studyProjChip).toHaveAttribute('aria-pressed', 'true');
+    const examLink = screen.getByTestId('study-project-exam-link');
+    expect(examLink).toHaveAttribute('href', '/projects/proj-cs/exam');
+    expect(examLink).toHaveTextContent('Corso Algoritmi Avanzato');
+    await user.click(screen.getByTestId('study-project-all'));
+    expect(screen.queryByTestId('study-project-exam-link')).toBeNull();
   }, 45_000);
 
   it('ADR 0012: colonna Fonti Progetto gestisce master checkbox AI, Solo aperta e filtro Con trascrizione', async () => {

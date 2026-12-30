@@ -103,6 +103,7 @@ import {
   AiPanelContent,
   type ConfirmAiCardOptions,
   type SaveAiNoteOptions,
+  type TutorQuoteAttachment,
   type TutorScopeControl,
   type TutorScopeMode,
 } from './AiPanel';
@@ -267,7 +268,10 @@ interface StudioWorkspacePanelProps {
   externalRangePreset: ExternalRangePreset | null;
   activeChapterRange?: ActiveChapterRangeInfo | null;
   selectedQuote: string | null;
+  attachedQuote?: TutorQuoteAttachment | null;
   onClearSelection?: () => void;
+  onRestoreQuote?: (quote: TutorQuoteAttachment) => void;
+  onJumpToQuote?: (quote: TutorQuoteAttachment) => void;
   activeSnip?: VisualSnipCapture | null;
   onClearSnip?: () => void;
   onStartSnip?: () => void;
@@ -315,8 +319,13 @@ interface StudioWorkspacePanelProps {
   onAddFreeNote: (body: string) => Promise<void>;
   onUpdateFreeNote: (note: NoteItem, nextBody: string) => Promise<void>;
   onDeleteFreeNote: (noteId: string) => void;
-  onUpdateHighlightNote: (hl: HighlightItem, nextNote: string) => Promise<void>;
+  onUpdateHighlightNote: (
+    hl: HighlightItem,
+    nextNote: string,
+    nextColor?: HighlightColor
+  ) => Promise<void>;
   onDeleteHighlight: (highlightId: string) => void;
+  notebookRevealSignal?: { token: number; target: 'highlights' | 'cards' | 'notes' } | null;
   onClose: () => void;
   hideCloseButton?: boolean;
   panelExpanded?: boolean;
@@ -349,7 +358,10 @@ export function StudioWorkspacePanel({
   externalRangePreset,
   activeChapterRange = null,
   selectedQuote,
+  attachedQuote = null,
   onClearSelection,
+  onRestoreQuote,
+  onJumpToQuote,
   activeSnip = null,
   onClearSnip,
   onStartSnip,
@@ -384,6 +396,7 @@ export function StudioWorkspacePanel({
   onDeleteFreeNote,
   onUpdateHighlightNote,
   onDeleteHighlight,
+  notebookRevealSignal = null,
   onClose,
   hideCloseButton = false,
   panelExpanded = false,
@@ -501,6 +514,7 @@ export function StudioWorkspacePanel({
   const [editingNoteBody, setEditingNoteBody] = useState('');
   const [editingHlId, setEditingHlId] = useState<string | null>(null);
   const [editingHlNote, setEditingHlNote] = useState('');
+  const [editingHlColor, setEditingHlColor] = useState<HighlightColor>('yellow');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingCardFront, setEditingCardFront] = useState('');
   const [editingCardBack, setEditingCardBack] = useState('');
@@ -1961,6 +1975,25 @@ export function StudioWorkspacePanel({
   }, [activeTab, documentId, notebookSourceFilter]);
 
   useEffect(() => {
+    if (!notebookRevealSignal) {
+      return;
+    }
+    const { target } = notebookRevealSignal;
+    setCollapsedNotebookSections((prev) =>
+      prev[target] ? { ...prev, [target]: false } : prev
+    );
+    setNotebookSectionFilter((prev) => {
+      if (prev === 'all' || prev === target) {
+        return prev;
+      }
+      if (target === 'highlights' && prev === 'notes') {
+        return prev;
+      }
+      return 'all';
+    });
+  }, [notebookRevealSignal]);
+
+  useEffect(() => {
     if (!exportMenuOpen) {
       return;
     }
@@ -2091,12 +2124,246 @@ export function StudioWorkspacePanel({
       openViewer.type === 'saved_cards' ||
       activeModalArtifact !== null);
 
+  const annotatedHighlights = useMemo(
+    () => filteredHighlights.filter((h) => Boolean(h.note?.trim())),
+    [filteredHighlights]
+  );
+
+  const totalNotesFilterCount =
+    notebookSourceFilter === 'project_notes'
+      ? filteredNotes.length
+      : filteredNotes.length + annotatedHighlights.length;
+
   const showHighlightsSection =
     notebookSectionFilter === 'all' || notebookSectionFilter === 'highlights';
   const showCardsSection =
     notebookSectionFilter === 'all' || notebookSectionFilter === 'cards';
   const showNotesSection =
     notebookSectionFilter === 'all' || notebookSectionFilter === 'notes';
+
+  const renderNotebookHighlightCard = (
+    hl: HighlightItem & { documentTitle?: string; renderKind?: 'pdf' | 'ebook' | 'media' }
+  ) => {
+    const isEditingHl = editingHlId === hl.id;
+    const activeSwatchColor = isEditingHl ? editingHlColor : hl.color;
+    const swatch = HIGHLIGHT_SWATCHES[activeSwatchColor]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
+    const locLabel = describeHighlightLocation(hl.locator, (p) =>
+      t('reader.searchPageResult', { page: p })
+    );
+    const fullHlLoc =
+      projectContext && hl.documentTitle
+        ? `${hl.documentTitle}${locLabel ? ` · ${locLabel}` : ''}`
+        : locLabel;
+    const isLongHl = isLongNotebookHighlight(hl.quote, hl.note);
+    const isHlExpanded =
+      !isLongHl ||
+      normalizedNotebookSearch.length > 0 ||
+      Boolean(expandedHighlightIds[hl.id]);
+
+    const triggerJumpHighlight = () => {
+      if (projectContext && hl.documentTitle !== undefined) {
+        projectContext.onJumpToProjectHighlight({
+          id: hl.id,
+          documentId: hl.documentId,
+          documentTitle: hl.documentTitle,
+          renderKind: hl.renderKind ?? renderKind,
+          color: hl.color,
+          locator: hl.locator,
+          quote: hl.quote,
+          note: hl.note ?? null,
+          createdAt: hl.createdAt,
+          updatedAt: hl.updatedAt,
+        });
+      } else {
+        onJumpToHighlight(hl);
+      }
+    };
+
+    return (
+      <div
+        key={hl.id}
+        data-testid="notebook-highlight-card"
+        className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5"
+      >
+        {/* Riga 1: colore + posizione cliccabile | icone Modifica / Elimina */}
+        <div className="flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            onClick={triggerJumpHighlight}
+            className="min-h-touch flex-grow min-w-0 flex items-center gap-2 text-left bg-transparent border-0 px-0.5 cursor-pointer text-text-muted hover:text-ink"
+          >
+            <span
+              aria-hidden="true"
+              className="w-3 h-3 rounded-full shrink-0"
+              style={{ borderRadius: '9999px', backgroundColor: swatch }}
+            />
+            <span className="text-[11px] font-semibold truncate">
+              {fullHlLoc || t('annotations.tabHighlights', { count: 1 })}
+            </span>
+          </button>
+
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              data-testid="notebook-edit-highlight-button"
+              aria-label={`${t('annotations.editNoteAria')} · ${fullHlLoc}`}
+              onClick={() => {
+                setEditingHlId(hl.id);
+                setEditingHlNote(hl.note ?? '');
+                setEditingHlColor(hl.color);
+              }}
+              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
+            >
+              <Pencil size={15} strokeWidth={2} aria-hidden="true" />
+            </button>
+
+            <Button
+              variant="ghost"
+              iconOnly
+              aria-label={t('annotations.deleteHighlight')}
+              onClick={() => onDeleteHighlight(hl.id)}
+            >
+              <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+
+        {/* Riga 2 (fratello, 0 button annidati): citazione e nota a 100% larghezza */}
+        <button
+          type="button"
+          onClick={triggerJumpHighlight}
+          className="w-full min-h-touch flex flex-col gap-1.5 text-left bg-transparent border-0 px-0.5 py-0.5 cursor-pointer text-text"
+        >
+          <span
+            data-testid={
+              !isHlExpanded && isLongNotebookNote(hl.quote)
+                ? 'notebook-highlight-collapsed-quote'
+                : undefined
+            }
+            className={`font-serif text-xs leading-relaxed break-words ${
+              !isHlExpanded ? 'line-clamp-3' : ''
+            }`}
+          >
+            «{hl.quote}»
+          </span>
+          {!isEditingHl && hl.note && (
+            <span
+              data-testid={
+                !isHlExpanded ? 'notebook-highlight-collapsed-preview' : undefined
+              }
+              className={`text-xs text-text p-1.5 rounded bg-surface-muted w-full break-words ${
+                !isHlExpanded ? 'line-clamp-3' : 'whitespace-pre-wrap'
+              }`}
+            >
+              {isHlExpanded ? hl.note : formatCollapsedNotePreview(hl.note)}
+            </span>
+          )}
+        </button>
+
+        {!isEditingHl && isLongHl && normalizedNotebookSearch.length === 0 && (
+          <button
+            type="button"
+            data-testid="notebook-highlight-toggle-expand"
+            aria-expanded={isHlExpanded}
+            onClick={() =>
+              setExpandedHighlightIds((prev) => ({
+                ...prev,
+                [hl.id]: !isHlExpanded,
+              }))
+            }
+            className="self-start min-h-touch min-w-touch px-2 -mt-1 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-xs font-semibold text-ink hover:bg-surface-muted cursor-pointer"
+          >
+            {isHlExpanded ? (
+              <>
+                <ChevronUp size={14} strokeWidth={2} aria-hidden="true" />
+                <span>{t('studio.collapseNoteButton')}</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                <span>{t('studio.expandNoteButton')}</span>
+              </>
+            )}
+          </button>
+        )}
+
+        {isEditingHl && (
+          <div className="flex flex-col gap-2 pt-1.5 border-t border-border">
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] font-medium text-text-muted mr-auto">
+                {t('annotations.highlightLabel')}
+              </span>
+              {(['yellow', 'green', 'blue', 'pink'] as HighlightColor[]).map((col) => {
+                const selected = editingHlColor === col;
+                return (
+                  <button
+                    key={col}
+                    type="button"
+                    data-testid={`notebook-edit-hl-color-${col}`}
+                    aria-label={t(`annotations.colorButtonAria.${col}`)}
+                    aria-pressed={selected}
+                    onClick={() => setEditingHlColor(col)}
+                    className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-full bg-transparent border-0 cursor-pointer"
+                  >
+                    <span
+                      className="w-5 h-5 rounded-full block transition-transform shrink-0"
+                      style={{
+                        borderRadius: '9999px',
+                        backgroundColor: HIGHLIGHT_SWATCHES[col].solid,
+                        boxShadow: selected ? '0 0 0 2px var(--color-ink)' : 'none',
+                        transform: selected ? 'scale(1.12)' : 'scale(1)',
+                      }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            <textarea
+              rows={2}
+              data-testid="notebook-edit-hl-textarea"
+              aria-label={t('annotations.notePlaceholder')}
+              value={editingHlNote}
+              onChange={(e) => setEditingHlNote(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  void onUpdateHighlightNote(hl, editingHlNote, editingHlColor);
+                  setExpandedHighlightIds((prev) => ({ ...prev, [hl.id]: true }));
+                  setEditingHlId(null);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setEditingHlId(null);
+                }
+              }}
+              className="p-2.5 rounded-md border border-border-strong bg-paper text-base sidebar:text-xs text-text resize-y"
+            />
+            <div className="flex justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEditingHlId(null)}
+                className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
+              >
+                {t('studio.cancelInlineEdit')}
+              </button>
+              <button
+                type="button"
+                data-testid="notebook-save-hl-edit"
+                onClick={() => {
+                  void onUpdateHighlightNote(hl, editingHlNote, editingHlColor);
+                  setExpandedHighlightIds((prev) => ({ ...prev, [hl.id]: true }));
+                  setEditingHlId(null);
+                }}
+                className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer"
+              >
+                {t('studio.saveInlineEdit')}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -2960,7 +3227,10 @@ export function StudioWorkspacePanel({
           currentUnitTag={currentUnitContext.bracketTag}
           tutorScope={tutorScopeControl}
           selectedQuote={selectedQuote}
+          attachedQuote={attachedQuote}
           onClearSelection={onClearSelection}
+          onRestoreQuote={onRestoreQuote}
+          onJumpToQuote={onJumpToQuote}
           activeSnip={activeSnip}
           onClearSnip={onClearSnip}
           onStartSnip={renderKind === 'pdf' && Boolean(documentId) ? onStartSnip : undefined}
@@ -3218,7 +3488,7 @@ export function StudioWorkspacePanel({
               setCollapsedNotebookSections((prev) => (prev.notes ? { ...prev, notes: false } : prev));
             }}
           >
-            {t('studio.filterNotesChip', { count: filteredNotes.length })}
+            {t('studio.filterNotesChip', { count: totalNotesFilterCount })}
           </Chip>
           {documentId && notebookSourceFilter !== 'project_notes' && (
             <Chip
@@ -3312,193 +3582,7 @@ export function StudioWorkspacePanel({
                             : t('annotations.emptyColorHighlights')}
                       </p>
                     ) : (
-                      filteredHighlights.map((hl) => {
-                        const swatch =
-                          HIGHLIGHT_SWATCHES[hl.color]?.solid ?? HIGHLIGHT_SWATCHES.yellow.solid;
-                        const locLabel = describeHighlightLocation(hl.locator, (p) =>
-                          t('reader.searchPageResult', { page: p })
-                        );
-                        const fullHlLoc =
-                          projectContext && hl.documentTitle
-                            ? `${hl.documentTitle}${locLabel ? ` · ${locLabel}` : ''}`
-                            : locLabel;
-                        const isEditingHl = editingHlId === hl.id;
-                        const isLongHl = isLongNotebookHighlight(hl.quote, hl.note);
-                        const isHlExpanded =
-                          !isLongHl ||
-                          normalizedNotebookSearch.length > 0 ||
-                          Boolean(expandedHighlightIds[hl.id]);
-
-                        const triggerJumpHighlight = () => {
-                          if (projectContext && hl.documentTitle !== undefined) {
-                            projectContext.onJumpToProjectHighlight({
-                              id: hl.id,
-                              documentId: hl.documentId,
-                              documentTitle: hl.documentTitle,
-                              renderKind: hl.renderKind ?? renderKind,
-                              color: hl.color,
-                              locator: hl.locator,
-                              quote: hl.quote,
-                              note: hl.note ?? null,
-                              createdAt: hl.createdAt,
-                              updatedAt: hl.updatedAt,
-                            });
-                          } else {
-                            onJumpToHighlight(hl);
-                          }
-                        };
-
-                        return (
-                          <div
-                            key={hl.id}
-                            data-testid="notebook-highlight-card"
-                            className="p-2.5 rounded-lg bg-surface border border-border flex flex-col gap-1.5"
-                          >
-                            {/* Riga 1: colore + posizione cliccabile | icone Modifica / Elimina */}
-                            <div className="flex items-center justify-between gap-1.5">
-                              <button
-                                type="button"
-                                onClick={triggerJumpHighlight}
-                                className="min-h-touch flex-grow min-w-0 flex items-center gap-2 text-left bg-transparent border-0 px-0.5 cursor-pointer text-text-muted hover:text-ink"
-                              >
-                                <span
-                                  aria-hidden="true"
-                                  className="w-3 h-3 rounded-full shrink-0"
-                                  style={{ borderRadius: '9999px', backgroundColor: swatch }}
-                                />
-                                <span className="text-[11px] font-semibold truncate">
-                                  {fullHlLoc || t('annotations.tabHighlights', { count: 1 })}
-                                </span>
-                              </button>
-
-                              <div className="flex items-center shrink-0">
-                                <button
-                                  type="button"
-                                  aria-label={`${t('annotations.editNoteAria')} · ${fullHlLoc}`}
-                                  onClick={() => {
-                                    setEditingHlId(hl.id);
-                                    setEditingHlNote(hl.note ?? '');
-                                  }}
-                                  className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0"
-                                >
-                                  <Pencil size={15} strokeWidth={2} aria-hidden="true" />
-                                </button>
-
-                                <Button
-                                  variant="ghost"
-                                  iconOnly
-                                  aria-label={t('annotations.deleteHighlight')}
-                                  onClick={() => onDeleteHighlight(hl.id)}
-                                >
-                                  <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                                </Button>
-                              </div>
-                            </div>
-
-                            {/* Riga 2 (fratello, 0 button annidati): citazione e nota a 100% larghezza */}
-                            <button
-                              type="button"
-                              onClick={triggerJumpHighlight}
-                              className="w-full min-h-touch flex flex-col gap-1.5 text-left bg-transparent border-0 px-0.5 py-0.5 cursor-pointer text-text"
-                            >
-                              <span
-                                data-testid={
-                                  !isHlExpanded && isLongNotebookNote(hl.quote)
-                                    ? 'notebook-highlight-collapsed-quote'
-                                    : undefined
-                                }
-                                className={`font-serif text-xs leading-relaxed break-words ${
-                                  !isHlExpanded ? 'line-clamp-3' : ''
-                                }`}
-                              >
-                                «{hl.quote}»
-                              </span>
-                              {!isEditingHl && hl.note && (
-                                <span
-                                  data-testid={
-                                    !isHlExpanded ? 'notebook-highlight-collapsed-preview' : undefined
-                                  }
-                                  className={`text-xs text-text p-1.5 rounded bg-surface-muted w-full break-words ${
-                                    !isHlExpanded ? 'line-clamp-3' : 'whitespace-pre-wrap'
-                                  }`}
-                                >
-                                  {isHlExpanded ? hl.note : formatCollapsedNotePreview(hl.note)}
-                                </span>
-                              )}
-                            </button>
-
-                            {!isEditingHl && isLongHl && normalizedNotebookSearch.length === 0 && (
-                              <button
-                                type="button"
-                                data-testid="notebook-highlight-toggle-expand"
-                                aria-expanded={isHlExpanded}
-                                onClick={() =>
-                                  setExpandedHighlightIds((prev) => ({
-                                    ...prev,
-                                    [hl.id]: !isHlExpanded,
-                                  }))
-                                }
-                                className="self-start min-h-touch min-w-touch px-2 -mt-1 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-xs font-semibold text-ink hover:bg-surface-muted cursor-pointer"
-                              >
-                                {isHlExpanded ? (
-                                  <>
-                                    <ChevronUp size={14} strokeWidth={2} aria-hidden="true" />
-                                    <span>{t('studio.collapseNoteButton')}</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
-                                    <span>{t('studio.expandNoteButton')}</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
-
-                            {isEditingHl && (
-                              <div className="flex flex-col gap-2 pt-1 border-t border-border">
-                                <textarea
-                                  rows={2}
-                                  aria-label={t('annotations.notePlaceholder')}
-                                  value={editingHlNote}
-                                  onChange={(e) => setEditingHlNote(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                                      e.preventDefault();
-                                      void onUpdateHighlightNote(hl, editingHlNote);
-                                      setExpandedHighlightIds((prev) => ({ ...prev, [hl.id]: true }));
-                                      setEditingHlId(null);
-                                    } else if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      setEditingHlId(null);
-                                    }
-                                  }}
-                                  className="p-2.5 rounded-md border border-border-strong bg-paper text-base sidebar:text-xs text-text resize-y"
-                                />
-                                <div className="flex justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingHlId(null)}
-                                    className="min-h-touch px-3 rounded-md border border-border bg-surface text-xs text-text-muted cursor-pointer"
-                                  >
-                                    {t('studio.cancelInlineEdit')}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void onUpdateHighlightNote(hl, editingHlNote);
-                                      setExpandedHighlightIds((prev) => ({ ...prev, [hl.id]: true }));
-                                      setEditingHlId(null);
-                                    }}
-                                    className="min-h-touch px-3 rounded-md bg-ink-solid text-on-ink border-0 text-xs font-semibold cursor-pointer"
-                                  >
-                                    {t('studio.saveInlineEdit')}
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
+                      filteredHighlights.map((hl) => renderNotebookHighlightCard(hl))
                     )}
                   </div>
                 )}
@@ -3758,6 +3842,23 @@ export function StudioWorkspacePanel({
               </div>
             );
           })()}
+
+        {/* Nel solo filtro «Note (N)», mostra anche le sottolineature che hanno una nota allegata */}
+        {notebookSectionFilter === 'notes' &&
+          notebookSourceFilter !== 'project_notes' &&
+          annotatedHighlights.length > 0 && (
+            <div
+              data-testid="notebook-passage-notes-section"
+              className="flex flex-col gap-2"
+            >
+              <span className="text-xs font-semibold text-text-muted py-1">
+                {t('studio.passageNotesHeading', { count: annotatedHighlights.length })}
+              </span>
+              <div className="flex flex-col gap-2">
+                {annotatedHighlights.map((hl) => renderNotebookHighlightCard(hl))}
+              </div>
+            </div>
+          )}
 
         {/* Note libere (elenco scorrevole; il composer resta sempre fissato in basso!) */}
         {showNotesSection &&

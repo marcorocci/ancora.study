@@ -1415,6 +1415,67 @@ test.describe('Fase 4 — Sottolineature, Ancore Stabili, Coda Offline Telefono 
           page.getByTestId('pdf-highlight-layer-1').locator('[data-highlight-id]').first()
         ).toBeVisible();
         expect(await tutorInput.inputValue()).toBe('');
+
+        // Regressione PDF: selezione nuova -> Nota / Flashcard NON deve sparire dopo il debounce selectionchange (150ms)
+        await page.getByRole('button', { name: 'Chiudi menu selezione' }).click();
+        await page.mouse.move(line1Boxes.studio.left + 1, line1MidY);
+        await page.mouse.down();
+        await page.mouse.move(line1Boxes.attivo.right + 6, line1MidY, { steps: 8 });
+        await page.mouse.up();
+
+        await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+        await page.getByTestId('selection-note-button').click();
+        await page.waitForTimeout(350);
+        await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+        await expect(page.getByTestId('selection-note-textarea')).toBeVisible();
+        await expect(page.getByTestId('selection-note-textarea')).toBeFocused();
+        await page.getByTestId('selection-note-textarea').fill('Nota salvata direttamente da PDF');
+        await page.getByTestId('save-note-button').click();
+        await expect(page.getByTestId('reader-action-toast')).toContainText(
+          'Nota salvata nel Quaderno'
+        );
+        await page.getByTestId('reader-action-toast-open').click();
+        await expect(page.getByTestId('studio-notebook-view')).toContainText(
+          'Nota salvata direttamente da PDF'
+        );
+
+        // Il filtro «Note (N)» include anche le sottolineature con commento e consente di cambiarne il colore in modifica
+        await expect(page.getByTestId('notebook-filter-notes')).toContainText('(1)');
+        await page.getByTestId('notebook-filter-notes').click();
+        await expect(page.getByTestId('notebook-passage-notes-section')).toContainText(
+          'Nota salvata direttamente da PDF'
+        );
+        await page
+          .getByTestId('notebook-passage-notes-section')
+          .getByTestId('notebook-edit-highlight-button')
+          .first()
+          .click();
+        await page.getByTestId('notebook-edit-hl-color-green').click();
+        await expect(page.getByTestId('notebook-edit-hl-color-green')).toHaveAttribute(
+          'aria-pressed',
+          'true'
+        );
+        await page.getByTestId('notebook-edit-hl-textarea').fill('Nota PDF aggiornata in verde');
+        await page.getByTestId('notebook-save-hl-edit').click();
+        await expect(page.getByTestId('notebook-passage-notes-section')).toContainText(
+          'Nota PDF aggiornata in verde'
+        );
+
+        // Stessa verifica per Flashcard su PDF (autoFocus sull'input non deve far chiudere il popup)
+        await page.mouse.move(line1Boxes.studio.left + 1, line1MidY);
+        await page.mouse.down();
+        await page.mouse.move(line1Boxes.attivo.right + 6, line1MidY, { steps: 8 });
+        await page.mouse.up();
+
+        await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+        await page.getByTestId('selection-flashcard-button').click();
+        await page.waitForTimeout(350);
+        await expect(page.getByTestId('quick-card-composer')).toBeVisible();
+        await expect(page.getByTestId('quick-card-front')).toBeFocused();
+        await page.getByTestId('save-flashcard-button').click();
+        await expect(page.getByTestId('reader-action-toast')).toContainText(
+          'Flashcard salvata nel Quaderno'
+        );
       }
 
       await assertTouchTargetsAndAxe(page);

@@ -652,4 +652,246 @@ describe('Fase 5 — Chiavi BYOK, Traduzione Selezione con Cache e Pannello AI S
       })
     );
   });
+
+  it('SelectionToolbar resetta traduzione al cambio testo, mostra anteprima nota, copia, auto-focus flashcard e scorciatoia A', async () => {
+    const user = userEvent.setup();
+    const onAskAi = vi.fn();
+    const onSelectColor = vi.fn();
+    const onSaveNote = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="it">
+        <SelectionToolbar
+          activeColor={null}
+          existingNote={null}
+          isExistingHighlight={false}
+          selectedQuote="serendipity"
+          showTranslateButton={true}
+          onSelectColor={onSelectColor}
+          onSaveNote={onSaveNote}
+          onSaveQuickCard={async () => {}}
+          onAskAi={onAskAi}
+          onTranslate={async () => ({
+            translation: 'serendipità',
+            definition: null,
+            sourceLanguage: 'en',
+            targetLanguage: 'it',
+            engine: 'libretranslate',
+            engineLabel: 'LibreTranslate',
+            cached: false,
+          })}
+          onDismiss={() => {}}
+        />
+      </I18nProvider>
+    );
+
+    // 1. Copia testo
+    await user.click(screen.getByTestId('selection-copy-button'));
+    expect(writeText).toHaveBeenCalledWith('serendipity');
+
+    // 1b. In edit nota su nuova selezione: giallo pre-selezionato, cambio colore in verde prima di salvare
+    await user.click(screen.getByTestId('selection-note-button'));
+    expect(screen.getByTestId('highlight-color-yellow')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByTestId('highlight-color-green'));
+    expect(onSelectColor).not.toHaveBeenCalled();
+    expect(screen.getByTestId('highlight-color-green')).toHaveAttribute('aria-pressed', 'true');
+    await user.type(screen.getByTestId('selection-note-textarea'), 'Commento verde');
+    await user.click(screen.getByTestId('save-note-button'));
+    expect(onSaveNote).toHaveBeenCalledWith('Commento verde', 'green');
+
+    // 2. Traduce parola A -> poi cambia selezione a parola B -> la traduzione di A sparisce
+    await user.click(screen.getByTestId('selection-translate-button'));
+    expect(await screen.findByTestId('selection-translation-box')).toHaveTextContent('serendipità');
+
+    rerender(
+      <I18nProvider initialLocale="it">
+        <SelectionToolbar
+          activeColor="yellow"
+          existingNote="Appunto già salvato sul capitolo 2"
+          isExistingHighlight={true}
+          highlightId="hl-1"
+          selectedQuote="different passage"
+          showTranslateButton={true}
+          onSelectColor={() => {}}
+          onSaveNote={() => {}}
+          onSaveQuickCard={async () => {}}
+          onAskAi={onAskAi}
+          onDismiss={() => {}}
+        />
+      </I18nProvider>
+    );
+
+    expect(screen.queryByTestId('selection-translation-box')).toBeNull();
+    // 3. Highlight esistente con nota -> mostra anteprima cliccabile e tooltip «Modifica nota (N)»
+    expect(screen.getByTestId('selection-existing-note-preview')).toHaveTextContent(
+      'Appunto già salvato sul capitolo 2'
+    );
+    expect(screen.getByTestId('selection-note-button')).toHaveAttribute('title', 'Modifica nota (N)');
+
+    // 4. Scorciatoia da tastiera A -> invoca onAskAi
+    await user.keyboard('a');
+    expect(onAskAi).toHaveBeenCalledTimes(1);
+
+    // 5. Apertura Flashcard -> auto-focus immediato sull'input Fronte
+    await user.click(screen.getByTestId('selection-flashcard-button'));
+    expect(screen.getByTestId('quick-card-front')).toHaveFocus();
+  });
+
+  it('Tutor AI allega citazione con focus senza auto-inviare, consuma all invio, mostra bolla+Riusa e ancora Salva come nota', async () => {
+    const user = userEvent.setup();
+    const onSaveAsNote = vi.fn().mockResolvedValue(undefined);
+    const onClearSelection = vi.fn();
+    const onRestoreQuote = vi.fn();
+    const onJumpToQuote = vi.fn();
+    let streamCalls = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/v1/ai/actions')) {
+        streamCalls += 1;
+        return createSseStreamResponse([
+          'event:meta\ndata:{"requestId":"r-q1","action":"ask","provider":"openrouter","providerLabel":"OpenRouter","model":"openai/gpt-4o-mini","responseLanguage":"it","passageUsed":"teorema di Bayes","chunkCount":1}\n\n',
+          'event:delta\ndata:{"delta":"Aggiorna la probabilità a posteriori."}\n\n',
+          'event:done\ndata:{"requestId":"r-q1","inputTokens":60,"outputTokens":10,"status":"succeeded"}\n\n',
+        ]);
+      }
+      return new Response('{}', { status: 200 });
+    });
+
+    const quoteAttachment = {
+      id: 'q-att-1',
+      quote: 'teorema di Bayes',
+      locator: {
+        kind: 'pdf' as const,
+        page: 6,
+        quote: { prefix: '', exact: 'teorema di Bayes', suffix: '' },
+        rects: [],
+      },
+      documentId: 'doc-pdf-1',
+      locationLabel: 'p. 6',
+    };
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <AiPanelContent
+            documentId="doc-pdf-1"
+            documentLanguage="it"
+            chapterTitle="Probabilità"
+            selectedQuote={quoteAttachment.quote}
+            attachedQuote={quoteAttachment}
+            onClearSelection={onClearSelection}
+            onRestoreQuote={onRestoreQuote}
+            onJumpToQuote={onJumpToQuote}
+            initialAction={null}
+            aiKeys={{
+              keys: [
+                {
+                  provider: 'openrouter',
+                  last4: '4f2a',
+                  verifiedAt: '2026-12-30T00:00:00Z',
+                  updatedAt: '2026-12-30T00:00:00Z',
+                },
+              ],
+              defaultProvider: 'openrouter',
+              defaultModel: 'openai/gpt-4o-mini',
+            }}
+            defaultResponseLanguage="ui"
+            getActiveSectionText={() => 'Testo pagina 6 sul teorema di Bayes.'}
+            onSaveAsNote={onSaveAsNote}
+            onClose={() => {}}
+            hideHeader
+            compactStudioMode
+            isTabActive
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    // Allegato visibile con posizione cliccabile, focus sul composer, ZERO chiamate AI automatiche
+    expect(screen.getByTestId('ai-passage-used')).toHaveTextContent('teorema di Bayes');
+    expect(screen.getByTestId('ai-passage-jump-location')).toHaveTextContent('p. 6');
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-question-input')).toHaveFocus();
+    });
+    expect(streamCalls).toBe(0);
+
+    await user.click(screen.getByTestId('ai-passage-jump-location'));
+    expect(onJumpToQuote).toHaveBeenCalledWith(quoteAttachment);
+
+    // Chip Spiega compila la casella senza inviare
+    await user.click(screen.getByTestId('ai-action-explain'));
+    expect(screen.getByTestId('ai-question-input')).not.toHaveValue('');
+    expect(streamCalls).toBe(0);
+
+    // Invio: consuma allegato dal composer, mostra citazione nella bolla e risponde in streaming
+    await user.click(screen.getByTestId('ai-send-question'));
+    expect(onClearSelection).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('ai-stream-output')).toHaveTextContent(
+      'Aggiorna la probabilità a posteriori.'
+    );
+    expect(streamCalls).toBe(1);
+    expect(screen.getByTestId('tutor-active-bubble-quote')).toHaveTextContent('teorema di Bayes');
+
+    // Simula il genitore che ha pulito l'allegato dopo onClearSelection
+    rerender(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <AiPanelContent
+            documentId="doc-pdf-1"
+            documentLanguage="it"
+            chapterTitle="Probabilità"
+            selectedQuote={null}
+            attachedQuote={null}
+            onClearSelection={onClearSelection}
+            onRestoreQuote={onRestoreQuote}
+            onJumpToQuote={onJumpToQuote}
+            initialAction={null}
+            aiKeys={{
+              keys: [
+                {
+                  provider: 'openrouter',
+                  last4: '4f2a',
+                  verifiedAt: '2026-12-30T00:00:00Z',
+                  updatedAt: '2026-12-30T00:00:00Z',
+                },
+              ],
+              defaultProvider: 'openrouter',
+              defaultModel: 'openai/gpt-4o-mini',
+            }}
+            defaultResponseLanguage="ui"
+            getActiveSectionText={() => 'Testo pagina 6 sul teorema di Bayes.'}
+            onSaveAsNote={onSaveAsNote}
+            onClose={() => {}}
+            hideHeader
+            compactStudioMode
+            isTabActive
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByTestId('ai-passage-used')).toBeNull();
+
+    // «Salva come nota» ancora la nota al passaggio originale anche dopo l'auto-consumo
+    await user.click(screen.getByTestId('ai-save-as-note-button'));
+    expect(onSaveAsNote).toHaveBeenCalledWith(
+      'Aggiorna la probabilità a posteriori.',
+      true,
+      expect.objectContaining({
+        scope: 'document',
+        documentId: 'doc-pdf-1',
+        quoteAttachment,
+      })
+    );
+
+    // «Riusa citazione» ripristina il passaggio nel composer
+    await user.click(screen.getByTestId('tutor-reuse-quote-button'));
+    expect(onRestoreQuote).toHaveBeenCalledWith(quoteAttachment);
+  });
 });

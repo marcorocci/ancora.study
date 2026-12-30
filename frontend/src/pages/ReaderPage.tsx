@@ -147,7 +147,11 @@ import {
 } from '../lib/projectsApi';
 import { type ParsedStudioCitation, parseStudioCitation } from '../lib/studioApi';
 import { type CardItem, type CardType, STUDY_STATS_QUERY_KEY } from '../lib/studyApi';
-import type { ConfirmAiCardOptions, SaveAiNoteOptions } from '../readers/AiPanel';
+import type {
+  ConfirmAiCardOptions,
+  SaveAiNoteOptions,
+  TutorQuoteAttachment,
+} from '../readers/AiPanel';
 import type { EbookReaderHandle } from '../readers/foliate/EbookReaderView';
 import type {
   LocalOfflineTranscriptData,
@@ -407,6 +411,26 @@ export function resolveActiveTocIndex(params: {
   return bestIdx;
 }
 
+function formatCompactQuoteLocation(locator: HighlightLocator): string | undefined {
+  if (locator.kind === 'pdf') {
+    return `p. ${locator.page}`;
+  }
+  if (locator.kind === 'ebook') {
+    if (typeof locator.chapterTitle === 'string' && locator.chapterTitle.trim()) {
+      const clean = locator.chapterTitle.trim();
+      return clean.length > 28 ? `${clean.slice(0, 27)}…` : clean;
+    }
+    if (typeof locator.section === 'number') {
+      return `§ ${locator.section + 1}`;
+    }
+    return undefined;
+  }
+  if (locator.kind === 'media') {
+    return formatTimestampMs(locator.start_ms);
+  }
+  return undefined;
+}
+
 export function ReaderPage() {
   const { id: routeDocId = '', projectId = '' } = useParams();
   const isProjectMode = Boolean(projectId);
@@ -561,11 +585,7 @@ export function ReaderPage() {
   const [editingHighlightRect, setEditingHighlightRect] = useState<SelectionAnchorRect | null>(null);
 
   const [mobileAiSheetOpen, setMobileAiSheetOpen] = useState(false);
-  const [aiSelectionContext, setAiSelectionContext] = useState<{
-    quote: string;
-    locator: HighlightLocator;
-    existingHighlightId?: string;
-  } | null>(null);
+  const [aiSelectionContext, setAiSelectionContext] = useState<TutorQuoteAttachment | null>(null);
   const [aiInitialAction, setAiInitialAction] = useState<
     'explain' | 'suggest_cards' | 'chapter_summary' | null
   >(null);
@@ -579,6 +599,15 @@ export function ReaderPage() {
   const [feynmanVeilRequested, setFeynmanVeilRequested] = useState(false);
   const [citationSpotlightLabel, setCitationSpotlightLabel] = useState<string | null>(null);
   const citationSpotlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [readerActionToast, setReaderActionToast] = useState<{
+    message: string;
+    openNotebook?: 'highlights' | 'cards' | 'notes';
+  } | null>(null);
+  const readerActionToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [notebookRevealSignal, setNotebookRevealSignal] = useState<{
+    token: number;
+    target: 'highlights' | 'cards' | 'notes';
+  } | null>(null);
   const [aiKeys, setAiKeys] = useState<AiKeysListDto | null>(null);
   const [userTranslateTo, setUserTranslateTo] = useState<string>(locale);
   const [userAiResponseLang, setUserAiResponseLang] = useState<string>('ui');
@@ -1859,6 +1888,10 @@ export function ReaderPage() {
       }
       setPendingSelection(null);
       setEditingHighlight(null);
+      setEditingHighlightRect(null);
+      setAiSelectionContext(null);
+      setActiveSnip(null);
+      setAiInitialAction(null);
       setSnipMode(false);
       setPdfMatches([]);
       setPdfSearchRan(false);
@@ -2185,16 +2218,36 @@ export function ReaderPage() {
     }, 3600);
   }, []);
 
+  const showReaderToast = useCallback(
+    (message: string, openNotebook?: 'highlights' | 'cards' | 'notes') => {
+      setReaderActionToast({ message, openNotebook });
+      if (readerActionToastTimerRef.current) {
+        clearTimeout(readerActionToastTimerRef.current);
+      }
+      readerActionToastTimerRef.current = setTimeout(() => {
+        readerActionToastTimerRef.current = null;
+        setReaderActionToast(null);
+      }, 3200);
+    },
+    []
+  );
+
   useEffect(() => {
     return () => {
       if (citationSpotlightTimerRef.current) {
         clearTimeout(citationSpotlightTimerRef.current);
+      }
+      if (readerActionToastTimerRef.current) {
+        clearTimeout(readerActionToastTimerRef.current);
       }
     };
   }, []);
 
   useEffect(() => {
     setFeynmanVeilRequested(false);
+    setAiSelectionContext(null);
+    setActiveSnip(null);
+    setAiInitialAction(null);
   }, [id, projectId]);
 
   // Salto cross-sorgente: completa il posizionamento appena la nuova sorgente è pronta nel lettore
@@ -2834,8 +2887,58 @@ export function ReaderPage() {
   );
 
   const handleSelectionClear = useCallback(() => {
+    if (typeof document !== 'undefined') {
+      const toolbarEl = document.querySelector('[data-testid="selection-toolbar"]');
+      if (
+        toolbarEl &&
+        ((document.activeElement instanceof Node && toolbarEl.contains(document.activeElement)) ||
+          toolbarEl.querySelector('form'))
+      ) {
+        return;
+      }
+    }
     setPendingSelection(null);
   }, []);
+
+  const upsertProjectNotebookHighlight = useCallback(
+    (saved: HighlightItem) => {
+      if (!isProjectMode) {
+        return;
+      }
+      const matchedSource = project?.sources.find((s) => s.documentId === saved.documentId);
+      const title =
+        saved.documentId === doc?.id ? doc.title : (matchedSource?.title ?? doc?.title ?? '');
+      const rk: 'pdf' | 'ebook' | 'media' =
+        saved.documentId === doc?.id
+          ? doc.renderKind === 'media'
+            ? 'media'
+            : doc.renderKind === 'pdf' || doc.originalFormat === 'pdf'
+              ? 'pdf'
+              : 'ebook'
+          : matchedSource?.renderKind === 'media'
+            ? 'media'
+            : matchedSource?.renderKind === 'pdf' || matchedSource?.originalFormat === 'pdf'
+              ? 'pdf'
+              : 'ebook';
+      const item: ProjectHighlightItem = {
+        id: saved.id,
+        documentId: saved.documentId,
+        documentTitle: title,
+        renderKind: rk,
+        color: saved.color,
+        locator: saved.locator,
+        quote: saved.quote,
+        note: saved.note ?? null,
+        createdAt: saved.createdAt,
+        updatedAt: saved.updatedAt,
+      };
+      mutateProjectNotebook((prev) => ({
+        ...prev,
+        highlights: [item, ...prev.highlights.filter((h) => h.id !== saved.id)],
+      }));
+    },
+    [doc, isProjectMode, mutateProjectNotebook, project?.sources]
+  );
 
   const handleHighlightClick = useCallback(
     (hl: HighlightItem, anchorRect?: SelectionAnchorRect) => {
@@ -2864,6 +2967,7 @@ export function ReaderPage() {
       setHighlights((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
       setEditingHighlight(updated);
       if (isProjectMode) {
+        upsertProjectNotebookHighlight(updated);
         void refreshProjectNotebook();
       }
       return;
@@ -2885,13 +2989,14 @@ export function ReaderPage() {
     setEditingHighlightRect(anchorRect);
     clearNativeReaderSelection();
     if (isProjectMode) {
+      upsertProjectNotebookHighlight(created);
       void refreshProjectNotebook();
     }
   };
 
   const handleSaveHighlightNote = async (
     noteText: string,
-    fallbackColor: HighlightColor
+    selectedColor: HighlightColor
   ) => {
     if (!userId || !id) {
       return;
@@ -2901,7 +3006,7 @@ export function ReaderPage() {
         userId,
         id: editingHighlight.id,
         documentId: id,
-        color: editingHighlight.color,
+        color: selectedColor,
         locator: editingHighlight.locator,
         quote: editingHighlight.quote,
         note: noteText,
@@ -2911,7 +3016,9 @@ export function ReaderPage() {
       setEditingHighlight(null);
       setEditingHighlightRect(null);
       clearNativeReaderSelection();
+      showReaderToast(t('annotations.noteSavedToast'), 'highlights');
       if (isProjectMode) {
+        upsertProjectNotebookHighlight(updated);
         void refreshProjectNotebook();
       }
       return;
@@ -2922,7 +3029,7 @@ export function ReaderPage() {
     const created = await saveHighlightOfflineFirst({
       userId,
       documentId: id,
-      color: fallbackColor,
+      color: selectedColor,
       locator: pendingSelection.locator,
       quote: pendingSelection.quote,
       note: noteText,
@@ -2930,12 +3037,18 @@ export function ReaderPage() {
     setHighlights((prev) => [...prev.filter((h) => h.id !== created.id), created]);
     setPendingSelection(null);
     clearNativeReaderSelection();
+    showReaderToast(t('annotations.noteSavedToast'), 'highlights');
     if (isProjectMode) {
+      upsertProjectNotebookHighlight(created);
       void refreshProjectNotebook();
     }
   };
 
-  const handleUpdateInlineHighlightNote = async (hl: HighlightItem, nextNote: string) => {
+  const handleUpdateInlineHighlightNote = async (
+    hl: HighlightItem,
+    nextNote: string,
+    nextColor?: HighlightColor
+  ) => {
     const targetDocId = hl.documentId || id;
     if (!userId || !targetDocId) {
       return;
@@ -2944,7 +3057,7 @@ export function ReaderPage() {
       userId,
       id: hl.id,
       documentId: targetDocId,
-      color: hl.color,
+      color: nextColor ?? hl.color,
       locator: hl.locator,
       quote: hl.quote,
       note: nextNote,
@@ -2957,7 +3070,9 @@ export function ReaderPage() {
       mutateProjectNotebook((prev) => ({
         ...prev,
         highlights: prev.highlights.map((h) =>
-          h.id === updated.id ? { ...h, note: updated.note, updatedAt: updated.updatedAt } : h
+          h.id === updated.id
+            ? { ...h, color: updated.color, note: updated.note, updatedAt: updated.updatedAt }
+            : h
         ),
       }));
     }
@@ -3083,8 +3198,37 @@ export function ReaderPage() {
   );
 
   const handleRestoreSnip = useCallback((snip: VisualSnipCapture) => {
+    setAiSelectionContext(null);
     setActiveSnip({ ...snip, id: `snip-reuse-${snip.pageNumber}-${Date.now()}` });
   }, []);
+
+  const handleRestoreQuote = useCallback((quote: TutorQuoteAttachment) => {
+    setActiveSnip(null);
+    setAiInitialAction(null);
+    setAiSelectionContext({
+      ...quote,
+      id: `quote-reuse-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    });
+  }, []);
+
+  const handleJumpToQuote = useCallback(
+    (quote: TutorQuoteAttachment) => {
+      jumpToHighlightLocator({
+        id: quote.existingHighlightId ?? quote.id,
+        documentId: quote.documentId || id,
+        color: 'yellow',
+        locator: quote.locator,
+        quote: quote.quote,
+        note: null,
+        createdAt: '',
+        updatedAt: '',
+      });
+      if (!isThreeColumnDesktop) {
+        setMobileAiSheetOpen(false);
+      }
+    },
+    [id, isThreeColumnDesktop, jumpToHighlightLocator]
+  );
 
   const handleCaptureCurrentPdfPage = useCallback(async (): Promise<VisualSnipCapture | null> => {
     if (!pdfRef.current || typeof pdfRef.current.captureCurrentPageImage !== 'function') {
@@ -3099,10 +3243,12 @@ export function ReaderPage() {
       setEditingSnipRect(null);
       setPendingSelection(null);
       setEditingHighlight(null);
+      setAiSelectionContext(null);
       setAiInitialAction(null);
       setActiveSnip(snip);
       setRightPanelTab('tutor');
       if (isThreeColumnDesktop) {
+        setFocusMode(false);
         setRightPanelOpen(true);
       } else {
         setMobileAiSheetOpen(true);
@@ -3111,27 +3257,39 @@ export function ReaderPage() {
     [isThreeColumnDesktop]
   );
 
-  const openAiFromSelection = (mode: 'explain' | 'suggest_cards') => {
-    const active = editingHighlight
+  const openAiFromSelection = (mode: 'attach' | 'suggest_cards') => {
+    const attachmentId = `quote-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const active: TutorQuoteAttachment | null = editingHighlight
       ? {
+          id: attachmentId,
           quote: editingHighlight.quote,
           locator: editingHighlight.locator,
           existingHighlightId: editingHighlight.id,
+          documentId: editingHighlight.documentId || id || undefined,
+          locationLabel: formatCompactQuoteLocation(editingHighlight.locator),
         }
       : pendingSelection
         ? {
+            id: attachmentId,
             quote: pendingSelection.quote,
             locator: pendingSelection.locator,
+            documentId: id || undefined,
+            locationLabel: formatCompactQuoteLocation(pendingSelection.locator),
           }
         : null;
     setActiveSnip(null);
     setAiSelectionContext(active);
-    setAiInitialAction(mode);
-    setAiActionTriggerId((n) => n + 1);
+    setAiInitialAction(mode === 'suggest_cards' ? 'suggest_cards' : null);
+    if (mode === 'suggest_cards') {
+      setAiActionTriggerId((n) => n + 1);
+    }
     setPendingSelection(null);
     setEditingHighlight(null);
+    setEditingHighlightRect(null);
+    clearNativeReaderSelection();
     setRightPanelTab('tutor');
     if (isThreeColumnDesktop) {
+      setFocusMode(false);
       setRightPanelOpen(true);
     } else {
       setMobileAiSheetOpen(true);
@@ -3160,30 +3318,43 @@ export function ReaderPage() {
     if (!userId) {
       return;
     }
-    if (attachToSelection && aiSelectionContext && id) {
-      const existing = aiSelectionContext.existingHighlightId
-        ? highlights.find((h) => h.id === aiSelectionContext.existingHighlightId)
-        : undefined;
+    const targetAttachment = options?.quoteAttachment ?? aiSelectionContext;
+    const targetAttachDocId = targetAttachment?.documentId || options?.documentId || id;
+    if (attachToSelection && targetAttachment && targetAttachDocId) {
+      const existing =
+        (targetAttachment.existingHighlightId
+          ? highlights.find((h) => h.id === targetAttachment.existingHighlightId)
+          : undefined) ??
+        highlights.find(
+          (h) =>
+            h.documentId === targetAttachDocId &&
+            h.quote === targetAttachment.quote &&
+            h.locator.kind === targetAttachment.locator.kind
+        );
       const mergedNote = existing?.note?.trim()
         ? `${existing.note.trim()}\n\n${noteBody}`
         : noteBody;
       const saved = await saveHighlightOfflineFirst({
         userId,
         id: existing?.id,
-        documentId: id,
+        documentId: targetAttachDocId,
         color: existing?.color ?? 'yellow',
-        locator: aiSelectionContext.locator,
-        quote: aiSelectionContext.quote,
+        locator: targetAttachment.locator,
+        quote: targetAttachment.quote,
         note: mergedNote,
         createdAt: existing?.createdAt,
       });
-      setHighlights((prev) => [...prev.filter((h) => h.id !== saved.id), saved]);
-      setAiSelectionContext({
-        quote: saved.quote,
-        locator: saved.locator,
-        existingHighlightId: saved.id,
-      });
+      if (targetAttachDocId === id) {
+        setHighlights((prev) => [...prev.filter((h) => h.id !== saved.id), saved]);
+      }
+      if (aiSelectionContext && aiSelectionContext.id === targetAttachment.id) {
+        setAiSelectionContext({
+          ...aiSelectionContext,
+          existingHighlightId: saved.id,
+        });
+      }
       if (isProjectMode) {
+        upsertProjectNotebookHighlight(saved);
         void refreshProjectNotebook();
       }
       return;
@@ -3382,6 +3553,9 @@ export function ReaderPage() {
     }
     setPendingSelection(null);
     setEditingHighlight(null);
+    setEditingHighlightRect(null);
+    clearNativeReaderSelection();
+    showReaderToast(t('annotations.cardSavedToast'), 'cards');
     void queryClient.invalidateQueries({ queryKey: STUDY_STATS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ['document', id] });
   };
@@ -3400,7 +3574,8 @@ export function ReaderPage() {
       options?.attachedToSelection !== false &&
       id &&
       (!options?.documentId || options.documentId === id)
-        ? (aiSelectionContext ??
+        ? (options?.quoteAttachment ??
+          aiSelectionContext ??
           (editingHighlight
             ? {
                 quote: editingHighlight.quote,
@@ -6148,6 +6323,7 @@ export function ReaderPage() {
               activeColor={editingHighlight?.color ?? null}
               existingNote={editingHighlight?.note ?? null}
               isExistingHighlight={Boolean(editingHighlight)}
+              highlightId={editingHighlight?.id ?? null}
               selectedQuote={editingHighlight?.quote ?? pendingSelection?.quote ?? ''}
               anchorRect={
                 editingHighlight ? editingHighlightRect : pendingSelection?.anchorRect ?? null
@@ -6170,7 +6346,7 @@ export function ReaderPage() {
                   to: userTranslateTo || locale,
                 })
               }
-              onAskAi={() => openAiFromSelection('explain')}
+              onAskAi={() => openAiFromSelection('attach')}
               onSuggestCards={user?.isGuest ? undefined : () => openAiFromSelection('suggest_cards')}
               onDismiss={() => {
                 setPendingSelection(null);
@@ -6179,6 +6355,36 @@ export function ReaderPage() {
                 clearNativeReaderSelection();
               }}
             />
+          )}
+
+          {readerActionToast && (
+            <div className="pointer-events-none absolute bottom-4 inset-x-0 z-30 flex justify-center px-3">
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="reader-action-toast"
+                className="pointer-events-auto bg-ink-solid text-on-ink shadow-floating rounded-pill pl-4 pr-2 py-1 text-xs font-medium inline-flex items-center gap-2"
+              >
+                <CheckCircle2 size={15} strokeWidth={2.2} aria-hidden="true" style={{ color: '#F2B544' }} />
+                <span>{readerActionToast.message}</span>
+                {readerActionToast.openNotebook && (
+                  <button
+                    type="button"
+                    data-testid="reader-action-toast-open"
+                    onClick={() => {
+                      const target = readerActionToast.openNotebook!;
+                      setReaderActionToast(null);
+                      setNotebookRevealSignal({ token: Date.now(), target });
+                      openStudioTab('notebook');
+                    }}
+                    className="min-h-touch min-w-touch px-2.5 rounded-pill border-0 text-xs font-semibold cursor-pointer"
+                    style={{ backgroundColor: '#F2B544', color: '#1E2228' }}
+                  >
+                    {t('annotations.openNotebookAction')}
+                  </button>
+                )}
+              </div>
+            </div>
           )}
 
           {/* Pillola Zoom PDF rapida su Mobile (visibile sul foglio senza coprirlo col BottomSheet Aa) */}
@@ -6290,13 +6496,11 @@ export function ReaderPage() {
                   onChangeTab={setRightPanelTab}
                   externalRangePreset={externalRangePreset}
                   activeChapterRange={activeChapterRange}
-                  selectedQuote={
-                    aiSelectionContext?.quote ??
-                    editingHighlight?.quote ??
-                    pendingSelection?.quote ??
-                    null
-                  }
+                  selectedQuote={aiSelectionContext?.quote ?? null}
+                  attachedQuote={aiSelectionContext}
                   onClearSelection={() => setAiSelectionContext(null)}
+                  onRestoreQuote={handleRestoreQuote}
+                  onJumpToQuote={handleJumpToQuote}
                   activeSnip={activeSnip}
                   onClearSnip={() => setActiveSnip(null)}
                   onStartSnip={isPdf && !user?.isGuest ? handleStartSnipMode : undefined}
@@ -6333,6 +6537,7 @@ export function ReaderPage() {
                   onDeleteFreeNote={handleDeleteFreeNote}
                   onUpdateHighlightNote={handleUpdateInlineHighlightNote}
                   onDeleteHighlight={handleDeleteHighlightById}
+                  notebookRevealSignal={notebookRevealSignal}
                   onClose={closeStudioPanel}
                   hideCloseButton={settingsOpen && isThreeColumnDesktop}
                   panelExpanded={isRightPanelExpandedActive}
@@ -6685,13 +6890,11 @@ export function ReaderPage() {
                     onChangeTab={setRightPanelTab}
                     externalRangePreset={externalRangePreset}
                     activeChapterRange={activeChapterRange}
-                    selectedQuote={
-                      aiSelectionContext?.quote ??
-                      editingHighlight?.quote ??
-                      pendingSelection?.quote ??
-                      null
-                    }
+                    selectedQuote={aiSelectionContext?.quote ?? null}
+                    attachedQuote={aiSelectionContext}
                     onClearSelection={() => setAiSelectionContext(null)}
+                    onRestoreQuote={handleRestoreQuote}
+                    onJumpToQuote={handleJumpToQuote}
                     activeSnip={activeSnip}
                     onClearSnip={() => setActiveSnip(null)}
                     onStartSnip={isPdf && !user?.isGuest ? handleStartSnipMode : undefined}
@@ -6734,6 +6937,7 @@ export function ReaderPage() {
                     onDeleteFreeNote={handleDeleteFreeNote}
                     onUpdateHighlightNote={handleUpdateInlineHighlightNote}
                     onDeleteHighlight={handleDeleteHighlightById}
+                    notebookRevealSignal={notebookRevealSignal}
                     onClose={closeStudioPanel}
                     hideCloseButton
                     isOffline={isOffline}
