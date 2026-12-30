@@ -615,12 +615,17 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     expect(sitemapBody).toContain(
       '<xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/en/exam-study-plan-calculator" />'
     );
+    expect(sitemapBody).toContain('https://ancora.study/convertitore-anki-apkg');
+    expect(sitemapBody).toContain('https://ancora.study/en/markdown-csv-to-anki-apkg');
+    expect(sitemapBody).toContain(
+      '<xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/en/markdown-csv-to-anki-apkg" />'
+    );
     expect(sitemapBody).toContain(
       '<xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/en/" />'
     );
     expect(sitemapBody).not.toContain('llms.txt');
     const locMatches = sitemapBody.match(/<loc>https:\/\/ancora\.study[^<]+<\/loc>/g) ?? [];
-    expect(locMatches).toHaveLength(16);
+    expect(locMatches).toHaveLength(18);
 
     const indexNowRes = await request.get('/8f3c2a91e4b7d605a2c8f19e3b74d5a0.txt');
     expect(indexNowRes.status()).toBe(200);
@@ -903,8 +908,179 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     expect(llmsBody).toContain('€19 one-time for 90 days');
     expect(llmsBody).toContain('https://ancora.study/calcolatore-piano-esame');
     expect(llmsBody).toContain('https://ancora.study/en/exam-study-plan-calculator');
+    expect(llmsBody).toContain('https://ancora.study/convertitore-anki-apkg');
+    expect(llmsBody).toContain('https://ancora.study/en/markdown-csv-to-anki-apkg');
     expect(llmsBody).toContain('https://app.ancora.study/demo?lang=en');
     expect(llmsBody).toContain('https://ancora.study/en/notebooklm-alternative');
     expect(llmsBody).toContain('https://ancora.study/alternativa-notebooklm');
+  });
+
+  test('ankiConverterTool_it_en_markdownCsv_realApkgZipDownload_darkMode_mobile360', async ({
+    page,
+    request,
+    browser,
+  }) => {
+    // 1. Linking interno da Home, Footer e guide FSRS + OCR/Anki
+    await page.goto('/');
+    await expect(page.getByTestId('home-tool-anki-converter')).toHaveAttribute(
+      'href',
+      '/convertitore-anki-apkg'
+    );
+    await expect(page.getByTestId('footer-tool-anki-converter')).toHaveAttribute(
+      'href',
+      '/convertitore-anki-apkg'
+    );
+    await page.goto('/flashcard-fsrs-da-pdf');
+    await expect(page.getByTestId('guide-tool-cta')).toHaveAttribute(
+      'href',
+      '/convertitore-anki-apkg'
+    );
+
+    // 2. Pagina IT: SEO meta, canonical, hreflang, OG PNG, JSON-LD, A11y + touch targets (chiaro e scuro)
+    await page.goto('/convertitore-anki-apkg');
+    await expect(page.locator('h1')).toContainText('Convertitore Markdown & CSV in Anki');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/convertitore-anki-apkg'
+    );
+    await expect(page.locator('link[rel="alternate"][hreflang="en"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/markdown-csv-to-anki-apkg'
+    );
+    await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/markdown-csv-to-anki-apkg'
+    );
+    await expect(page.locator('meta[property="og:type"]')).toHaveAttribute('content', 'website');
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      'content',
+      'https://ancora.study/guides/anki-converter-it.png'
+    );
+    const visualIt = await request.get('/guides/anki-converter-it.png');
+    expect(visualIt.status()).toBe(200);
+    expect(visualIt.headers()['content-type']).toContain('image/png');
+
+    const jsonLdTypes = await page.evaluate(() => {
+      const raw = document.querySelector('script[type="application/ld+json"]')?.textContent ?? '[]';
+      return (JSON.parse(raw) as Array<{ '@type'?: string }>).map((e) => e['@type']);
+    });
+    expect(jsonLdTypes).toEqual(
+      expect.arrayContaining(['WebApplication', 'BreadcrumbList', 'FAQPage'])
+    );
+
+    if (await page.getByTestId('cookie-reject-btn').isVisible()) {
+      await page.getByTestId('cookie-reject-btn').click();
+    }
+
+    await assertSeoMetaLengths(page);
+    await assertLandingAccessibilityAndTouchTargets(page);
+    const hasOverflowIt = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasOverflowIt).toBe(false);
+
+    // Verifica anteprima iniziale precompilata (4 note -> 5 carte Anki con Cloze c1+c2)
+    await expect(page.getByTestId('anki-kpi-notes')).toHaveText('4');
+    await expect(page.getByTestId('anki-kpi-cards')).toHaveText('5');
+    await expect(page.getByTestId('anki-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=it'
+    );
+
+    // Preset CSV Excel italiano (;)
+    await page.getByTestId('anki-preset-csv_excel').click();
+    await expect(page.getByTestId('anki-csv-options')).toBeVisible();
+    await expect(page.getByTestId('anki-detected-pill')).toContainText('punto e virgola');
+    await expect(page.getByTestId('anki-kpi-notes')).toHaveText('3');
+
+    // Upload file locale .csv tramite #anki-file-input (100% browser)
+    await page.getByTestId('anki-file-input').setInputFiles({
+      name: 'vocaboli.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        '\uFEFFFronte;Retro;Tag\n"Cos’è FSRS?";"Spaced repetition moderno";studio\n"Cloze {{c1::uno}} e {{c2::due}}";"Nota";cloze\n',
+        'utf8'
+      ),
+    });
+    await expect(page.getByTestId('anki-kpi-notes')).toHaveText('2');
+    await expect(page.getByTestId('anki-kpi-cards')).toHaveText('3');
+
+    // Download reale .apkg -> verifica firma ZIP PK\x03\x04 e presenza collection.anki2 + media
+    const [apkgDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('anki-download-apkg').click(),
+    ]);
+    expect(apkgDownload.suggestedFilename()).toMatch(/\.apkg$/);
+    const apkgStream = await apkgDownload.createReadStream();
+    expect(apkgStream).not.toBeNull();
+    const apkgChunks: Buffer[] = [];
+    for await (const ch of apkgStream!) {
+      apkgChunks.push(Buffer.isBuffer(ch) ? ch : Buffer.from(ch));
+    }
+    const apkgBuf = Buffer.concat(apkgChunks);
+    expect(apkgBuf.subarray(0, 4).toString('binary')).toBe('PK\x03\x04');
+    expect(apkgBuf.includes(Buffer.from('collection.anki2'))).toBe(true);
+    expect(apkgBuf.includes(Buffer.from('SQLite format 3\0'))).toBe(true);
+    expect(apkgBuf.includes(Buffer.from('media'))).toBe(true);
+
+    // Download reale .tsv -> verifica direttive Anki 2.1.54+ (#tags column:5)
+    const [tsvDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('anki-download-tsv').click(),
+    ]);
+    expect(tsvDownload.suggestedFilename()).toMatch(/\.tsv$/);
+    const tsvStream = await tsvDownload.createReadStream();
+    const tsvChunks: Buffer[] = [];
+    for await (const ch of tsvStream!) {
+      tsvChunks.push(Buffer.isBuffer(ch) ? ch : Buffer.from(ch));
+    }
+    const tsvText = Buffer.concat(tsvChunks).toString('utf8');
+    expect(tsvText).toContain('#separator:tab');
+    expect(tsvText).toContain('#tags column:5');
+
+    // Tema scuro IT -> 0 violazioni WCAG 2.1 AA
+    await page.getByTestId('theme-toggle').click();
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    // 3. Switch lingua bidirezionale IT -> EN (/en/markdown-csv-to-anki-apkg)
+    await page.getByTestId('locale-switch').click();
+    await expect(page).toHaveURL(/\/en\/markdown-csv-to-anki-apkg$/);
+    await expect(page.locator('h1')).toContainText('Free Markdown & CSV to Anki');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/markdown-csv-to-anki-apkg'
+    );
+    const visualEn = await request.get('/guides/anki-converter-en.png');
+    expect(visualEn.status()).toBe(200);
+    expect(visualEn.headers()['content-type']).toContain('image/png');
+    await expect(page.getByTestId('anki-kpi-notes')).toHaveText('4');
+    await expect(page.getByTestId('anki-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=en'
+    );
+    const hasOverflowEn = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasOverflowEn).toBe(false);
+    await assertSeoMetaLengths(page);
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    // 4. Verifica 360 px mobile (NF-30)
+    const ctx360 = await browser.newContext({
+      viewport: { width: 360, height: 800 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page360 = await ctx360.newPage();
+    await page360.goto('/convertitore-anki-apkg');
+    if (await page360.getByTestId('cookie-reject-btn').isVisible()) {
+      await page360.getByTestId('cookie-reject-btn').click();
+    }
+    const hasOverflow360 = await page360.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasOverflow360).toBe(false);
+    await assertLandingAccessibilityAndTouchTargets(page360);
+    await ctx360.close();
   });
 });

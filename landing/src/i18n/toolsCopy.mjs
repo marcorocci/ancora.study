@@ -219,6 +219,175 @@ export const TOOLS_COPY = {
         },
       },
     },
+
+    ankiConverter: {
+      filePath: 'convertitore-anki-apkg.html',
+      path: '/convertitore-anki-apkg',
+      altPath: '/en/markdown-csv-to-anki-apkg',
+      datePublished: '2026-12-30',
+      dateModified: '2026-12-30',
+      visualImage: '/guides/anki-converter-it.png',
+      visualAlt:
+        'Anteprima del Convertitore Markdown e CSV in Anki .apkg di Ancora Study: supporto sintassi Obsidian, CSV Excel con punto e virgola, Cloze, MathJax ed export nativo .apkg e .tsv nel browser',
+      breadcrumbLabel: 'Convertitore Anki .apkg',
+      homeLabel: 'Home',
+      metaTitle: 'Convertitore Markdown/CSV in Anki .apkg — Ancora Study',
+      metaDescription:
+        'Converti gratis appunti Markdown (Obsidian) e file CSV/Excel in mazzi Anki .apkg o .tsv direttamente nel browser: supporto Cloze, MathJax e 0 login.',
+      eyebrow: 'Strumento gratuito · Zero login · 100% nel browser',
+      h1: 'Convertitore Markdown & CSV in Anki (.apkg e .tsv)',
+      lead: 'Trasforma appunti Markdown (Obsidian, Logseq, Notion) o fogli CSV/TSV di Excel e Google Sheets in un vero pacchetto Anki .apkg (SQLite v11) o .tsv pronto da importare — con supporto Cloze, MathJax e tag, senza caricare i tuoi file su alcun server.',
+      homeCard: {
+        badge: 'Strumento gratuito · Senza login',
+        title: 'Convertitore Markdown & CSV → Anki .apkg',
+        desc: 'Incolla appunti Obsidian (::, Q:/A:, Cloze, MathJax) o carica un CSV Excel (anche con ;) e scarica un mazzo Anki .apkg nativo direttamente nel browser.',
+        cta: 'Apri il convertitore .apkg',
+      },
+      footerLabel: 'Convertitore Anki .apkg (Gratis)',
+      presetsLabel: 'Esempi rapidi (1 tocco):',
+      presetButtons: [
+        { id: 'obsidian', label: 'Obsidian (:: + Cloze + MathJax)' },
+        { id: 'csv_excel', label: 'CSV Excel italiano (; + Tag)' },
+        { id: 'qa_blocks', label: 'Blocchi D:/R: & Titoli ##' },
+      ],
+      deckLabel: 'Nome mazzo Anki (supporta sottocartelle ::)',
+      deckPlaceholder: 'Es. Università::Algoritmi',
+      globalTagsLabel: 'Tag globali opzionali (separati da spazio)',
+      globalTagsPlaceholder: 'Es. esame sessione_invernale',
+      modeLabel: 'Formato sorgente',
+      modeAuto: 'Auto',
+      modeMarkdown: 'Markdown',
+      modeCsv: 'CSV / TSV',
+      delimiterLabel: 'Delimitatore CSV',
+      delimAuto: 'Rileva automaticamente (, ; Tab)',
+      delimComma: 'Virgola (,)',
+      delimSemicolon: 'Punto e virgola (; Excel IT)',
+      delimTab: 'Tabulazione (TSV)',
+      hasHeaderLabel: 'La prima riga è un’intestazione (es. Fronte, Retro, Tag)',
+      dropTitle: 'Carica un file .md, .txt, .csv o .tsv dal dispositivo (max 2 MB)',
+      dropHint: 'Trascina il file qui oppure scegli dal dispositivo — elaborazione 100% locale.',
+      chooseFileBtn: 'Scegli file locale',
+      sourceLabel: 'Testo Markdown o CSV da convertire',
+      sourcePlaceholder: 'Domanda :: Risposta #tag\nOppure incolla righe CSV da Excel o Google Sheets…',
+      clearBtn: 'Svuota testo',
+      noscriptNotice:
+        'Abilita JavaScript per convertire appunti e CSV in pacchetti Anki .apkg direttamente nel browser. Nessun file lascia il tuo dispositivo.',
+      previewTitle: 'Anteprima mazzo & Download',
+      downloadApkgBtn: 'Scarica mazzo Anki (.apkg)',
+      downloadTsvBtn: 'Scarica tabella Anki (.tsv)',
+      kpiNotesTitle: 'Note',
+      kpiCardsTitle: 'Carte Anki',
+      kpiBasicTitle: 'Basic',
+      kpiClozeTitle: 'Cloze',
+      tableCols: ['Tipo', 'Fronte / Testo', 'Retro / Extra', 'Tag'],
+      tableRegionAria: 'Tabella di anteprima delle flashcard Anki generate',
+      privacyNote:
+        '100% privato nel browser: il file collection.anki2 (SQLite 3 v11) e l’archivio .apkg vengono creati nella memoria del tuo dispositivo senza mai inviare i tuoi appunti a server esterni.',
+      ctaBox: {
+        eyebrow: 'Vuoi generare .apkg direttamente dai tuoi PDF e videolezioni?',
+        title: 'Crea flashcard FSRS ancorate alla pagina del libro con Ancora Study',
+        body: 'In Ancora Study apri PDF universitari fino a 200 MB (anche scansionati con OCR), sottolinei il passaggio, generi flashcard Basic/Cloze con link [p. X ↗], ripassi offline con FSRS ed esporti quando vuoi in Anki .apkg e Markdown.',
+        primaryBtn: 'Prova la demo live senza account',
+        secondaryBtn: 'Guida FSRS & Export Anki .apkg',
+        secondaryHref: '/flashcard-fsrs-da-pdf',
+      },
+      syntaxSection: {
+        title: 'Sintassi supportate subito senza configurazioni',
+        cards: [
+          {
+            title: '1. Obsidian & Markdown (::, D:/R:, ##)',
+            body: 'Scrivi «Fronte :: Retro #tag» su una riga, blocchi «D: / R:» («Q: / A:») oppure titoli «## Domanda» seguiti dalla risposta. Supporta **grassetto**, *corsivo*, `codice` e formule MathJax $...$ / $$...$$.',
+          },
+          {
+            title: '2. Cloze deletion multipli automatici',
+            body: 'Usa {{c1::termine}} oppure la forma breve {{termine}} (numerata in automatico): ogni indice genera la propria carta Cloze pronta per Anki Desktop e AnkiDroid.',
+          },
+          {
+            title: '3. CSV Excel italiano (;) & Google Sheets',
+            body: 'Rileva automaticamente virgola, punto e virgola (tipico di Excel in italiano) e tabulazione, gestisce BOM UTF-8, virgolette con a-capo interni e la 3ª colonna opzionale dei tag.',
+          },
+        ],
+      },
+      faqEyebrow: 'Domande frequenti',
+      faqTitle: 'Come importare e usare i file .apkg e .tsv generati',
+      faq: [
+        {
+          q: 'Come importo il file .apkg in Anki Desktop o AnkiDroid?',
+          a: 'Su Anki Desktop (Windows, macOS, Linux) fai doppio clic sul file .apkg scaricato oppure vai su File → Importa. Su AnkiDroid tocca il file .apkg dal gestore file o scegli Importa dal menu principale: mazzo, carte Basic/Cloze, MathJax e tag vengono caricati subito.',
+        },
+        {
+          q: 'Qual è la differenza tra scaricare .apkg e scaricare .tsv?',
+          a: 'Il pacchetto .apkg è pronto all’uso in un clic con mazzo, stile tipografico chiaro/scuro e tipi di nota Basic e Cloze già configurati. Il file .tsv include le direttive native di Anki 2.1.54+ (#separator:tab, #html:true, #deck, #tags) ed è ideale se vuoi mappare le colonne su un tuo modello personalizzato.',
+        },
+        {
+          q: 'I miei appunti o i miei file CSV vengono caricati su un server?',
+          a: 'No, mai. Il parsing e la compilazione del database SQLite interno ad Anki (.apkg) girano al 100% nel tuo browser in locale: funziona persino scollegando Internet dopo aver aperto la pagina.',
+        },
+        {
+          q: 'Come gestite formule MathJax e punti e virgola di Excel italiano?',
+          a: 'Le formule racchiuse tra $...$ e $$...$$ vengono convertite automaticamente nella sintassi MathJax nativa di Anki (\\(...\\) e \\[...\\]) senza toccare importi come «$19 al mese». Per i CSV esportati da Excel in italiano, il delimitatore punto e virgola (;) viene riconosciuto automaticamente.',
+        },
+      ],
+      runtime: {
+        defaultDeckName: 'Università::Algoritmi',
+        defaultInput:
+          'Cos’è FSRS? :: Algoritmo moderno di ripetizione spaziata che stima **stabilità** e difficoltà di ogni carta. #fsrs #metodo\n' +
+          'Complessità di Dijkstra con Heap Binario :: $O((V + E) \\log V)$ su liste di adiacenza, richiedendo pesi $w(u,v) \\ge 0$. #algoritmi #grafi\n' +
+          'Con un arco negativo {{c1::Dijkstra}} fallisce e occorre usare {{c2::Bellman-Ford}} in tempo $O(V \\cdot E)$. #grafi\n\n' +
+          'D: Perché usare il Metodo Feynman Inverso prima di un orale?\n' +
+          'R: Spiegare a libro chiuso con il velo anti-sbirciata rivela subito le lacune reali invece dell’illusione di sapere. #feynman',
+        presets: {
+          obsidian: {
+            deck: 'Università::Algoritmi',
+            tags: 'esame',
+            mode: 'markdown',
+            text:
+              'Cos’è FSRS? :: Algoritmo moderno di ripetizione spaziata che stima **stabilità** e difficoltà di ogni carta. #fsrs\n' +
+              'Complessità di Dijkstra con Heap Binario :: $O((V + E) \\log V)$ con pesi $w(u,v) \\ge 0$. #grafi\n' +
+              'Con un arco negativo {{c1::Dijkstra}} fallisce e occorre passare a {{c2::Bellman-Ford}}. #grafi',
+          },
+          csv_excel: {
+            deck: 'Concorso::Diritto Privato',
+            tags: 'diritto',
+            mode: 'csv',
+            text:
+              'Fronte;Retro;Tag\n' +
+              '"Art. 2043 c.c. — Fatto illecito";"Qualunque fatto doloso o colposo che cagiona ad altri un danno ingiusto obbliga al risarcimento.";obbligazioni\n' +
+              '"Art. 1321 c.c. — Contratto";"Accordo di due o più parti per costituire, regolare o estinguere un rapporto giuridico patrimoniale.";contratti\n' +
+              '"La prescrizione ordinaria si compie in {{c1::10 anni}} (art. 2946 c.c.).";"Salvo casi di prescrizione breve.";termini',
+          },
+          qa_blocks: {
+            deck: 'Biologia::Cellula',
+            tags: 'biologia',
+            mode: 'markdown',
+            text:
+              'D: Qual è la funzione principale dei mitocondri?\n' +
+              'R: Produzione di **ATP** tramite fosforilazione ossidativa. #metabolismo\n\n' +
+              '## Trascrizione del DNA\n' +
+              'Sintesi di `mRNA` a partire dallo stampo di DNA catalizzata dalla **RNA polimerasi**. #genetica',
+          },
+        },
+        modeNames: { markdown: 'Markdown', csv: 'CSV / TSV' },
+        delimiterNames: { ',': 'virgola (,)', ';': 'punto e virgola (;)', '\t': 'tabulazione (Tab)' },
+        typeNames: { basic: 'Basic', cloze: 'Cloze' },
+        detectedTemplate: 'Formato attivo: {mode}',
+        detectedCsvTemplate: 'Formato attivo: {mode} · delimitatore {delim}',
+        previewCapNotice: 'Anteprima limitata alle prime {shown} di {total} note (il file scaricato le include tutte).',
+        skippedNotice: '{count} righe vuote o incomplete saltate',
+        extraColsNotice: '{count} righe con più di 3 colonne (colonne extra ignorate)',
+        truncatedNotice: 'Raggiunto il limite di {max} note per singolo export browser',
+        emptyNotice: 'Incolla almeno una carta valida (es. «Domanda :: Risposta» oppure righe CSV) per vedere l’anteprima e scaricare il mazzo.',
+        fileTooLargeError: 'File troppo grande: il limite nel browser è 2 MB per garantire fluidità anche su telefono.',
+        fileBadExtError: 'Estensione non supportata: carica un file .md, .markdown, .txt, .csv oppure .tsv.',
+        fileReadError: 'Impossibile leggere il file selezionato. Riprova o incolla il testo direttamente.',
+        fileLoadedStatus: 'File «{name}» caricato in locale.',
+        apkgDownloadedStatus: 'Scaricato «{file}» ({cards} carte Anki pronte per l’import).',
+        tsvDownloadedStatus: 'Scaricato «{file}» (formato Anki 2.1.54+ con intestazioni).',
+        exportErrorStatus: 'Errore durante la generazione del file. Controlla le righe inserite e riprova.',
+        noTagsLabel: '—',
+        clozeCardsSuffix: ' carte',
+      },
+    },
   },
 
   en: {
@@ -439,6 +608,175 @@ export const TOOLS_COPY = {
           generatedByFooter:
             'Generated free with Ancora Study — https://ancora.study/en/exam-study-plan-calculator',
         },
+      },
+    },
+
+    ankiConverter: {
+      filePath: 'en/markdown-csv-to-anki-apkg.html',
+      path: '/en/markdown-csv-to-anki-apkg',
+      altPath: '/convertitore-anki-apkg',
+      datePublished: '2026-12-30',
+      dateModified: '2026-12-30',
+      visualImage: '/guides/anki-converter-en.png',
+      visualAlt:
+        'Preview of Ancora Study’s free Markdown and CSV to Anki .apkg Converter: Obsidian syntax, Excel CSV/TSV auto-detection, Cloze deletions, MathJax, and native browser .apkg export',
+      breadcrumbLabel: 'Markdown & CSV to Anki .apkg',
+      homeLabel: 'Home',
+      metaTitle: 'Markdown & CSV to Anki .apkg Converter — Ancora Study',
+      metaDescription:
+        'Convert Markdown notes (Obsidian) and CSV/Excel sheets into native Anki .apkg decks or .tsv free in your browser: Cloze, MathJax, tags, zero signup.',
+      eyebrow: 'Free tool · No signup · 100% in your browser',
+      h1: 'Free Markdown & CSV to Anki (.apkg / .tsv) Converter',
+      lead: 'Turn Markdown notes (Obsidian, Logseq, Notion) or CSV/TSV spreadsheets from Excel and Google Sheets into a real native Anki .apkg package (SQLite v11) or .tsv right in your browser—supporting Cloze deletions, MathJax formulas, and tags with zero file uploads.',
+      homeCard: {
+        badge: 'Free tool · No signup required',
+        title: 'Markdown & CSV → Anki .apkg Converter',
+        desc: 'Paste Obsidian notes (::, Q:/A:, Cloze, MathJax) or drop a CSV/TSV file and download a native Anki .apkg deck directly in your browser.',
+        cta: 'Open .apkg converter',
+      },
+      footerLabel: 'Markdown/CSV to Anki .apkg (Free)',
+      presetsLabel: 'Quick examples (1 click):',
+      presetButtons: [
+        { id: 'obsidian', label: 'Obsidian (:: + Cloze + MathJax)' },
+        { id: 'csv_excel', label: 'CSV / Excel (; or , + Tags)' },
+        { id: 'qa_blocks', label: 'Q:/A: blocks & ## Headings' },
+      ],
+      deckLabel: 'Anki deck name (supports subdecks with ::)',
+      deckPlaceholder: 'e.g. CS::Algorithms',
+      globalTagsLabel: 'Optional global tags (space-separated)',
+      globalTagsPlaceholder: 'e.g. exam spring_term',
+      modeLabel: 'Input format',
+      modeAuto: 'Auto',
+      modeMarkdown: 'Markdown',
+      modeCsv: 'CSV / TSV',
+      delimiterLabel: 'CSV delimiter',
+      delimAuto: 'Auto-detect (, ; Tab)',
+      delimComma: 'Comma (,)',
+      delimSemicolon: 'Semicolon (; European Excel)',
+      delimTab: 'Tab (TSV)',
+      hasHeaderLabel: 'First row is a header (e.g. Front, Back, Tags)',
+      dropTitle: 'Upload a local .md, .txt, .csv, or .tsv file (max 2 MB)',
+      dropHint: 'Drag & drop a file here or pick from your device—processed 100% locally.',
+      chooseFileBtn: 'Choose local file',
+      sourceLabel: 'Markdown notes or CSV rows to convert',
+      sourcePlaceholder: 'Question :: Answer #tag\nOr paste CSV/TSV rows from Excel or Google Sheets…',
+      clearBtn: 'Clear text',
+      noscriptNotice:
+        'Enable JavaScript to compile Markdown notes and CSV sheets into native Anki .apkg packages locally in your browser. Zero files are ever uploaded.',
+      previewTitle: 'Live Deck Preview & Download',
+      downloadApkgBtn: 'Download Anki Deck (.apkg)',
+      downloadTsvBtn: 'Download Anki Sheet (.tsv)',
+      kpiNotesTitle: 'Notes',
+      kpiCardsTitle: 'Anki cards',
+      kpiBasicTitle: 'Basic',
+      kpiClozeTitle: 'Cloze',
+      tableCols: ['Type', 'Front / Text', 'Back / Extra', 'Tags'],
+      tableRegionAria: 'Preview table of parsed Anki flashcards',
+      privacyNote:
+        '100% private in your browser: the internal collection.anki2 (SQLite 3 v11) database and .apkg archive are built directly in device memory without ever sending your notes to a server.',
+      ctaBox: {
+        eyebrow: 'Want .apkg decks generated straight from your PDF textbooks & lectures?',
+        title: 'Build page-anchored FSRS flashcards inside Ancora Study',
+        body: 'Open 200 MB PDFs (including built-in OCR for scanned handouts), highlight in place, turn passages into Basic/Cloze flashcards linked to [p. X ↗], review offline with FSRS, and export anytime to Anki .apkg and Markdown.',
+        primaryBtn: 'Try live sandbox (no signup)',
+        secondaryBtn: 'FSRS & Anki .apkg Export Guide',
+        secondaryHref: '/en/pdf-to-fsrs-flashcards',
+      },
+      syntaxSection: {
+        title: 'Syntax supported out of the box',
+        cards: [
+          {
+            title: '1. Obsidian & Markdown (::, Q:/A:, ##)',
+            body: 'Write “Front :: Back #tag” on one line, “Q: / A:” blocks, or “## Heading” cards. Supports **bold**, *italic*, `inline code`, and MathJax $...$ / $$...$$ equations.',
+          },
+          {
+            title: '2. Automatic multi-card Cloze deletions',
+            body: 'Use {{c1::answer}} or shorthand {{answer}} (auto-numbered sequentially): each distinct cloze index generates its own card ready for Anki Desktop and AnkiDroid.',
+          },
+          {
+            title: '3. CSV, European Excel (;), & TSV sheets',
+            body: 'Automatically detects commas, semicolons, and tabs, strips Excel UTF-8 BOMs, handles quoted commas/newlines, and imports an optional 3rd Tags column.',
+          },
+        ],
+      },
+      faqEyebrow: 'Frequently asked questions',
+      faqTitle: 'How to import and use your exported .apkg and .tsv files',
+      faq: [
+        {
+          q: 'How do I import the downloaded .apkg file into Anki Desktop or AnkiDroid?',
+          a: 'On Anki Desktop (Windows, macOS, Linux), double-click the .apkg file or choose File → Import. On AnkiDroid, tap the file or choose Import from the menu: your deck, Basic/Cloze note types, MathJax equations, and tags are ready immediately.',
+        },
+        {
+          q: 'Should I download .apkg or .tsv?',
+          a: 'Choose .apkg for a one-click ready-to-study package with light/dark styling and both Basic and Cloze note types built in. Choose .tsv (with native Anki 2.1.54+ directives) if you want to map columns onto your own custom note template.',
+        },
+        {
+          q: 'Are my notes or CSV spreadsheets uploaded to a server?',
+          a: 'Never. Both parsing and binary SQLite/ZIP compilation happen 100% locally in your browser—it even keeps working if you turn on airplane mode after loading the page.',
+        },
+        {
+          q: 'Does it preserve MathJax equations and ignore dollar currency amounts?',
+          a: 'Yes. Inline $...$ and display $$...$$ expressions convert cleanly to Anki’s native MathJax delimiters (\\(...\\) and \\[...\\]), while prose amounts like “$19 per month” stay untouched.',
+        },
+      ],
+      runtime: {
+        defaultDeckName: 'CS::Algorithms',
+        defaultInput:
+          'What is FSRS? :: A modern spaced-repetition scheduler that models memory **stability** and difficulty per card. #fsrs #study\n' +
+          'Dijkstra complexity with a Binary Heap :: $O((V + E) \\log V)$ on adjacency lists, requiring edge weights $w(u,v) \\ge 0$. #algorithms #graphs\n' +
+          'With a negative-weight edge {{c1::Dijkstra}} fails and you must switch to {{c2::Bellman-Ford}} in $O(V \\cdot E)$ time. #graphs\n\n' +
+          'Q: Why use Reverse Feynman before an exam?\n' +
+          'A: Explaining closed-book behind an anti-peek veil exposes real gaps instead of passive recognition bias. #feynman',
+        presets: {
+          obsidian: {
+            deck: 'CS::Algorithms',
+            tags: 'exam',
+            mode: 'markdown',
+            text:
+              'What is FSRS? :: A modern spaced-repetition scheduler modeling **stability** and difficulty. #fsrs\n' +
+              'Dijkstra complexity with Binary Heap :: $O((V + E) \\log V)$ when $w(u,v) \\ge 0$. #graphs\n' +
+              'With a negative edge {{c1::Dijkstra}} fails; switch to {{c2::Bellman-Ford}}. #graphs',
+          },
+          csv_excel: {
+            deck: 'AWS::Solutions Architect',
+            tags: 'aws_saa',
+            mode: 'csv',
+            text:
+              'Front,Back,Tags\n' +
+              '"Amazon S3 Standard durability","99.999999999% (11 nines) across >= 3 Availability Zones",storage\n' +
+              '"VPC Gateway Endpoint targets","Only Amazon S3 and DynamoDB (no hourly fee)",networking\n' +
+              '"AWS KMS envelope encryption uses a {{c1::data key}} encrypted by a {{c2::KMS key}}.","Decrypted in memory.",security',
+          },
+          qa_blocks: {
+            deck: 'Biology::Cell',
+            tags: 'biology',
+            mode: 'markdown',
+            text:
+              'Q: What is the primary role of mitochondria?\n' +
+              'A: Synthesizing **ATP** via oxidative phosphorylation. #metabolism\n\n' +
+              '## DNA Transcription\n' +
+              'Synthesis of `mRNA` from a DNA template catalyzed by **RNA polymerase**. #genetics',
+          },
+        },
+        modeNames: { markdown: 'Markdown', csv: 'CSV / TSV' },
+        delimiterNames: { ',': 'comma (,)', ';': 'semicolon (;)', '\t': 'tab (TSV)' },
+        typeNames: { basic: 'Basic', cloze: 'Cloze' },
+        detectedTemplate: 'Active format: {mode}',
+        detectedCsvTemplate: 'Active format: {mode} · delimiter {delim}',
+        previewCapNotice: 'Preview capped at the first {shown} of {total} notes (your download includes all of them).',
+        skippedNotice: '{count} empty or incomplete rows skipped',
+        extraColsNotice: '{count} rows had more than 3 columns (extra columns ignored)',
+        truncatedNotice: 'Reached the {max}-note limit per single browser export',
+        emptyNotice: 'Paste at least one valid flashcard (e.g. “Question :: Answer” or CSV rows) to preview and download your deck.',
+        fileTooLargeError: 'File too large: browser limit is 2 MB to stay responsive on mobile devices.',
+        fileBadExtError: 'Unsupported extension: choose a .md, .markdown, .txt, .csv, or .tsv file.',
+        fileReadError: 'Could not read the selected file. Try again or paste the text directly.',
+        fileLoadedStatus: 'Loaded “{name}” locally.',
+        apkgDownloadedStatus: 'Downloaded “{file}” ({cards} Anki cards ready to import).',
+        tsvDownloadedStatus: 'Downloaded “{file}” (Anki 2.1.54+ format with header directives).',
+        exportErrorStatus: 'Could not build the export file. Check your input rows and try again.',
+        noTagsLabel: '—',
+        clozeCardsSuffix: ' cards',
       },
     },
   },

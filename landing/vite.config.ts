@@ -33,6 +33,8 @@ function cleanStaticRoutesPlugin(): Plugin {
       '/studiare-playlist-youtube/': '/studiare-playlist-youtube.html',
       '/calcolatore-piano-esame': '/calcolatore-piano-esame.html',
       '/calcolatore-piano-esame/': '/calcolatore-piano-esame.html',
+      '/convertitore-anki-apkg': '/convertitore-anki-apkg.html',
+      '/convertitore-anki-apkg/': '/convertitore-anki-apkg.html',
       '/en': '/en/index.html',
       '/en/': '/en/index.html',
       '/en/privacy': '/en/privacy.html',
@@ -57,6 +59,8 @@ function cleanStaticRoutesPlugin(): Plugin {
       '/en/study-youtube-playlists/': '/en/study-youtube-playlists.html',
       '/en/exam-study-plan-calculator': '/en/exam-study-plan-calculator.html',
       '/en/exam-study-plan-calculator/': '/en/exam-study-plan-calculator.html',
+      '/en/markdown-csv-to-anki-apkg': '/en/markdown-csv-to-anki-apkg.html',
+      '/en/markdown-csv-to-anki-apkg/': '/en/markdown-csv-to-anki-apkg.html',
     };
     const mapped = map[pathname];
     if (!mapped) return url;
@@ -119,6 +123,8 @@ export default defineConfig({
         enGuideYoutubePlaylists: resolve(__dirname, 'en/study-youtube-playlists.html'),
         toolExamCalculator: resolve(__dirname, 'calcolatore-piano-esame.html'),
         enToolExamCalculator: resolve(__dirname, 'en/exam-study-plan-calculator.html'),
+        toolAnkiConverter: resolve(__dirname, 'convertitore-anki-apkg.html'),
+        enToolAnkiConverter: resolve(__dirname, 'en/markdown-csv-to-anki-apkg.html'),
       },
     },
   },

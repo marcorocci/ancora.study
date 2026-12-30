@@ -14,7 +14,7 @@
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "preview": "vite preview --port 4174",
     "typecheck": "node scripts/sync-tokens-css.mjs && node scripts/generate-html.mjs && tsc --noEmit",
-    "test:unit": "node --test tests/examCalculatorLogic.test.ts",
+    "test:unit": "node --test tests/examCalculatorLogic.test.ts tests/ankiConverter.test.ts",
     "guides:visuals": "node scripts/generate-guide-visuals.mjs",
     "seo:indexnow": "node scripts/ping-indexnow.mjs",
     "test:e2e": "playwright test"

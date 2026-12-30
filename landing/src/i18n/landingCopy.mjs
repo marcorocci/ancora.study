@@ -17,6 +17,7 @@ export const LANDING_COPY = {
       guideOcrAnkiOffline: '/ocr-pdf-scansionati-e-anki',
       guideYoutubePlaylists: '/studiare-playlist-youtube',
       examCalculator: '/calcolatore-piano-esame',
+      ankiConverter: '/convertitore-anki-apkg',
     },
     altPaths: {
       home: '/en/',
@@ -31,6 +32,7 @@ export const LANDING_COPY = {
       guideOcrAnkiOffline: '/en/ocr-scanned-pdf-anki-offline',
       guideYoutubePlaylists: '/en/study-youtube-playlists',
       examCalculator: '/en/exam-study-plan-calculator',
+      ankiConverter: '/en/markdown-csv-to-anki-apkg',
     },
     meta: {
       title: 'Ancora Study — PDF, EPUB e video con AI, Feynman e FSRS',
@@ -520,6 +522,7 @@ export const LANDING_COPY = {
       guideOcrAnkiOffline: '/en/ocr-scanned-pdf-anki-offline',
       guideYoutubePlaylists: '/en/study-youtube-playlists',
       examCalculator: '/en/exam-study-plan-calculator',
+      ankiConverter: '/en/markdown-csv-to-anki-apkg',
     },
     altPaths: {
       home: '/',
@@ -534,6 +537,7 @@ export const LANDING_COPY = {
       guideOcrAnkiOffline: '/ocr-pdf-scansionati-e-anki',
       guideYoutubePlaylists: '/studiare-playlist-youtube',
       examCalculator: '/calcolatore-piano-esame',
+      ankiConverter: '/convertitore-anki-apkg',
     },
     meta: {
       title: 'Ancora Study — PDF, EPUB & Video App with Feynman & FSRS',

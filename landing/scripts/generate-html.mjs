@@ -756,6 +756,7 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
   const cb = c.cookieBanner;
   const g = GUIDES_COPY[c.lang];
   const calcTool = TOOLS_COPY[c.lang].examCalculator;
+  const ankiTool = TOOLS_COPY[c.lang].ankiConverter;
   const guideLinks = Object.entries(g.pages);
   return `
   <footer class="border-t border-border bg-surface-muted">
@@ -772,6 +773,7 @@ function renderFooterAndCookieBanner(c, localeSwitchHref = c.localeSwitchHref) {
       <div class="desktop:col-span-3 flex flex-col gap-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">${escapeHtml(c.footer.colGuides)}</div>
         <a href="${calcTool.path}" data-testid="footer-tool-exam-calculator" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(calcTool.footerLabel)}</a>
+        <a href="${ankiTool.path}" data-testid="footer-tool-anki-converter" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">${escapeHtml(ankiTool.footerLabel)}</a>
         ${guideLinks
           .map(
             ([key, page]) =>
@@ -1250,18 +1252,33 @@ function renderHomePage(locale) {
           <p class="m-0 text-base text-text-muted leading-relaxed">${escapeHtml(c.guidesSection.subtitle)}</p>
         </div>
 
-        <article class="rounded-2xl border-2 border-ink bg-surface p-6 sidebar:p-7 shadow-card flex flex-col desktop:flex-row desktop:items-center desktop:justify-between gap-5">
-          <div class="flex flex-col gap-2 max-w-3xl">
-            <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.badge)}</span>
-            <h3 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.title)}</h3>
-            <p class="m-0 text-sm sidebar:text-base text-text-muted leading-relaxed">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.desc)}</p>
-          </div>
-          <a
-            href="${TOOLS_COPY[locale].examCalculator.path}"
-            data-testid="home-tool-exam-calculator"
-            class="min-h-touch px-5 py-3 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
-          >${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.cta)} <span aria-hidden="true">→</span></a>
-        </article>
+        <div class="grid grid-cols-1 desktop:grid-cols-2 gap-5">
+          <article class="rounded-2xl border-2 border-ink bg-surface p-6 shadow-card flex flex-col justify-between gap-4">
+            <div class="flex flex-col gap-2">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.badge)}</span>
+              <h3 class="m-0 font-reading text-xl font-semibold text-text leading-snug">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.title)}</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.desc)}</p>
+            </div>
+            <a
+              href="${TOOLS_COPY[locale].examCalculator.path}"
+              data-testid="home-tool-exam-calculator"
+              class="min-h-touch self-start px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center justify-center gap-2 transition-colors"
+            >${escapeHtml(TOOLS_COPY[locale].examCalculator.homeCard.cta)} <span aria-hidden="true">→</span></a>
+          </article>
+
+          <article class="rounded-2xl border-2 border-ink bg-surface p-6 shadow-card flex flex-col justify-between gap-4">
+            <div class="flex flex-col gap-2">
+              <span class="self-start px-2.5 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(TOOLS_COPY[locale].ankiConverter.homeCard.badge)}</span>
+              <h3 class="m-0 font-reading text-xl font-semibold text-text leading-snug">${escapeHtml(TOOLS_COPY[locale].ankiConverter.homeCard.title)}</h3>
+              <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(TOOLS_COPY[locale].ankiConverter.homeCard.desc)}</p>
+            </div>
+            <a
+              href="${TOOLS_COPY[locale].ankiConverter.path}"
+              data-testid="home-tool-anki-converter"
+              class="min-h-touch self-start px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center justify-center gap-2 transition-colors"
+            >${escapeHtml(TOOLS_COPY[locale].ankiConverter.homeCard.cta)} <span aria-hidden="true">→</span></a>
+          </article>
+        </div>
 
         <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-3 gap-5">
           ${Object.entries(GUIDES_COPY[locale].pages)
@@ -2204,9 +2221,450 @@ function renderExamCalculatorPage(locale) {
 `;
 }
 
+function renderAnkiConverterPage(locale) {
+  const c = LANDING_COPY[locale];
+  const t = TOOLS_COPY[locale].ankiConverter;
+  const itHref = TOOLS_COPY.it.ankiConverter.path;
+  const enHref = TOOLS_COPY.en.ankiConverter.path;
+  const switchHref = locale === 'it' ? enHref : itHref;
+  const canonical = `https://ancora.study${t.path}`;
+  const visualUrl = `https://ancora.study${t.visualImage}`;
+
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: t.h1,
+      applicationCategory: 'EducationalApplication',
+      operatingSystem: 'Any',
+      browserRequirements: 'Requires JavaScript',
+      isAccessibleForFree: true,
+      inLanguage: c.lang,
+      url: canonical,
+      image: visualUrl,
+      description: t.metaDescription,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'EUR',
+      },
+      publisher: ORGANIZATION_JSON_LD,
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: t.homeLabel,
+          item: `https://ancora.study${c.paths.home}`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: t.breadcrumbLabel,
+          item: canonical,
+        },
+      ],
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: t.faq.map((item) => ({
+        '@type': 'Question',
+        name: item.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.a,
+        },
+      })),
+    },
+  ];
+
+  return `${renderHead({
+    lang: c.lang,
+    title: t.metaTitle,
+    description: t.metaDescription,
+    canonical,
+    itHref,
+    enHref,
+    ogType: 'website',
+    ogLocale: c.meta.ogLocale,
+    ogLocaleAlternate: c.meta.ogLocaleAlternate,
+    ogImage: visualUrl,
+    ogImageAlt: t.visualAlt,
+    jsonLd,
+    extraScripts: ['/src/ankiConverter.ts'],
+  })}
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  ${renderNavbar(c, switchHref, false)}
+
+  <main id="main-content" class="flex-grow">
+    <!-- BREADCRUMB & HERO -->
+    <section class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-8 pb-8 sidebar:pt-12 sidebar:pb-10 flex flex-col gap-5">
+      <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-xs sidebar:text-sm text-text-muted">
+        <a href="${c.paths.home}" class="min-h-touch px-2 -ml-2 inline-flex items-center rounded-lg font-semibold text-ink hover:bg-surface-muted no-underline">${escapeHtml(t.homeLabel)}</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" class="text-text font-medium">${escapeHtml(t.breadcrumbLabel)}</span>
+      </nav>
+
+      <div class="flex flex-col gap-3 max-w-4xl">
+        <span class="self-start px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
+          ${escapeHtml(t.eyebrow)}
+        </span>
+
+        <h1 class="m-0 font-reading text-3xl sidebar:text-5xl font-semibold leading-[1.15] tracking-tight text-text">
+          ${escapeHtml(t.h1)}
+        </h1>
+
+        <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted">
+          ${escapeHtml(t.lead)}
+        </p>
+      </div>
+    </section>
+
+    <!-- CONVERTITORE INTERATTIVO 100% BROWSER -->
+    <section id="anki-converter-app" class="max-w-6xl mx-auto px-4 sidebar:px-6 pb-14 sidebar:pb-20">
+      <script id="anki-conv-i18n" type="application/json">${serializeJsonForScript(t.runtime)}</script>
+
+      <noscript>
+        <div class="mb-6 rounded-xl border-2 border-danger bg-surface p-4 text-sm font-medium text-danger">
+          ${escapeHtml(t.noscriptNotice)}
+        </div>
+      </noscript>
+
+      <!-- Esempi rapidi -->
+      <div class="mb-5 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold text-text-muted mr-1">${escapeHtml(t.presetsLabel)}</span>
+        ${t.presetButtons
+          .map(
+            (p) => `
+        <button
+          type="button"
+          data-anki-preset="${escapeHtml(p.id)}"
+          data-testid="anki-preset-${escapeHtml(p.id)}"
+          class="min-h-touch px-3.5 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+        >${escapeHtml(p.label)}</button>`
+          )
+          .join('')}
+      </div>
+
+      <div class="grid grid-cols-1 desktop:grid-cols-12 gap-6 items-start">
+        <!-- COLONNA SINISTRA: INPUT, UPLOAD & OPZIONI -->
+        <div class="desktop:col-span-5 min-w-0 rounded-2xl border border-border-strong bg-surface p-5 sidebar:p-6 shadow-card flex flex-col gap-4">
+          <div class="grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-1 gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label for="anki-deck-name" class="text-xs font-semibold text-text">${escapeHtml(t.deckLabel)}</label>
+              <input
+                id="anki-deck-name"
+                data-testid="anki-deck-name"
+                type="text"
+                maxlength="120"
+                autocomplete="off"
+                placeholder="${escapeHtml(t.deckPlaceholder)}"
+                class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text placeholder:text-text-muted"
+              />
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label for="anki-global-tags" class="text-xs font-semibold text-text">${escapeHtml(t.globalTagsLabel)}</label>
+              <input
+                id="anki-global-tags"
+                data-testid="anki-global-tags"
+                type="text"
+                maxlength="180"
+                autocomplete="off"
+                placeholder="${escapeHtml(t.globalTagsPlaceholder)}"
+                class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text placeholder:text-text-muted"
+              />
+            </div>
+          </div>
+
+          <fieldset class="m-0 p-0 border-0 flex flex-col gap-1.5">
+            <legend class="text-xs font-semibold text-text mb-1.5">${escapeHtml(t.modeLabel)}</legend>
+            <div class="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                data-anki-mode="auto"
+                data-testid="anki-mode-auto"
+                aria-pressed="true"
+                class="min-h-touch px-2.5 py-2 rounded-xl border text-xs sidebar:text-sm font-semibold cursor-pointer bg-[#1F3A5F] text-white border-[#1F3A5F] dark:bg-[#8FB3E0] dark:text-[#121417] dark:border-[#8FB3E0] transition-colors"
+              >${escapeHtml(t.modeAuto)}</button>
+              <button
+                type="button"
+                data-anki-mode="markdown"
+                data-testid="anki-mode-markdown"
+                aria-pressed="false"
+                class="min-h-touch px-2.5 py-2 rounded-xl border text-xs sidebar:text-sm font-semibold cursor-pointer bg-surface text-text border-border-strong hover:bg-surface-muted transition-colors"
+              >${escapeHtml(t.modeMarkdown)}</button>
+              <button
+                type="button"
+                data-anki-mode="csv"
+                data-testid="anki-mode-csv"
+                aria-pressed="false"
+                class="min-h-touch px-2.5 py-2 rounded-xl border text-xs sidebar:text-sm font-semibold cursor-pointer bg-surface text-text border-border-strong hover:bg-surface-muted transition-colors"
+              >${escapeHtml(t.modeCsv)}</button>
+            </div>
+          </fieldset>
+
+          <!-- Opzioni CSV (visibili quando CSV/TSV è attivo o rilevato) -->
+          <div id="anki-csv-options" data-testid="anki-csv-options" hidden class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label for="anki-csv-delimiter" class="text-xs font-semibold text-text">${escapeHtml(t.delimiterLabel)}</label>
+              <select
+                id="anki-csv-delimiter"
+                data-testid="anki-csv-delimiter"
+                class="min-h-touch w-full min-w-0 px-3 py-2 rounded-xl border border-border-strong bg-surface text-sm text-text cursor-pointer"
+              >
+                <option value="auto" selected>${escapeHtml(t.delimAuto)}</option>
+                <option value=",">${escapeHtml(t.delimComma)}</option>
+                <option value=";">${escapeHtml(t.delimSemicolon)}</option>
+                <option value="&#9;">${escapeHtml(t.delimTab)}</option>
+              </select>
+            </div>
+
+            <label for="anki-has-header" class="flex items-center justify-between gap-3 cursor-pointer">
+              <span class="text-xs font-medium text-text leading-snug">${escapeHtml(t.hasHeaderLabel)}</span>
+              <span class="min-h-touch min-w-touch inline-flex items-center justify-center shrink-0">
+                <input
+                  id="anki-has-header"
+                  data-testid="anki-has-header"
+                  type="checkbox"
+                  checked
+                  class="w-5 h-5 accent-[#1F3A5F] cursor-pointer"
+                />
+              </span>
+            </label>
+          </div>
+
+          <!-- Upload locale / Drag & Drop (input file sr-only fuori dal button per WCAG) -->
+          <div
+            id="anki-drop-zone"
+            class="rounded-xl border-2 border-dashed border-border-strong bg-paper p-4 flex flex-col gap-2.5 transition-colors"
+          >
+            <div class="text-xs font-semibold text-text">${escapeHtml(t.dropTitle)}</div>
+            <p class="m-0 text-xs text-text-muted leading-relaxed">${escapeHtml(t.dropHint)}</p>
+            <input
+              id="anki-file-input"
+              data-testid="anki-file-input"
+              type="file"
+              accept=".md,.markdown,.txt,.csv,.tsv"
+              tabindex="-1"
+              aria-hidden="true"
+              class="sr-only"
+            />
+            <div>
+              <button
+                type="button"
+                id="anki-file-trigger"
+                data-testid="anki-file-trigger"
+                class="min-h-touch px-4 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-ink cursor-pointer transition-colors"
+              >${escapeHtml(t.chooseFileBtn)}</button>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="anki-source-input" class="text-xs font-semibold text-text">${escapeHtml(t.sourceLabel)}</label>
+              <button
+                type="button"
+                id="anki-clear-btn"
+                data-testid="anki-clear-btn"
+                class="min-h-touch px-3 rounded-lg border border-border bg-paper hover:bg-surface-muted text-xs font-semibold text-text-muted hover:text-text cursor-pointer transition-colors"
+              >${escapeHtml(t.clearBtn)}</button>
+            </div>
+            <textarea
+              id="anki-source-input"
+              data-testid="anki-source-input"
+              rows="9"
+              spellcheck="false"
+              placeholder="${escapeHtml(t.sourcePlaceholder)}"
+              class="w-full min-w-0 p-3.5 rounded-xl border border-border-strong bg-paper text-xs sidebar:text-sm font-mono leading-relaxed text-text placeholder:text-text-muted resize-y"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- COLONNA DESTRA: ANTEPRIMA LIVE & EXPORT .APKG / .TSV -->
+        <div class="desktop:col-span-7 min-w-0 flex flex-col gap-5">
+          <div
+            id="anki-error-box"
+            data-testid="anki-error-box"
+            role="alert"
+            hidden
+            class="rounded-2xl border-2 border-danger bg-surface p-4 text-sm font-medium text-danger"
+          ></div>
+
+          <div class="rounded-2xl border border-border-strong bg-surface p-5 sidebar:p-7 shadow-card flex flex-col gap-5">
+            <div class="flex flex-col gap-3 border-b border-divider pb-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="m-0 font-reading text-2xl font-semibold text-text">${escapeHtml(t.previewTitle)}</h2>
+                <span id="anki-detected-pill" data-testid="anki-detected-pill" class="px-3 py-1 rounded-full bg-surface-muted border border-border text-xs font-semibold text-ink"></span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  id="anki-download-apkg"
+                  data-testid="anki-download-apkg"
+                  class="min-h-touch px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold cursor-pointer shadow-raised transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >${escapeHtml(t.downloadApkgBtn)}</button>
+
+                <button
+                  type="button"
+                  id="anki-download-tsv"
+                  data-testid="anki-download-tsv"
+                  class="min-h-touch px-4 py-2.5 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-text cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >${escapeHtml(t.downloadTsvBtn)}</button>
+              </div>
+
+              <div
+                id="anki-action-status"
+                data-testid="anki-action-status"
+                role="status"
+                aria-live="polite"
+                hidden
+                class="rounded-xl border border-ink bg-ink-tint px-3.5 py-2 text-xs font-semibold text-text"
+              ></div>
+            </div>
+
+            <!-- 4 KPI -->
+            <div class="grid grid-cols-2 sidebar:grid-cols-4 gap-3">
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">${escapeHtml(t.kpiNotesTitle)}</span>
+                <span id="anki-kpi-notes" data-testid="anki-kpi-notes" class="font-reading text-2xl font-semibold text-ink">0</span>
+              </div>
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">${escapeHtml(t.kpiCardsTitle)}</span>
+                <span id="anki-kpi-cards" data-testid="anki-kpi-cards" class="font-reading text-2xl font-semibold text-text">0</span>
+              </div>
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">${escapeHtml(t.kpiBasicTitle)}</span>
+                <span id="anki-kpi-basic" data-testid="anki-kpi-basic" class="font-reading text-2xl font-semibold text-text">0</span>
+              </div>
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">${escapeHtml(t.kpiClozeTitle)}</span>
+                <span id="anki-kpi-cloze" data-testid="anki-kpi-cloze" class="font-reading text-2xl font-semibold text-text">0</span>
+              </div>
+            </div>
+
+            <div
+              id="anki-warnings-box"
+              data-testid="anki-warnings-box"
+              role="status"
+              hidden
+              class="rounded-xl border border-border bg-amber-tint px-3.5 py-2.5 text-xs font-medium text-amber-text leading-relaxed"
+            ></div>
+
+            <div
+              id="anki-empty-box"
+              data-testid="anki-empty-box"
+              hidden
+              class="rounded-xl border border-border bg-paper p-6 text-center text-sm text-text-muted"
+            ></div>
+
+            <div id="anki-preview-wrap" data-testid="anki-preview-wrap" class="flex flex-col gap-2.5 min-w-0">
+              <div
+                role="region"
+                aria-label="${escapeHtml(t.tableRegionAria)}"
+                tabindex="0"
+                class="overflow-x-auto border border-border rounded-xl"
+              >
+                <table class="w-full border-collapse text-xs sidebar:text-sm">
+                  <thead>
+                    <tr class="border-b border-divider bg-surface-muted text-[11px] uppercase text-text-muted">
+                      ${t.tableCols.map((col) => `<th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">${escapeHtml(col)}</th>`).join('')}
+                    </tr>
+                  </thead>
+                  <tbody id="anki-preview-tbody" data-testid="anki-preview-tbody"></tbody>
+                </table>
+              </div>
+              <p id="anki-preview-cap" hidden class="m-0 text-xs text-text-muted"></p>
+            </div>
+
+            <p class="m-0 text-xs text-text-muted leading-relaxed">${escapeHtml(t.privacyNote)}</p>
+          </div>
+
+          <!-- CTA NATURALE VERSO ANCORA STUDY -->
+          <div class="rounded-2xl border-2 border-ink bg-surface p-6 shadow-card flex flex-col gap-3.5">
+            <span class="self-start px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">${escapeHtml(t.ctaBox.eyebrow)}</span>
+            <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">${escapeHtml(t.ctaBox.title)}</h2>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(t.ctaBox.body)}</p>
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+              <a
+                href="${defaultAppUrl}/demo?lang=${c.lang}"
+                data-app-path="/demo?lang=${c.lang}"
+                data-testid="anki-demo-cta"
+                class="min-h-touch px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center gap-2 transition-colors"
+              >${escapeHtml(t.ctaBox.primaryBtn)} <span aria-hidden="true">→</span></a>
+              <a
+                href="${t.ctaBox.secondaryHref}"
+                data-testid="anki-guide-link"
+                class="min-h-touch px-4 py-2.5 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors"
+              >${escapeHtml(t.ctaBox.secondaryBtn)} <span aria-hidden="true">→</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SINTASSI SUPPORTATE -->
+    <section class="border-t border-divider bg-surface py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
+        <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text leading-tight">${escapeHtml(t.syntaxSection.title)}</h2>
+        <div class="grid grid-cols-1 desktop:grid-cols-3 gap-5">
+          ${t.syntaxSection.cards
+            .map(
+              (card) => `
+          <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+            <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">${escapeHtml(card.title)}</h3>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">${escapeHtml(card.body)}</p>
+          </article>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="border-t border-divider bg-paper py-14 sidebar:py-20">
+      <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">${escapeHtml(t.faqEyebrow)}</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text">${escapeHtml(t.faqTitle)}</h2>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          ${t.faq
+            .map(
+              (item) => `
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>${escapeHtml(item.q)}</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              ${escapeHtml(item.a)}
+            </div>
+          </details>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>
+  </main>
+
+  ${renderFooterAndCookieBanner(c, switchHref)}
+</body>
+</html>
+`;
+}
+
 function renderLlmsTxt() {
   const enCalc = TOOLS_COPY.en.examCalculator;
   const itCalc = TOOLS_COPY.it.examCalculator;
+  const enAnki = TOOLS_COPY.en.ankiConverter;
+  const itAnki = TOOLS_COPY.it.ankiConverter;
   const enGuides = Object.values(GUIDES_COPY.en.pages);
   const itGuides = Object.values(GUIDES_COPY.it.pages);
 
@@ -2242,6 +2700,8 @@ function renderLlmsTxt() {
 
 - [${enCalc.breadcrumbLabel} (EN)](https://ancora.study${enCalc.path}): ${enCalc.metaDescription}
 - [${itCalc.breadcrumbLabel} (IT)](https://ancora.study${itCalc.path}): ${itCalc.metaDescription}
+- [${enAnki.breadcrumbLabel} (EN)](https://ancora.study${enAnki.path}): ${enAnki.metaDescription}
+- [${itAnki.breadcrumbLabel} (IT)](https://ancora.study${itAnki.path}): ${itAnki.metaDescription}
 
 ## Guides & Comparisons (English)
 
@@ -2262,7 +2722,7 @@ ${itGuides.map((g) => `- [${g.cardTitle}](https://ancora.study${g.path}): ${g.me
 }
 
 function renderSitemapXml() {
-  // Concentra il crawl budget sulle 16 pagine editoriali e utility principali (Home IT/EN + 12 guide + 2 tool);
+  // Concentra il crawl budget sulle 18 pagine editoriali e utility principali (Home IT/EN + 12 guide + 4 tool);
   // le pagine legali restano raggiungibili e indicizzabili dal footer senza diluire la sitemap.
   const entries = [
     { it: '/', en: '/en/', lastMod: '2026-12-30' },
@@ -2270,6 +2730,11 @@ function renderSitemapXml() {
       it: TOOLS_COPY.it.examCalculator.path,
       en: TOOLS_COPY.en.examCalculator.path,
       lastMod: TOOLS_COPY.it.examCalculator.dateModified,
+    },
+    {
+      it: TOOLS_COPY.it.ankiConverter.path,
+      en: TOOLS_COPY.en.ankiConverter.path,
+      lastMod: TOOLS_COPY.it.ankiConverter.dateModified,
     },
     ...Object.keys(GUIDES_COPY.it.pages).map((key) => ({
       it: GUIDES_COPY.it.pages[key].path,
@@ -2318,6 +2783,8 @@ const filesToGenerate = [
   ['en/refund.html', renderLegalPage('en', 'refund')],
   [TOOLS_COPY.it.examCalculator.filePath, renderExamCalculatorPage('it')],
   [TOOLS_COPY.en.examCalculator.filePath, renderExamCalculatorPage('en')],
+  [TOOLS_COPY.it.ankiConverter.filePath, renderAnkiConverterPage('it')],
+  [TOOLS_COPY.en.ankiConverter.filePath, renderAnkiConverterPage('en')],
   ...guideKeys.flatMap((key) => [
     [GUIDES_COPY.it.pages[key].filePath, renderGuidePage('it', key)],
     [GUIDES_COPY.en.pages[key].filePath, renderGuidePage('en', key)],
