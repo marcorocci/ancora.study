@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
+import { ApiError } from '../lib/api';
 import type { TranslateSelectionResponse } from '../lib/aiApi';
 import { HIGHLIGHT_SWATCHES, type HighlightColor } from '../lib/annotationsApi';
 import { autoBuildClozeFromQuote, type CardType } from '../lib/studyApi';
@@ -261,8 +262,12 @@ export function SelectionToolbar({
     try {
       const res = await onTranslate();
       setTranslationResult(res);
-    } catch {
-      setInfoBanner(t('annotations.translationError'));
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'translation-language-unsupported') {
+        setInfoBanner(t('annotations.translationLanguageUnsupported'));
+      } else {
+        setInfoBanner(t('annotations.translationError'));
+      }
     } finally {
       setTranslating(false);
     }

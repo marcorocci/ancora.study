@@ -242,14 +242,25 @@ class ProAiBudgetAndCoexistenceIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.chapters.length()").value(2));
 
-            // Traduzione rapida con crediti Pro (nessuna chiave BYOK, nessun LibreTranslate)
+            // Traduzione rapida con crediti Pro (nessuna chiave BYOK, nessun LibreTranslate) -> badge AI Pro
             stubMasterCompletion("{\"translation\":\"limit\",\"definition\":\"valore di tendenza\"}", 40, 12);
             mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/translate"), pro)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("text", "limite", "from", "it", "to", "en"))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.translation").value("limit"))
-                    .andExpect(jsonPath("$.engine").value("openrouter"));
+                    .andExpect(jsonPath("$.engine").value("pro"))
+                    .andExpect(jsonPath("$.engineLabel").value("AI Pro"))
+                    .andExpect(jsonPath("$.cached").value(false));
+
+            // Secondo hit dalla cache conserva engine = pro e badge AI Pro senza nuova chiamata AI
+            mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/translate"), pro)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("text", "limite", "from", "it", "to", "en"))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.engine").value("pro"))
+                    .andExpect(jsonPath("$.engineLabel").value("AI Pro"))
+                    .andExpect(jsonPath("$.cached").value(true));
 
             // Trascrizione: dryRun segnala crediti Pro e minuti residui anche senza chiave OpenAI personale
             mockMvc.perform(withSession(MockMvcRequestBuilders.post("/api/v1/media/" + lecture.getId() + "/transcribe")

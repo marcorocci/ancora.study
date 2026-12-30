@@ -3,12 +3,16 @@ import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HIGHLIGHT_SWATCHES, type HighlightItem } from '../lib/annotationsApi';
 import {
+  buildPdfPositionedSpans,
   computePdfSpanMetrics,
+  computeStablePdfViewportBox,
   PdfReaderView,
   type PdfReaderHandle,
   resolveLineEdgeAnchorInLayer,
   resolvePdfCssFontFamily,
+  resolveSpanOffsetInLayer,
 } from './pdf/PdfReaderView';
+import { resolveActiveTocIndex } from '../pages/ReaderPage';
 import { pickReaderOpeningRecall } from './ReaderLoadingFeedback';
 
 const mockPdfDelays = vi.hoisted(() => ({
@@ -716,5 +720,207 @@ describe('Fase 3 & Fase 4 — PdfReaderView (Range Transport, Text Layer, Ricerc
     } finally {
       layer.remove();
     }
+  });
+
+  it('F_30_F_31_F_122_ocrSpansInsertBridgingSpacesAvoidColumnGutterRespectAscentSmallFontAndFindSpanOffset', () => {
+    // 1. Font OCR piccolo (6px a fit-page) non viene più gonfiato a 8px né nel builder né in computePdfSpanMetrics
+    const smallMetrics = computePdfSpanMetrics(6, 30, (fs) => fs * 4);
+    expect(smallMetrics.fontSize).toBeCloseTo(6, 2);
+
+    // 2. Item OCR parola-per-parola: bridging space sulla stessa riga, <br> su 2a colonna e hasEOL su item vuoto
+    const { spans, fullPageText } = buildPdfPositionedSpans({
+      items: [
+        { str: 'Crna', transform: [6, 0, 0, 6, 40, 100], width: 24, fontName: 'ocrFont' },
+        { str: 'Gora', transform: [6, 0, 0, 6, 68, 100], width: 26, fontName: 'ocrFont' },
+        // Seconda colonna lontana sulla stessa Y (gap = 200 - 94 = 106 > 2.5 * 6): mai spazio ponte attraverso il gutter!
+        { str: 'Colonna2', transform: [6, 0, 0, 6, 200, 100], width: 42, fontName: 'ocrFont' },
+        // Item vuoto con hasEOL = true: preserva il fine riga
+        { str: '', hasEOL: true },
+        // Item con width = 0: fallback larghezza calcolata
+        { str: 'Nuova', transform: [10, 0, 0, 10, 40, 120], width: 0, fontName: 'sansFont' },
+      ],
+      styles: {
+        ocrFont: { fontFamily: 'sans-serif', ascent: 0.98, descent: 0 },
+        sansFont: { fontFamily: 'sans-serif', ascent: 0.8, descent: -0.2 },
+      },
+      viewportTransform: [1, 0, 0, 1, 0, 0],
+      effectiveScale: 1,
+      measureWidth: (txt, fs) => txt.length * fs * 0.55,
+    });
+
+    expect(fullPageText).toBe('Crna Gora Colonna2 Nuova');
+    const spaceSpans = spans.filter((s) => s.isSpace);
+    expect(spaceSpans).toHaveLength(1);
+    expect(spaceSpans[0]?.charStart).toBe(4);
+    expect(spaceSpans[0]?.charEnd).toBe(5);
+    expect(spaceSpans[0]?.left).toBeGreaterThanOrEqual(63);
+
+    const crnaSpan = spans.find((s) => s.text === 'Crna')!;
+    expect(crnaSpan.fontSize).toBeLessThanOrEqual(6.1);
+    // ascent 0.98 -> top = 100 - 6 * 0.98 = 94.12 (non 100 - 8 * 0.85 = 93.2)
+    expect(crnaSpan.top).toBeCloseTo(100 - 6 * 0.98, 2);
+
+    const col2Span = spans.find((s) => s.text === 'Colonna2')!;
+    expect(col2Span.lineBreakBefore).toBe(true);
+    const nuovaSpan = spans.find((s) => s.text === 'Nuova')!;
+    expect(nuovaSpan.lineBreakBefore).toBe(true);
+
+    // 3. resolveSpanOffsetInLayer gestisce figli <br> e .ancora-pdf-end-of-content quando node === layer
+    const layer = document.createElement('div');
+    const s1 = document.createElement('span');
+    s1.dataset.charStart = '0';
+    s1.dataset.charEnd = '4';
+    s1.textContent = 'Crna';
+    const br = document.createElement('br');
+    const s2 = document.createElement('span');
+    s2.dataset.charStart = '5';
+    s2.dataset.charEnd = '9';
+    s2.textContent = 'Gora';
+    const eoc = document.createElement('div');
+    eoc.className = 'ancora-pdf-end-of-content';
+    layer.append(s1, br, s2, eoc);
+    // Indice finale sul div endOfContent (offset 4 -> idx 3) arretra fino a s2 (end = 9)
+    expect(resolveSpanOffsetInLayer(layer, layer, 4, true)).toBe(9);
+    // Indice iniziale su <br> (offset 1 -> idx 1) avanza fino a s2 (start = 5)
+    expect(resolveSpanOffsetInLayer(layer, layer, 1, false)).toBe(5);
+  });
+
+  it('F_30_F_20_suppressesMidDragSelectionCaptureTogglesSelectingClassAndKeepsViewportStableAgainstScrollbar', async () => {
+    vi.useFakeTimers();
+    try {
+      const onSelectionCapture = vi.fn();
+      render(
+        <PdfReaderView
+          signedUrl="https://garage.local/ocr-doc.pdf"
+          sizeBytes={64 * 1024}
+          layout="paginated"
+          theme="light"
+          zoomScale={1}
+          initialPage={1}
+          onLocationChange={() => {}}
+          onTocReady={() => {}}
+          onToggleChrome={() => {}}
+          onSelectionCapture={onSelectionCapture}
+          pageLabelTemplate={(p, tot) => `Pagina ${p} di ${tot}`}
+          errorLabel="Errore PDF"
+        />
+      );
+
+      // Flush promesse di apertura PDF.js
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const textLayer = screen.getByTestId('pdf-text-layer-1');
+      const span = textLayer.querySelector('span')!;
+      const range = document.createRange();
+      range.setStart(span.firstChild!, 0);
+      range.setEnd(span.firstChild!, 9);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+
+      // 1. Mousedown in textLayer attiva .ancora-pdf-selecting e blocca onSelectionChange durante drag > 150ms
+      fireEvent.mouseDown(textLayer, { button: 0 });
+      expect(textLayer.classList.contains('ancora-pdf-selecting')).toBe(true);
+      document.dispatchEvent(new Event('selectionchange'));
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(onSelectionCapture).not.toHaveBeenCalled();
+
+      // 2. Al mouseup rimuove .ancora-pdf-selecting e cattura subito la selezione completa
+      fireEvent.mouseUp(textLayer);
+      expect(textLayer.classList.contains('ancora-pdf-selecting')).toBe(false);
+      expect(onSelectionCapture).toHaveBeenCalledTimes(1);
+      expect(onSelectionCapture.mock.calls[0]?.[0]?.quote).toBe('Principio');
+      sel.removeAllRanges();
+
+      // 3. computeStablePdfViewportBox allinea padding a 768px (sidebar Tailwind) e riserva 18px per scrollbar desktop
+      expect(computeStablePdfViewportBox(900, 720, 900)).toEqual({
+        width: 900 - 32 - 18,
+        height: 720 - 36,
+      });
+      expect(computeStablePdfViewportBox(390, 700, 390)).toEqual({
+        width: 390 - 12,
+        height: 700 - 24,
+      });
+      expect(screen.getByTestId('pdf-reader-viewport')).toHaveStyle({ scrollbarGutter: 'stable' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('F_20_F_21_resolveActiveTocIndexHandlesOutOfOrderBookmarksDuplicatePagesAndMediaBeforeFirstChapter', () => {
+    const pdfToc = [
+      { id: 'c1', label: 'Cap. 1', pageNumber: 1 },
+      { id: 'c2', label: 'Cap. 2', pageNumber: 5 },
+      { id: 'c2-1', label: '2.1 Dettaglio', pageNumber: 5 },
+      { id: 'c3', label: 'Cap. 3', pageNumber: 12 },
+      // Bookmark con dest non risolta che finisce a p. 1 in fondo all'indice
+      { id: 'broken', label: 'Appendice rotta', pageNumber: 1 },
+    ];
+    expect(
+      resolveActiveTocIndex({
+        renderKind: 'pdf',
+        toc: pdfToc,
+        mediaChapters: [],
+        currentPdfPage: 7,
+        currentEbookSection: 0,
+        currentMediaSeconds: 0,
+      })
+    ).toBe(2);
+    expect(
+      resolveActiveTocIndex({
+        renderKind: 'pdf',
+        toc: pdfToc,
+        mediaChapters: [],
+        currentPdfPage: 12,
+        currentEbookSection: 0,
+        currentMediaSeconds: 0,
+      })
+    ).toBe(3);
+
+    // EPUB per sezione
+    const epubToc = [
+      { id: 'e0', label: 'Prefazione', sectionIndex: 0 },
+      { id: 'e1', label: 'Capitolo 1', sectionIndex: 2 },
+    ];
+    expect(
+      resolveActiveTocIndex({
+        renderKind: 'ebook',
+        toc: epubToc,
+        mediaChapters: [],
+        currentPdfPage: 1,
+        currentEbookSection: 1,
+        currentMediaSeconds: 0,
+      })
+    ).toBe(0);
+
+    // Media prima dell'inizio del primo capitolo -> -1 (nessuna evidenziazione falsa!)
+    const chapters = [{ startMs: 30_000 }, { startMs: 120_000 }];
+    expect(
+      resolveActiveTocIndex({
+        renderKind: 'media',
+        toc: [],
+        mediaChapters: chapters,
+        currentPdfPage: 1,
+        currentEbookSection: 0,
+        currentMediaSeconds: 5,
+      })
+    ).toBe(-1);
+    expect(
+      resolveActiveTocIndex({
+        renderKind: 'media',
+        toc: [],
+        mediaChapters: chapters,
+        currentPdfPage: 1,
+        currentEbookSection: 0,
+        currentMediaSeconds: 45,
+      })
+    ).toBe(0);
   });
 });

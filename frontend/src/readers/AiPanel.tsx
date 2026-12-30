@@ -21,6 +21,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -194,6 +195,122 @@ const PROVIDER_NAMES: Record<AiRequestProvider, string> = {
   pro: 'AI Pro',
   trial: 'AI Prova',
 };
+
+function isQuoteLongFallback(quote: string): boolean {
+  if (quote.length > 100) {
+    return true;
+  }
+  const lineBreaks = quote.match(/\n/g)?.length ?? 0;
+  return lineBreaks >= 2;
+}
+
+function ComposerQuoteAttachment({
+  quote,
+  headingLabel,
+  ariaLabel,
+  expandLabel,
+  collapseLabel,
+  closeAriaLabel,
+  isModalView,
+  onClear,
+}: {
+  quote: string;
+  headingLabel: string;
+  ariaLabel: string;
+  expandLabel: string;
+  collapseLabel: string;
+  closeAriaLabel: string;
+  isModalView: boolean;
+  onClear?: () => void;
+}) {
+  const textId = useId();
+  const textRef = useRef<HTMLDivElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(() => isQuoteLongFallback(quote));
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [quote]);
+
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) {
+      setCanExpand(isQuoteLongFallback(quote));
+      return;
+    }
+    const measure = () => {
+      if (expanded) {
+        return;
+      }
+      if (el.clientHeight <= 0) {
+        setCanExpand(isQuoteLongFallback(quote));
+      } else {
+        setCanExpand(el.scrollHeight > el.clientHeight + 1);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [expanded, quote]);
+
+  return (
+    <div
+      data-testid={isModalView ? undefined : 'ai-passage-used'}
+      aria-label={ariaLabel}
+      className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-surface-muted border border-border"
+    >
+      <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[11px] font-semibold text-text-muted">{headingLabel}</span>
+          {(canExpand || expanded) && (
+            <button
+              type="button"
+              data-testid={
+                isModalView ? 'ai-passage-expand-toggle-modal' : 'ai-passage-expand-toggle'
+              }
+              aria-expanded={expanded}
+              aria-controls={textId}
+              onClick={() => setExpanded((v) => !v)}
+              className="min-h-touch min-w-touch px-2 -my-2 inline-flex items-center gap-1 rounded-md bg-transparent border-0 text-[11px] font-semibold text-ink hover:underline cursor-pointer shrink-0"
+            >
+              <span>{expanded ? collapseLabel : expandLabel}</span>
+              {expanded ? (
+                <ChevronUp size={13} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={13} strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
+        <div
+          id={textId}
+          ref={textRef}
+          className={
+            expanded
+              ? 'font-reading text-xs leading-snug italic text-text max-h-40 overflow-y-auto whitespace-pre-wrap break-words pr-1'
+              : 'font-reading text-xs leading-snug italic text-text line-clamp-2 break-words'
+          }
+        >
+          «{quote}»
+        </div>
+      </div>
+      {onClear && (
+        <button
+          type="button"
+          aria-label={closeAriaLabel}
+          onClick={onClear}
+          className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0 -mr-1.5 -my-1"
+        >
+          <X size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 /**
  * Tutor AI contestuale & multimodale (F-42..F-49, F-108, NF-11):
@@ -1119,23 +1236,6 @@ export function AiPanelContent({
                     ) : (
                       <ChevronDown size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
                     )}
-                  </button>
-                )}
-
-                {onStartSnip && (
-                  <button
-                    type="button"
-                    data-testid={isModalView ? undefined : 'tutor-start-snip-button'}
-                    onClick={() => {
-                      if (isModalView) {
-                        setExpandedModalOpen(false);
-                      }
-                      onStartSnip();
-                    }}
-                    className="min-h-touch px-3 rounded-pill border border-ink bg-surface hover:bg-surface-muted text-ink text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Crop size={14} strokeWidth={2} aria-hidden="true" />
-                    <span>{t('studio.snipButtonLabel')}</span>
                   </button>
                 )}
               </div>
@@ -2111,38 +2211,30 @@ export function AiPanelContent({
                 )}
               </div>
             ) : composerQuoteText ? (
-              <div
-                data-testid={isModalView ? undefined : 'ai-passage-used'}
-                aria-label={t('studio.tutorAttachedQuoteAria')}
-                className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-surface-muted border border-border"
-              >
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="text-[11px] font-semibold text-text-muted">
-                    {activeStreamAction === 'chapter_summary' ||
-                    activeStreamAction === 'chapter_questions'
-                      ? tutorScope?.renderKind === 'media' && !tutorScope?.activeChapterRange
-                        ? t('ai.basedOnVideo')
-                        : t('ai.basedOnChapter')
-                      : t('ai.basedOnPassage')}
-                  </span>
-                  <span className="font-reading text-xs leading-snug italic text-text line-clamp-2">
-                    «{composerQuoteText}»
-                  </span>
-                </div>
-                {onClearSelection && (
-                  <button
-                    type="button"
-                    aria-label={t('annotations.closeSelection')}
-                    onClick={() => {
-                      setPassageUsed('');
-                      onClearSelection();
-                    }}
-                    className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-text-muted hover:text-text cursor-pointer shrink-0 -mr-1.5 -my-1"
-                  >
-                    <X size={15} strokeWidth={2} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
+              <ComposerQuoteAttachment
+                quote={composerQuoteText}
+                headingLabel={
+                  activeStreamAction === 'chapter_summary' ||
+                  activeStreamAction === 'chapter_questions'
+                    ? tutorScope?.renderKind === 'media' && !tutorScope?.activeChapterRange
+                      ? t('ai.basedOnVideo')
+                      : t('ai.basedOnChapter')
+                    : t('ai.basedOnPassage')
+                }
+                ariaLabel={t('studio.tutorAttachedQuoteAria')}
+                expandLabel={t('studio.quoteExpand')}
+                collapseLabel={t('studio.quoteCollapse')}
+                closeAriaLabel={t('annotations.closeSelection')}
+                isModalView={isModalView}
+                onClear={
+                  onClearSelection
+                    ? () => {
+                        setPassageUsed('');
+                        onClearSelection();
+                      }
+                    : undefined
+                }
+              />
             ) : null}
 
             <div className="flex items-end gap-1.5">

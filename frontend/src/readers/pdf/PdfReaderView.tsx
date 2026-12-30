@@ -1029,7 +1029,22 @@ const PDF_THEME_BG = {
   dark: '#121417',
 } as const;
 
-interface PositionedTextSpan {
+export interface PdfRawTextItem {
+  str?: string;
+  transform?: number[];
+  width?: number;
+  height?: number;
+  fontName?: string;
+  hasEOL?: boolean;
+}
+
+export interface PdfTextStyle {
+  fontFamily?: string;
+  ascent?: number;
+  descent?: number;
+}
+
+export interface PositionedTextSpan {
   text: string;
   left: number;
   top: number;
@@ -1040,6 +1055,8 @@ interface PositionedTextSpan {
   angleDeg: number;
   charStart: number;
   charEnd: number;
+  isSpace?: boolean;
+  lineBreakBefore?: boolean;
 }
 
 export function resolvePdfCssFontFamily(styleFontFamily?: string): string {
@@ -1065,7 +1082,7 @@ export function computePdfSpanMetrics(
   targetW: number,
   measureWidth: (fontSize: number) => number
 ): { fontSize: number; scaleX: number; scaleY: number } {
-  const safeH = Math.max(8, fontHeight);
+  const safeH = Math.max(2, fontHeight);
   if (!Number.isFinite(targetW) || targetW <= 0.5) {
     return { fontSize: safeH, scaleX: 1, scaleY: 1 };
   }
@@ -1081,7 +1098,7 @@ export function computePdfSpanMetrics(
       scaleY: 1,
     };
   }
-  const renderFontSize = Math.max(4, Number((safeH * rawRatio * 0.98).toFixed(3)));
+  const renderFontSize = Math.max(1, Number((safeH * rawRatio * 0.98).toFixed(3)));
   const measuredSmall = measureWidth(renderFontSize);
   const scaleX =
     Number.isFinite(measuredSmall) && measuredSmall > 0.5
@@ -1095,6 +1112,234 @@ export function computePdfSpanMetrics(
   };
 }
 
+/**
+ * Converte gli item di `page.getTextContent()` in span calibrati per il text layer DOM,
+ * gestendo in modo fedele anche i PDF prodotti da `ocrmypdf`/Tesseract (parola-per-parola):
+ * - rispetta `styles[fontName].ascent/descent` e proiezione `sin/cos` su testo ruotato;
+ * - evita il floor `8px` che gonfia i font OCR piccoli a `fit-page`;
+ * - traccia `hasEOL` anche su item vuoti/bianchi;
+ * - inserisce nodi spazio ponte (`isSpace`) solo tra parole adiacenti sulla stessa riga
+ *   (mai attraverso il gutter fra 2 colonne) e `<br>` a cambio riga/colonna, così il doppio clic
+ *   seleziona la singola parola e `Selection.toString()` preserva sempre gli spazi.
+ */
+export function buildPdfPositionedSpans(params: {
+  items: ReadonlyArray<PdfRawTextItem>;
+  styles?: Record<string, PdfTextStyle>;
+  viewportTransform: number[];
+  effectiveScale: number;
+  measureWidth?: (text: string, fontSize: number, fontFamily: string) => number;
+}): { spans: PositionedTextSpan[]; fullPageText: string } {
+  const { items, styles, viewportTransform, effectiveScale, measureWidth } = params;
+  const spans: PositionedTextSpan[] = [];
+  const textChunks: string[] = [];
+  let cursor = 0;
+  let pendingLineBreak = false;
+  let prev: {
+    left: number;
+    top: number;
+    baselineY: number;
+    width: number;
+    fontHeight: number;
+    angleDeg: number;
+    text: string;
+  } | null = null;
+
+  for (const item of items) {
+    if (!item || typeof item.str !== 'string') {
+      continue;
+    }
+    if (item.str.trim() === '') {
+      if (item.hasEOL) {
+        pendingLineBreak = true;
+      }
+      continue;
+    }
+
+    const rawTransform =
+      Array.isArray(item.transform) && item.transform.length >= 6
+        ? item.transform
+        : [12, 0, 0, 12, 0, 0];
+    const tx = Util.transform(viewportTransform, rawTransform);
+    const rawFontHeight =
+      Math.hypot(tx[2] ?? 0, tx[3] ?? 0) || Math.hypot(tx[0] ?? 0, tx[1] ?? 0) || 12;
+    const fontHeight = Math.max(2, rawFontHeight);
+    const style = item.fontName ? styles?.[item.fontName] : undefined;
+    const fontFamily = resolvePdfCssFontFamily(style?.fontFamily);
+
+    let ascent = 0.85;
+    if (style && typeof style.ascent === 'number' && Number.isFinite(style.ascent) && style.ascent > 0) {
+      if (typeof style.descent === 'number' && Number.isFinite(style.descent) && style.descent < 0) {
+        ascent = Math.min(1.05, Math.max(0.55, style.ascent / (style.ascent + Math.abs(style.descent))));
+      } else {
+        ascent = Math.min(1.05, Math.max(0.55, style.ascent));
+      }
+    }
+
+    const angleRad = Math.atan2(tx[1] ?? 0, tx[0] ?? 1);
+    const angleDeg = Math.abs(angleRad) > 0.01 ? (angleRad * 180) / Math.PI : 0;
+    const baseX = tx[4] ?? 0;
+    const baseY = tx[5] ?? 0;
+    const left = angleDeg === 0 ? baseX : baseX + fontHeight * ascent * Math.sin(angleRad);
+    const top =
+      angleDeg === 0 ? baseY - fontHeight * ascent : baseY - fontHeight * ascent * Math.cos(angleRad);
+
+    const targetW =
+      typeof item.width === 'number' && Number.isFinite(item.width) && item.width > 0
+        ? item.width * effectiveScale
+        : 0;
+    const metrics =
+      measureWidth && targetW > 0.5
+        ? computePdfSpanMetrics(fontHeight, targetW, (fs) =>
+            measureWidth(item.str!, fs, fontFamily)
+          )
+        : { fontSize: fontHeight, scaleX: 1, scaleY: 1 };
+    const measuredFallbackW = measureWidth
+      ? measureWidth(item.str, metrics.fontSize, fontFamily)
+      : item.str.length * metrics.fontSize * 0.52;
+    const visualWidth = targetW > 0.5 ? targetW : Math.max(1, measuredFallbackW);
+
+    let lineBreakBefore = false;
+    if (prev) {
+      const maxH = Math.max(prev.fontHeight, fontHeight);
+      const sameAngle = Math.abs(angleDeg - prev.angleDeg) < 2;
+      const sameBaseline = Math.abs(baseY - prev.baselineY) <= maxH * 0.45;
+      const gap = left - (prev.left + prev.width);
+      const sameColumnInline =
+        !pendingLineBreak &&
+        sameAngle &&
+        sameBaseline &&
+        gap >= -prev.fontHeight * 0.25 &&
+        gap <= maxH * 2.5;
+      const needsSpace = !/\s$/.test(prev.text) && !/^\s/.test(item.str);
+
+      if (needsSpace) {
+        const spaceStart = cursor;
+        textChunks.push(' ');
+        cursor += 1;
+        const spaceEnd = cursor;
+        if (sameColumnInline) {
+          const spaceW = Math.max(2, gap + 1);
+          const spaceMetrics = measureWidth
+            ? computePdfSpanMetrics(maxH, spaceW, (fs) => measureWidth(' ', fs, fontFamily))
+            : { fontSize: maxH, scaleX: 1, scaleY: 1 };
+          spans.push({
+            text: ' ',
+            left: Math.max(prev.left, prev.left + prev.width - 0.5),
+            top: Math.min(prev.top, top),
+            fontSize: spaceMetrics.fontSize,
+            fontFamily,
+            scaleX: spaceMetrics.scaleX,
+            scaleY: spaceMetrics.scaleY,
+            angleDeg: prev.angleDeg,
+            charStart: spaceStart,
+            charEnd: spaceEnd,
+            isSpace: true,
+          });
+        } else {
+          lineBreakBefore = true;
+        }
+      } else if (!sameColumnInline) {
+        lineBreakBefore = true;
+      }
+    }
+
+    pendingLineBreak = Boolean(item.hasEOL);
+    const start = cursor;
+    textChunks.push(item.str);
+    cursor += item.str.length;
+    const end = cursor;
+
+    spans.push({
+      text: item.str,
+      left,
+      top,
+      fontSize: metrics.fontSize,
+      fontFamily,
+      scaleX: metrics.scaleX,
+      scaleY: metrics.scaleY,
+      angleDeg,
+      charStart: start,
+      charEnd: end,
+      lineBreakBefore,
+    });
+
+    prev = {
+      left,
+      top,
+      baselineY: baseY,
+      width: visualWidth,
+      fontHeight,
+      angleDeg,
+      text: item.str,
+    };
+  }
+
+  return { spans, fullPageText: textChunks.join('') };
+}
+
+/**
+ * Risolve l'offset carattere nel `fullPageText` anche quando `Selection` si ancora
+ * sul contenitore `textLayer` in presenza di `<br>` e `.ancora-pdf-end-of-content`.
+ */
+export function resolveSpanOffsetInLayer(
+  layer: HTMLElement,
+  node: Node,
+  offsetInNode: number,
+  isEnd: boolean
+): number | null {
+  if (node === layer) {
+    const count = layer.children.length;
+    if (count === 0) {
+      return null;
+    }
+    let idx = isEnd
+      ? Math.max(0, Math.min(count - 1, offsetInNode - 1))
+      : Math.max(0, Math.min(count - 1, offsetInNode));
+    const step = isEnd ? -1 : 1;
+    while (idx >= 0 && idx < count) {
+      const child = layer.children.item(idx) as HTMLElement | null;
+      if (child && child.dataset.charStart !== undefined) {
+        const base = Number.parseInt(child.dataset.charStart, 10);
+        const maxLen = child.textContent?.length ?? 0;
+        return base + (isEnd ? maxLen : 0);
+      }
+      idx += step;
+    }
+    return null;
+  }
+  const el = node instanceof HTMLElement ? node : node.parentElement;
+  const span = el?.closest<HTMLSpanElement>('[data-char-start]');
+  if (!span) {
+    return null;
+  }
+  const base = Number.parseInt(span.dataset.charStart ?? '0', 10);
+  const maxLen = span.textContent?.length ?? 0;
+  const clamped = Math.max(0, Math.min(maxLen, isEnd && node === span ? maxLen : offsetInNode));
+  return base + clamped;
+}
+
+const DESKTOP_SCROLLBAR_RESERVE_PX = 18;
+
+/**
+ * Calcola larghezza e altezza utili del foglio PDF a partire dal contenitore esterno NON scorrevole:
+ * disaccoppia al 100% la dimensione del canvas dalla presenza/assenza delle scrollbar (elimina il loop a zoom 100%)
+ * e allinea il breakpoint padding a `768px` (stesso token `sidebar` di Tailwind).
+ */
+export function computeStablePdfViewportBox(
+  outerWidth: number,
+  outerHeight: number,
+  windowWidth: number
+): { width: number; height: number } {
+  const isSidebarPlus = windowWidth >= 768;
+  const padX = isSidebarPlus ? 32 : 12;
+  const padY = isSidebarPlus ? 36 : 24;
+  const scrollbarReserve = isSidebarPlus ? DESKTOP_SCROLLBAR_RESERVE_PX : 0;
+  return {
+    width: Math.max(260, Math.floor(outerWidth) - padX - scrollbarReserve),
+    height: Math.max(240, Math.floor(outerHeight) - padY),
+  };
+}
+
 interface SpanTextEntry {
   span: HTMLSpanElement;
   textNode: Text;
@@ -1103,7 +1348,9 @@ interface SpanTextEntry {
 
 function collectLayerSpanEntries(layer: HTMLElement): SpanTextEntry[] {
   const entries: SpanTextEntry[] = [];
-  const spans = layer.querySelectorAll<HTMLSpanElement>('[data-char-start]');
+  const spans = layer.querySelectorAll<HTMLSpanElement>(
+    '[data-char-start]:not([data-pdf-space="true"])'
+  );
   for (const span of spans) {
     const first = span.firstChild;
     if (!first || first.nodeType !== Node.TEXT_NODE) {
@@ -1379,9 +1626,17 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
     const rangeTransportRef = useRef<S3PdfRangeTransport | null>(null);
     const signedUrlRef = useRef(signedUrl ?? '');
     signedUrlRef.current = signedUrl ?? '';
+    const outerViewportRef = useRef<HTMLDivElement | null>(null);
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+    const mouseDownInViewportRef = useRef(false);
     const zoomScaleRef = useRef(zoomScale);
     zoomScaleRef.current = zoomScale;
+
+    const [viewportBox, setViewportBox] = useState<{ width: number; height: number }>(() => {
+      const winW = typeof window !== 'undefined' ? window.innerWidth : 800;
+      const winH = typeof window !== 'undefined' ? window.innerHeight - 140 : 640;
+      return computeStablePdfViewportBox(winW, winH, winW);
+    });
 
     const [numPages, setNumPages] = useState(0);
     const [currentPage, setCurrentPage] = useState(() => Math.max(1, initialPage));
@@ -1841,6 +2096,70 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
       container.scrollLeft = Math.max(0, Math.round(targetX));
       container.scrollTop = Math.max(0, Math.round(targetY));
     }, [livePinch, zoomCommitTick]);
+
+    // Unico ResizeObserver sul contenitore esterno NON scorrevole:
+    // impedisce qualsiasi ciclo di retroazione con la comparsa/scomparsa delle scrollbar a zoom 100%
+    useEffect(() => {
+      const outer = outerViewportRef.current;
+      if (!outer) {
+        return;
+      }
+      const updateFromOuter = (w: number, h: number) => {
+        if (w <= 0 || h <= 0) {
+          return;
+        }
+        const winW = typeof window !== 'undefined' ? window.innerWidth : w;
+        const next = computeStablePdfViewportBox(w, h, winW);
+        setViewportBox((prev) =>
+          Math.abs(prev.width - next.width) >= 4 || Math.abs(prev.height - next.height) >= 8
+            ? next
+            : prev
+        );
+      };
+
+      updateFromOuter(outer.clientWidth, outer.clientHeight);
+
+      if (typeof ResizeObserver === 'undefined') {
+        const onWinResize = () => updateFromOuter(outer.clientWidth, outer.clientHeight);
+        window.addEventListener('resize', onWinResize);
+        return () => window.removeEventListener('resize', onWinResize);
+      }
+
+      let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+      const observer = new ResizeObserver((entries) => {
+        const rect = entries[0]?.contentRect;
+        if (!rect || rect.width <= 0 || rect.height <= 0) {
+          return;
+        }
+        if (resizeTimer) {
+          clearTimeout(resizeTimer);
+        }
+        resizeTimer = setTimeout(() => {
+          updateFromOuter(rect.width, rect.height);
+        }, 140);
+      });
+      observer.observe(outer);
+      return () => {
+        if (resizeTimer) {
+          clearTimeout(resizeTimer);
+        }
+        observer.disconnect();
+      };
+    }, []);
+
+    // Traccia mouse premuto nel viewport per evitare popup mid-drag se il drag parte fuori dal textLayer
+    useEffect(() => {
+      const resetMouseDown = () => {
+        mouseDownInViewportRef.current = false;
+      };
+      window.addEventListener('mouseup', resetMouseDown);
+      window.addEventListener('blur', resetMouseDown);
+      return () => {
+        mouseDownInViewportRef.current = false;
+        window.removeEventListener('mouseup', resetMouseDown);
+        window.removeEventListener('blur', resetMouseDown);
+      };
+    }, []);
 
     // Misura offsetWidth/clientWidth del viewport PDF (inclusa eventuale scrollbar verticale Windows) per posizionare le frecce desktop
     const measureContainerMetrics = useCallback(() => {
@@ -2376,6 +2695,9 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
     };
 
     const handleSurfaceMouseDown = (e: MouseEvent<HTMLDivElement>) => {
+      if (e.button === 0) {
+        mouseDownInViewportRef.current = true;
+      }
       const container = scrollContainerRef.current;
       // Pan mano con Space+drag, toggle Mano oppure clic tasto centrale mouse
       if (container && (effectiveHandMode || e.button === 1)) {
@@ -2518,7 +2840,11 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
     const edgeNextRightPx = edgePrevLeftPx + scrollbarW;
 
     return (
-      <div className="relative w-full h-full flex-grow min-h-0 flex flex-col overflow-hidden group/pdf">
+      <div
+        ref={outerViewportRef}
+        data-testid="pdf-reader-outer"
+        className="relative w-full h-full flex-grow min-h-0 flex flex-col overflow-hidden group/pdf"
+      >
         <div
           ref={scrollContainerRef}
           role="region"
@@ -2543,6 +2869,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
           style={{
             backgroundColor: PDF_THEME_BG[theme],
             touchAction: isPinching || snipMode ? 'none' : 'pan-x pan-y',
+            scrollbarGutter: 'stable',
           }}
         >
           {/* w-max + min-w-full dentro blocco overflow-auto: centra quando entra nel viewport e NON taglia MAI il bordo sinistro a zoom > 100%! */}
@@ -2566,10 +2893,13 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                 fitMode={fitMode}
                 theme={theme}
                 handMode={effectiveHandMode}
+                viewportWidth={viewportBox.width}
+                viewportHeight={viewportBox.height}
                 isPrimaryCanvas
                 eagerLoad
                 isPageLoadingSlow={showPageLoadingPill}
                 containerRef={scrollContainerRef}
+                mouseDownInViewportRef={mouseDownInViewportRef}
                 pageHighlights={highlightsByPage.get(currentPage) ?? EMPTY_HIGHLIGHTS}
                 activeSnipRect={
                   !snipMode &&
@@ -2597,9 +2927,12 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(
                   fitMode={fitMode}
                   theme={theme}
                   handMode={effectiveHandMode}
+                  viewportWidth={viewportBox.width}
+                  viewportHeight={viewportBox.height}
                   isPrimaryCanvas={pageNumber === currentPage}
                   eagerLoad={Math.abs(pageNumber - currentPage) <= 1}
                   containerRef={scrollContainerRef}
+                  mouseDownInViewportRef={mouseDownInViewportRef}
                   pageHighlights={highlightsByPage.get(pageNumber) ?? EMPTY_HIGHLIGHTS}
                   activeSnipRect={
                     !snipMode &&
@@ -2706,10 +3039,13 @@ const PdfPageSurface = memo(function PdfPageSurface({
   fitMode,
   theme,
   handMode,
+  viewportWidth,
+  viewportHeight,
   isPrimaryCanvas,
   eagerLoad,
   isPageLoadingSlow = false,
   containerRef,
+  mouseDownInViewportRef,
   pageHighlights,
   activeSnipRect = null,
   onFirstRendered,
@@ -2725,10 +3061,13 @@ const PdfPageSurface = memo(function PdfPageSurface({
   fitMode: PdfFitMode;
   theme: ReaderTheme;
   handMode: boolean;
+  viewportWidth: number;
+  viewportHeight: number;
   isPrimaryCanvas: boolean;
   eagerLoad: boolean;
   isPageLoadingSlow?: boolean;
   containerRef: React.RefObject<HTMLDivElement | null>;
+  mouseDownInViewportRef: React.RefObject<boolean>;
   pageHighlights: HighlightItem[];
   activeSnipRect?: [number, number, number, number] | null;
   onFirstRendered?: () => void;
@@ -2747,6 +3086,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
   const textLayerRef = useRef<HTMLDivElement | null>(null);
   const hadOwnSelectionRef = useRef(false);
   const dragStartedInLayerRef = useRef(false);
+  const clearSelectionDebounceRef = useRef<(() => void) | null>(null);
   const marginDragRef = useRef<{
     active: boolean;
     anchorNode: Text | null;
@@ -2764,14 +3104,6 @@ const PdfPageSurface = memo(function PdfPageSurface({
   });
 
   const [inView, setInView] = useState(false);
-  const [containerBox, setContainerBox] = useState<{ width: number; height: number }>(() => {
-    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
-    const padX = isDesktop ? 32 : 12;
-    const padY = isDesktop ? 36 : 24;
-    const w = containerRef.current?.clientWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 800);
-    const h = containerRef.current?.clientHeight ?? (typeof window !== 'undefined' ? window.innerHeight - 140 : 640);
-    return { width: Math.max(260, w - padX), height: Math.max(240, h - padY) };
-  });
   const [cssSize, setCssSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -2781,60 +3113,6 @@ const PdfPageSurface = memo(function PdfPageSurface({
   const [reconstructedRects, setReconstructedRects] = useState<
     Record<string, NormalizedRect[]>
   >({});
-
-  // Adatta larghezza e altezza del foglio al resize del contenitore / apertura pannelli laterali
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) {
-      return;
-    }
-    const readBox = () => {
-      const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
-      const padX = isDesktop ? 32 : 12;
-      const padY = isDesktop ? 36 : 24;
-      const nextW = Math.max(260, Math.floor(el.clientWidth) - padX);
-      const nextH = Math.max(240, Math.floor(el.clientHeight) - padY);
-      setContainerBox((prev) =>
-        Math.abs(prev.width - nextW) >= 4 || Math.abs(prev.height - nextH) >= 8
-          ? { width: nextW, height: nextH }
-          : prev
-      );
-    };
-    readBox();
-
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (!rect || rect.width <= 0) {
-        return;
-      }
-      if (resizeTimer) {
-        clearTimeout(resizeTimer);
-      }
-      resizeTimer = setTimeout(() => {
-        const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
-        const padX = isDesktop ? 32 : 12;
-        const padY = isDesktop ? 36 : 24;
-        const nextW = Math.max(260, Math.floor(rect.width) - padX);
-        const nextH = Math.max(240, Math.floor(rect.height) - padY);
-        setContainerBox((prev) =>
-          Math.abs(prev.width - nextW) >= 4 || Math.abs(prev.height - nextH) >= 8
-            ? { width: nextW, height: nextH }
-            : prev
-        );
-      }, 140);
-    });
-    observer.observe(el);
-    return () => {
-      if (resizeTimer) {
-        clearTimeout(resizeTimer);
-      }
-      observer.disconnect();
-    };
-  }, [containerRef]);
 
   const shouldRenderSurface = eagerLoad || inView;
 
@@ -2861,7 +3139,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
     return () => observer.disconnect();
   }, [containerRef, eagerLoad]);
 
-  // Rendering canvas double-buffered (zero-flash) + estrazione testo calibrato (scaleX vs item.width)
+  // Rendering canvas double-buffered (zero-flash) + estrazione testo calibrato (OCR-ready)
   useEffect(() => {
     if (!shouldRenderSurface) {
       onPageRenderChange?.(pageNumber, false);
@@ -2880,21 +3158,11 @@ const PdfPageSurface = memo(function PdfPageSurface({
         if (cancelled) {
           return;
         }
-        const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
-        const padX = isDesktop ? 32 : 12;
-        const padY = isDesktop ? 36 : 24;
-        const liveW = containerRef.current?.clientWidth
-          ? Math.max(260, containerRef.current.clientWidth - padX)
-          : containerBox.width;
-        const liveH = containerRef.current?.clientHeight
-          ? Math.max(240, containerRef.current.clientHeight - padY)
-          : containerBox.height;
-
         const unscaledViewport = page.getViewport({ scale: 1 });
-        const fitWidthScale = Math.min(2.2, liveW / Math.max(1, unscaledViewport.width));
+        const fitWidthScale = Math.min(2.2, viewportWidth / Math.max(1, unscaledViewport.width));
         const fitPageScale = Math.min(
           fitWidthScale,
-          liveH / Math.max(1, unscaledViewport.height)
+          viewportHeight / Math.max(1, unscaledViewport.height)
         );
         const baseScale = fitMode === 'fit-page' ? fitPageScale : fitWidthScale;
         const effectiveScale = baseScale * zoomScale;
@@ -2961,65 +3229,23 @@ const PdfPageSurface = memo(function PdfPageSurface({
 
         const measureCtx = getTextMeasureContext();
         const textStyles = (
-          textContent as { styles?: Record<string, { fontFamily?: string }> }
+          textContent as { styles?: Record<string, PdfTextStyle> }
         ).styles;
-        const spans: PositionedTextSpan[] = [];
-        let cursor = 0;
-        const textChunks: string[] = [];
-
-        for (const item of textContent.items) {
-          if (!('str' in item) || !item.str) {
-            continue;
-          }
-          const tx = Util.transform(cssViewport.transform, item.transform);
-          const fontHeight = Math.max(8, Math.hypot(tx[2] ?? 0, tx[3] ?? 12));
-          const left = tx[4] ?? 0;
-          const top = (tx[5] ?? 0) - fontHeight * 0.85;
-          const angleRad = Math.atan2(tx[1] ?? 0, tx[0] ?? 1);
-          const angleDeg = Math.abs(angleRad) > 0.01 ? (angleRad * 180) / Math.PI : 0;
-          const styleFont =
-            'fontName' in item && typeof item.fontName === 'string'
-              ? textStyles?.[item.fontName]?.fontFamily
-              : undefined;
-          const fontFamily = resolvePdfCssFontFamily(styleFont);
-
-          const targetW =
-            'width' in item && typeof item.width === 'number' && item.width > 0
-              ? item.width * effectiveScale
-              : 0;
-          const metrics =
-            measureCtx && targetW > 0.5
-              ? computePdfSpanMetrics(fontHeight, targetW, (fs) => {
-                  measureCtx.font = `${fs}px ${fontFamily}`;
-                  return measureCtx.measureText(item.str).width;
-                })
-              : { fontSize: fontHeight, scaleX: 1, scaleY: 1 };
-
-          if (textChunks.length > 0) {
-            textChunks.push(' ');
-            cursor += 1;
-          }
-          const start = cursor;
-          const end = start + item.str.length;
-          textChunks.push(item.str);
-          cursor = end;
-
-          spans.push({
-            text: item.str,
-            left,
-            top,
-            fontSize: metrics.fontSize,
-            fontFamily,
-            scaleX: metrics.scaleX,
-            scaleY: metrics.scaleY,
-            angleDeg,
-            charStart: start,
-            charEnd: end,
-          });
-        }
+        const { spans, fullPageText: builtText } = buildPdfPositionedSpans({
+          items: textContent.items as ReadonlyArray<PdfRawTextItem>,
+          styles: textStyles,
+          viewportTransform: cssViewport.transform,
+          effectiveScale,
+          measureWidth: measureCtx
+            ? (txt, fs, ff) => {
+                measureCtx.font = `${fs}px ${ff}`;
+                return measureCtx.measureText(txt).width;
+              }
+            : undefined,
+        });
 
         setTextSpans(spans);
-        setFullPageText(textChunks.join(''));
+        setFullPageText(builtText);
       })
       .catch(() => {});
 
@@ -3033,9 +3259,8 @@ const PdfPageSurface = memo(function PdfPageSurface({
     pageNumber,
     zoomScale,
     fitMode,
-    containerBox.width,
-    containerBox.height,
-    containerRef,
+    viewportWidth,
+    viewportHeight,
     onFirstRendered,
     onPageRenderChange,
     onLayoutMetrics,
@@ -3136,35 +3361,20 @@ const PdfPageSurface = memo(function PdfPageSurface({
       return;
     }
 
-    const findSpanOffset = (node: Node, offsetInNode: number, isEnd: boolean): number | null => {
-      if (node === layer) {
-        const idx = isEnd
-          ? Math.max(0, Math.min(layer.children.length - 1, offsetInNode - 1))
-          : Math.max(0, Math.min(layer.children.length - 1, offsetInNode));
-        const childSpan = layer.children.item(idx) as HTMLSpanElement | null;
-        if (!childSpan || !childSpan.dataset.charStart) {
-          return null;
-        }
-        const base = Number.parseInt(childSpan.dataset.charStart, 10);
-        const maxLen = childSpan.textContent?.length ?? 0;
-        return base + (isEnd ? maxLen : 0);
-      }
-      const el = node instanceof HTMLElement ? node : node.parentElement;
-      const span = el?.closest<HTMLSpanElement>('[data-char-start]');
-      if (!span) {
-        return null;
-      }
-      const base = Number.parseInt(span.dataset.charStart ?? '0', 10);
-      const maxLen = span.textContent?.length ?? 0;
-      const clamped = Math.max(0, Math.min(maxLen, isEnd && node === span ? maxLen : offsetInNode));
-      return base + clamped;
-    };
-
-    const startIdx = findSpanOffset(range.startContainer, range.startOffset, false);
-    const endIdx = findSpanOffset(range.endContainer, range.endOffset, true);
+    let startIdx = resolveSpanOffsetInLayer(layer, range.startContainer, range.startOffset, false);
+    let endIdx = resolveSpanOffsetInLayer(layer, range.endContainer, range.endOffset, true);
     const rawText = sel.toString().replace(/\s+/g, ' ').trim();
     if (!rawText) {
       return;
+    }
+
+    if (startIdx !== null && endIdx !== null && endIdx > startIdx) {
+      while (startIdx < endIdx && /\s/.test(fullPageText[startIdx] ?? '')) {
+        startIdx += 1;
+      }
+      while (endIdx > startIdx && /\s/.test(fullPageText[endIdx - 1] ?? '')) {
+        endIdx -= 1;
+      }
     }
 
     const layerRect = layer.getBoundingClientRect();
@@ -3186,7 +3396,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
         : undefined;
 
     let selector;
-    if (startIdx !== null && endIdx !== null && endIdx >= startIdx) {
+    if (startIdx !== null && endIdx !== null && endIdx > startIdx) {
       selector = buildTextQuoteSelector(fullPageText, startIdx, endIdx);
     } else {
       const fallbackIdx = fullPageText.indexOf(rawText);
@@ -3215,17 +3425,28 @@ const PdfPageSurface = memo(function PdfPageSurface({
       return;
     }
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const onSelectionChange = () => {
-      if (marginDragRef.current.active) {
-        return;
-      }
+    const clearDebounce = () => {
       if (debounceTimer) {
         clearTimeout(debounceTimer);
+        debounceTimer = null;
       }
+    };
+    clearSelectionDebounceRef.current = clearDebounce;
+
+    const isPointerDragging = () =>
+      marginDragRef.current.active ||
+      dragStartedInLayerRef.current ||
+      Boolean(mouseDownInViewportRef.current);
+
+    const onSelectionChange = () => {
+      if (isPointerDragging()) {
+        clearDebounce();
+        return;
+      }
+      clearDebounce();
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
-        if (!marginDragRef.current.active) {
+        if (!isPointerDragging()) {
           capturePdfSelection();
         }
       }, 150);
@@ -3268,6 +3489,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
     };
 
     const onWindowMouseUp = (ev: globalThis.MouseEvent) => {
+      textLayerRef.current?.classList.remove('ancora-pdf-selecting');
       const wasMarginDrag = marginDragRef.current.active;
       const marginMoved = marginDragRef.current.moved;
       marginDragRef.current.active = false;
@@ -3293,6 +3515,8 @@ const PdfPageSurface = memo(function PdfPageSurface({
     };
 
     const onWindowBlur = () => {
+      clearDebounce();
+      textLayerRef.current?.classList.remove('ancora-pdf-selecting');
       marginDragRef.current.active = false;
       marginDragRef.current.anchorNode = null;
       marginDragRef.current.moved = false;
@@ -3304,19 +3528,22 @@ const PdfPageSurface = memo(function PdfPageSurface({
     window.addEventListener('mouseup', onWindowMouseUp);
     window.addEventListener('blur', onWindowBlur);
     return () => {
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
+      clearDebounce();
+      if (clearSelectionDebounceRef.current === clearDebounce) {
+        clearSelectionDebounceRef.current = null;
       }
+      textLayerRef.current?.classList.remove('ancora-pdf-selecting');
       marginDragRef.current.active = false;
+      dragStartedInLayerRef.current = false;
       document.removeEventListener('selectionchange', onSelectionChange);
       window.removeEventListener('mousemove', onWindowMouseMove);
       window.removeEventListener('mouseup', onWindowMouseUp);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [capturePdfSelection, fullPageText, handMode, shouldRenderSurface]);
+  }, [capturePdfSelection, fullPageText, handMode, mouseDownInViewportRef, shouldRenderSurface]);
 
   const isDark = theme === 'dark';
-  const fallbackWidth = Math.min(containerBox.width, 760);
+  const fallbackWidth = Math.min(viewportWidth, 760);
   const fallbackHeight = Math.max(420, Math.round(fallbackWidth * 1.38));
 
   return (
@@ -3472,7 +3699,11 @@ const PdfPageSurface = memo(function PdfPageSurface({
                 handMode
                   ? undefined
                   : (ev) => {
-                      dragStartedInLayerRef.current = true;
+                      if (ev.button === 0) {
+                        dragStartedInLayerRef.current = true;
+                        clearSelectionDebounceRef.current?.();
+                        textLayerRef.current?.classList.add('ancora-pdf-selecting');
+                      }
                       const layer = textLayerRef.current;
                       if (ev.button === 0 && layer && ev.target === layer) {
                         const anchor = resolveLineEdgeAnchorInLayer(layer, ev.clientX, ev.clientY);
@@ -3495,6 +3726,7 @@ const PdfPageSurface = memo(function PdfPageSurface({
                 handMode
                   ? undefined
                   : () => {
+                      textLayerRef.current?.classList.remove('ancora-pdf-selecting');
                       const wasMargin = marginDragRef.current.active;
                       const marginMoved = marginDragRef.current.moved;
                       marginDragRef.current.active = false;
@@ -3520,22 +3752,26 @@ const PdfPageSurface = memo(function PdfPageSurface({
                   transformParts.push(`scale(${sp.scaleX}, ${sp.scaleY})`);
                 }
                 return (
-                  <span
-                    key={`${sp.charStart}-${sp.charEnd}`}
-                    data-char-start={sp.charStart}
-                    data-char-end={sp.charEnd}
-                    style={{
-                      left: `${sp.left}px`,
-                      top: `${sp.top}px`,
-                      fontSize: `${sp.fontSize}px`,
-                      fontFamily: sp.fontFamily,
-                      transform: transformParts.length > 0 ? transformParts.join(' ') : undefined,
-                    }}
-                  >
-                    {sp.text}
-                  </span>
+                  <Fragment key={`${sp.charStart}-${sp.charEnd}`}>
+                    {sp.lineBreakBefore && <br role="presentation" />}
+                    <span
+                      data-char-start={sp.charStart}
+                      data-char-end={sp.charEnd}
+                      data-pdf-space={sp.isSpace ? 'true' : undefined}
+                      style={{
+                        left: `${sp.left}px`,
+                        top: `${sp.top}px`,
+                        fontSize: `${sp.fontSize}px`,
+                        fontFamily: sp.fontFamily,
+                        transform: transformParts.length > 0 ? transformParts.join(' ') : undefined,
+                      }}
+                    >
+                      {sp.text}
+                    </span>
+                  </Fragment>
                 );
               })}
+              <div className="ancora-pdf-end-of-content" aria-hidden="true" />
             </div>
           )}
         </>

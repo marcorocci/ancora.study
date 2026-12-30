@@ -19,6 +19,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import study.ancora.library.LibraryProperties;
 
@@ -32,6 +34,8 @@ import study.ancora.library.LibraryProperties;
  */
 @Component
 public class OcrPdfProcessor {
+
+    private static final Logger log = LoggerFactory.getLogger(OcrPdfProcessor.class);
 
     public static final String DEFAULT_OCR_LANGUAGE = "ita+eng";
 
@@ -218,44 +222,37 @@ public class OcrPdfProcessor {
                     ? 1
                     : Math.max(1, libraryProperties.ocrJobsPerProcess());
 
-            List<String> baseCmd = new ArrayList<>();
-            baseCmd.add("ocrmypdf");
-            baseCmd.add("--output-type");
-            baseCmd.add("pdf");
-            baseCmd.add("--optimize");
-            baseCmd.add("0");
-            baseCmd.add("--fast-web-view");
-            baseCmd.add("0");
-            baseCmd.add("--jobs");
-            baseCmd.add(String.valueOf(jobsPerProcess));
-            baseCmd.add("--verbose");
-            baseCmd.add("1");
-            baseCmd.add("-l");
-            baseCmd.add(tesseractLang);
-            baseCmd.add(forceOcr ? "--force-ocr" : "--skip-text");
-            baseCmd.add(sourcePdf.toAbsolutePath().toString());
-            baseCmd.add(rawOcrPdf.toAbsolutePath().toString());
-
-            List<String> cmd = withLowPriority(baseCmd, 15);
             Map<String, String> env = Map.of("OMP_THREAD_LIMIT", "1");
-
+            String initialModeFlag = forceOcr ? "--redo-ocr" : "--skip-text";
             Set<Integer> completedPages = new HashSet<>();
-            commandRunner.runStreamingWithCancel(
-                    cmd,
-                    workDir,
-                    libraryProperties.ocrTimeout(),
-                    env,
-                    line -> {
-                        if (onCompletedPagesCount == null) {
-                            return;
-                        }
-                        OptionalInt donePage = parseCompletedPageFromLine(line);
-                        if (donePage.isPresent() && completedPages.add(donePage.getAsInt())) {
-                            onCompletedPagesCount.accept(completedPages.size());
-                        }
-                    },
-                    isCancelRequested
-            );
+
+            try {
+                executeOcrPass(
+                        sourcePdf, rawOcrPdf, workDir, tesseractLang, jobsPerProcess, initialModeFlag,
+                        env, completedPages, onCompletedPagesCount, isCancelRequested
+                );
+            } catch (DocumentValidationException ex) {
+                boolean cancelled = isCancelRequested != null && isCancelRequested.getAsBoolean();
+                boolean canFallbackToForce = forceOcr
+                        && !cancelled
+                        && !"process-timeout".equals(ex.getReasonCode())
+                        && completedPages.isEmpty();
+                if (!canFallbackToForce) {
+                    throw ex;
+                }
+                log.warn("OCR --redo-ocr rejected before page processing (reason={}), falling back to --force-ocr",
+                        ex.getReasonCode());
+                try {
+                    Files.deleteIfExists(rawOcrPdf);
+                } catch (IOException ignored) {
+                    // Continua con il fallback pulito
+                }
+                completedPages.clear();
+                executeOcrPass(
+                        sourcePdf, rawOcrPdf, workDir, tesseractLang, jobsPerProcess, "--force-ocr",
+                        env, completedPages, onCompletedPagesCount, isCancelRequested
+                );
+            }
 
             if (isCancelRequested != null && isCancelRequested.getAsBoolean()) {
                 throw new OcrCancelledException("Elaborazione OCR annullata dall'utente.");
@@ -272,6 +269,55 @@ public class OcrPdfProcessor {
             pdfProcessor.linearizePdf(rawOcrPdf, targetLinearizedPdf, libraryProperties.processTimeout());
             return null;
         });
+    }
+
+    private void executeOcrPass(
+            Path sourcePdf,
+            Path rawOcrPdf,
+            Path workDir,
+            String tesseractLang,
+            int jobsPerProcess,
+            String modeFlag,
+            Map<String, String> env,
+            Set<Integer> completedPages,
+            IntConsumer onCompletedPagesCount,
+            BooleanSupplier isCancelRequested
+    ) {
+        List<String> baseCmd = new ArrayList<>();
+        baseCmd.add("ocrmypdf");
+        baseCmd.add("--output-type");
+        baseCmd.add("pdf");
+        baseCmd.add("--optimize");
+        baseCmd.add("0");
+        baseCmd.add("--fast-web-view");
+        baseCmd.add("0");
+        baseCmd.add("--jobs");
+        baseCmd.add(String.valueOf(jobsPerProcess));
+        baseCmd.add("--verbose");
+        baseCmd.add("1");
+        baseCmd.add("-l");
+        baseCmd.add(tesseractLang);
+        baseCmd.add(modeFlag);
+        baseCmd.add(sourcePdf.toAbsolutePath().toString());
+        baseCmd.add(rawOcrPdf.toAbsolutePath().toString());
+
+        List<String> cmd = withLowPriority(baseCmd, 15);
+        commandRunner.runStreamingWithCancel(
+                cmd,
+                workDir,
+                libraryProperties.ocrTimeout(),
+                env,
+                line -> {
+                    if (onCompletedPagesCount == null) {
+                        return;
+                    }
+                    OptionalInt donePage = parseCompletedPageFromLine(line);
+                    if (donePage.isPresent() && completedPages.add(donePage.getAsInt())) {
+                        onCompletedPagesCount.accept(completedPages.size());
+                    }
+                },
+                isCancelRequested
+        );
     }
 
     private List<String> withLowPriority(List<String> baseCommand, int niceIncrement) {

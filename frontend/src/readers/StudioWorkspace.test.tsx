@@ -2386,4 +2386,108 @@ describe('Fase 9 — Workspace Studio AI delimitato per range, Mappa interattiva
     );
     expect(screen.queryByTestId('notebook-start-review-link')).toBeNull();
   });
+
+  it('F_108_removesDuplicateTutorSnipButtonAndAllowsExpandingLongAttachedQuoteInInlineAndModalComposer', async () => {
+    const user = userEvent.setup();
+    const longQuote =
+      'Il teorema fondamentale del calcolo integrale stabilisce la connessione profonda tra derivazione e integrazione di una funzione continua su un intervallo chiuso e limitato [a, b], consentendo di valutare integrali definiti tramite una primitiva.';
+    const shortQuote = 'Breve citazione.';
+
+    const makeTutorProps = (quote: string) => ({
+      documentId: 'doc-quote-1',
+      documentLanguage: 'it',
+      renderKind: 'pdf' as const,
+      currentUnit: 3,
+      totalUnits: 12,
+      chapterTitle: 'Pagina 3 di 12',
+      activeTab: 'tutor' as WorkspaceRightTab,
+      onChangeTab: vi.fn(),
+      externalRangePreset: null,
+      selectedQuote: quote,
+      onClearSelection: vi.fn(),
+      activeSnip: null,
+      onClearSnip: vi.fn(),
+      onStartSnip: vi.fn(),
+      aiKeys: {
+        keys: [
+          {
+            id: 'k1',
+            provider: 'openrouter' as const,
+            last4: '1234',
+            verifiedAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-01T00:00:00Z',
+          },
+        ],
+        defaultProvider: 'openrouter' as const,
+        defaultModel: 'google/gemini-2.5-flash-lite',
+      },
+      onRefreshAiKeys: vi.fn(),
+      defaultResponseLanguage: 'ui',
+      highlights: [],
+      notes: [],
+      cards: [],
+      colorFilter: 'all' as const,
+      onChangeColorFilter: vi.fn(),
+      extractUnitRangeText: vi.fn().mockResolvedValue('[p. 3] Contesto'),
+      getActiveSectionText: vi.fn().mockReturnValue('Contesto'),
+      onJumpCitation: vi.fn(),
+      onJumpToHighlight: vi.fn(),
+      onJumpToCard: vi.fn(),
+      onSaveAsNote: vi.fn().mockResolvedValue(undefined),
+      onConfirmCard: vi.fn().mockResolvedValue(undefined),
+      onSaveStudioCard: vi.fn().mockResolvedValue(undefined),
+      onUpdateCard: vi.fn().mockResolvedValue(undefined),
+      onDeleteCard: vi.fn(),
+      onAddFreeNote: vi.fn().mockResolvedValue(undefined),
+      onUpdateFreeNote: vi.fn().mockResolvedValue(undefined),
+      onDeleteFreeNote: vi.fn(),
+      onUpdateHighlightNote: vi.fn().mockResolvedValue(undefined),
+      onDeleteHighlight: vi.fn(),
+      onClose: vi.fn(),
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <StudioWorkspacePanel {...makeTutorProps(longQuote)} />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+
+    // 1. Nessuna pillola duplicata in alto nel Tutor; resta solo il pulsante compatto nel composer
+    expect(screen.queryByTestId('tutor-start-snip-button')).toBeNull();
+    expect(screen.getByTestId('tutor-composer-snip')).toBeInTheDocument();
+
+    // 2. Citazione lunga nel composer: troncata di default, espandibile integralmente al clic
+    const toggleBtn = screen.getByTestId('ai-passage-expand-toggle');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleBtn).toHaveTextContent('Mostra tutto');
+    const quoteBox = document.getElementById(toggleBtn.getAttribute('aria-controls')!);
+    expect(quoteBox?.className).toContain('line-clamp-2');
+
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleBtn).toHaveTextContent('Riduci');
+    expect(quoteBox?.className).not.toContain('line-clamp-2');
+    expect(quoteBox?.className).toContain('overflow-y-auto');
+    expect(quoteBox).toHaveTextContent('tramite una primitiva.');
+
+    // 3. Anche nella modale Tutor espansa ha un testid distinto e funziona in autonomia
+    await user.click(screen.getByTestId('tutor-expand-modal-button'));
+    const modalToggle = await screen.findByTestId('ai-passage-expand-toggle-modal');
+    expect(modalToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(modalToggle);
+    expect(modalToggle).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+
+    // 4. Al cambio selezione verso una citazione breve scompare il toggle e si azzera lo stato
+    rerender(
+      <MemoryRouter>
+        <I18nProvider initialLocale="it">
+          <StudioWorkspacePanel {...makeTutorProps(shortQuote)} />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('ai-passage-expand-toggle')).toBeNull();
+  });
 });

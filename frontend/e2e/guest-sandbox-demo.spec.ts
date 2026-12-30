@@ -655,6 +655,8 @@ test.describe('F-67 Sandbox Demo Ospite 1-Clic — DemoPage, Lettore PDF, Studio
       await expect(page.locator('[data-highlight-id="hl-seed-1"]').first()).toBeVisible({
         timeout: 15_000,
       });
+      // Ospite: pulsante ritaglio area nascosto coerentemente sia su desktop sia su mobile 390 px (F-100, F-108)
+      await expect(page.getByTestId('reader-snip-button')).toHaveCount(0);
 
       // 4. Desktop: verifica che popover Aa e pillola Esci da Focus non si sovrappongano al GuestBanner
       if (isDesktop) {

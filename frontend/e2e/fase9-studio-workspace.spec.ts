@@ -620,6 +620,12 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
         await expect(page.getByTestId('reader-aa-popover')).toHaveCount(0);
 
         // Pre-imposta il range dallo Studio cliccando la scintilla sul Capitolo 1 dell'indice
+        const activeTocPage1 = page.locator(
+          '[data-testid="reader-left-column"] [data-toc-active="true"]'
+        );
+        await expect(activeTocPage1).toHaveCount(1);
+        await expect(activeTocPage1).toHaveAttribute('aria-current', 'location');
+        await expect(activeTocPage1).toContainText('1. Insertion Sort');
         await expect(page.getByTestId('toc-use-range-0')).toBeVisible();
         await page.getByTestId('toc-use-range-0').click();
         await expect(page.getByTestId('studio-active-scope-chip')).toContainText(
@@ -771,6 +777,8 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await expect(page.getByTestId('tutor-snip-action-translate')).toBeVisible();
 
       // Pillola Contesto interattiva nel Tutor (stile NotebookLM) + ponte diretto dall'Indice su desktop
+      await expect(page.getByTestId('tutor-start-snip-button')).toHaveCount(0);
+      await expect(page.getByTestId('tutor-composer-snip')).toBeVisible();
       await expect(page.getByTestId('tutor-context-pill')).toBeVisible();
       await page.getByTestId('tutor-context-pill').click();
       await expect(page.getByTestId('tutor-context-drawer')).toBeVisible();
@@ -783,6 +791,14 @@ test.describe('Fase 9 — Workspace di lettura a 3 colonne e Studio AI (F-100..F
       await expect(page.getByTestId('tutor-context-drawer')).toHaveCount(0);
 
       if (isDesktop) {
+        // Verifica evidenziazione voce corrente nell'Indice (F-20, NF-31) dopo il salto a pagina 2
+        const activeTocPage2 = page.locator(
+          '[data-testid="reader-left-column"] [data-toc-active="true"]'
+        );
+        await expect(activeTocPage2).toHaveCount(1);
+        await expect(activeTocPage2).toHaveAttribute('aria-current', 'location');
+        await expect(activeTocPage2).toContainText('2. Divide et Impera');
+
         // Cliccando ✨ sull'Indice mentre si è già in Tutor aggiorna direttamente il Contesto Tutor senza uscire dalla tab!
         await page.getByTestId('toc-use-range-1').click();
         await expect(page.getByTestId('studio-tab-tutor')).toHaveAttribute('aria-selected', 'true');

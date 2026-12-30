@@ -362,6 +362,51 @@ function writeFollowActiveSourcePref(projectId: string, enabled: boolean): void 
   }
 }
 
+export function resolveActiveTocIndex(params: {
+  renderKind: 'pdf' | 'ebook' | 'media';
+  toc: ReadonlyArray<TocItem>;
+  mediaChapters: ReadonlyArray<Pick<MediaChapterDto, 'startMs'>>;
+  currentPdfPage: number;
+  currentEbookSection: number;
+  currentMediaSeconds: number;
+}): number {
+  if (params.renderKind === 'media') {
+    const curMs = Math.max(0, params.currentMediaSeconds) * 1000;
+    let bestIdx = -1;
+    let bestVal = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < params.mediaChapters.length; i++) {
+      const start = params.mediaChapters[i]?.startMs;
+      if (typeof start === 'number' && start <= curMs && start >= bestVal) {
+        bestVal = start;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+  if (params.renderKind === 'pdf') {
+    let bestIdx = -1;
+    let bestVal = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < params.toc.length; i++) {
+      const p = params.toc[i]?.pageNumber;
+      if (typeof p === 'number' && p <= params.currentPdfPage && p >= bestVal) {
+        bestVal = p;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+  let bestIdx = -1;
+  let bestVal = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < params.toc.length; i++) {
+    const s = params.toc[i]?.sectionIndex;
+    if (typeof s === 'number' && s <= params.currentEbookSection && s >= bestVal) {
+      bestVal = s;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
 export function ReaderPage() {
   const { id: routeDocId = '', projectId = '' } = useParams();
   const isProjectMode = Boolean(projectId);
@@ -393,6 +438,8 @@ export function ReaderPage() {
   } | null>(null);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const desktopTocListRef = useRef<HTMLDivElement | null>(null);
+  const mobileTocListRef = useRef<HTMLDivElement | null>(null);
   const aaPopoverRef = useRef<HTMLElement | null>(null);
   const aaToggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const projectMetaPopoverRef = useRef<HTMLElement | null>(null);
@@ -3820,6 +3867,65 @@ export function ReaderPage() {
     toc,
   ]);
 
+  const activeTocIndex = useMemo(() => {
+    if (!doc) {
+      return -1;
+    }
+    const kind: 'pdf' | 'ebook' | 'media' =
+      doc.renderKind === 'media'
+        ? 'media'
+        : doc.renderKind === 'pdf' || doc.originalFormat === 'pdf'
+          ? 'pdf'
+          : 'ebook';
+    return resolveActiveTocIndex({
+      renderKind: kind,
+      toc,
+      mediaChapters,
+      currentPdfPage,
+      currentEbookSection,
+      currentMediaSeconds,
+    });
+  }, [currentEbookSection, currentMediaSeconds, currentPdfPage, doc, mediaChapters, toc]);
+
+  useEffect(() => {
+    if (activeTocIndex < 0) {
+      return;
+    }
+    const desktopVisible =
+      isThreeColumnDesktop &&
+      leftPanelOpen &&
+      !focusMode &&
+      (!isProjectMode || leftColumnTab === 'toc');
+    const mobileVisible =
+      !isThreeColumnDesktop && tocOpen && (!isProjectMode || leftColumnTab === 'toc');
+    if (!desktopVisible && !mobileVisible) {
+      return;
+    }
+    const rafId = requestAnimationFrame(() => {
+      const container = desktopVisible ? desktopTocListRef.current : mobileTocListRef.current;
+      const activeEl = container?.querySelector<HTMLElement>('[data-toc-active="true"]');
+      if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        const reducedMotion =
+          typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        activeEl.scrollIntoView({
+          block: 'nearest',
+          behavior: reducedMotion ? 'auto' : 'smooth',
+        });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    activeTocIndex,
+    focusMode,
+    isProjectMode,
+    isThreeColumnDesktop,
+    leftColumnTab,
+    leftPanelOpen,
+    tocOpen,
+  ]);
+
   const handleApplyMediaChapterRangeToStudio = (chapterIndex: number) => {
     const ch = mediaChapters[chapterIndex];
     if (!ch || !doc) {
@@ -5042,7 +5148,7 @@ export function ReaderPage() {
           )}
 
           {/* Su Desktop: Ritaglia (PDF) e Cerca (PDF e Trascrizione Video); su Mobile resta pulito per 360px (NF-30) */}
-          {isThreeColumnDesktop && isPdf && !user?.isGuest && (
+          {isThreeColumnDesktop && isPdf && !user?.isGuest && !isOffline && (
             <button
               type="button"
               data-testid="reader-snip-button"
@@ -5391,55 +5497,77 @@ export function ReaderPage() {
                 )}
 
                 {/* Indice dei capitoli con pre-impostazione range Studio AI a 1 clic */}
-                <div className="flex flex-col gap-1">
+                <div ref={desktopTocListRef} className="flex flex-col gap-1">
                   {isMedia ? (
                     mediaChapters.length === 0 ? (
                       <p className="m-0 text-xs text-text-muted py-2">{t('media.noChaptersYet')}</p>
                     ) : (
-                      mediaChapters.map((ch, chIdx) => (
-                        <div
-                          key={ch.id}
-                          className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
-                        >
-                          <button
-                            type="button"
-                            data-testid={`project-media-chapter-${ch.idx}`}
-                            onClick={() => {
-                              setRightPanelExpanded(false);
-                              mediaRef.current?.seekToMs(ch.startMs);
-                            }}
-                            className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+                      mediaChapters.map((ch, chIdx) => {
+                        const isActiveChapter = chIdx === activeTocIndex;
+                        return (
+                          <div
+                            key={ch.id}
+                            className={`flex items-center gap-1 rounded-lg border pr-1 transition-colors ${
+                              isActiveChapter
+                                ? 'bg-ink-tint border-ink border-l-[3px] border-l-ink'
+                                : 'border-border bg-surface hover:bg-surface-muted'
+                            }`}
                           >
-                            <span className="truncate font-medium">{ch.title}</span>
-                            <span className="text-[11px] text-ink font-semibold shrink-0 tabular-nums">
-                              {formatTimestampMs(ch.startMs)}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            data-testid={`media-chapter-use-range-${ch.idx}`}
-                            aria-label={`${t('studio.useChapterRange')}: ${ch.title}`}
-                            title={t('studio.useChapterRange')}
-                            onClick={() => handleApplyMediaChapterRangeToStudio(chIdx)}
-                            className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
-                          >
-                            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))
+                            <button
+                              type="button"
+                              data-testid={`project-media-chapter-${ch.idx}`}
+                              data-toc-active={isActiveChapter ? 'true' : undefined}
+                              aria-current={isActiveChapter ? 'location' : undefined}
+                              onClick={() => {
+                                setRightPanelExpanded(false);
+                                mediaRef.current?.seekToMs(ch.startMs);
+                              }}
+                              className={`min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+                                isActiveChapter ? 'text-ink font-semibold' : 'text-text'
+                              }`}
+                            >
+                              <span
+                                className={`truncate ${isActiveChapter ? 'font-semibold' : 'font-medium'}`}
+                              >
+                                {ch.title}
+                              </span>
+                              <span className="text-[11px] text-ink font-semibold shrink-0 tabular-nums">
+                                {formatTimestampMs(ch.startMs)}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`media-chapter-use-range-${ch.idx}`}
+                              aria-label={`${t('studio.useChapterRange')}: ${ch.title}`}
+                              title={t('studio.useChapterRange')}
+                              onClick={() => handleApplyMediaChapterRangeToStudio(chIdx)}
+                              className="min-w-touch min-h-touch inline-flex items-center justify-center rounded-md bg-transparent border-0 text-ink cursor-pointer shrink-0"
+                            >
+                              <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      })
                     )
                   ) : toc.length === 0 ? (
                     <p className="m-0 text-xs text-text-muted py-2">{t('reader.tocEmpty')}</p>
                   ) : (
                     toc.map((item, tocIdx) => {
                       const chMastery = tocMasteryByIndex.get(tocIdx);
+                      const isActiveToc = tocIdx === activeTocIndex;
                       return (
                         <div
                           key={item.id}
-                          className="flex items-center gap-1 rounded-lg border border-border bg-surface hover:bg-surface-muted pr-1"
+                          className={`flex items-center gap-1 rounded-lg border pr-1 transition-colors ${
+                            isActiveToc
+                              ? 'bg-ink-tint border-ink border-l-[3px] border-l-ink'
+                              : 'border-border bg-surface hover:bg-surface-muted'
+                          }`}
                         >
                           <button
                             type="button"
+                            data-toc-active={isActiveToc ? 'true' : undefined}
+                            aria-current={isActiveToc ? 'location' : undefined}
                             onClick={() => {
                               setRightPanelExpanded(false);
                               if (isPdf && typeof item.pageNumber === 'number') {
@@ -5456,10 +5584,18 @@ export function ReaderPage() {
                                 ? { paddingLeft: `${10 + Math.min(item.level, 3) * 12}px` }
                                 : undefined
                             }
-                            className="min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs text-text flex items-center justify-between gap-1.5 cursor-pointer"
+                            className={`min-h-touch flex-grow min-w-0 px-2.5 bg-transparent border-0 text-left text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+                              isActiveToc ? 'text-ink font-semibold' : 'text-text'
+                            }`}
                           >
                             <span
-                              className={`truncate ${item.level && item.level > 0 ? 'font-normal text-text-muted' : 'font-medium'}`}
+                              className={`truncate ${
+                                isActiveToc
+                                  ? 'font-semibold text-ink'
+                                  : item.level && item.level > 0
+                                    ? 'font-normal text-text-muted'
+                                    : 'font-medium'
+                              }`}
                             >
                               {item.label}
                             </span>
@@ -5476,7 +5612,11 @@ export function ReaderPage() {
                                 </span>
                               )}
                               {typeof item.pageNumber === 'number' && (
-                                <span className="text-[11px] text-text-muted shrink-0 tabular-nums">
+                                <span
+                                  className={`text-[11px] shrink-0 tabular-nums ${
+                                    isActiveToc ? 'font-semibold text-ink' : 'text-text-muted'
+                                  }`}
+                                >
                                   {item.pageNumber}
                                 </span>
                               )}
@@ -6450,7 +6590,7 @@ export function ReaderPage() {
               </div>
 
               {/* Comandi al pollice su mobile (mantengono l'header mobile pulito e leggibile) */}
-              {!isThreeColumnDesktop && isPdf && (
+              {!isThreeColumnDesktop && isPdf && !user?.isGuest && !isOffline && (
                 <button
                   type="button"
                   data-testid="reader-snip-button"
@@ -6707,36 +6847,48 @@ export function ReaderPage() {
                         {t('media.noChaptersYet')}
                       </p>
                     ) : (
-                      <div className="flex flex-col gap-1">
-                        {mediaChapters.map((ch) => (
-                          <button
-                            key={ch.id}
-                            type="button"
-                            data-testid={`mobile-project-media-chapter-${ch.idx}`}
-                            onClick={() => {
-                              mediaRef.current?.seekToMs(ch.startMs);
-                              setTocOpen(false);
-                            }}
-                            className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span className="truncate">{ch.title}</span>
-                            <span className="text-sm font-semibold text-ink shrink-0 tabular-nums">
-                              {formatTimestampMs(ch.startMs)}
-                            </span>
-                          </button>
-                        ))}
+                      <div ref={mobileTocListRef} className="flex flex-col gap-1">
+                        {mediaChapters.map((ch, chIdx) => {
+                          const isActiveChapter = chIdx === activeTocIndex;
+                          return (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              data-testid={`mobile-project-media-chapter-${ch.idx}`}
+                              data-toc-active={isActiveChapter ? 'true' : undefined}
+                              aria-current={isActiveChapter ? 'location' : undefined}
+                              onClick={() => {
+                                mediaRef.current?.seekToMs(ch.startMs);
+                                setTocOpen(false);
+                              }}
+                              className={`min-h-touch px-3 rounded-md border text-left text-base flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                isActiveChapter
+                                  ? 'bg-ink-tint border-ink border-l-[3px] border-l-ink text-ink font-semibold'
+                                  : 'bg-surface hover:bg-surface-muted border-border text-text'
+                              }`}
+                            >
+                              <span className="truncate">{ch.title}</span>
+                              <span className="text-sm font-semibold text-ink shrink-0 tabular-nums">
+                                {formatTimestampMs(ch.startMs)}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     )
                   ) : toc.length === 0 ? (
                     <p className="m-0 text-base-sm text-text-muted py-3">{t('reader.tocEmpty')}</p>
                   ) : (
-                    <div className="flex flex-col gap-1">
+                    <div ref={mobileTocListRef} className="flex flex-col gap-1">
                       {toc.map((item, tocIdx) => {
                         const chMastery = tocMasteryByIndex.get(tocIdx);
+                        const isActiveToc = tocIdx === activeTocIndex;
                         return (
                           <button
                             key={item.id}
                             type="button"
+                            data-toc-active={isActiveToc ? 'true' : undefined}
+                            aria-current={isActiveToc ? 'location' : undefined}
                             onClick={() => {
                               if (isPdf && typeof item.pageNumber === 'number') {
                                 pdfRef.current?.goToPage(item.pageNumber);
@@ -6753,10 +6905,20 @@ export function ReaderPage() {
                                 ? { paddingLeft: `${12 + Math.min(item.level, 3) * 14}px` }
                                 : undefined
                             }
-                            className="min-h-touch px-3 rounded-md bg-surface hover:bg-surface-muted border border-border text-left text-base text-text flex items-center justify-between gap-2 cursor-pointer"
+                            className={`min-h-touch px-3 rounded-md border text-left text-base flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              isActiveToc
+                                ? 'bg-ink-tint border-ink border-l-[3px] border-l-ink text-ink font-semibold'
+                                : 'bg-surface hover:bg-surface-muted border-border text-text'
+                            }`}
                           >
                             <span
-                              className={`truncate ${item.level && item.level > 0 ? 'text-text-muted' : ''}`}
+                              className={`truncate ${
+                                isActiveToc
+                                  ? 'text-ink font-semibold'
+                                  : item.level && item.level > 0
+                                    ? 'text-text-muted'
+                                    : ''
+                              }`}
                             >
                               {item.label}
                             </span>
@@ -6773,7 +6935,11 @@ export function ReaderPage() {
                                 </span>
                               )}
                               {typeof item.pageNumber === 'number' && (
-                                <span className="text-sm text-text-muted shrink-0">
+                                <span
+                                  className={`text-sm shrink-0 tabular-nums ${
+                                    isActiveToc ? 'font-semibold text-ink' : 'text-text-muted'
+                                  }`}
+                                >
                                   {item.pageNumber}
                                 </span>
                               )}

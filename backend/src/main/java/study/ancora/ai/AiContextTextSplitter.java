@@ -151,6 +151,7 @@ public final class AiContextTextSplitter {
 
     static String engineLabel(String engine) {
         return switch (engine) {
+            case "pro" -> "AI Pro";
             case "openrouter" -> "OpenRouter";
             case "openai" -> "OpenAI";
             case "anthropic" -> "Anthropic";
