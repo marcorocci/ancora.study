@@ -33,7 +33,9 @@ async function assertLandingAccessibilityAndTouchTargets(page: Page) {
 
   const undersized = await page.evaluate(() => {
     const candidates = Array.from(
-      document.querySelectorAll<HTMLElement>('a, button, summary, input[type="text"]')
+      document.querySelectorAll<HTMLElement>(
+        'a, button, summary, input:not([type="checkbox"]):not([type="hidden"]), select'
+      )
     );
     const bad: string[] = [];
     for (const el of candidates) {
@@ -597,7 +599,7 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
       await assertLandingAccessibilityAndTouchTargets(page);
     }
 
-    // 3. Verifica sitemap.xml (14 pagine editoriali IT + EN) e file chiave IndexNow
+    // 3. Verifica sitemap.xml (16 pagine editoriali + tool IT/EN), assenza llms.txt da sitemap e file chiave IndexNow
     const sitemapRes = await request.get('/sitemap.xml');
     expect(sitemapRes.status()).toBe(200);
     const sitemapBody = await sitemapRes.text();
@@ -608,11 +610,17 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
         `<xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study${pair.enPath}" />`
       );
     }
+    expect(sitemapBody).toContain('https://ancora.study/calcolatore-piano-esame');
+    expect(sitemapBody).toContain('https://ancora.study/en/exam-study-plan-calculator');
+    expect(sitemapBody).toContain(
+      '<xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/en/exam-study-plan-calculator" />'
+    );
     expect(sitemapBody).toContain(
       '<xhtml:link rel="alternate" hreflang="x-default" href="https://ancora.study/en/" />'
     );
+    expect(sitemapBody).not.toContain('llms.txt');
     const locMatches = sitemapBody.match(/<loc>https:\/\/ancora\.study[^<]+<\/loc>/g) ?? [];
-    expect(locMatches).toHaveLength(14);
+    expect(locMatches).toHaveLength(16);
 
     const indexNowRes = await request.get('/8f3c2a91e4b7d605a2c8f19e3b74d5a0.txt');
     expect(indexNowRes.status()).toBe(200);
@@ -717,5 +725,186 @@ test.describe('Ancora Landing Page — IT/EN, Mockup Interattivo e Conformità G
     await itPage.reload();
     await expect(itPage.getByTestId('locale-suggestion-bar')).toBeHidden();
     await itCtx.close();
+  });
+
+  test('examCalculatorTool_it_en_interactiveMath_export_darkMode_mobile360_and_llmsTxt', async ({
+    page,
+    request,
+    browser,
+  }) => {
+    // 1. Verifica linking interno da Home, Footer e guida Feynman/Esame verso il Calcolatore Piano Esame
+    await page.goto('/');
+    await expect(page.getByTestId('home-tool-exam-calculator')).toHaveAttribute(
+      'href',
+      '/calcolatore-piano-esame'
+    );
+    await expect(page.getByTestId('footer-tool-exam-calculator')).toHaveAttribute(
+      'href',
+      '/calcolatore-piano-esame'
+    );
+    await page.goto('/metodo-feynman-e-modalita-esame');
+    await expect(page.getByTestId('guide-tool-cta')).toHaveAttribute(
+      'href',
+      '/calcolatore-piano-esame'
+    );
+
+    // 2. Pagina IT: SEO meta bounds, canonical, hreflang, OG PNG 200, JSON-LD WebApplication, A11y + touch targets (chiaro + scuro)
+    await page.goto('/calcolatore-piano-esame');
+    await expect(page.locator('h1')).toContainText('Calcolatore Piano di Studio');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/calcolatore-piano-esame'
+    );
+    await expect(page.locator('link[rel="alternate"][hreflang="en"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/exam-study-plan-calculator'
+    );
+    await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/exam-study-plan-calculator'
+    );
+    await expect(page.locator('meta[property="og:type"]')).toHaveAttribute('content', 'website');
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      'content',
+      'https://ancora.study/guides/exam-calculator-it.png'
+    );
+    const calcVisualIt = await request.get('/guides/exam-calculator-it.png');
+    expect(calcVisualIt.status()).toBe(200);
+    expect(calcVisualIt.headers()['content-type']).toContain('image/png');
+
+    const jsonLdIt = await page.evaluate(() => {
+      const raw = document.querySelector('script[type="application/ld+json"]')?.textContent ?? '[]';
+      return (JSON.parse(raw) as Array<{ '@type'?: string }>).map((e) => e['@type']);
+    });
+    expect(jsonLdIt).toEqual(
+      expect.arrayContaining(['WebApplication', 'BreadcrumbList', 'FAQPage'])
+    );
+
+    // Chiudi banner cookie così i pulsanti export in basso non sono mai coperti su 390 px
+    if (await page.getByTestId('cookie-reject-btn').isVisible()) {
+      await page.getByTestId('cookie-reject-btn').click();
+    }
+
+    await assertSeoMetaLengths(page);
+    await assertLandingAccessibilityAndTouchTargets(page);
+    const hasOverflowIt = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasOverflowIt).toBe(false);
+
+    // Verifica piano di default già renderizzato al caricamento (220 pag, 21 gg, 5 gg/sett, 4 buffer -> 20 pag/giorno)
+    await expect(page.getByTestId('calc-kpi-pace-value')).toContainText('20 pag./giorno');
+    await expect(page.getByTestId('calc-workload-badge')).toContainText('Ritmo sostenibile');
+    await expect(page.getByTestId('calc-weeks-tbody').locator('tr')).toHaveCount(3);
+    await expect(page.getByTestId('calc-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=it'
+    );
+
+    // Preset Concorso pubblico (800 pag, 60 gg, 6 gg/sett, 7 buffer)
+    await page.getByTestId('calc-preset-concorso').click();
+    await expect(page.getByTestId('calc-plan-heading')).toHaveText('Concorso pubblico');
+    await expect(page.getByTestId('calc-kpi-remaining-value')).toContainText('800 pagine');
+
+    // Passaggio a Capitoli + modalità valida solo ripasso (completed >= total)
+    await page.getByTestId('calc-unit-chapters').click();
+    await page.getByTestId('calc-total-units').fill('12');
+    await page.getByTestId('calc-completed-units').fill('12');
+    await expect(page.getByTestId('calc-workload-badge')).toContainText('Modalità solo ripasso');
+    await expect(page.getByTestId('calc-notice-box')).toBeVisible();
+    await expect(page.getByTestId('calc-download-md')).toBeEnabled();
+
+    // Validazione data passata -> alert inline accessibile + export disabilitati
+    await page.getByTestId('calc-exam-date').fill('2020-01-01');
+    await expect(page.getByTestId('calc-error-box')).toBeVisible();
+    await expect(page.getByTestId('calc-results-wrap')).toBeHidden();
+    await expect(page.getByTestId('calc-copy-md')).toBeDisabled();
+
+    // Ripristina predefiniti -> torna valido e testa Copia Markdown + Download .md
+    await page.getByTestId('calc-reset-btn').click();
+    await expect(page.getByTestId('calc-error-box')).toBeHidden();
+    await expect(page.getByTestId('calc-results-wrap')).toBeVisible();
+    await page.getByTestId('calc-exam-name').fill('Diritto Privato');
+    await page.getByTestId('calc-copy-md').click();
+    await expect(page.getByTestId('calc-action-status')).toBeVisible();
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('calc-download-md').click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('piano-studio-esame.md');
+    const mdStream = await download.createReadStream();
+    expect(mdStream).not.toBeNull();
+    const mdChunks: Buffer[] = [];
+    for await (const chunk of mdStream!) {
+      mdChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const mdContent = Buffer.concat(mdChunks).toString('utf8');
+    expect(mdContent).toContain('# Diritto Privato');
+    expect(mdContent).toContain('https://ancora.study/calcolatore-piano-esame');
+
+    // Tema scuro su pagina calcolatore IT -> zero violazioni WCAG 2.1 AA
+    await page.getByTestId('theme-toggle').click();
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    // 3. Switch lingua bidirezionale IT -> EN (/en/exam-study-plan-calculator) + verifica WCAG in chiaro e scuro
+    await page.getByTestId('locale-switch').click();
+    await expect(page).toHaveURL(/\/en\/exam-study-plan-calculator$/);
+    await expect(page.locator('h1')).toContainText('Exam & Certification Study Plan Calculator');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://ancora.study/en/exam-study-plan-calculator'
+    );
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      'content',
+      'https://ancora.study/guides/exam-calculator-en.png'
+    );
+    const calcVisualEn = await request.get('/guides/exam-calculator-en.png');
+    expect(calcVisualEn.status()).toBe(200);
+    expect(calcVisualEn.headers()['content-type']).toContain('image/png');
+    await expect(page.getByTestId('calc-kpi-pace-value')).toContainText('20 pp./day');
+    await expect(page.getByTestId('calc-demo-cta')).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:5173/demo?lang=en'
+    );
+    const hasOverflowEn = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasOverflowEn).toBe(false);
+    await assertSeoMetaLengths(page);
+    await assertLandingAccessibilityAndTouchTargets(page);
+
+    // 4. Verifica viewport 360 px senza overflow orizzontale (NF-30)
+    const ctx360 = await browser.newContext({
+      viewport: { width: 360, height: 800 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page360 = await ctx360.newPage();
+    await page360.goto('/calcolatore-piano-esame');
+    if (await page360.getByTestId('cookie-reject-btn').isVisible()) {
+      await page360.getByTestId('cookie-reject-btn').click();
+    }
+    const hasOverflow360 = await page360.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(hasOverflow360).toBe(false);
+    await assertLandingAccessibilityAndTouchTargets(page360);
+    await ctx360.close();
+
+    // 5. Verifica /llms.txt (AEO / AI crawler) servito come text/plain con dati e link canonici aggiornati
+    const llmsRes = await request.get('/llms.txt');
+    expect(llmsRes.status()).toBe(200);
+    expect(llmsRes.headers()['content-type']).toContain('text/plain');
+    const llmsBody = await llmsRes.text();
+    expect(llmsBody).toContain('# Ancora Study');
+    expect(llmsBody).toContain('GNU AGPL-3.0-only');
+    expect(llmsBody).toContain('€7.90/month');
+    expect(llmsBody).toContain('€19 one-time for 90 days');
+    expect(llmsBody).toContain('https://ancora.study/calcolatore-piano-esame');
+    expect(llmsBody).toContain('https://ancora.study/en/exam-study-plan-calculator');
+    expect(llmsBody).toContain('https://app.ancora.study/demo?lang=en');
+    expect(llmsBody).toContain('https://ancora.study/en/notebooklm-alternative');
+    expect(llmsBody).toContain('https://ancora.study/alternativa-notebooklm');
   });
 });

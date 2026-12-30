@@ -16,6 +16,7 @@ export const LANDING_COPY = {
       guideExamFeynman: '/metodo-feynman-e-modalita-esame',
       guideOcrAnkiOffline: '/ocr-pdf-scansionati-e-anki',
       guideYoutubePlaylists: '/studiare-playlist-youtube',
+      examCalculator: '/calcolatore-piano-esame',
     },
     altPaths: {
       home: '/en/',
@@ -29,6 +30,7 @@ export const LANDING_COPY = {
       guideExamFeynman: '/en/feynman-technique-exam-mode',
       guideOcrAnkiOffline: '/en/ocr-scanned-pdf-anki-offline',
       guideYoutubePlaylists: '/en/study-youtube-playlists',
+      examCalculator: '/en/exam-study-plan-calculator',
     },
     meta: {
       title: 'Ancora Study — PDF, EPUB e video con AI, Feynman e FSRS',
@@ -272,6 +274,8 @@ export const LANDING_COPY = {
           tag: 'Modalità Esame (Pro)',
           title: 'Data d’appello, piano giornaliero e termometro FSRS sull’Indice',
           body: 'Imposti la data dell’esame sul Progetto: Ancora calcola il ritmo giornaliero (pagine PDF, % ebook, minuti video) e proietta la memoria FSRS fino all’appello mostrando sull’Indice i capitoli che stanno sbiadendo.',
+          guideHref: '/calcolatore-piano-esame',
+          guideLinkLabel: 'Calcolatore piano esame gratis',
         },
         {
           tag: 'STEM & Formule ✂️',
@@ -515,6 +519,7 @@ export const LANDING_COPY = {
       guideExamFeynman: '/en/feynman-technique-exam-mode',
       guideOcrAnkiOffline: '/en/ocr-scanned-pdf-anki-offline',
       guideYoutubePlaylists: '/en/study-youtube-playlists',
+      examCalculator: '/en/exam-study-plan-calculator',
     },
     altPaths: {
       home: '/',
@@ -528,6 +533,7 @@ export const LANDING_COPY = {
       guideExamFeynman: '/metodo-feynman-e-modalita-esame',
       guideOcrAnkiOffline: '/ocr-pdf-scansionati-e-anki',
       guideYoutubePlaylists: '/studiare-playlist-youtube',
+      examCalculator: '/calcolatore-piano-esame',
     },
     meta: {
       title: 'Ancora Study — PDF, EPUB & Video App with Feynman & FSRS',
@@ -771,6 +777,8 @@ export const LANDING_COPY = {
           tag: 'Exam Mode (Pro)',
           title: 'Exam date planner & FSRS mastery thermometer right on the TOC',
           body: 'Set your exam date on any Study Project: Ancora computes your daily deterministic pace (PDF pages, ebook %, video minutes) and projects FSRS retention onto your chapter outline.',
+          guideHref: '/en/exam-study-plan-calculator',
+          guideLinkLabel: 'Free exam study plan calculator',
         },
         {
           tag: 'STEM & Math Snip ✂️',

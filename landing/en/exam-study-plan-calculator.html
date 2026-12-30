@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Exam Study Plan Calculator (Free) — Ancora Study</title>
+  <meta name="description" content="Calculate how many pages or chapters to study per day until your exam: 3-phase study plan with FSRS review buffer, Markdown export &amp; print-ready PDF." />
+  <link rel="canonical" href="https://ancora.study/en/exam-study-plan-calculator" />
+  <link rel="alternate" hreflang="it" href="https://ancora.study/calcolatore-piano-esame" />
+  <link rel="alternate" hreflang="en" href="https://ancora.study/en/exam-study-plan-calculator" />
+  <link rel="alternate" hreflang="x-default" href="https://ancora.study/en/exam-study-plan-calculator" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Ancora Study" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="it_IT" />
+  <meta property="og:title" content="Exam Study Plan Calculator (Free) — Ancora Study" />
+  <meta property="og:description" content="Calculate how many pages or chapters to study per day until your exam: 3-phase study plan with FSRS review buffer, Markdown export &amp; print-ready PDF." />
+  <meta property="og:url" content="https://ancora.study/en/exam-study-plan-calculator" />
+  <meta property="og:image" content="https://ancora.study/guides/exam-calculator-en.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Preview of the Ancora Study Exam Study Plan Calculator: exam inputs, 3-phase breakdown with FSRS review buffer, and Markdown/PDF export" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Exam Study Plan Calculator (Free) — Ancora Study" />
+  <meta name="twitter:description" content="Calculate how many pages or chapters to study per day until your exam: 3-phase study plan with FSRS review buffer, Markdown export &amp; print-ready PDF." />
+  <meta name="twitter:image" content="https://ancora.study/guides/exam-calculator-en.png" />
+  <meta name="twitter:image:alt" content="Preview of the Ancora Study Exam Study Plan Calculator: exam inputs, 3-phase breakdown with FSRS review buffer, and Markdown/PDF export" />
+  <script>(function(){try{var t=localStorage.getItem('ancora_landing_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"WebApplication","name":"Exam & Certification Study Plan Calculator","applicationCategory":"EducationalApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"inLanguage":"en","url":"https://ancora.study/en/exam-study-plan-calculator","image":"https://ancora.study/guides/exam-calculator-en.png","description":"Calculate how many pages or chapters to study per day until your exam: 3-phase study plan with FSRS review buffer, Markdown export & print-ready PDF.","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"publisher":{"@context":"https://schema.org","@type":"Organization","name":"Ancora Study","alternateName":"Ancora","url":"https://ancora.study/","logo":"https://ancora.study/logo.svg","email":"info@ancora.study","address":{"@type":"PostalAddress","streetAddress":"Via Nizza 78","addressLocality":"Roma","postalCode":"00198","addressCountry":"IT"},"contactPoint":{"@type":"ContactPoint","contactType":"customer support","email":"info@ancora.study","availableLanguage":["Italian","English"]},"founder":{"@type":"Person","name":"Marco Rocci","url":"https://github.com/marcorocci"},"sameAs":["https://github.com/marcorocci/ancora.study","https://www.youtube.com/@ancora_study"]}},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://ancora.study/en/"},{"@type":"ListItem","position":2,"name":"Exam Study Plan Calculator","item":"https://ancora.study/en/exam-study-plan-calculator"}]},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How many textbook pages can you realistically study per day?","acceptedAnswer":{"@type":"Answer","text":"For active studying (reading, highlighting, summarizing, and creating flashcards), a sustainable pace on dense university or certification material is usually 12–25 pages per day. Above 40 pages/day retention drops sharply, so the calculator flags overload early."}},{"@type":"Question","name":"How many review-only buffer days should I leave before exam day?","acceptedAnswer":{"@type":"Answer","text":"Leave 3–5 review-only days for a standard university exam, and 7–10 days for comprehensive certifications, bar exams, or 800-page manuals so you have time for full practice tests and FSRS catch-up."}},{"@type":"Question","name":"Does this calculator send or store my exam inputs on a server?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs 100% locally in your browser: your exam title, date, and page counts never leave your device and are never saved in tracking cookies."}},{"@type":"Question","name":"How can I use the exported Markdown study plan?","acceptedAnswer":{"@type":"Answer","text":"Click “Copy Markdown” or “Download .md” to paste a ready-made checkbox schedule into Obsidian, Notion, Logseq, or a study group chat. When you want live progress linked directly to your PDF chapters, open Ancora Study’s free demo."}}]}]</script>
+  <script type="module" src="/src/main.ts"></script>
+  <script type="module" src="/src/examCalculator.ts"></script>
+</head>
+<body class="bg-paper text-text flex flex-col min-h-screen">
+  
+  <a href="#main-content" data-inline-link="true" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:min-h-touch focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#1F3A5F] focus:text-white">
+    Skip to main content
+  </a>
+  <header class="sticky top-0 z-30 border-b border-border bg-paper">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 min-h-[64px] flex items-center justify-between gap-2 sidebar:gap-3">
+      <a href="/en/" class="min-h-touch min-w-touch px-1 inline-flex items-center gap-1.5 sidebar:gap-2.5 no-underline" aria-label="Ancora Study — Home">
+        <svg width="24" height="24" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+        <span class="font-reading text-[15px] sidebar:text-2xl font-semibold text-ink tracking-tight whitespace-nowrap">Ancora Study</span>
+      </a>
+
+      <nav aria-label="Main navigation" class="hidden desktop:flex items-center gap-1">
+        <a href="/en/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Why Ancora</a>
+        <a href="/en/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Live Demo</a>
+        <a href="/en/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">How it works</a>
+        <a href="/en/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Pricing</a>
+        <a href="/en/#guide" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">Guides</a>
+        <a href="/en/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline transition-colors">FAQ</a>
+      </nav>
+
+      <div class="flex items-center gap-1 sidebar:gap-1.5">
+        <a
+          href="/calcolatore-piano-esame"
+          data-testid="locale-switch"
+          data-locale-switch-target="it"
+          title="Passa all’Italiano"
+          aria-label="IT — Passa all’Italiano"
+          class="min-h-touch min-w-touch px-2.5 inline-flex items-center justify-center rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >IT</a>
+
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          aria-label="Toggle light or dark theme"
+          title="Toggle light or dark theme"
+          class="min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text hover:bg-surface-muted cursor-pointer transition-colors"
+        >
+          <svg class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+        </button>
+
+        <a
+          href="https://app.ancora.study/login"
+          data-app-path="/login"
+          data-testid="nav-signin-cta"
+          class="hidden sidebar:inline-flex min-h-touch px-3.5 items-center justify-center rounded-lg border border-border-strong bg-surface text-sm font-semibold text-text hover:bg-surface-muted no-underline transition-colors"
+        >Sign in</a>
+
+        <a
+          href="https://app.ancora.study/register"
+          data-app-path="/register"
+          data-testid="nav-register-cta"
+          class="min-h-touch px-3 sidebar:px-4 inline-flex items-center justify-center rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline transition-colors"
+        >Start free</a>
+
+        <button
+          type="button"
+          data-testid="mobile-menu-toggle"
+          aria-expanded="false"
+          aria-controls="mobile-nav-drawer"
+          aria-label="Open or close navigation menu"
+          class="desktop:hidden min-h-touch min-w-touch inline-flex items-center justify-center rounded-lg border border-border bg-surface text-text cursor-pointer"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-nav-drawer" hidden class="desktop:hidden border-t border-border bg-surface px-4 py-3">
+      <div class="flex flex-col gap-1">
+        <a href="/en/#differenza" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Why Ancora</a>
+        <a href="/en/#workspace-demo" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Live Demo</a>
+        <a href="/en/#flusso" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">How it works</a>
+        <a href="/en/#prezzi" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Pricing</a>
+        <a href="/en/#guide" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">Guides</a>
+        <a href="/en/#faq" class="min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-medium text-text hover:bg-surface-muted no-underline">FAQ</a>
+        <a href="https://app.ancora.study/login" data-app-path="/login" class="sidebar:hidden min-h-touch px-3 inline-flex items-center rounded-lg text-sm font-semibold text-ink hover:bg-surface-muted no-underline">Sign in →</a>
+      </div>
+    </div>
+  </header>
+
+  <aside
+    id="locale-suggestion-bar"
+    data-testid="locale-suggestion-bar"
+    data-nosnippet
+    lang="it"
+    aria-label="Suggerimento lingua"
+    hidden
+    class="border-b border-border bg-surface text-text"
+  >
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-1 flex items-center justify-between gap-2">
+      <span class="hidden sidebar:inline text-sm font-medium text-text">Questa pagina è disponibile anche in italiano.</span>
+      <span class="sidebar:hidden text-xs font-medium text-text">Preferisci l’italiano?</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <a
+          href="/calcolatore-piano-esame"
+          data-testid="locale-suggestion-switch"
+          data-locale-switch-target="it"
+          class="min-h-touch px-3 sidebar:px-3.5 inline-flex items-center justify-center gap-1 rounded-lg bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-xs sidebar:text-sm font-semibold no-underline whitespace-nowrap transition-colors"
+        >Passa all’italiano <span aria-hidden="true">→</span></a>
+        <button
+          type="button"
+          id="locale-suggestion-dismiss"
+          data-testid="locale-suggestion-dismiss"
+          aria-label="Resta in inglese e chiudi il suggerimento lingua"
+          title="Resta in inglese e chiudi il suggerimento lingua"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-paper hover:bg-surface-muted text-text cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+    </div>
+  </aside>
+
+  <main id="main-content" class="flex-grow">
+    <!-- BREADCRUMB & HERO -->
+    <section data-print-hide class="max-w-5xl mx-auto px-4 sidebar:px-6 pt-8 pb-8 sidebar:pt-12 sidebar:pb-10 flex flex-col gap-5">
+      <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-xs sidebar:text-sm text-text-muted">
+        <a href="/en/" class="min-h-touch px-2 -ml-2 inline-flex items-center rounded-lg font-semibold text-ink hover:bg-surface-muted no-underline">Home</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" class="text-text font-medium">Exam Study Plan Calculator</span>
+      </nav>
+
+      <div class="flex flex-col gap-3 max-w-4xl">
+        <span class="self-start px-3.5 py-1.5 rounded-full bg-amber-tint text-amber-text text-xs font-semibold tracking-wide">
+          Free tool · No signup · 100% in your browser
+        </span>
+
+        <h1 class="m-0 font-reading text-3xl sidebar:text-5xl font-semibold leading-[1.15] tracking-tight text-text">
+          Exam &amp; Certification Study Plan Calculator
+        </h1>
+
+        <p class="m-0 text-base sidebar:text-lg leading-relaxed text-text-muted">
+          Enter your exam date, total textbook pages or chapters, and weekly study days: instantly get a realistic daily quota, a 3-phase schedule with a review-only pre-exam buffer, and a Markdown or print-ready PDF checklist.
+        </p>
+      </div>
+    </section>
+
+    <!-- CALCOLATORE INTERATTIVO (100% CLIENT-SIDE) -->
+    <section id="exam-calculator-app" class="max-w-6xl mx-auto px-4 sidebar:px-6 pb-14 sidebar:pb-20">
+      <script id="exam-calc-i18n" type="application/json">{"locale":"en","defaultTitle":"Exam study plan","downloadFilename":"exam-study-plan.md","daysUnit":"d","perWeekSuffix":"d/week","examInTemplate":"Exam in {days} days ({date})","bufferAdjustedNotice":"Review buffer automatically adjusted to {effective}d (from {requested}d requested) so at least 1 active study day remains for new material.","reviewOnlyBanner":"All pages/chapters are already finished: all {days} remaining study days are dedicated to FSRS spaced repetition, Reverse Feynman recall, and practice exams.","copiedOk":"Study plan copied as Markdown! Paste into Obsidian, Notion, or your study chat.","copiedErr":"Clipboard access blocked by browser: use “Download .md” instead.","downloadedOk":"Markdown file downloaded to your device.","reviewOnlyPace":"Review only","activeDaysMetaTemplate":"{active} active + {buffer} buffer","effortTemplate":"~{min} min study · ~{cards} FSRS cards*","effortReviewTemplate":"~{min} min review · ~{cards} FSRS cards*","unitPlural":{"pages":"pages","chapters":"chapters"},"unitPerDay":{"pages":"pp./day","chapters":"ch./day"},"totalLabel":{"pages":"Total textbook / handout pages","chapters":"Total chapters in syllabus"},"completedLabel":{"pages":"Pages already finished (optional)","chapters":"Chapters already finished (optional)"},"workloadBadges":{"review_only":"✓ Review-only mode","sustainable":"✓ Sustainable pace","intensive":"⚠ Intensive pace","overloaded":"✕ High load — add study days or narrow scope"},"workloadNames":{"review_only":"Review only","sustainable":"Sustainable","intensive":"Intensive","overloaded":"Overloaded"},"phaseNames":{"reading":"Phase 1 — Active reading & highlights","active_recall":"Phase 2 — Active study + Feynman & FSRS","buffer":"Phase 3 — Final review-only buffer"},"phaseDesc":{"reading":"First active pass through the textbook, structured highlights, and starter flashcards.","active_recall":"Finish remaining chapters while interleaving closed-book Feynman recall and FSRS reviews.","buffer":"Zero new pages: focus exclusively on fragile FSRS cards and timed mock exams."},"phaseSummaryTemplate":"{days}d ({share}%) · {units} {unitName}","phaseBufferTemplate":"{days}d ({share}%) · Review & mock exams only","phaseLineTemplate":"**{name}**: {days}d ({share}%) · {units} {unitName}","weekPrefix":"Wk","weekPrefixLong":"Week","studyTag":"Active study","reviewTag":"Review only","mixedTag":"Study + review","cumulativeTemplate":"cum. {done}/{total}","errors":{"date_invalid":"Enter a valid exam date (YYYY-MM-DD).","date_past":"Pick a future exam date (at least tomorrow).","date_too_far":"Maximum supported horizon is 365 days from today.","total_invalid":"Enter a whole number of pages or chapters between 1 and 5,000.","completed_invalid":"Completed count must be a non-negative whole number (0–5,000).","days_per_week_invalid":"Choose between 1 and 7 study days per week.","buffer_invalid":"Choose between 0 and 14 final buffer days."},"md":{"examDateLabel":"Exam date","remainingLabel":"Remaining","dailyPaceLabel":"Daily pace","studyDaysLabel":"Effective study days","bufferLabel":"Review-only buffer","workloadLabel":"Workload realism","phasesHeading":"3-phase breakdown","scheduleHeading":"Weekly schedule","heuristicFootnote":"Indicative heuristic (~4 min/page or ~45 min/chapter). For mathematical FSRS scheduling on your real PDFs, try Exam Mode in Ancora Study.","generatedByFooter":"Generated free with Ancora Study — https://ancora.study/en/exam-study-plan-calculator"}}</script>
+
+      <noscript>
+        <div class="mb-6 rounded-xl border-2 border-danger bg-surface p-4 text-sm font-medium text-danger">
+          Enable JavaScript in your browser to calculate your interactive study schedule. All calculations run locally; no data is ever sent to a server.
+        </div>
+      </noscript>
+
+      <!-- Scenari rapidi -->
+      <div data-print-hide class="mb-5 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold text-text-muted mr-1">Quick presets (1 click):</span>
+        
+        <button
+          type="button"
+          data-calc-preset="uni"
+          data-testid="calc-preset-uni"
+          data-preset-name="University exam"
+          data-preset-unit="pages"
+          data-preset-total="220"
+          data-preset-completed="0"
+          data-preset-days="21"
+          data-preset-dpw="5"
+          data-preset-buffer="4"
+          class="min-h-touch px-3.5 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+        >University exam (220 pp · 21d)</button>
+        <button
+          type="button"
+          data-calc-preset="cert"
+          data-testid="calc-preset-cert"
+          data-preset-name="Certification exam"
+          data-preset-unit="pages"
+          data-preset-total="800"
+          data-preset-completed="0"
+          data-preset-days="60"
+          data-preset-dpw="6"
+          data-preset-buffer="7"
+          class="min-h-touch px-3.5 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+        >Certification / Bar (800 pp · 60d)</button>
+        <button
+          type="button"
+          data-calc-preset="sprint"
+          data-testid="calc-preset-sprint"
+          data-preset-name="Final sprint"
+          data-preset-unit="pages"
+          data-preset-total="120"
+          data-preset-completed="0"
+          data-preset-days="10"
+          data-preset-dpw="6"
+          data-preset-buffer="2"
+          class="min-h-touch px-3.5 py-2 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-xs font-semibold text-text cursor-pointer transition-colors"
+        >Final sprint (120 pp · 10d)</button>
+      </div>
+
+      <div class="grid grid-cols-1 desktop:grid-cols-12 gap-6 items-start">
+        <!-- COLONNA SINISTRA: FORM INPUT -->
+        <form data-print-hide id="calc-form" novalidate class="desktop:col-span-5 rounded-2xl border border-border-strong bg-surface p-5 sidebar:p-6 shadow-card flex flex-col gap-4">
+          <h2 class="m-0 font-reading text-xl font-semibold text-text">Configure your exam details</h2>
+
+          <div class="flex flex-col gap-1.5">
+            <label for="calc-exam-name" class="text-xs font-semibold text-text">Exam or certification name (optional)</label>
+            <input
+              id="calc-exam-name"
+              data-testid="calc-exam-name"
+              type="text"
+              maxlength="120"
+              autocomplete="off"
+              placeholder="e.g. Algorithms, AWS Solutions Architect, Anatomy"
+              class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text placeholder:text-text-muted"
+            />
+          </div>
+
+          <fieldset class="m-0 p-0 border-0 flex flex-col gap-1.5">
+            <legend class="text-xs font-semibold text-text mb-1.5">What are you pacing?</legend>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-calc-unit="pages"
+                data-testid="calc-unit-pages"
+                aria-pressed="true"
+                class="min-h-touch px-3 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer bg-[#1F3A5F] text-white border-[#1F3A5F] dark:bg-[#8FB3E0] dark:text-[#121417] dark:border-[#8FB3E0] transition-colors"
+              >Pages</button>
+              <button
+                type="button"
+                data-calc-unit="chapters"
+                data-testid="calc-unit-chapters"
+                aria-pressed="false"
+                class="min-h-touch px-3 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer bg-surface text-text border-border-strong hover:bg-surface-muted transition-colors"
+              >Chapters</button>
+            </div>
+          </fieldset>
+
+          <div class="grid grid-cols-1 sidebar:grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label id="calc-total-label" for="calc-total-units" class="text-xs font-semibold text-text">Total textbook / handout pages</label>
+              <input
+                id="calc-total-units"
+                data-testid="calc-total-units"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                max="5000"
+                step="1"
+                value="220"
+                class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text"
+              />
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label id="calc-completed-label" for="calc-completed-units" class="text-xs font-semibold text-text">Pages already finished (optional)</label>
+              <input
+                id="calc-completed-units"
+                data-testid="calc-completed-units"
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="5000"
+                step="1"
+                value="0"
+                class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text"
+              />
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <label for="calc-exam-date" class="text-xs font-semibold text-text">Exam date</label>
+            <input
+              id="calc-exam-date"
+              data-testid="calc-exam-date"
+              type="date"
+              class="min-h-touch w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sidebar:grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label for="calc-days-per-week" class="text-xs font-semibold text-text">Study days per week</label>
+              <select
+                id="calc-days-per-week"
+                data-testid="calc-days-per-week"
+                class="min-h-touch w-full min-w-0 px-3 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text cursor-pointer"
+              ><option value="1">1 d/week</option><option value="2">2 d/week</option><option value="3">3 d/week</option><option value="4">4 d/week</option><option value="5" selected>5 d/week</option><option value="6">6 d/week</option><option value="7">7 d/week</option></select>
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label for="calc-buffer-days" class="text-xs font-semibold text-text">Final review-only buffer days</label>
+              <select
+                id="calc-buffer-days"
+                data-testid="calc-buffer-days"
+                class="min-h-touch w-full min-w-0 px-3 py-2.5 rounded-xl border border-border-strong bg-paper text-sm text-text cursor-pointer"
+              ><option value="0">0 d</option><option value="2">2 d</option><option value="3">3 d</option><option value="4" selected>4 d</option><option value="5">5 d</option><option value="7">7 d</option><option value="10">10 d</option><option value="14">14 d</option></select>
+            </div>
+          </div>
+
+          <div class="pt-1">
+            <button
+              type="button"
+              id="calc-reset-btn"
+              data-testid="calc-reset-btn"
+              class="min-h-touch px-4 py-2 rounded-xl border border-border bg-paper hover:bg-surface-muted text-xs font-semibold text-text-muted hover:text-text cursor-pointer transition-colors"
+            >Reset defaults</button>
+          </div>
+        </form>
+
+        <!-- COLONNA DESTRA: RISULTATI LIVE, 3 FASI, TABELLA & EXPORT -->
+        <div class="desktop:col-span-7 flex flex-col gap-5 min-w-0">
+          <!-- Errori validazione -->
+          <div
+            id="calc-error-box"
+            data-testid="calc-error-box"
+            role="alert"
+            hidden
+            class="rounded-2xl border-2 border-danger bg-surface p-5 text-sm text-danger"
+          >
+            <ul id="calc-error-list" class="m-0 pl-5 flex flex-col gap-1.5 font-medium"></ul>
+          </div>
+
+          <!-- Scheda Piano Stampabile -->
+          <div id="calc-results-wrap" data-testid="calc-results-wrap" class="rounded-2xl border border-border-strong bg-surface p-5 sidebar:p-7 shadow-card flex flex-col gap-6">
+            <div class="flex flex-col gap-3 border-b border-divider pb-5">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex flex-col gap-1 min-w-0">
+                  <h2 id="calc-plan-heading" data-testid="calc-plan-heading" class="m-0 font-reading text-2xl font-semibold text-text break-words">Your study plan</h2>
+                  <p id="calc-plan-subtitle" data-testid="calc-plan-subtitle" class="m-0 text-sm text-text-muted"></p>
+                </div>
+                <span id="calc-workload-badge" data-testid="calc-workload-badge" class="self-start px-3 py-1 rounded-full text-xs font-semibold border bg-surface border-border-strong text-success"></span>
+              </div>
+
+              <div
+                id="calc-notice-box"
+                data-testid="calc-notice-box"
+                role="status"
+                hidden
+                class="rounded-xl border border-border bg-amber-tint px-3.5 py-2.5 text-xs font-medium text-amber-text leading-relaxed"
+              ></div>
+
+              <!-- Azioni Export & Stampa -->
+              <div data-print-hide class="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  id="calc-copy-md"
+                  data-testid="calc-copy-md"
+                  class="min-h-touch px-4 py-2 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-xs sidebar:text-sm font-semibold cursor-pointer transition-colors"
+                >Copy Markdown</button>
+
+                <button
+                  type="button"
+                  id="calc-download-md"
+                  data-testid="calc-download-md"
+                  class="min-h-touch px-4 py-2 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors"
+                >Download .md</button>
+
+                <button
+                  type="button"
+                  id="calc-print-pdf"
+                  data-testid="calc-print-pdf"
+                  class="min-h-touch px-4 py-2 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors"
+                >Print / Save PDF</button>
+              </div>
+
+              <div
+                id="calc-action-status"
+                data-testid="calc-action-status"
+                role="status"
+                aria-live="polite"
+                hidden
+                class="rounded-xl border border-ink bg-ink-tint px-3.5 py-2 text-xs font-semibold text-text"
+              ></div>
+            </div>
+
+            <!-- 4 KPI -->
+            <div class="grid grid-cols-2 sidebar:grid-cols-4 gap-3">
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Daily pace</span>
+                <span id="calc-kpi-pace-value" data-testid="calc-kpi-pace-value" class="font-reading text-xl font-semibold text-ink"></span>
+                <span id="calc-kpi-pace-meta" class="text-[11px] text-text-muted"></span>
+              </div>
+
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Study days</span>
+                <span id="calc-kpi-days-value" data-testid="calc-kpi-days-value" class="font-reading text-xl font-semibold text-text"></span>
+                <span id="calc-kpi-days-meta" class="text-[11px] text-text-muted"></span>
+              </div>
+
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Remaining</span>
+                <span id="calc-kpi-remaining-value" data-testid="calc-kpi-remaining-value" class="font-reading text-xl font-semibold text-text"></span>
+                <span id="calc-kpi-remaining-meta" class="text-[11px] text-text-muted"></span>
+              </div>
+
+              <div class="rounded-xl border border-border bg-paper p-3.5 flex flex-col gap-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Indicative effort / day</span>
+                <span id="calc-kpi-effort-value" data-testid="calc-kpi-effort-value" class="font-reading text-xl font-semibold text-text"></span>
+                <span id="calc-kpi-effort-meta" class="text-[11px] text-text-muted"></span>
+              </div>
+            </div>
+
+            <!-- Ripartizione in 3 fasi -->
+            <div class="flex flex-col gap-3">
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">3-phase breakdown</h3>
+              <div id="calc-phases-list" data-testid="calc-phases-list" class="flex flex-col gap-2.5"></div>
+            </div>
+
+            <!-- Tabella calendario settimanale -->
+            <div class="flex flex-col gap-3">
+              <h3 class="m-0 font-reading text-lg font-semibold text-text">Weekly schedule</h3>
+              <div
+                role="region"
+                aria-label="Weekly exam study plan schedule table"
+                tabindex="0"
+                data-print-expand
+                class="overflow-x-auto border border-border rounded-xl"
+              >
+                <table class="w-full border-collapse text-xs sidebar:text-sm">
+                  <thead>
+                    <tr class="border-b border-divider bg-surface-muted text-[11px] uppercase text-text-muted">
+                      <th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Week</th><th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Dates</th><th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Study days</th><th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Target</th><th scope="col" class="p-2.5 sidebar:p-3 text-left font-semibold whitespace-nowrap">Phase</th>
+                    </tr>
+                  </thead>
+                  <tbody id="calc-weeks-tbody" data-testid="calc-weeks-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <p class="m-0 text-xs text-text-muted leading-relaxed">Transparency note: daily minutes and FSRS card counts shown here are indicative heuristics (~4 min/page or ~45 min/chapter). Inside Ancora Study, Exam Mode computes real deterministic quotas and FSRS-5 retention curves straight from your PDFs and flashcards.</p>
+          </div>
+
+          <!-- CTA NATURALE VERSO ANCORA STUDY -->
+          <div data-print-hide class="rounded-2xl border-2 border-ink bg-surface p-6 shadow-card flex flex-col gap-3.5">
+            <span class="self-start px-3 py-1 rounded-full bg-amber-tint text-amber-text text-xs font-semibold">Want this schedule alive on your actual PDFs?</span>
+            <h2 class="m-0 font-reading text-xl sidebar:text-2xl font-semibold text-text leading-snug">Turn a static schedule into Ancora Study’s Exam Mode</h2>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">Upload 200 MB textbooks (including OCR for scans), highlight in place, test yourself with the Reverse Feynman anti-peek veil, and let the FSRS mastery thermometer on your Table of Contents flag fading chapters before exam day.</p>
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+              <a
+                href="https://app.ancora.study/demo?lang=en"
+                data-app-path="/demo?lang=en"
+                data-testid="calc-demo-cta"
+                class="min-h-touch px-5 py-2.5 rounded-xl bg-[#1F3A5F] hover:bg-[#152A45] text-white dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] text-sm font-semibold no-underline inline-flex items-center gap-2 transition-colors"
+              >Try live sandbox (no signup) <span aria-hidden="true">→</span></a>
+              <a
+                href="/en/feynman-technique-exam-mode"
+                data-testid="calc-guide-link"
+                class="min-h-touch px-4 py-2.5 rounded-xl border border-border-strong bg-paper hover:bg-surface-muted text-sm font-semibold text-ink no-underline inline-flex items-center gap-1.5 transition-colors"
+              >Learn about Reverse Feynman &amp; Exam Mode <span aria-hidden="true">→</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONSIGLI PRATICI DI METODO -->
+    <section data-print-hide class="border-t border-divider bg-surface py-14 sidebar:py-20">
+      <div class="max-w-5xl mx-auto px-4 sidebar:px-6 flex flex-col gap-8">
+        <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text leading-tight">How to use this schedule to peak on exam day</h2>
+        <div class="grid grid-cols-1 desktop:grid-cols-3 gap-5">
+          
+          <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+            <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">1. Protect your final review-only buffer</h3>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">Finishing the last chapter the night before an exam guarantees poor recall. Keeping 3–7 buffer days free of new pages lets you consolidate weak topics under exam conditions.</p>
+          </article>
+          <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+            <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">2. Pair reading with Reverse Feynman recall</h3>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">From phase 2 onward, hide the textbook after each chapter and explain key concepts in your own words to expose genuine gaps instead of passive re-reading.</p>
+          </article>
+          <article class="rounded-2xl border border-border bg-paper p-6 flex flex-col gap-2.5">
+            <h3 class="m-0 font-reading text-lg font-semibold text-text leading-snug">3. Lock volatile details with FSRS</h3>
+            <p class="m-0 text-sm text-text-muted leading-relaxed">Convert dense formulas, definitions, and edge cases into FSRS flashcards (always exportable to Anki .apkg) so you only review what is actually about to fade.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section data-print-hide class="border-t border-divider bg-paper py-14 sidebar:py-20">
+      <div class="max-w-3xl mx-auto px-4 sidebar:px-6 flex flex-col gap-6">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ink">Frequently asked questions</span>
+          <h2 class="m-0 font-reading text-2xl sidebar:text-3xl font-semibold text-text">Common questions on pacing an exam or certification</h2>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>How many textbook pages can you realistically study per day?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              For active studying (reading, highlighting, summarizing, and creating flashcards), a sustainable pace on dense university or certification material is usually 12–25 pages per day. Above 40 pages/day retention drops sharply, so the calculator flags overload early.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>How many review-only buffer days should I leave before exam day?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Leave 3–5 review-only days for a standard university exam, and 7–10 days for comprehensive certifications, bar exams, or 800-page manuals so you have time for full practice tests and FSRS catch-up.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>Does this calculator send or store my exam inputs on a server?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              No. Everything runs 100% locally in your browser: your exam title, date, and page counts never leave your device and are never saved in tracking cookies.
+            </div>
+          </details>
+          <details class="rounded-xl border border-border bg-surface overflow-hidden">
+            <summary class="min-h-touch px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer text-sm sidebar:text-base font-semibold text-text">
+              <span>How can I use the exported Markdown study plan?</span>
+              <span class="faq-chevron text-text-muted transition-transform shrink-0" aria-hidden="true">▾</span>
+            </summary>
+            <div class="px-5 pb-4 text-sm text-text-muted leading-relaxed border-t border-divider pt-3">
+              Click “Copy Markdown” or “Download .md” to paste a ready-made checkbox schedule into Obsidian, Notion, Logseq, or a study group chat. When you want live progress linked directly to your PDF chapters, open Ancora Study’s free demo.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  
+  <footer class="border-t border-border bg-surface-muted">
+    <div class="max-w-6xl mx-auto px-4 sidebar:px-6 py-12 grid grid-cols-1 sidebar:grid-cols-2 desktop:grid-cols-12 gap-8">
+      <div class="desktop:col-span-3 flex flex-col gap-3">
+        <a href="/en/" class="min-h-touch self-start inline-flex items-center gap-2.5 no-underline">
+          <svg width="26" height="26" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+    <circle cx="28" cy="10" r="5" stroke="var(--color-ink)" stroke-width="3.5" />
+    <path d="M28 15v26" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M19 22h18" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M12 31c1 8 8 12 16 12s15-4 16-12" stroke="var(--color-ink)" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M8 50h40" stroke="var(--color-amber)" stroke-width="6" stroke-linecap="round" />
+  </svg>
+          <span class="font-reading text-2xl font-semibold text-ink">Ancora Study</span>
+        </a>
+        <p class="m-0 text-sm text-text-muted max-w-sm leading-relaxed">Keep the book at the center. Read, test yourself, connect sources, and remember.</p>
+        <p class="m-0 text-xs text-text-muted">© 2026 Ancora Study (ancora.study) · Marco Rocci · Hosted in the European Union.</p>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Guides &amp; comparisons</div>
+        <a href="/en/exam-study-plan-calculator" data-testid="footer-tool-exam-calculator" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Exam Plan Calculator (Free)</a>
+        <a href="/en/notebooklm-alternative" data-testid="footer-guide-notebooklm" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">NotebookLM Alternative</a>
+        <a href="/en/study-pdf-textbooks" data-testid="footer-guide-pdf" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Study Large PDF Textbooks</a>
+        <a href="/en/pdf-to-fsrs-flashcards" data-testid="footer-guide-fsrs" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">PDF to FSRS &amp; Anki Export</a>
+        <a href="/en/feynman-technique-exam-mode" data-testid="footer-guide-examFeynman" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Reverse Feynman &amp; Exam Mode</a>
+        <a href="/en/ocr-scanned-pdf-anki-offline" data-testid="footer-guide-ocrAnkiOffline" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Scanned PDF OCR, Offline &amp; Anki</a>
+        <a href="/en/study-youtube-playlists" data-testid="footer-guide-youtubePlaylists" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Study YouTube Playlists</a>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Privacy &amp; Legal (Italy / EU)</div>
+        <a href="/en/privacy" data-testid="footer-privacy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Privacy Policy (GDPR)</a>
+        <a href="/en/cookie-policy" data-testid="footer-cookie-policy-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Cookie Policy</a>
+        <a href="/en/terms" data-testid="footer-terms-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Terms of Use</a>
+        <a href="/en/refund" data-testid="footer-refund-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Refund Policy</a>
+        <button
+          type="button"
+          data-open-cookie-prefs="true"
+          data-testid="footer-cookie-preferences"
+          class="min-h-touch self-start inline-flex items-center bg-transparent border-0 p-0 text-sm font-semibold text-ink hover:underline cursor-pointer"
+        >Cookie preferences</button>
+      </div>
+
+      <div class="desktop:col-span-3 flex flex-col gap-1">
+        <div class="text-xs font-semibold uppercase tracking-wider text-text mb-1">Contact</div>
+        <a href="mailto:info@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">Support: info@ancora.study</a>
+        <a href="mailto:privacy@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">privacy@ancora.study</a>
+        <a href="mailto:abuse@ancora.study" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">abuse@ancora.study</a>
+        <p data-testid="footer-operator-address" class="m-0 py-1.5 text-xs text-text-muted leading-relaxed">Marco Rocci · Via Nizza 78, 00198 Rome, Italy</p>
+        <a href="https://github.com/marcorocci/ancora.study" target="_blank" rel="noopener noreferrer" data-testid="footer-github-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">GitHub (Open Source AGPL-3.0)</a>
+        <a href="https://www.youtube.com/@ancora_study" target="_blank" rel="noopener noreferrer" data-testid="footer-youtube-link" class="min-h-touch inline-flex items-center text-sm text-text-muted hover:text-text no-underline">YouTube (@ancora_study)</a>
+        <a href="/calcolatore-piano-esame" data-locale-switch-target="it" class="min-h-touch inline-flex items-center text-sm font-semibold text-ink hover:underline no-underline">Passa all’Italiano (IT)</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Banner Cookie & Privacy conforme alle Linee Guida del Garante Privacy italiano (10 giugno 2021):
+       - Pari evidenza grafica tra «Rifiuta» e «Accetta tutti»
+       - Pulsante ✕ in alto a destra che mantiene le impostazioni di default (= solo tecnici necessari)
+       - Pannello granulare «Personalizza» e blocco preventivo di qualsiasi script statistico
+       - data-nosnippet evita che il testo legale del banner entri negli snippet Google -->
+  <aside
+    id="cookie-banner"
+    data-testid="cookie-banner"
+    data-nosnippet
+    aria-label="Cookie notice and privacy preferences"
+    hidden
+    class="fixed bottom-0 inset-x-0 z-50 p-2 sidebar:p-4 pointer-events-none"
+  >
+    <div class="max-w-4xl mx-auto max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border-2 border-border-strong bg-surface text-text shadow-floating p-2.5 sidebar:p-5 pointer-events-auto flex flex-col gap-2 sidebar:gap-3">
+      <div class="flex items-start justify-between gap-2 sidebar:gap-3">
+        <div class="flex flex-col gap-1 min-w-0">
+          <h2 class="hidden sidebar:block m-0 font-reading text-lg font-semibold text-text">Cookie Policy &amp; Privacy Preferences</h2>
+          <p class="hidden sidebar:block m-0 text-sm leading-relaxed text-text-muted">
+            On <strong>ancora.study</strong> we use strictly necessary technical storage to remember your privacy choice and visual theme, and—<strong>only with your explicit consent</strong>—anonymous aggregate EU-hosted analytics (Umami, with zero advertising or cross-site tracking cookies). Closing this banner with <strong>✕</strong> or clicking <strong>“Reject”</strong> continues with strictly necessary technical storage only. Read our <a href="/en/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy Policy</a> and <a href="/en/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+          <p class="sidebar:hidden m-0 text-[11px] leading-snug text-text-muted">
+            We use necessary storage and, only with consent, anonymous EU analytics (Umami). <strong>✕</strong> or <strong>Reject</strong>: necessary only. <a href="/en/privacy" data-inline-link="true" class="underline font-semibold text-ink">Privacy</a> · <a href="/en/cookie-policy" data-inline-link="true" class="underline font-semibold text-ink">Cookie Policy</a>.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          id="cookie-close-x"
+          data-testid="cookie-close-x"
+          aria-label="Close and continue with strictly necessary technical storage only"
+          title="Close and continue with strictly necessary technical storage only"
+          class="min-h-touch min-w-touch shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-surface-muted text-text hover:bg-paper cursor-pointer font-semibold"
+        >✕</button>
+      </div>
+
+      <!-- Pannello granulare espandibile «Personalizza» -->
+      <div id="cookie-customize-panel" data-testid="cookie-customize-panel" hidden class="rounded-xl border border-border bg-paper p-4 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3 pb-3 border-b border-divider">
+          <div class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Strictly necessary technical storage</span>
+            <span class="text-xs text-text-muted leading-relaxed">Required to store this cookie choice, your theme preference, and—on app.ancora.study—maintain secure authentication and CSRF protection. Exempt from prior consent under EU ePrivacy / Italian Garante guidelines.</span>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-surface-muted border border-border text-xs font-semibold text-text shrink-0">
+            Always active
+          </span>
+        </div>
+
+        <label for="cookie-analytics-checkbox" class="flex items-start justify-between gap-3 cursor-pointer">
+          <span class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-text">Anonymous aggregate analytics (EU self-hosted Umami)</span>
+            <span class="text-xs text-text-muted leading-relaxed">Helps us understand aggregate page visits without third-party cookies and without tracking you across websites.</span>
+          </span>
+          <span class="min-h-touch min-w-touch inline-flex items-center justify-center shrink-0">
+            <input
+              id="cookie-analytics-checkbox"
+              data-testid="cookie-analytics-checkbox"
+              type="checkbox"
+              class="w-5 h-5 accent-[#1F3A5F] cursor-pointer"
+            />
+          </span>
+        </label>
+      </div>
+
+      <!-- Azioni con PARI EVIDENZA GRAFICA tra Rifiuta e Accetta tutti (1 riga compatta anche a 360 px) -->
+      <div class="flex flex-wrap items-center justify-end gap-1.5 sidebar:gap-2.5">
+        <button
+          type="button"
+          id="cookie-customize-btn"
+          data-testid="cookie-customize-btn"
+          aria-expanded="false"
+          aria-controls="cookie-customize-panel"
+          class="min-h-touch px-2.5 sidebar:px-4 rounded-lg border border-border-strong bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-text cursor-pointer transition-colors mr-auto whitespace-nowrap"
+        >Customize</button>
+
+        <button
+          type="button"
+          id="cookie-save-prefs-btn"
+          data-testid="cookie-save-prefs-btn"
+          hidden
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-paper hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
+        >Save my preferences</button>
+
+        <button
+          type="button"
+          id="cookie-reject-btn"
+          data-testid="cookie-reject-btn"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-surface hover:bg-surface-muted text-xs sidebar:text-sm font-semibold text-[#1F3A5F] dark:border-[#8FB3E0] dark:text-[#8FB3E0] cursor-pointer transition-colors whitespace-nowrap"
+        >Reject</button>
+
+        <button
+          type="button"
+          id="cookie-accept-btn"
+          data-testid="cookie-accept-btn"
+          class="min-h-touch px-3 sidebar:px-5 rounded-lg border-2 border-[#1F3A5F] bg-[#1F3A5F] hover:bg-[#152A45] text-xs sidebar:text-sm font-semibold text-white dark:border-[#8FB3E0] dark:bg-[#8FB3E0] dark:hover:bg-[#A6C4EA] dark:text-[#121417] cursor-pointer transition-colors whitespace-nowrap"
+        >Accept all</button>
+      </div>
+    </div>
+  </aside>
+
+  <div
+    id="cookie-toast"
+    data-testid="cookie-toast"
+    data-nosnippet
+    role="status"
+    aria-live="polite"
+    hidden
+    data-saved-msg="Privacy preferences saved."
+    class="fixed bottom-4 right-4 z-40 px-4 py-2.5 rounded-xl bg-[#1F3A5F] text-white dark:bg-[#8FB3E0] dark:text-[#121417] text-xs font-semibold shadow-raised"
+  >Privacy preferences saved.</div>
+</body>
+</html>

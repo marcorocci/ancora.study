@@ -1,0 +1,58 @@
+# Ancora Study
+
+> Open-source (GNU AGPL-3.0), EU-hosted study workspace web app & offline PWA for studying 200 MB PDFs (with built-in multilingual OCR), EPUBs, and video lectures — featuring Multi-Source Study Projects with clickable page/timestamp citations, Visual Math Snipping (KaTeX), Reverse Feynman recall with an anti-peek veil, deterministic Exam Mode, FSRS spaced repetition, and open Markdown (.md) + Anki (.apkg / .tsv) export.
+
+## Core Facts
+
+- **Website:** https://ancora.study/ (Italian) · https://ancora.study/en/ (English)
+- **Web App / PWA:** https://app.ancora.study/
+- **No-Signup Interactive Sandbox:** https://app.ancora.study/demo?lang=en (EN) · https://app.ancora.study/demo?lang=it (IT)
+- **Source Code & License:** https://github.com/marcorocci/ancora.study (GNU AGPL-3.0-only, self-hostable via Docker Compose)
+- **Hosting & Privacy:** European Union servers, GDPR compliant, zero advertising trackers, strictly private user libraries, zero AI model training on user files
+- **Supported Formats:** PDF (up to 200 MB per file, HTTP Range streaming, built-in multilingual Tesseract OCR covering EN/IT/FR/DE/ES and extended scripts), EPUB, MOBI, AZW3, FB2, CBZ, DOCX, ODT, RTF, TXT, MD, HTML, MP4/WebM/MOV/MP3/M4A/WAV/OGG, plus YouTube lectures & course playlists (up to 100 videos with batch .srt/.vtt subtitle matching via official embedded YouTube player)
+- **Key Differentiators:**
+  - 3-column reading workspace where the book stays open at the center (not hidden behind a black-box chat)
+  - Multi-Source Study Projects with clickable cross-book citations (`[Source · p. X]`, `[mm:ss]`)
+  - Visual Math Snip (`✂️`) for equations, proofs, and diagrams rendered with KaTeX
+  - Reverse Feynman active recall with an opaque anti-peek veil, source-grounded traffic-light feedback, and targeted gap flashcards
+  - Exam Mode with exam date countdown, deterministic daily quotas, FSRS TOC mastery thermometer, and early pre-exam review
+  - Full cold-start offline PWA downloads (OPFS / IndexedDB in 2 MB chunks with automatic sync)
+  - Zero lock-in exports: Markdown (.md) for Obsidian/Notion, native Anki packages (.apkg / .tsv), and full GDPR ZIP export
+
+## Pricing (Transparent, Zero Lock-In)
+
+- **Free Plan (€0 forever, no card required):** 2 GB documents + 5 GB media, up to 200 MB/file, OCR, offline downloads, Multi-Source Projects, YouTube playlist import, FSRS spaced repetition, Anki (.apkg) & Markdown export, starter free trial AI credits on sign-up, plus AES-256-GCM encrypted BYOK (OpenRouter, OpenAI, Anthropic).
+- **Pro Plan (€7.90/month or €59/year):** 30 GB documents + 50 GB media, Exam Mode, included monthly AI credits and 3 hours/month of audio transcription, full BYOK coexistence.
+- **Exam Session Pass (€19 one-time for 90 days):** Full Pro features (including Exam Mode & AI credits) for 90 days with **no automatic renewal**.
+- **Guarantee & Merchant of Record:** 30-day unconditional money-back guarantee; payments and VAT handled by Paddle.com Market Ltd. Downgrading to Free never locks or deletes user books, notes, or flashcards.
+
+## Free Browser Tools (No Login Required)
+
+- [Exam Study Plan Calculator (EN)](https://ancora.study/en/exam-study-plan-calculator): Calculate how many pages or chapters to study per day until your exam: 3-phase study plan with FSRS review buffer, Markdown export & print-ready PDF.
+- [Calcolatore Piano Esame (IT)](https://ancora.study/calcolatore-piano-esame): Calcola quante pagine o capitoli studiare al giorno fino all’esame o concorso: piano in 3 fasi con buffer ripasso FSRS, export Markdown e stampa PDF.
+
+## Guides & Comparisons (English)
+
+- [NotebookLM Alternative for Studying PDFs & Textbooks](https://ancora.study/en/notebooklm-alternative): EU-hosted NotebookLM alternative for large and OCR-scanned PDFs, slides, and lectures: read offline, test recall with Feynman, and retain with FSRS.
+- [How to Study Large PDF Textbooks, OCR Scans & STEM Formulas](https://ancora.study/en/study-pdf-textbooks): Open 200 MB PDF textbooks in 2 seconds, run multilingual OCR on scans, highlight in 4 colors, visually snip math equations, and read fully offline.
+- [Turn PDF Highlights into FSRS Flashcards, Anki .apkg & Obsidian](https://ancora.study/en/pdf-to-fsrs-flashcards): Turn PDF, OCR, EPUB, and lecture highlights into page-anchored FSRS flashcards. Review offline, plan exams, and export native Anki .apkg & Markdown.
+- [Reverse Feynman & Exam Mode for University Exam Preparation](https://ancora.study/en/feynman-technique-exam-mode): Prepare university exams with Reverse Feynman (anti-peek veil and cited feedback) plus Exam Mode with daily study quotas and an FSRS TOC thermometer.
+- [OCR for Scanned PDFs, Full Offline Study & Native Anki .apkg Export](https://ancora.study/en/ocr-scanned-pdf-anki-offline): Run EU-hosted OCR on scanned PDFs to highlight and search text, download books and lectures for offline study, and export native Anki .apkg decks.
+- [How to Study Full YouTube Course Playlists with PDFs, Cited AI & FSRS](https://ancora.study/en/study-youtube-playlists): Turn full YouTube course playlists into an ordered Study Project in Ancora Study: batch .srt/.vtt subtitles, side-by-side PDFs, cited AI, FSRS & Anki.
+
+## Guide e Confronti (Italiano)
+
+- [Alternativa a NotebookLM per studiare PDF e libri](https://ancora.study/alternativa-notebooklm): Alternativa europea a NotebookLM per PDF grandi e scansionati (OCR), dispense e video: leggi offline al centro, usa Feynman, Modalità Esame e FSRS.
+- [Come studiare PDF universitari grandi, dispense OCR e formule STEM](https://ancora.study/studiare-pdf-universitari): Apri PDF universitari da 200 MB in 2 secondi, usa l’OCR sulle scansioni, sottolinea in 4 colori, ritaglia equazioni col Tutor AI e studia offline.
+- [Da PDF evidenziati a flashcard FSRS, export Anki .apkg e Obsidian](https://ancora.study/flashcard-fsrs-da-pdf): Trasforma sottolineature di PDF, OCR, EPUB e video in flashcard FSRS ancorate alla pagina. Ripassa offline ed esporta in Anki .apkg e Obsidian.
+- [Metodo Feynman Inverso e Modalità Esame per preparare esami universitari](https://ancora.study/metodo-feynman-e-modalita-esame): Prepara esami e concorsi con il Metodo Feynman Inverso (velo anti-sbirciata citato) e la Modalità Esame con piano giornaliero e termometro FSRS.
+- [OCR per PDF scansionati, lettura offline completa ed Export Anki .apkg](https://ancora.study/ocr-pdf-scansionati-e-anki): Rendi selezionabili PDF scansionati con OCR multilingua in UE, scarica libri e lezioni offline sul dispositivo ed esporta mazzi Anki .apkg e .tsv.
+- [Come studiare intere playlist e corsi YouTube con PDF, AI e FSRS](https://ancora.study/studiare-playlist-youtube): Importa intere playlist YouTube in un Progetto di studio su Ancora Study: sottotitoli .srt/.vtt in blocco, PDF affiancati, Tutor citato, FSRS e Anki.
+
+## Legal & Contact
+
+- [Privacy Policy (EN)](https://ancora.study/en/privacy) · [Informativa Privacy (IT)](https://ancora.study/privacy)
+- [Terms of Use (EN)](https://ancora.study/en/terms) · [Termini d’uso (IT)](https://ancora.study/terms)
+- [Refund Policy (EN)](https://ancora.study/en/refund) · [Politica di rimborso (IT)](https://ancora.study/refund)
+- [Cookie Policy (EN)](https://ancora.study/en/cookie-policy) · [Cookie Policy (IT)](https://ancora.study/cookie-policy)
+- Support & Founder: Marco Rocci · info@ancora.study · https://www.youtube.com/@ancora_study
